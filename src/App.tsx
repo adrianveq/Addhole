@@ -17,6 +17,7 @@ import {
   ToolMode,
 } from "./types/editor"
 import { downloadBlob, fmt, uid } from "./utils/format"
+import { nextGroupName } from "./utils/objectGroups"
 import { snapCm, snapRotationDeg } from "./utils/transformSnap"
 import {
   acceptPosAsHome,
@@ -1293,7 +1294,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
       const groupedObj: SceneObject = {
         id: uid("grp"),
-        name: solids[0].name.replace(/\.[^/.]+$/, ""),
+        name: nextGroupName(objects),
         color: solids[0].color,
         opacity: solids[0].opacity ?? 1,
         isHole: false,
