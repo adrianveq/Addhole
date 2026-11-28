@@ -12,6 +12,7 @@ export function ContextMenu({
   editingGroupState,
   selectedIds,
   selectedObj,
+  canGroupSelected,
   canUngroupSelected,
   canSplitSelected,
   handleGroupSelected,
@@ -34,6 +35,7 @@ export function ContextMenu({
   editingGroupState: EditingGroupState | null
   selectedIds: string[]
   selectedObj: SceneObject | null
+  canGroupSelected: boolean
   canUngroupSelected: boolean
   canSplitSelected: boolean
   handleGroupSelected: () => void
@@ -66,7 +68,7 @@ export function ContextMenu({
         boxShadow: "0 12px 28px rgba(0,0,0,0.45)",
       }}
     >
-      {!editingGroupState && selectedIds.length >= 2 && (
+      {canGroupSelected && (
         <button
           type="button"
           className="adivi-ctx-btn"

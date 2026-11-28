@@ -761,24 +761,28 @@ export function createTransformBoxRig(): TransformBoxRig {
     }
     if (key === boxKey) return true
     const primary = targets[targets.length - 1]
-    frameQuat.copy(primary.quaternion)
+    primary.updateMatrixWorld(true)
+    primary.getWorldQuaternion(frameQuat)
     invQuat.copy(frameQuat).invert()
     box3.makeEmpty()
-    for (const mesh of targets) {
-      const geom = (mesh as THREE.Mesh).geometry
-      if (!geom) continue
-      if (!geom.boundingBox) geom.computeBoundingBox()
-      const bb = geom.boundingBox
-      if (!bb || bb.isEmpty()) continue
-      mesh.updateMatrixWorld(true)
-      for (const x of [bb.min.x, bb.max.x]) {
-        for (const y of [bb.min.y, bb.max.y]) {
-          for (const z of [bb.min.z, bb.max.z]) {
-            corner.set(x, y, z).applyMatrix4(mesh.matrixWorld).applyQuaternion(invQuat)
-            box3.expandByPoint(corner)
+    for (const target of targets) {
+      target.traverse((child) => {
+        const mesh = child as THREE.Mesh
+        const geom = mesh.geometry
+        if (!geom || !mesh.userData?.objId || mesh.userData?.isCsgPreview) return
+        if (!geom.boundingBox) geom.computeBoundingBox()
+        const bb = geom.boundingBox
+        if (!bb || bb.isEmpty()) return
+        mesh.updateMatrixWorld(true)
+        for (const x of [bb.min.x, bb.max.x]) {
+          for (const y of [bb.min.y, bb.max.y]) {
+            for (const z of [bb.min.z, bb.max.z]) {
+              corner.set(x, y, z).applyMatrix4(mesh.matrixWorld).applyQuaternion(invQuat)
+              box3.expandByPoint(corner)
+            }
           }
         }
-      }
+      })
     }
     if (box3.isEmpty()) return false
     box3.getCenter(frameCenter)

@@ -16,7 +16,19 @@ import {
   lengthToDisplay,
   scaleSizeToDisplay,
 } from "../utils/dimUnits"
-import { extractCoplanarPatchGeometry } from "../three/geometryOps"
+import {
+  evaluateCsgGroup,
+  extractCoplanarPatchGeometry,
+} from "../three/geometryOps"
+import {
+  applyLocalMatrix,
+  descendantMeshIds,
+  isDescendantOfFolder,
+  objectLocalMatrix,
+  parentWorldMatrix,
+  selectTargetInFolder,
+  worldMatrixOf,
+} from "../utils/objectGroups"
 import {
   buildBottomContactGeometry,
   buildCornerBracketsGeometry,
@@ -187,6 +199,9 @@ export interface ViewportCanvasProps {
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
   marqueeSelectMode: boolean
+  currentFolderId: string | null
+  setCurrentFolderId: (id: string | null) => void
+  navigateFolderBack: () => void
   editingGroupState: EditingGroupState | null
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   exitGroupIsolation: (nextSelectedIdsAfterExit?: string[]) => Promise<void>
@@ -229,6 +244,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     layOnFaceMode,
     setLayOnFaceMode,
     marqueeSelectMode,
+    currentFolderId,
+    setCurrentFolderId,
+    navigateFolderBack,
     editingGroupState,
     enterGroupIsolation,
     exitGroupIsolation,
@@ -275,6 +293,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           rot: { x: number; y: number; z: number }
           scale: { sx: number; sy: number; sz: number }
           quat: THREE.Quaternion
+          parentId: string | null
+          worldMatrix: THREE.Matrix4
+          parentWorldInv: THREE.Matrix4
         }
       >
       moveAxis: THREE.Vector3
@@ -302,6 +323,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           rot: { x: number; y: number; z: number }
           scale: { sx: number; sy: number; sz: number }
           quat: THREE.Quaternion
+          parentId: string | null
+          worldMatrix: THREE.Matrix4
+          parentWorldInv: THREE.Matrix4
         }
       >
       startAngle: number
@@ -444,6 +468,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const meshMap = new Map<string, THREE.Mesh>()
+    const objectMap = new Map<string, THREE.Object3D>()
+    const csgPreviewMap = new Map<string, { sig: string; mesh: THREE.Mesh }>()
     const raycaster = new THREE.Raycaster()
     const pointer = new THREE.Vector2()
     const dragPlane = new THREE.Plane()
@@ -464,6 +490,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           rot: { x: number; y: number; z: number }
           scale: { sx: number; sy: number; sz: number }
           quat: THREE.Quaternion
+          parentId: string | null
+          worldMatrix: THREE.Matrix4
+          parentWorldInv: THREE.Matrix4
         }
       >
       startAngle: number
@@ -508,13 +537,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           rot: { x: number; y: number; z: number }
           scale: { sx: number; sy: number; sz: number }
           quat: THREE.Quaternion
+          parentId: string | null
+          worldMatrix: THREE.Matrix4
+          parentWorldInv: THREE.Matrix4
         }
       > = {}
       const objs = sceneRef.current?.latestObjects || []
       const euler = new THREE.Euler(0, 0, 0, "ZYX")
       for (const id of ids) {
         const o = objs.find((item) => item.id === id)
-        if (!o || !meshMap.get(id)) continue
+        if (!o || !(objectMap.get(id) || meshMap.get(id))) continue
+        const worldMat = worldMatrixOf(objs, o)
+        const worldQuat = new THREE.Quaternion()
+        worldMat.decompose(new THREE.Vector3(), worldQuat, new THREE.Vector3())
+        const parentWorldInv = parentWorldMatrix(objs, o.parentId ?? null).invert()
         euler.set(
           THREE.MathUtils.degToRad(o.rot.x),
           THREE.MathUtils.degToRad(o.rot.y),
@@ -524,7 +560,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           pos: { x: o.pos.x, y: o.pos.y, z: o.pos.z },
           rot: { x: o.rot.x, y: o.rot.y, z: o.rot.z },
           scale: { sx: o.scale.sx, sy: o.scale.sy, sz: o.scale.sz },
-          quat: new THREE.Quaternion().setFromEuler(euler),
+          quat: o.parentId ? worldQuat : new THREE.Quaternion().setFromEuler(euler),
+          parentId: o.parentId ?? null,
+          worldMatrix: worldMat,
+          parentWorldInv,
         }
       }
       return map
@@ -538,9 +577,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           .filter((o) => o.isGhostContext)
           .map((o) => o.id)
       )
-      return Array.from(meshMap.entries())
-        .filter(([id, m]) => m.visible && !ghostIds.has(id))
-        .map(([, m]) => m)
+      const list: THREE.Mesh[] = []
+      for (const [id, m] of meshMap.entries()) {
+        if (m.visible && !ghostIds.has(id)) list.push(m)
+      }
+      for (const [id, entry] of csgPreviewMap.entries()) {
+        if (entry.mesh.visible && !ghostIds.has(id)) list.push(entry.mesh)
+      }
+      return list
     }
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault()
@@ -550,13 +594,30 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       updateRay(e as unknown as PointerEvent)
       const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
       if (mHits.length === 0) return
-      const clickedId = mHits[0].object.userData?.objId as string
-      if (!clickedId) return
-      const obj = (sceneRef.current?.latestObjects || []).find((o) => o.id === clickedId)
-      if (!obj || (obj.groupChildren?.length || 0) <= 1) return
+      const hitObjId = mHits[0].object.userData?.objId as string
+      if (!hitObjId) return
+      const objs = sceneRef.current?.latestObjects || []
+      const folderId = sceneRef.current?.currentFolderId ?? null
+      const targetId = selectTargetInFolder(objs, hitObjId, folderId)
+      const targetObj = objs.find((o) => o.id === targetId)
+      if (!targetObj) return
+      if (targetObj.isAssembly) {
+        e.preventDefault()
+        e.stopPropagation()
+        sceneRef.current?.setCurrentFolderId(targetId)
+        const innerId = selectTargetInFolder(objs, hitObjId, targetId)
+        if (innerId && innerId !== targetId) {
+          setSelectedIds([innerId])
+        } else {
+          const firstChild = objs.find((o) => o.parentId === targetId && !o.isGhostContext)
+          setSelectedIds(firstChild ? [firstChild.id] : [])
+        }
+        return
+      }
+      if ((targetObj.groupChildren?.length || 0) <= 1) return
       e.preventDefault()
       e.stopPropagation()
-      sceneRef.current?.enterGroupIsolation(clickedId, 0)
+      sceneRef.current?.enterGroupIsolation(targetId, 0)
     }
 
     const onPointerDown = (e: PointerEvent) => {
@@ -640,7 +701,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           moveAxis?: THREE.Vector3
         }
       ) => {
-        if (!meshMap.get(id)) return false
+        if (!(objectMap.get(id) || meshMap.get(id))) return false
         controls.enabled = false
         setIsTurntable(false)
         cornerUiRef.current.labelScreenAnchor = null
@@ -946,8 +1007,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
       if (mHits.length > 0) {
-        const clickedId = mHits[0].object.userData?.objId as string
-        if (!clickedId) return
+        const rawHitId = mHits[0].object.userData?.objId as string
+        if (!rawHitId) return
+        const objs = sceneRef.current?.latestObjects || []
+        const folderId = sceneRef.current?.currentFolderId ?? null
+        const clickedId = selectTargetInFolder(objs, rawHitId, folderId)
 
         controls.enabled = false
         let nextSel: string[]
@@ -1059,7 +1123,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               oMaxY = Math.max(oMaxY, sy)
             }
             if (oMaxX >= minX && oMinX <= maxX && oMaxY >= minY && oMinY <= maxY) {
-              hitIds.add(id)
+              const objs = sceneRef.current?.latestObjects || []
+              const folderId = sceneRef.current?.currentFolderId ?? null
+              hitIds.add(selectTargetInFolder(objs, id, folderId))
             }
           }
           setSelectedIds(Array.from(hitIds))
@@ -1228,7 +1294,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 fz,
                 anchorWorld,
                 quat,
-                snap
+                snap,
+                st.parentId
+                  ? { worldMatrix: st.worldMatrix, parentWorldInv: st.parentWorldInv }
+                  : undefined
               )
             }),
           false
@@ -1257,29 +1326,34 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             prev.map((o) => {
               const st = startTransforms[o.id]
               if (!st) return o
-              return {
-                ...o,
-                pos: {
-                  x: snapDragPositionCm(
-                    st.pos.x,
-                    delta.x,
-                    posSnap.enabled,
-                    posSnap.stepCm
-                  ),
-                  y: snapDragPositionCm(
-                    st.pos.y,
-                    delta.y,
-                    posSnap.enabled,
-                    posSnap.stepCm
-                  ),
-                  z: snapDragPositionCm(
-                    st.pos.z,
-                    delta.z,
-                    posSnap.enabled,
-                    posSnap.stepCm
-                  ),
-                },
+              const dxCm = snapDragPositionCm(st.pos.x, delta.x, posSnap.enabled, posSnap.stepCm) - st.pos.x
+              const dyCm = snapDragPositionCm(st.pos.y, delta.y, posSnap.enabled, posSnap.stepCm) - st.pos.y
+              const dzCm = snapDragPositionCm(st.pos.z, delta.z, posSnap.enabled, posSnap.stepCm) - st.pos.z
+              if (!st.parentId) {
+                return {
+                  ...o,
+                  pos: {
+                    x: st.pos.x + dxCm,
+                    y: st.pos.y + dyCm,
+                    z: st.pos.z + dzCm,
+                  },
+                }
               }
+              const worldDelta = posSnap.enabled
+                ? new THREE.Vector3(
+                    snapCm(delta.x) * 10,
+                    snapCm(delta.y) * 10,
+                    snapCm(delta.z) * 10
+                  )
+                : new THREE.Vector3(delta.x * 10, delta.y * 10, delta.z * 10)
+              const nextWorld = new THREE.Matrix4()
+                .makeTranslation(worldDelta.x, worldDelta.y, worldDelta.z)
+                .multiply(st.worldMatrix)
+              const nextLocal = new THREE.Matrix4().multiplyMatrices(
+                st.parentWorldInv,
+                nextWorld
+              )
+              return applyLocalMatrix(o, nextLocal)
             }),
           false
         )
@@ -1294,28 +1368,40 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return
         doCommit(
           (prev) =>
-            prev.map((o) =>
-              startTransforms[o.id]
-                ? {
-                    ...o,
-                    pos: {
-                      ...o.pos,
-                      x: snapDragPositionCm(
-                        startTransforms[o.id].pos.x,
-                        dx,
-                        posSnap.enabled,
-                        posSnap.stepCm
-                      ),
-                      y: snapDragPositionCm(
-                        startTransforms[o.id].pos.y,
-                        dy,
-                        posSnap.enabled,
-                        posSnap.stepCm
-                      ),
-                    },
-                  }
-                : o
-            ),
+            prev.map((o) => {
+              const st = startTransforms[o.id]
+              if (!st) return o
+              if (!st.parentId) {
+                return {
+                  ...o,
+                  pos: {
+                    ...o.pos,
+                    x: snapDragPositionCm(
+                      st.pos.x,
+                      dx,
+                      posSnap.enabled,
+                      posSnap.stepCm
+                    ),
+                    y: snapDragPositionCm(
+                      st.pos.y,
+                      dy,
+                      posSnap.enabled,
+                      posSnap.stepCm
+                    ),
+                  },
+                }
+              }
+              const wdx = posSnap.enabled ? snapCm(dx) * 10 : dx * 10
+              const wdy = posSnap.enabled ? snapCm(dy) * 10 : dy * 10
+              const nextWorld = new THREE.Matrix4()
+                .makeTranslation(wdx, wdy, 0)
+                .multiply(st.worldMatrix)
+              const nextLocal = new THREE.Matrix4().multiplyMatrices(
+                st.parentWorldInv,
+                nextWorld
+              )
+              return applyLocalMatrix(o, nextLocal)
+            }),
           false
         )
       } else if (axis === "rx" || axis === "ry" || axis === "rz") {
@@ -1370,7 +1456,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           updateRay(e)
           const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
           if (mHits.length > 0) {
-            const hitId = mHits[0].object.userData?.objId as string
+            const rawHitId = mHits[0].object.userData?.objId as string
+            const objs = sceneRef.current?.latestObjects || []
+            const folderId = sceneRef.current?.currentFolderId ?? null
+            const hitId = rawHitId ? selectTargetInFolder(objs, rawHitId, folderId) : ""
             const curSel: string[] = sceneRef.current?.selectedIds || []
             if (hitId && !curSel.includes(hitId)) setSelectedIds([hitId])
           }
@@ -1390,7 +1479,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         )
         emptyPointerDown = null
         if (distMoved < 5) {
-          if (sceneRef.current?.isEditingGroup) {
+          if (sceneRef.current?.currentFolderId) {
+            sceneRef.current.navigateFolderBack()
+          } else if (sceneRef.current?.isEditingGroup) {
             sceneRef.current?.exitGroupIsolation()
           } else {
             setSelectedIds([])
@@ -1981,6 +2072,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       transformRig,
       faceHighlightMesh,
       meshMap,
+      objectMap,
+      csgPreviewMap,
+      currentFolderId: null as string | null,
       selectedIds: [] as string[],
       toolMode: "move" as ToolMode,
       latestObjects: [] as SceneObject[],
@@ -1990,6 +2084,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       isEditingGroup: false,
       enterGroupIsolation: () => {},
       exitGroupIsolation: () => {},
+      setCurrentFolderId: (_id: string | null) => {},
+      navigateFolderBack: () => {},
       applyLayOnFace: (_id: string, _n: THREE.Vector3) => {},
       captureCustomSnapshot: async (opts: {
         includeModel: boolean
@@ -2067,7 +2163,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         controls.update()
       },
       focusObject: (id: string | null) => {
-        const m = id ? meshMap.get(id) : null
+        const m = id ? objectMap.get(id) || meshMap.get(id) : null
         if (m) {
           m.updateMatrixWorld(true)
           const center = new THREE.Box3()
@@ -2186,6 +2282,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     st.isTurntable = isTurntable
     st.showScaleRef = showScaleRef
     st.marqueeSelectMode = marqueeSelectMode
+    st.currentFolderId = currentFolderId
+    st.setCurrentFolderId = setCurrentFolderId
+    st.navigateFolderBack = navigateFolderBack
     st.isEditingGroup = Boolean(editingGroupState)
     st.enterGroupIsolation = enterGroupIsolation
     st.exitGroupIsolation = exitGroupIsolation
@@ -2206,6 +2305,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     isTurntable,
     showScaleRef,
     marqueeSelectMode,
+    currentFolderId,
+    setCurrentFolderId,
+    navigateFolderBack,
     editingGroupState,
     enterGroupIsolation,
     exitGroupIsolation,
@@ -2225,7 +2327,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     for (const [id, mesh] of st.meshMap.entries()) {
       if (!activeIds.has(id)) {
-        st.scene.remove(mesh)
+        mesh.parent?.remove(mesh)
         mesh.traverse((child: any) => {
           if (child.geometry) child.geometry.dispose()
           if (child.material) child.material.dispose()
@@ -2233,8 +2335,54 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         st.meshMap.delete(id)
       }
     }
+    for (const [id, node] of st.objectMap.entries()) {
+      if (!activeIds.has(id)) {
+        node.parent?.remove(node)
+        st.objectMap.delete(id)
+      }
+    }
+    for (const [id, entry] of st.csgPreviewMap.entries()) {
+      if (!activeIds.has(id)) {
+        entry.mesh.parent?.remove(entry.mesh)
+        entry.mesh.geometry.dispose()
+        ;(entry.mesh.material as THREE.Material).dispose()
+        st.csgPreviewMap.delete(id)
+      }
+    }
+
+    const isAncestorSelected = (o: SceneObject): boolean => {
+      let pid = o.parentId ?? null
+      const guard = new Set<string>()
+      while (pid && !guard.has(pid)) {
+        guard.add(pid)
+        if (selSet.has(pid)) return true
+        const p = objects.find((item) => item.id === pid)
+        pid = p?.parentId ?? null
+      }
+      return false
+    }
 
     for (const obj of objects) {
+      if (obj.isAssembly) {
+        let groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
+        if (!groupNode || (groupNode as any).isMesh) {
+          if (groupNode) groupNode.parent?.remove(groupNode)
+          groupNode = new THREE.Group()
+          groupNode.userData = { objId: obj.id, isAssembly: true }
+          st.objectMap.set(obj.id, groupNode)
+        }
+        groupNode.visible = obj.visible
+        groupNode.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
+        groupNode.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
+        groupNode.rotation.set(
+          THREE.MathUtils.degToRad(obj.rot.x),
+          THREE.MathUtils.degToRad(obj.rot.y),
+          THREE.MathUtils.degToRad(obj.rot.z),
+          "ZYX"
+        )
+        continue
+      }
+
       const hasVertexColors = Boolean(obj.geometry.attributes?.color)
       let mesh: THREE.Mesh | undefined = st.meshMap.get(obj.id)
       if (!mesh) {
@@ -2251,8 +2399,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           })
         )
         mesh.userData = { objId: obj.id, lastTransformSig: "" }
-        st.scene.add(mesh)
         st.meshMap.set(obj.id, mesh)
+        st.objectMap.set(obj.id, mesh)
       } else if (mesh.geometry !== obj.geometry) {
         mesh.geometry.dispose()
         mesh.geometry = obj.geometry
@@ -2287,11 +2435,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         mat.needsUpdate = true
       }
 
-      const isSel = selSet.has(obj.id) && !obj.isGhostContext
+      const isSel = !obj.isGhostContext && selSet.has(obj.id)
       const userOpacity = THREE.MathUtils.clamp(obj.opacity ?? 1, 0.1, 1)
 
       if (obj.isGhostContext) {
         mat.color.set("#64748B")
+        mat.vertexColors = false
         mat.transparent = true
         mat.opacity = 0.22
         mat.depthWrite = false
@@ -2433,6 +2582,195 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
     }
 
+    for (const obj of objects) {
+      const node: THREE.Object3D | undefined = st.objectMap.get(obj.id)
+      if (!node) continue
+      const expectedParent: THREE.Object3D =
+        (obj.parentId && st.objectMap.get(obj.parentId)) || st.scene
+      if (node.parent !== expectedParent) {
+        expectedParent.add(node)
+      }
+    }
+
+    for (const obj of objects) {
+      if (!obj.isAssembly) continue
+      const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
+      if (!groupNode) continue
+      const isAncestorOfCurrent =
+        currentFolderId !== null &&
+        (obj.id === currentFolderId ||
+          isDescendantOfFolder(objects, currentFolderId, obj.id))
+      const directKids = objects.filter((k) => k.parentId === obj.id)
+      const directSolids = directKids.filter(
+        (k) => !k.isAssembly && !k.isHole && k.visible
+      )
+      const directHoles = directKids.filter(
+        (k) => !k.isAssembly && k.isHole && k.visible
+      )
+
+      if (
+        obj.visible &&
+        !isAncestorOfCurrent &&
+        directSolids.length > 0 &&
+        directHoles.length > 0
+      ) {
+        const sig = [...directSolids, ...directHoles]
+          .map(
+            (k) =>
+              `${k.id}:${k.geometry.uuid}:${k.pos.x},${k.pos.y},${k.pos.z}:${k.rot.x},${k.rot.y},${k.rot.z}:${k.scale.sx},${k.scale.sy},${k.scale.sz}:${k.color}:${k.opacity ?? 1}:${k.isHole}`
+          )
+          .join("|")
+        let entry = st.csgPreviewMap.get(obj.id)
+        if (!entry || entry.sig !== sig) {
+          try {
+            const localSolids = directSolids.map((s) => {
+              const g = s.geometry.clone()
+              g.applyMatrix4(objectLocalMatrix(s))
+              return { geometry: g, color: s.color }
+            })
+            const localHoles = directHoles.map((h) => {
+              const g = h.geometry.clone()
+              g.applyMatrix4(objectLocalMatrix(h))
+              return { geometry: g }
+            })
+            const csgGeom = evaluateCsgGroup(localSolids, localHoles)
+            if (!entry) {
+              const csgMesh = new THREE.Mesh(
+                csgGeom,
+                new THREE.MeshStandardMaterial({
+                  color: new THREE.Color("#FFFFFF"),
+                  vertexColors: Boolean(csgGeom.attributes?.color),
+                  roughness: 0.52,
+                  metalness: 0.04,
+                  side: THREE.DoubleSide,
+                })
+              )
+              csgMesh.userData = { objId: obj.id, isCsgPreview: true }
+              groupNode.add(csgMesh)
+              entry = { sig, mesh: csgMesh }
+              st.csgPreviewMap.set(obj.id, entry)
+            } else {
+              entry.mesh.geometry.dispose()
+              entry.mesh.geometry = csgGeom
+              entry.sig = sig
+            }
+          } catch {
+            // If CSG fails, leave individual meshes visible
+            if (entry) entry.mesh.visible = false
+            entry = undefined
+          }
+        }
+        if (entry) {
+          entry.mesh.visible = true
+          if (entry.mesh.parent !== groupNode) groupNode.add(entry.mesh)
+          const csgMat = entry.mesh.material as THREE.MeshStandardMaterial
+          const isGroupSel =
+            !obj.isGhostContext && (selSet.has(obj.id) || isAncestorSelected(obj))
+          if (obj.isGhostContext) {
+            csgMat.color.set("#64748B")
+            csgMat.vertexColors = false
+            csgMat.transparent = true
+            csgMat.opacity = 0.22
+            csgMat.depthWrite = false
+            csgMat.emissive.set("#000000")
+            csgMat.emissiveIntensity = 0
+          } else {
+            const hasVC = Boolean(entry.mesh.geometry.attributes?.color)
+            csgMat.color.set(hasVC ? "#FFFFFF" : obj.color)
+            csgMat.vertexColors = hasVC
+            csgMat.transparent = false
+            csgMat.opacity = 1
+            csgMat.depthWrite = true
+            csgMat.emissive.set(isGroupSel ? accent : "#000000")
+            csgMat.emissiveIntensity = isGroupSel ? 0.16 : 0
+          }
+          csgMat.needsUpdate = true
+          for (const k of [...directSolids, ...directHoles]) {
+            const km = st.meshMap.get(k.id)
+            if (km) km.visible = false
+          }
+        }
+      } else {
+        const entry = st.csgPreviewMap.get(obj.id)
+        if (entry) entry.mesh.visible = false
+      }
+    }
+
+    st.scene.updateMatrixWorld(true)
+
+    for (const obj of objects) {
+      if (!obj.isAssembly) continue
+      const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
+      if (!groupNode) continue
+      let brackets = groupNode.children.find(
+        (c) => c.name === "sel_brackets"
+      ) as THREE.LineSegments | undefined
+      const showGroupBrackets =
+        !obj.isGhostContext &&
+        selSet.has(obj.id) &&
+        obj.visible &&
+        toolMode !== "transform"
+      if (showGroupBrackets) {
+        const invGroup = groupNode.matrixWorld.clone().invert()
+        const localBox = new THREE.Box3()
+        const tmpPt = new THREE.Vector3()
+        for (const did of descendantMeshIds(objects, obj.id)) {
+          const dm = st.meshMap.get(did)
+          const dObj = objects.find((item) => item.id === did)
+          if (!dm || !dObj?.visible) continue
+          dObj.geometry.computeBoundingBox()
+          const bb = dObj.geometry.boundingBox
+          if (!bb || bb.isEmpty()) continue
+          const toGroup = new THREE.Matrix4().multiplyMatrices(
+            invGroup,
+            dm.matrixWorld
+          )
+          for (const x of [bb.min.x, bb.max.x]) {
+            for (const y of [bb.min.y, bb.max.y]) {
+              for (const z of [bb.min.z, bb.max.z]) {
+                tmpPt.set(x, y, z).applyMatrix4(toGroup)
+                localBox.expandByPoint(tmpPt)
+              }
+            }
+          }
+        }
+        if (!localBox.isEmpty()) {
+          if (brackets) {
+            groupNode.remove(brackets)
+            brackets.geometry.dispose()
+          }
+          brackets = new THREE.LineSegments(
+            buildCornerBracketsGeometry(
+              localBox.min.x,
+              localBox.max.x,
+              localBox.min.y,
+              localBox.max.y,
+              localBox.min.z,
+              localBox.max.z
+            ),
+            new THREE.LineBasicMaterial({
+              color: 0xe2e8f0,
+              transparent: false,
+              opacity: 1,
+              depthTest: true,
+              depthWrite: false,
+              polygonOffset: true,
+              polygonOffsetFactor: -2,
+              polygonOffsetUnits: -2,
+            })
+          )
+          brackets.name = "sel_brackets"
+          brackets.renderOrder = 1002
+          groupNode.add(brackets)
+          brackets.visible = true
+        } else if (brackets) {
+          brackets.visible = false
+        }
+      } else if (brackets) {
+        brackets.visible = false
+      }
+    }
+
     const activeSelected = objects.filter(
       (o) => selSet.has(o.id) && o.visible && !o.isGhostContext
     )
@@ -2443,7 +2781,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       let primaryMesh: THREE.Object3D | null = null
       let hasValid = false
       for (const item of activeSelected) {
-        const m = st.meshMap.get(item.id)
+        const m = st.objectMap.get(item.id) || st.meshMap.get(item.id)
         if (m) {
           m.updateMatrixWorld(true)
           combinedBox.expandByObject(m)
@@ -2470,7 +2808,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setTargets([])
       st.transformRig.setVisible(false)
     }
-  }, [objects, selectedIds, showWireframe, showEdgeHighlight, accent, accentBorder, toolMode])
+  }, [objects, selectedIds, currentFolderId, showWireframe, showEdgeHighlight, accent, accentBorder, toolMode])
 
   const selectionKey = selectedIds.join("\0")
   React.useEffect(() => {
@@ -2556,18 +2894,32 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           if (!idSet.has(o.id)) return o
           const st = sess.startTransforms[o.id]
           if (!st) return o
-          const sw = new THREE.Vector3(st.pos.x * 10, st.pos.y * 10, st.pos.z * 10)
-          const nextWorld = sw
-            .clone()
-            .add(moveAxis.clone().multiplyScalar(offsetCm * 10))
-          return {
-            ...o,
-            pos: {
-              x: Number((nextWorld.x / 10).toFixed(2)),
-              y: Number((nextWorld.y / 10).toFixed(2)),
-              z: Number((nextWorld.z / 10).toFixed(2)),
-            },
+          if (!st.parentId) {
+            const sw = new THREE.Vector3(st.pos.x * 10, st.pos.y * 10, st.pos.z * 10)
+            const nextWorld = sw
+              .clone()
+              .add(moveAxis.clone().multiplyScalar(offsetCm * 10))
+            return {
+              ...o,
+              pos: {
+                x: Number((nextWorld.x / 10).toFixed(2)),
+                y: Number((nextWorld.y / 10).toFixed(2)),
+                z: Number((nextWorld.z / 10).toFixed(2)),
+              },
+            }
           }
+          const nextWorld = new THREE.Matrix4()
+            .makeTranslation(
+              moveAxis.x * offsetCm * 10,
+              moveAxis.y * offsetCm * 10,
+              moveAxis.z * offsetCm * 10
+            )
+            .multiply(st.worldMatrix)
+          const nextLocal = new THREE.Matrix4().multiplyMatrices(
+            st.parentWorldInv,
+            nextWorld
+          )
+          return applyLocalMatrix(o, nextLocal)
         }),
       recordHistory
     )
@@ -2612,12 +2964,27 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
     const quat = frame.quaternion
     const anchorWorld = anchor.clone().applyQuaternion(quat).add(frame.center)
+    const objs = sceneRef.current?.latestObjects || []
     const ids = new Set(sess.ids)
     commitRef.current(
       (prev) =>
         prev.map((obj) =>
           ids.has(obj.id)
-            ? scaleObjectAboutAnchor(obj, fx, fy, fz, anchorWorld, quat, false)
+            ? scaleObjectAboutAnchor(
+                obj,
+                fx,
+                fy,
+                fz,
+                anchorWorld,
+                quat,
+                false,
+                obj.parentId
+                  ? {
+                      worldMatrix: worldMatrixOf(objs, obj),
+                      parentWorldInv: parentWorldMatrix(objs, obj.parentId).invert(),
+                    }
+                  : undefined
+              )
             : obj
         ),
       recordHistory
@@ -2798,11 +3165,26 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
     const quat = frame.quaternion
     const anchorWorld = anchor.clone().applyQuaternion(quat).add(frame.center)
+    const objs = sceneRef.current?.latestObjects || []
     const ids = new Set(api.selectedIds)
     commitRef.current((prev) =>
       prev.map((obj) =>
         ids.has(obj.id)
-          ? scaleObjectAboutAnchor(obj, fx, fy, fz, anchorWorld, quat, false)
+          ? scaleObjectAboutAnchor(
+              obj,
+              fx,
+              fy,
+              fz,
+              anchorWorld,
+              quat,
+              false,
+              obj.parentId
+                ? {
+                    worldMatrix: worldMatrixOf(objs, obj),
+                    parentWorldInv: parentWorldMatrix(objs, obj.parentId).invert(),
+                  }
+                : undefined
+            )
           : obj
       )
     )
@@ -2979,6 +3361,9 @@ function applyRotationDeltaToObject(
     rot: { x: number; y: number; z: number }
     scale: { sx: number; sy: number; sz: number }
     quat: THREE.Quaternion
+    parentId?: string | null
+    worldMatrix?: THREE.Matrix4
+    parentWorldInv?: THREE.Matrix4
   },
   deltaDeg: number,
   rotAxisVec: THREE.Vector3,
@@ -2990,6 +3375,21 @@ function applyRotationDeltaToObject(
     rotAxisVec,
     deltaRad
   )
+  if (st.parentId && st.worldMatrix && st.parentWorldInv) {
+    const wPos = new THREE.Vector3()
+    const wQuat = new THREE.Quaternion()
+    const wScale = new THREE.Vector3()
+    st.worldMatrix.decompose(wPos, wQuat, wScale)
+    const offsetMm = wPos.clone().sub(pivotWorld).applyQuaternion(deltaQuat)
+    const nextWPos = pivotWorld.clone().add(offsetMm)
+    const nextWQuat = deltaQuat.clone().multiply(wQuat).normalize()
+    const nextWorld = new THREE.Matrix4().compose(nextWPos, nextWQuat, wScale)
+    const nextLocal = new THREE.Matrix4().multiplyMatrices(
+      st.parentWorldInv,
+      nextWorld
+    )
+    return applyLocalMatrix(obj, nextLocal)
+  }
   const offsetMm = new THREE.Vector3(
     st.pos.x * 10 - pivotWorld.x,
     st.pos.y * 10 - pivotWorld.y,
@@ -3022,13 +3422,40 @@ function scaleObjectAboutAnchor(
   fz: number,
   anchorWorld: THREE.Vector3,
   quat: THREE.Quaternion,
-  snap: boolean
+  snap: boolean,
+  parentCtx?: { worldMatrix: THREE.Matrix4; parentWorldInv: THREE.Matrix4 }
 ): SceneObject {
+  if (obj.parentId && parentCtx) {
+    const tPos = new THREE.Matrix4().makeTranslation(
+      anchorWorld.x,
+      anchorWorld.y,
+      anchorWorld.z
+    )
+    const tNeg = new THREE.Matrix4().makeTranslation(
+      -anchorWorld.x,
+      -anchorWorld.y,
+      -anchorWorld.z
+    )
+    const rMat = new THREE.Matrix4().makeRotationFromQuaternion(quat)
+    const rInv = rMat.clone().invert()
+    const sMat = new THREE.Matrix4().makeScale(fx, fy, fz)
+    const scaleWorld = tPos
+      .multiply(rMat)
+      .multiply(sMat)
+      .multiply(rInv)
+      .multiply(tNeg)
+    const nextWorld = scaleWorld.multiply(parentCtx.worldMatrix)
+    const nextLocal = new THREE.Matrix4().multiplyMatrices(
+      parentCtx.parentWorldInv,
+      nextWorld
+    )
+    return applyLocalMatrix(obj, nextLocal)
+  }
   const bd = obj.baseDim
   let sfx = fx
   let sfy = fy
   let sfz = fz
-  if (snap && bd) {
+  if (snap && bd && !obj.isAssembly) {
     const sx0 = bd.x * obj.scale.sx
     const sy0 = bd.y * obj.scale.sy
     const sz0 = bd.z * obj.scale.sz

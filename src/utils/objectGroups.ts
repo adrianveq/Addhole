@@ -22,7 +22,6 @@ export function nextGroupName(objects: SceneObject[]): string {
   const walk = (list: SceneObject[]) => {
     for (const o of list) {
       visit(o.name)
-      if (o.groupedSources?.length) walk(o.groupedSources)
     }
   }
   walk(objects)
@@ -115,8 +114,11 @@ export function selectionRoots(objects: SceneObject[], selectedIds: string[]): S
   const chosen: SceneObject[] = []
   for (const assembly of assemblies) {
     const meshes = descendantMeshIds(objects, assembly.id)
-    if (!meshes.length || !meshes.every((id) => sel.has(id))) continue
-    if (meshes.every((id) => covered.has(id))) continue
+    const directlySelected = sel.has(assembly.id)
+    const allMeshesSelected =
+      meshes.length > 0 && meshes.every((id) => sel.has(id))
+    if (!directlySelected && !allMeshesSelected) continue
+    if (!directlySelected && meshes.every((id) => covered.has(id))) continue
     meshes.forEach((id) => covered.add(id))
     chosen.push(assembly)
   }
@@ -149,7 +151,7 @@ export function idsForDelete(objects: SceneObject[], ids: string[]): string[] {
   return [...out]
 }
 
-export function objectWorldMatrix(o: SceneObject): THREE.Matrix4 {
+export function objectLocalMatrix(o: SceneObject): THREE.Matrix4 {
   const quat = new THREE.Quaternion().setFromEuler(
     new THREE.Euler(
       THREE.MathUtils.degToRad(o.rot.x),
@@ -162,6 +164,367 @@ export function objectWorldMatrix(o: SceneObject): THREE.Matrix4 {
     new THREE.Vector3(o.pos.x * 10, o.pos.y * 10, o.pos.z * 10),
     quat,
     new THREE.Vector3(o.scale.sx, o.scale.sy, o.scale.sz)
+  )
+}
+
+/** @deprecated use {@link objectLocalMatrix} */
+export const objectWorldMatrix = objectLocalMatrix
+
+export function worldMatrixOf(objects: SceneObject[], o: SceneObject): THREE.Matrix4 {
+  const chain: SceneObject[] = [o]
+  let pid = o.parentId ?? null
+  const guard = new Set<string>()
+  while (pid && !guard.has(pid)) {
+    guard.add(pid)
+    const p = objects.find((item) => item.id === pid)
+    if (!p) break
+    chain.unshift(p)
+    pid = p.parentId ?? null
+  }
+  const world = new THREE.Matrix4().identity()
+  for (const node of chain) world.multiply(objectLocalMatrix(node))
+  return world
+}
+
+export function parentWorldMatrix(
+  objects: SceneObject[],
+  parentId: string | null
+): THREE.Matrix4 {
+  if (!parentId) return new THREE.Matrix4().identity()
+  const p = objects.find((o) => o.id === parentId)
+  return p ? worldMatrixOf(objects, p) : new THREE.Matrix4().identity()
+}
+
+export function matrixToTransform(m: THREE.Matrix4): Pick<SceneObject, "pos" | "rot" | "scale"> {
+  const pos = new THREE.Vector3()
+  const quat = new THREE.Quaternion()
+  const scale = new THREE.Vector3()
+  m.decompose(pos, quat, scale)
+  const euler = new THREE.Euler().setFromQuaternion(quat, "ZYX")
+  return {
+    pos: { x: pos.x / 10, y: pos.y / 10, z: pos.z / 10 },
+    rot: {
+      x: THREE.MathUtils.radToDeg(euler.x),
+      y: THREE.MathUtils.radToDeg(euler.y),
+      z: THREE.MathUtils.radToDeg(euler.z),
+    },
+    scale: { sx: scale.x, sy: scale.y, sz: scale.z },
+  }
+}
+
+export function applyLocalMatrix(o: SceneObject, local: THREE.Matrix4): SceneObject {
+  const t = matrixToTransform(local)
+  return { ...o, pos: t.pos, rot: t.rot, scale: t.scale }
+}
+
+export function reparentKeepingWorld(
+  objects: SceneObject[],
+  o: SceneObject,
+  newParentId: string | null,
+  world: THREE.Matrix4
+): SceneObject {
+  const inv = parentWorldMatrix(objects, newParentId).clone().invert()
+  const local = new THREE.Matrix4().multiplyMatrices(inv, world)
+  return applyLocalMatrix({ ...o, parentId: newParentId }, local)
+}
+
+export function assemblyPlaceholderGeometry(): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(0.01, 0.01, 0.01)
+  g.computeBoundingBox()
+  return g
+}
+
+export function createAssemblySceneObject(opts: {
+  id: string
+  name: string
+  parentId: string | null
+  color: string
+  pos: { x: number; y: number; z: number }
+}): SceneObject {
+  return {
+    id: opts.id,
+    name: opts.name,
+    color: opts.color,
+    opacity: 1,
+    isHole: false,
+    isAssembly: true,
+    type: "group",
+    parentId: opts.parentId,
+    partCount: 0,
+    visible: true,
+    geometry: assemblyPlaceholderGeometry(),
+    baseDim: { x: 0.01, y: 0.01, z: 0.01 },
+    scale: { sx: 1, sy: 1, sz: 1 },
+    pos: opts.pos,
+    rot: { x: 0, y: 0, z: 0 },
+  }
+}
+
+export function selectionBBoxCenterInParent(
+  objects: SceneObject[],
+  ids: string[],
+  parentId: string | null
+): THREE.Vector3 {
+  const invParent = parentWorldMatrix(objects, parentId).clone().invert()
+  const box = new THREE.Box3()
+  let any = false
+  const expandedIds: string[] = []
+  for (const id of ids) {
+    const o = objects.find((item) => item.id === id)
+    if (!o) continue
+    if (o.isAssembly) expandedIds.push(...descendantMeshIds(objects, o.id))
+    else expandedIds.push(o.id)
+  }
+  for (const id of expandedIds) {
+    const o = objects.find((item) => item.id === id)
+    if (!o || o.isAssembly) continue
+    o.geometry.computeBoundingBox()
+    const bb = o.geometry.boundingBox
+    if (!bb) continue
+    const w = worldMatrixOf(objects, o)
+    const b = bb.clone().applyMatrix4(w)
+    box.union(b)
+    any = true
+  }
+  if (!any) return new THREE.Vector3()
+  const c = new THREE.Vector3()
+  box.getCenter(c)
+  c.applyMatrix4(invParent)
+  return c
+}
+
+export function groupSelectionAtCenter(
+  objects: SceneObject[],
+  childIds: string[],
+  parentId: string | null,
+  groupId: string,
+  groupName: string,
+  centerMm: THREE.Vector3
+): SceneObject[] {
+  const color =
+    objects.find((o) => childIds.includes(o.id) && !o.isHole)?.color ||
+    objects.find((o) => childIds.includes(o.id))?.color ||
+    "#E2E8F0"
+  const pos = {
+    x: Number((centerMm.x / 10).toFixed(4)),
+    y: Number((centerMm.y / 10).toFixed(4)),
+    z: Number((centerMm.z / 10).toFixed(4)),
+  }
+  const newGroup = createAssemblySceneObject({
+    id: groupId,
+    name: groupName,
+    parentId,
+    color,
+    pos,
+  })
+  const withGroup = [...objects, newGroup]
+  const groupWorld = worldMatrixOf(withGroup, newGroup)
+  const invGroup = groupWorld.clone().invert()
+  const childSet = new Set(childIds)
+
+  return withGroup.map((o) => {
+    if (o.id === groupId) return o
+    if (!childSet.has(o.id)) return o
+    const world = worldMatrixOf(objects, o)
+    const local = new THREE.Matrix4().multiplyMatrices(invGroup, world)
+    return applyLocalMatrix({ ...o, parentId: groupId }, local)
+  })
+}
+
+export function ungroupAssembly(objects: SceneObject[], groupId: string): SceneObject[] {
+  const group = objects.find((o) => o.id === groupId)
+  if (!group?.isAssembly) return objects
+  const groupWorld = worldMatrixOf(objects, group)
+  const newParent = group.parentId ?? null
+  const kids = new Set(childrenOf(objects, groupId).map((c) => c.id))
+  const without = objects.filter((o) => o.id !== groupId)
+  return without.map((o) => {
+    if (!kids.has(o.id)) return o
+    const world = new THREE.Matrix4().multiplyMatrices(groupWorld, objectLocalMatrix(o))
+    return reparentKeepingWorld(without, o, newParent, world)
+  })
+}
+
+export function selectTargetInFolder(
+  objects: SceneObject[],
+  objectId: string,
+  folderId: string | null
+): string {
+  let cur = objects.find((o) => o.id === objectId)
+  if (!cur) return objectId
+  const guard = new Set<string>()
+  while (cur && !guard.has(cur.id)) {
+    guard.add(cur.id)
+    if ((cur.parentId ?? null) === folderId) return cur.id
+    if (!cur.parentId) break
+    cur = objects.find((o) => o.id === cur!.parentId)
+  }
+  return objectId
+}
+
+export function isDescendantOfFolder(
+  objects: SceneObject[],
+  objectId: string,
+  folderId: string
+): boolean {
+  let cur = objects.find((o) => o.id === objectId)
+  const guard = new Set<string>()
+  while (cur && !guard.has(cur.id)) {
+    guard.add(cur.id)
+    if (cur.id === folderId) return true
+    if (!cur.parentId) return false
+    cur = objects.find((o) => o.id === cur!.parentId)
+  }
+  return false
+}
+
+export function folderBreadcrumbs(
+  objects: SceneObject[],
+  folderId: string | null
+): { id: string | null; name: string }[] {
+  const crumbs: { id: string | null; name: string }[] = [{ id: null, name: "Objects" }]
+  if (!folderId) return crumbs
+  const chain: SceneObject[] = []
+  let cur = objects.find((o) => o.id === folderId)
+  const guard = new Set<string>()
+  while (cur && !guard.has(cur.id)) {
+    guard.add(cur.id)
+    chain.unshift(cur)
+    cur = cur.parentId ? objects.find((o) => o.id === cur!.parentId) : undefined
+  }
+  for (const g of chain) crumbs.push({ id: g.id, name: g.name })
+  return crumbs
+}
+
+export function groupDepth(
+  objects: SceneObject[],
+  folderId: string | null
+): number {
+  let depth = 0
+  let curId = folderId
+  const guard = new Set<string>()
+  while (curId && !guard.has(curId)) {
+    guard.add(curId)
+    depth += 1
+    const node = objects.find((o) => o.id === curId)
+    curId = node?.parentId ?? null
+  }
+  return depth
+}
+
+export function maxSubtreeDepth(
+  objects: SceneObject[],
+  rootId: string,
+  guard = new Set<string>()
+): number {
+  if (guard.has(rootId)) return 0
+  guard.add(rootId)
+  const o = objects.find((item) => item.id === rootId)
+  if (!o?.isAssembly) return 0
+  let maxChild = 0
+  for (const c of childrenOf(objects, rootId)) {
+    maxChild = Math.max(maxChild, maxSubtreeDepth(objects, c.id, guard))
+  }
+  return 1 + maxChild
+}
+
+export function canCreateNestedGroup(
+  objects: SceneObject[],
+  folderId: string | null
+): boolean {
+  return groupDepth(objects, folderId) < 2
+}
+
+export function canGroupSelection(
+  objects: SceneObject[],
+  selectedIds: string[],
+  folderId: string | null
+): boolean {
+  if (!canCreateNestedGroup(objects, folderId)) return false
+  const folderDepth = groupDepth(objects, folderId)
+  const roots = selectionRoots(objects, selectedIds).filter(
+    (r) => (r.parentId ?? null) === folderId && !r.isGhostContext
+  )
+  if (roots.length < 2) return false
+  return roots.every(
+    (r) => folderDepth + 1 + maxSubtreeDepth(objects, r.id) <= 2
+  )
+}
+
+export function duplicateSelectionTree(
+  objects: SceneObject[],
+  selectedIds: string[],
+  targetParentId: string | null,
+  makeId: (prefix: string) => string,
+  offsetCm = { x: 1.5, y: 0 }
+): { clones: SceneObject[]; rootCloneIds: string[] } {
+  const roots = selectionRoots(objects, selectedIds).filter(
+    (r) => !r.isGhostContext
+  )
+  const clones: SceneObject[] = []
+  const rootCloneIds: string[] = []
+  let seq = 0
+
+  const cloneNode = (
+    src: SceneObject,
+    nextParentId: string | null,
+    isRoot: boolean
+  ) => {
+    const nextId = makeId(`dup_${seq++}`)
+    if (isRoot) rootCloneIds.push(nextId)
+    clones.push({
+      ...src,
+      id: nextId,
+      name: isRoot ? `${src.name} (Copy)` : src.name,
+      parentId: nextParentId,
+      isGhostContext: false,
+      geometry: src.geometry.clone(),
+      groupChildren: src.groupChildren
+        ? src.groupChildren.map((c) => ({ ...c, geometry: c.geometry.clone() }))
+        : undefined,
+      scale: { ...src.scale },
+      pos: isRoot
+        ? {
+            ...src.pos,
+            x: Number((src.pos.x + offsetCm.x).toFixed(2)),
+            y: Number((src.pos.y + offsetCm.y).toFixed(2)),
+          }
+        : { ...src.pos },
+      rot: { ...src.rot },
+      baseDim: { ...src.baseDim },
+    })
+    if (src.isAssembly) {
+      for (const child of childrenOf(objects, src.id)) {
+        cloneNode(child, nextId, false)
+      }
+    }
+  }
+
+  for (const r of roots) {
+    cloneNode(r, targetParentId, true)
+  }
+  return { clones, rootCloneIds }
+}
+
+export function objectsWithFolderGhost(
+  objects: SceneObject[],
+  folderId: string | null
+): SceneObject[] {
+  if (folderId === null) {
+    return objects.map((o) => ({ ...o, isGhostContext: false }))
+  }
+  return objects.map((o) => ({
+    ...o,
+    isGhostContext: !isDescendantOfFolder(objects, o.id, folderId) && o.id !== folderId,
+  }))
+}
+
+export function directChildrenInFolder(
+  objects: SceneObject[],
+  folderId: string | null
+): SceneObject[] {
+  return objects.filter(
+    (o) => (o.parentId ?? null) === folderId && !o.isGhostContext
   )
 }
 

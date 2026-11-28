@@ -17,7 +17,22 @@ import {
   ToolMode,
 } from "./types/editor"
 import { downloadBlob, fmt, uid } from "./utils/format"
-import { nextGroupName } from "./utils/objectGroups"
+import {
+  canGroupSelection,
+  childrenOf,
+  directChildrenInFolder,
+  duplicateSelectionTree,
+  folderBreadcrumbs,
+  groupDepth,
+  groupSelectionAtCenter,
+  idsForDelete,
+  maxSubtreeDepth,
+  objectsWithFolderGhost,
+  nextGroupName,
+  selectionBBoxCenterInParent,
+  selectionRoots,
+  ungroupAssembly,
+} from "./utils/objectGroups"
 import { snapCm, snapRotationDeg } from "./utils/transformSnap"
 import {
   acceptPosAsHome,
@@ -111,11 +126,13 @@ function cloneEditingGroup(
 function makeSnapshot(
   objects: SceneObject[],
   editingGroup: EditingGroupState | null,
-  selectedIds: string[]
+  selectedIds: string[],
+  currentFolderId: string | null = null
 ): EditorSnapshot {
   return {
     objects: objects.map(cloneSceneObject),
     editingGroup: cloneEditingGroup(editingGroup),
+    currentFolderId,
     selectedIds: [...selectedIds],
   }
 }
@@ -247,6 +264,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   // Group Isolate Editing State
   const [editingGroupState, setEditingGroupState] =
     React.useState<EditingGroupState | null>(null)
+  const [currentFolderId, setCurrentFolderId] = React.useState<string | null>(
+    null
+  )
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
   const svgInputRef = React.useRef<HTMLInputElement>(null)
@@ -326,17 +346,20 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const objectsRef = React.useRef(objects)
   const selectedIdsRef = React.useRef(selectedIds)
   const editingGroupStateRef = React.useRef<EditingGroupState | null>(null)
+  const currentFolderIdRef = React.useRef<string | null>(null)
   objectsRef.current = objects
   selectedIdsRef.current = selectedIds
   editingGroupStateRef.current = editingGroupState
+  currentFolderIdRef.current = currentFolderId
   const captureHistoryRef = React.useRef<() => EditorSnapshot>(() =>
-    makeSnapshot([], null, [])
+    makeSnapshot([], null, [], null)
   )
   captureHistoryRef.current = () =>
     makeSnapshot(
       objectsRef.current,
       editingGroupStateRef.current,
-      selectedIdsRef.current
+      selectedIdsRef.current,
+      currentFolderIdRef.current
     )
 
   const [histFlags, setHistFlags] = React.useState({
@@ -366,9 +389,20 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     objectsRef.current = snapshot.objects
     selectedIdsRef.current = snapshot.selectedIds
     editingGroupStateRef.current = snapshot.editingGroup
+    currentFolderIdRef.current = snapshot.currentFolderId ?? null
     setObjects(snapshot.objects)
     setSelectedIds(snapshot.selectedIds)
     setEditingGroupState(snapshot.editingGroup)
+    setCurrentFolderId(snapshot.currentFolderId ?? null)
+  }, [])
+
+  const navigateFolderBack = React.useCallback(() => {
+    const fid = currentFolderIdRef.current
+    if (!fid) return
+    const cur = objectsRef.current.find((o) => o.id === fid)
+    const nextFid = cur?.parentId ?? null
+    setCurrentFolderId(nextFid)
+    setSelectedIds(cur ? [cur.id] : [])
   }, [])
 
   const commitObjects = React.useCallback(
@@ -380,7 +414,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             makeSnapshot(
               prev,
               editingGroupStateRef.current,
-              selectedIdsRef.current
+              selectedIdsRef.current,
+              currentFolderIdRef.current
             )
           )
         }
@@ -623,10 +658,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }, [objects, selectedIds])
 
   const getWorldMinZMm = React.useCallback((o: SceneObject) => {
-    const mesh = sceneRef.current?.meshMap.get(o.id)
-    if (mesh) {
-      mesh.updateMatrixWorld(true)
-      const box = new THREE.Box3().setFromObject(mesh)
+    const node =
+      sceneRef.current?.objectMap.get(o.id) ||
+      sceneRef.current?.meshMap.get(o.id)
+    if (node) {
+      node.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(node)
       if (isFinite(box.min.z)) return box.min.z
     }
     return o.pos.z * 10
@@ -659,10 +696,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const isScaleModified = Boolean(selectedObj && isScaleAwayFromHome(selectedObj))
   const isPosModified = Boolean(selectedObj && isPosAwayFromHome(selectedObj))
   const isRotModified = Boolean(selectedObj && isRotAwayFromHome(selectedObj))
+  const canGroupSelected = React.useMemo(
+    () =>
+      !editingGroupState &&
+      canGroupSelection(objects, selectedIds, currentFolderId),
+    [editingGroupState, objects, selectedIds, currentFolderId]
+  )
   const canUngroupSelected = Boolean(
     !editingGroupState &&
       selectedIds.length === 1 &&
-      (selectedObj?.groupChildren?.length || 0) > 1
+      (selectedObj?.isAssembly || (selectedObj?.groupChildren?.length || 0) > 1)
   )
   const canSplitSelected = Boolean(
     !editingGroupState &&
@@ -801,6 +844,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const requestDeleteObjects = React.useCallback(
     (idsToDelete: string[]) => {
       if (!idsToDelete.length) return
+      const expandedIds = idsForDelete(objects, idsToDelete)
       const targets = objects.filter(
         (o) => idsToDelete.includes(o.id) && !o.isGhostContext
       )
@@ -814,12 +858,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         message: `Are you sure you want to delete ${label}?`,
         confirmLabel: "Delete",
         onConfirm: () => {
-          const delSet = new Set(idsToDelete)
+          const delSet = new Set(expandedIds)
           commitObjects((prev) => {
             const next = prev.filter((o) => !delSet.has(o.id))
             setSelectedIds((cur) => {
               const rem = cur.filter((id) => !delSet.has(id))
-              const validNext = next.filter((o) => !o.isGhostContext)
+              const validNext = directChildrenInFolder(
+                next,
+                currentFolderIdRef.current
+              )
               return rem.length
                 ? rem
                 : validNext[validNext.length - 1]?.id
@@ -838,6 +885,18 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const duplicateSelected = React.useCallback(() => {
     if (!selectedIds.length) return
     const inGroup = Boolean(editingGroupState)
+    if (!inGroup) {
+      const { clones, rootCloneIds } = duplicateSelectionTree(
+        objects,
+        selectedIds,
+        currentFolderId,
+        uid
+      )
+      if (!clones.length) return
+      commitObjects((prev) => [...prev, ...clones])
+      setSelectedIds(rootCloneIds)
+      return
+    }
     const sources = objects.filter(
       (o) => selectedIds.includes(o.id) && !o.isGhostContext
     )
@@ -856,14 +915,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }))
     commitObjects((prev) => [...prev, ...clones])
     setSelectedIds(clones.map((c) => c.id))
-  }, [selectedIds, editingGroupState, objects, commitObjects])
+  }, [selectedIds, editingGroupState, currentFolderId, objects, commitObjects])
 
   const handleCenterOnPlate = () => {
     if (!selectedIds.length || !sceneRef.current) return
     const box = new THREE.Box3()
     let count = 0
     for (const id of selectedIds) {
-      const m = sceneRef.current.meshMap.get(id)
+      const m =
+        sceneRef.current.objectMap.get(id) ||
+        sceneRef.current.meshMap.get(id)
       if (!m) continue
       m.updateMatrixWorld(true)
       box.expandByObject(m)
@@ -945,7 +1006,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     const entries: Array<{ id: string; box: THREE.Box3 }> = []
     const globalBox = new THREE.Box3()
     for (const id of selectedIds) {
-      const mesh = sceneRef.current.meshMap.get(id)
+      const mesh =
+        sceneRef.current.objectMap.get(id) ||
+        sceneRef.current.meshMap.get(id)
       if (!mesh) continue
       mesh.updateMatrixWorld(true)
       const box = new THREE.Box3().setFromObject(mesh)
@@ -1014,38 +1077,64 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         else if (layOnFaceMode) setLayOnFaceMode(false)
         else if (addMenuOpen) setAddMenuOpen(false)
         else if (marqueeSelectMode) setMarqueeSelectMode(false)
+        else if (currentFolderId) navigateFolderBack()
         else if (editingGroupState) exitGroupIsolation()
         return
       }
       if (ctrl && key === "a") {
         e.preventDefault()
         setSelectedIds(
-          objects.filter((o) => !o.isGhostContext).map((o) => o.id)
+          directChildrenInFolder(objects, currentFolderId).map((o) => o.id)
         )
         return
       }
       if (ctrl && key === "c" && selectedIds.length > 0) {
         e.preventDefault()
+        const copyIds = new Set(idsForDelete(objects, selectedIds))
+        const rootSet = new Set(
+          selectionRoots(objects, selectedIds)
+            .filter((r) => !r.isGhostContext)
+            .map((r) => r.id)
+        )
         clipboardRef.current = objects
-          .filter((o) => selectedIds.includes(o.id) && !o.isGhostContext)
+          .filter((o) => copyIds.has(o.id) && !o.isGhostContext)
           .map((o) => ({
-            ...o,
-            geometry: o.geometry.clone(),
-            scale: { ...o.scale },
-            pos: { ...o.pos },
-            rot: { ...o.rot },
-            groupChildren: o.groupChildren
-              ? o.groupChildren.map((c) => ({
-                  ...c,
-                  geometry: c.geometry.clone(),
-                }))
-              : undefined,
+            ...cloneSceneObject(o),
+            parentId: rootSet.has(o.id) ? null : (o.parentId ?? null),
           }))
         return
       }
       if (ctrl && key === "v" && clipboardRef.current.length > 0) {
         e.preventDefault()
         const inGroup = Boolean(editingGroupState)
+        if (!inGroup) {
+          const clip = clipboardRef.current
+          const clipRoots = clip.filter((o) => !o.parentId)
+          const folderDepth = groupDepth(objects, currentFolderId)
+          if (
+            clipRoots.some(
+              (r) => folderDepth + maxSubtreeDepth(clip, r.id) > 2
+            )
+          ) {
+            return
+          }
+          const { clones, rootCloneIds } = duplicateSelectionTree(
+            clip,
+            clipRoots.map((r) => r.id),
+            currentFolderId,
+            uid,
+            { x: 1.5, y: -1.5 }
+          )
+          if (!clones.length) return
+          clipboardRef.current = clip.map((o) =>
+            !o.parentId
+              ? { ...o, pos: { ...o.pos, x: o.pos.x + 1.5, y: o.pos.y - 1.5 } }
+              : o
+          )
+          commitObjects((prev) => [...prev, ...clones])
+          setSelectedIds(rootCloneIds)
+          return
+        }
         const pasted = clipboardRef.current.map((o, i) => ({
           ...o,
           id: uid(`paste_${i}`),
@@ -1058,9 +1147,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             y: Number((o.pos.y - 1.5).toFixed(2)),
           },
           rot: { ...o.rot },
-          isGroupMember: inGroup ? true : o.isGroupMember,
+          isGroupMember: true,
           isGhostContext: false,
-          groupChildren: inGroup ? undefined : o.groupChildren,
+          groupChildren: undefined,
         }))
         clipboardRef.current = clipboardRef.current.map((o) => ({
           ...o,
@@ -1168,6 +1257,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     layOnFaceMode,
     marqueeSelectMode,
     contextMenu,
+    currentFolderId,
+    navigateFolderBack,
     editingGroupState,
     exitGroupIsolation,
     handleUndo,
@@ -1223,6 +1314,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         color: colorHex,
         opacity: 1,
         isHole: false,
+        parentId: editingGroupState ? undefined : currentFolderId,
         isGroupMember: Boolean(editingGroupState),
         partCount: findConnectedComponents(rawGeom).length,
         visible: true,
@@ -1239,102 +1331,45 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       commitObjects((prev) => [...prev, item])
       setSelectedIds([item.id])
     },
-    [defaultModelHex, commitObjects, editingGroupState]
+    [defaultModelHex, commitObjects, editingGroupState, currentFolderId]
   )
 
   const handleGroupSelected = async () => {
-    if (selectedIds.length < 2 || !sceneRef.current || editingGroupState) return
-    const targets = objects.filter((o) => selectedIds.includes(o.id))
-    const solids = targets.filter((t) => !t.isHole)
-    const holes = targets.filter((t) => t.isHole)
-    if (!solids.length) {
-      alert(
-        "Select at least one solid (+) object together with a Hole (−) object."
+    if (editingGroupState || !sceneRef.current) return
+    if (!canGroupSelection(objects, selectedIds, currentFolderId)) return
+    const roots = selectionRoots(objects, selectedIds).filter(
+      (r) => (r.parentId ?? null) === currentFolderId && !r.isGhostContext
+    )
+    if (roots.length < 2) return
+    const rootIds = roots.map((r) => r.id)
+    const groupId = uid("grp")
+    const centerMm = selectionBBoxCenterInParent(
+      objects,
+      rootIds,
+      currentFolderId
+    )
+    commitObjects((prev) =>
+      groupSelectionAtCenter(
+        prev,
+        rootIds,
+        currentFolderId,
+        groupId,
+        nextGroupName(prev),
+        centerMm
       )
-      return
-    }
-
-    setLoadingText("Grouping & boolean cutting...")
-    await new Promise((r) => setTimeout(r, 25))
-    try {
-      const getBakedWorldGeom = (o: SceneObject) => {
-        const mesh = sceneRef.current!.meshMap.get(o.id)!
-        mesh.updateMatrixWorld(true)
-        const g = o.geometry.clone()
-        g.applyMatrix4(mesh.matrixWorld)
-        return g
-      }
-      const bakedSolids = solids.map((s) => ({
-        name: s.name,
-        color: s.color,
-        opacity: s.opacity ?? 1,
-        isHole: false,
-        visible: true,
-        geometry: getBakedWorldGeom(s),
-      }))
-      const bakedHoles = holes.map((h) => ({
-        name: h.name,
-        color: h.color,
-        opacity: h.opacity ?? 1,
-        isHole: true,
-        visible: true,
-        geometry: getBakedWorldGeom(h),
-      }))
-      const resultGeom = evaluateCsgGroup(bakedSolids, bakedHoles)
-      resultGeom.computeBoundingBox()
-      const bb = resultGeom.boundingBox!
-      if (!isFinite(bb.min.x)) throw new Error("Empty boolean result")
-
-      const cx = (bb.min.x + bb.max.x) / 2
-      const cy = (bb.min.y + bb.max.y) / 2
-      const minZ = bb.min.z
-      resultGeom.translate(-cx, -cy, -minZ)
-      resultGeom.computeBoundingBox()
-      const b2 = resultGeom.boundingBox!
-
-      const groupedObj: SceneObject = {
-        id: uid("grp"),
-        name: nextGroupName(objects),
-        color: solids[0].color,
-        opacity: solids[0].opacity ?? 1,
-        isHole: false,
-        partCount: findConnectedComponents(resultGeom).length,
-        groupChildren: [...bakedSolids, ...bakedHoles],
-        groupOriginWorld: { cx, cy, minZ },
-        visible: true,
-        geometry: resultGeom,
-        baseDim: {
-          x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
-          y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
-          z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
-        },
-        scale: { sx: 1, sy: 1, sz: 1 },
-        pos: {
-          x: Number((cx / 10).toFixed(2)),
-          y: Number((cy / 10).toFixed(2)),
-          z: Number((minZ / 10).toFixed(2)),
-        },
-        rot: { x: 0, y: 0, z: 0 },
-      }
-
-      const selSet = new Set(selectedIds)
-      commitObjects((prev) => [
-        ...prev.filter((o) => !selSet.has(o.id)),
-        groupedObj,
-      ])
-      setSelectedIds([groupedObj.id])
-    } catch (err) {
-      console.error(err)
-      alert(
-        "Boolean operation failed — ensure both meshes overlap and are watertight."
-      )
-    } finally {
-      setLoadingText("")
-    }
+    )
+    setSelectedIds([groupId])
   }
 
   const handleUngroupSelected = () => {
-    if (!selectedObj?.groupChildren?.length || !sceneRef.current) return
+    if (!selectedObj) return
+    if (selectedObj.isAssembly) {
+      const promotedIds = childrenOf(objects, selectedObj.id).map((c) => c.id)
+      commitObjects((prev) => ungroupAssembly(prev, selectedObj.id))
+      setSelectedIds(promotedIds)
+      return
+    }
+    if (!selectedObj.groupChildren?.length || !sceneRef.current) return
     const mesh = sceneRef.current.meshMap.get(selectedObj.id)
     if (!mesh) return
     mesh.updateMatrixWorld(true)
@@ -1624,6 +1659,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             JSON.parse(new TextDecoder().decode(buf))
           )
           setEditingGroupState(null)
+          setCurrentFolderId(null)
           setGridSizeCm(restored.gridSizeCm)
           setGridStepCm(restored.gridStepCm)
           setPlateSizeText(String(restored.gridSizeCm))
@@ -1844,8 +1880,22 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const topOffset = 14
   const visibleListObjects = React.useMemo(
-    () => objects.filter((o) => !o.isGhostContext),
-    [objects]
+    () =>
+      editingGroupState
+        ? objects.filter((o) => !o.isGhostContext)
+        : directChildrenInFolder(objects, currentFolderId),
+    [objects, currentFolderId, editingGroupState]
+  )
+  const viewportObjects = React.useMemo(
+    () =>
+      editingGroupState
+        ? objects
+        : objectsWithFolderGhost(objects, currentFolderId),
+    [objects, currentFolderId, editingGroupState]
+  )
+  const breadcrumbs = React.useMemo(
+    () => folderBreadcrumbs(objects, currentFolderId),
+    [objects, currentFolderId]
   )
   const refTooltip = customRefModel
     ? `Scale Reference: ${customRefModel.name} (Right-click to replace)`
@@ -1893,7 +1943,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         bananaCm={bananaCm}
         gridSizeCm={gridSizeCm}
         gridStepCm={gridStepCm}
-        objects={objects}
+        objects={viewportObjects}
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
         toolMode={toolMode}
@@ -1907,6 +1957,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         layOnFaceMode={layOnFaceMode}
         setLayOnFaceMode={setLayOnFaceMode}
         marqueeSelectMode={marqueeSelectMode}
+        currentFolderId={currentFolderId}
+        setCurrentFolderId={setCurrentFolderId}
+        navigateFolderBack={navigateFolderBack}
         editingGroupState={editingGroupState}
         enterGroupIsolation={enterGroupIsolation}
         exitGroupIsolation={exitGroupIsolation}
@@ -1936,6 +1989,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           editingGroupState={editingGroupState}
           selectedIds={selectedIds}
           selectedObj={selectedObj}
+          canGroupSelected={canGroupSelected}
           canUngroupSelected={canUngroupSelected}
           canSplitSelected={canSplitSelected}
           handleGroupSelected={handleGroupSelected}
@@ -1969,6 +2023,51 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       )}
 
       {/* GROUP ISOLATION BANNER */}
+      {currentFolderId && !editingGroupState && (
+        <div
+          style={{
+            ...glass,
+            position: "absolute",
+            bottom: 58,
+            left: "50%",
+            transform: "translateX(-50%)",
+            borderColor: accentBorder,
+            borderRadius: rSm,
+            padding: "6px 14px",
+            display: "flex",
+            alignItems: "center",
+            gap: 10,
+            fontSize: 13,
+            fontWeight: 600,
+            zIndex: 18,
+          }}
+        >
+          <span style={{ color: accentBorder }}>
+            Editing Group:{" "}
+            {breadcrumbs
+              .slice(1)
+              .map((b) => b.name)
+              .join(" › ")}
+          </span>
+          <button
+            type="button"
+            onClick={() => navigateFolderBack()}
+            style={{
+              height: 24,
+              padding: "0 10px",
+              borderRadius: 4,
+              border: "none",
+              background: accent,
+              color: "#FFF",
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {breadcrumbs.length > 2 ? "Back (Esc)" : "Done (Esc)"}
+          </button>
+        </div>
+      )}
       {editingGroupState && (
         <div
           style={{
@@ -2234,6 +2333,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         setAddMenuOpen={setAddMenuOpen}
         marqueeSelectMode={marqueeSelectMode}
         setMarqueeSelectMode={setMarqueeSelectMode}
+        allObjects={objects}
+        currentFolderId={currentFolderId}
+        setCurrentFolderId={setCurrentFolderId}
+        navigateFolderBack={navigateFolderBack}
+        breadcrumbs={breadcrumbs}
+        canGroupSelected={canGroupSelected}
         editingGroupState={editingGroupState}
         exitGroupIsolation={exitGroupIsolation}
         histFlags={histFlags}

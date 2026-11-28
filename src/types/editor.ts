@@ -65,6 +65,11 @@ export interface SceneObject {
   pos: Vec3
   rot: Vec3
   transformHome?: TransformHome
+  /** Local parent in the scene tree (`null` = scene root). */
+  parentId?: string | null
+  /** Pure transform container (no visible shell mesh). */
+  isAssembly?: boolean
+  type?: "group" | "mesh"
   isGroupMember?: boolean
   isGhostContext?: boolean
   groupChildren?: GroupChild[]
@@ -78,10 +83,11 @@ export interface EditingGroupState {
   otherObjects: SceneObject[]
 }
 
-/** One undo step: objects plus whether a group is open for editing. */
+/** One undo step: objects plus folder navigation. */
 export interface EditorSnapshot {
   objects: SceneObject[]
   editingGroup: EditingGroupState | null
+  currentFolderId?: string | null
   selectedIds: string[]
 }
 
@@ -166,6 +172,8 @@ export interface SceneControllerHandle {
   scene: THREE.Scene
   renderer: THREE.WebGLRenderer
   meshMap: Map<string, THREE.Mesh>
+  objectMap: Map<string, THREE.Object3D>
+  currentFolderId: string | null
   selectedIds: string[]
   toolMode: ToolMode
   latestObjects: SceneObject[]
@@ -176,6 +184,8 @@ export interface SceneControllerHandle {
   isEditingGroup: boolean
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   exitGroupIsolation: () => void
+  setCurrentFolderId: (id: string | null) => void
+  navigateFolderBack: () => void
   applyLayOnFace: (id: string, normal: THREE.Vector3) => void
   captureCustomSnapshot: (opts: {
     includeModel: boolean

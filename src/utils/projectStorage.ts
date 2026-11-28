@@ -39,6 +39,9 @@ export function serializeProjectPayload(
       rot: { ...o.rot },
       transformHome: o.transformHome ? { ...o.transformHome, scale: { ...o.transformHome.scale }, pos: { ...o.transformHome.pos }, rot: { ...o.transformHome.rot } } : undefined,
       baseDim: { ...o.baseDim },
+      parentId: o.parentId ?? null,
+      isAssembly: o.isAssembly || undefined,
+      type: o.type,
       groupOriginWorld: o.groupOriginWorld ? { ...o.groupOriginWorld } : undefined,
       coords: serializeGeometry(o.geometry),
       groupChildren: o.groupChildren
@@ -86,6 +89,9 @@ export function deserializeProjectPayload(data: any): {
               rot: raw.transformHome.rot || { x: 0, y: 0, z: 0 },
             }
           : undefined,
+        parentId: raw.parentId ?? null,
+        isAssembly: Boolean(raw.isAssembly) || undefined,
+        type: raw.type,
         groupOriginWorld: raw.groupOriginWorld,
         groupChildren: raw.groupChildren
           ? raw.groupChildren.map((c: any) => ({
