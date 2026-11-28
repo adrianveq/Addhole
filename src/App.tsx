@@ -2043,11 +2043,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           }}
         >
           <span style={{ color: accentBorder }}>
-            Editing Group:{" "}
             {breadcrumbs
-              .slice(1)
-              .map((b) => b.name)
-              .join(" › ")}
+              .map((b) => (b.id === null ? "Scene" : b.name))
+              .join(" / ")}
           </span>
           <button
             type="button"
@@ -2064,7 +2062,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               cursor: "pointer",
             }}
           >
-            {breadcrumbs.length > 2 ? "Back (Esc)" : "Done (Esc)"}
+            Done (Esc)
           </button>
         </div>
       )}

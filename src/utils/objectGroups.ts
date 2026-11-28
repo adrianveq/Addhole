@@ -463,6 +463,7 @@ export function duplicateSelectionTree(
   )
   const clones: SceneObject[] = []
   const rootCloneIds: string[] = []
+  const namePool: SceneObject[] = [...objects]
   let seq = 0
 
   const cloneNode = (
@@ -472,10 +473,15 @@ export function duplicateSelectionTree(
   ) => {
     const nextId = makeId(`dup_${seq++}`)
     if (isRoot) rootCloneIds.push(nextId)
-    clones.push({
+    const nextName = isRoot
+      ? src.isAssembly
+        ? nextGroupName(namePool)
+        : `${src.name.replace(/ \(Copy\)$/, "")} (Copy)`
+      : src.name
+    const cloned: SceneObject = {
       ...src,
       id: nextId,
-      name: isRoot ? `${src.name} (Copy)` : src.name,
+      name: nextName,
       parentId: nextParentId,
       isGhostContext: false,
       geometry: src.geometry.clone(),
@@ -492,7 +498,9 @@ export function duplicateSelectionTree(
         : { ...src.pos },
       rot: { ...src.rot },
       baseDim: { ...src.baseDim },
-    })
+    }
+    clones.push(cloned)
+    namePool.push(cloned)
     if (src.isAssembly) {
       for (const child of childrenOf(objects, src.id)) {
         cloneNode(child, nextId, false)

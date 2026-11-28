@@ -1,4 +1,4 @@
-import * as React from "react"
+﻿import * as React from "react"
 import * as THREE from "three"
 import { APP_VERSION, PALETTE } from "../constants/editorConfig"
 import { EditingGroupState, SceneObject } from "../types/editor"
@@ -471,13 +471,35 @@ export function TopToolbar({
                 name={objectsCollapsed ? "chevron-right" : "chevron-down"}
                 size={14}
               />
-              <span>
-                {editingGroupState
-                  ? `Group: ${editingGroupState.groupName} (${visibleListObjects.length})`
-                  : currentFolderId
-                    ? `${breadcrumbs[breadcrumbs.length - 1]?.name || "Group"} (${visibleListObjects.length})`
-                    : `Objects (${visibleListObjects.length})`}
-              </span>
+              {editingGroupState ? (
+                <span>
+                  Group: {editingGroupState.groupName} ({visibleListObjects.length})
+                </span>
+              ) : (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  <Icon name="box" size={13} />
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: "1px 6px",
+                      borderRadius: 99,
+                      backgroundColor: currentFolderId
+                        ? "rgba(20,184,166,0.22)"
+                        : "rgba(255,255,255,0.1)",
+                      color: currentFolderId ? accentBorder : "#E2E8F0",
+                    }}
+                  >
+                    {visibleListObjects.length}
+                  </span>
+                </span>
+              )}
             </button>
 
             <div
@@ -614,6 +636,56 @@ export function TopToolbar({
 
           {!objectsCollapsed && (
             <>
+              {currentFolderId && !editingGroupState && (
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 4,
+                    fontSize: 11.5,
+                  }}
+                >
+                  {breadcrumbs.map((crumb, bIdx) => {
+                    const isLast = bIdx === breadcrumbs.length - 1
+                    const label = crumb.id === null ? "Plate" : crumb.name
+                    return (
+                      <React.Fragment key={crumb.id ?? "scene"}>
+                        {bIdx > 0 && (
+                          <span style={{ color: "#64748B", fontWeight: 600 }}>
+                            /
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (crumb.id !== currentFolderId) {
+                              setCurrentFolderId(crumb.id)
+                              setSelectedIds([])
+                            }
+                          }}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            padding: "0 2px",
+                            color: isLast ? accentBorder : "#CBD5E1",
+                            fontWeight: isLast ? 700 : 500,
+                            fontSize: 11.5,
+                            cursor: isLast ? "default" : "pointer",
+                            maxWidth: 110,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                          title={label}
+                        >
+                          {label}
+                        </button>
+                      </React.Fragment>
+                    )
+                  })}
+                </div>
+              )}
               <div
                 className="adivi-objects-scroll"
                 style={{
@@ -769,6 +841,7 @@ export function TopToolbar({
                                 )
                               }}
                               onDoubleClick={(e) => e.stopPropagation()}
+                              title="Group"
                               style={{
                                 position: "relative",
                                 width: 16,
@@ -778,36 +851,42 @@ export function TopToolbar({
                                 padding: 0,
                                 flexShrink: 0,
                                 cursor: "pointer",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                color: accentBorder,
                               }}
                             >
-                              <span
-                                style={{
-                                  position: "absolute",
-                                  top: 0,
-                                  right: 0,
-                                  width: 11,
-                                  height: 11,
-                                  borderRadius: 99,
-                                  backgroundColor: secondChild?.isHole
-                                    ? "#1E293B"
-                                    : secondChild?.color || o.color,
-                                  border: secondChild?.isHole
-                                    ? "1.5px solid #FCA5A5"
-                                    : "1px solid rgba(255,255,255,0.7)",
-                                }}
-                              />
-                              <span
-                                style={{
-                                  position: "absolute",
-                                  bottom: 0,
-                                  left: 0,
-                                  width: 11,
-                                  height: 11,
-                                  borderRadius: 99,
-                                  backgroundColor: o.color,
-                                  border: "1px solid rgba(255,255,255,0.85)",
-                                }}
-                              />
+                              <>
+                                <span
+                                  style={{
+                                    position: "absolute",
+                                    top: 0,
+                                    right: 0,
+                                    width: 11,
+                                    height: 11,
+                                    borderRadius: 99,
+                                    backgroundColor: secondChild?.isHole
+                                      ? "#1E293B"
+                                      : secondChild?.color || o.color,
+                                    border: secondChild?.isHole
+                                      ? "1.5px solid #FCA5A5"
+                                      : "1px solid rgba(255,255,255,0.7)",
+                                  }}
+                                />
+                                <span
+                                  style={{
+                                    position: "absolute",
+                                    bottom: 0,
+                                    left: 0,
+                                    width: 11,
+                                    height: 11,
+                                    borderRadius: 99,
+                                    backgroundColor: o.color,
+                                    border: "1px solid rgba(255,255,255,0.85)",
+                                  }}
+                                />
+                              </>
                             </button>
                           ) : (
                             <button
@@ -1043,42 +1122,27 @@ export function TopToolbar({
                                 >
                                   {child.isAssembly ? (
                                     <span
+                                      title="Subgroup"
                                       style={{
                                         position: "relative",
-                                        width: 14,
-                                        height: 14,
-                                        display: "inline-block",
+                                        width: 13,
+                                        height: 13,
+                                        display: "inline-flex",
                                         flexShrink: 0,
                                       }}
                                     >
-                                      <span
-                                        style={{
-                                          position: "absolute",
-                                          top: 0,
-                                          right: 0,
-                                          width: 9.5,
-                                          height: 9.5,
-                                          borderRadius: 99,
-                                          backgroundColor: subKids[1]?.isHole
-                                            ? "#1E293B"
-                                            : subKids[1]?.color || child.color,
-                                          border: subKids[1]?.isHole
-                                            ? "1.5px solid #FCA5A5"
-                                            : "1px solid rgba(255,255,255,0.7)",
-                                        }}
-                                      />
-                                      <span
-                                        style={{
-                                          position: "absolute",
-                                          bottom: 0,
-                                          left: 0,
-                                          width: 9.5,
-                                          height: 9.5,
-                                          borderRadius: 99,
-                                          backgroundColor: child.color,
-                                          border: "1px solid rgba(255,255,255,0.85)",
-                                        }}
-                                      />
+                                      <span style={{
+                                        position: "absolute", top: 0, right: 0,
+                                        width: 9, height: 9, borderRadius: 99,
+                                        backgroundColor: childrenOf(allObjects, child.id)[1]?.isHole ? "#1E293B" : childrenOf(allObjects, child.id)[1]?.color || child.color,
+                                        border: childrenOf(allObjects, child.id)[1]?.isHole ? "1.5px solid #FCA5A5" : "1px solid rgba(255,255,255,0.7)",
+                                      }} />
+                                      <span style={{
+                                        position: "absolute", bottom: 0, left: 0,
+                                        width: 9, height: 9, borderRadius: 99,
+                                        backgroundColor: child.color,
+                                        border: "1px solid rgba(255,255,255,0.85)",
+                                      }} />
                                     </span>
                                   ) : (
                                     <SwatchCircle
