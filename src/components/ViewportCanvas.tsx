@@ -630,7 +630,25 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       updateRay(e)
 
       if (sceneRef.current?.layOnFaceMode) {
-        const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
+        const selectedIds = new Set(sceneRef.current.selectedIds)
+        const objects = sceneRef.current.latestObjects
+        const faceTargets = getInteractiveMeshes().filter((mesh) => {
+          if (!selectedIds.size) return true
+          let obj = objects.find(
+            (item) => item.id === mesh.userData?.objId
+          )
+          const visited = new Set<string>()
+          while (obj && !visited.has(obj.id)) {
+            if (selectedIds.has(obj.id)) return true
+            visited.add(obj.id)
+            const parentId = obj.parentId
+            obj = parentId
+              ? objects.find((item) => item.id === parentId)
+              : undefined
+          }
+          return false
+        })
+        const mHits = raycaster.intersectObjects(faceTargets, false)
         clearFaceHighlight()
         if (mHits.length > 0 && mHits[0].face) {
           const hitMesh = mHits[0].object as THREE.Mesh
@@ -2714,22 +2732,29 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const invGroup = groupNode.matrixWorld.clone().invert()
         const localBox = new THREE.Box3()
         const tmpPt = new THREE.Vector3()
-        for (const did of descendantMeshIds(objects, obj.id)) {
-          const dm = st.meshMap.get(did)
-          const dObj = objects.find((item) => item.id === did)
-          if (!dm || !dObj?.visible) continue
-          dObj.geometry.computeBoundingBox()
-          const bb = dObj.geometry.boundingBox
-          if (!bb || bb.isEmpty()) continue
-          const toGroup = new THREE.Matrix4().multiplyMatrices(
-            invGroup,
-            dm.matrixWorld
-          )
-          for (const x of [bb.min.x, bb.max.x]) {
-            for (const y of [bb.min.y, bb.max.y]) {
-              for (const z of [bb.min.z, bb.max.z]) {
-                tmpPt.set(x, y, z).applyMatrix4(toGroup)
-                localBox.expandByPoint(tmpPt)
+        const csgPreview = st.csgPreviewMap.get(obj.id)?.mesh
+        if (csgPreview?.visible) {
+          csgPreview.geometry.computeBoundingBox()
+          const bb = csgPreview.geometry.boundingBox
+          if (bb && !bb.isEmpty()) localBox.copy(bb)
+        } else {
+          for (const did of descendantMeshIds(objects, obj.id)) {
+            const dm = st.meshMap.get(did)
+            const dObj = objects.find((item) => item.id === did)
+            if (!dm || !dObj?.visible || dObj.isHole) continue
+            dObj.geometry.computeBoundingBox()
+            const bb = dObj.geometry.boundingBox
+            if (!bb || bb.isEmpty()) continue
+            const toGroup = new THREE.Matrix4().multiplyMatrices(
+              invGroup,
+              dm.matrixWorld
+            )
+            for (const x of [bb.min.x, bb.max.x]) {
+              for (const y of [bb.min.y, bb.max.y]) {
+                for (const z of [bb.min.z, bb.max.z]) {
+                  tmpPt.set(x, y, z).applyMatrix4(toGroup)
+                  localBox.expandByPoint(tmpPt)
+                }
               }
             }
           }

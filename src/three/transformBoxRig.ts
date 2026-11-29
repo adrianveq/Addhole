@@ -769,7 +769,7 @@ export function createTransformBoxRig(): TransformBoxRig {
       target.traverse((child) => {
         const mesh = child as THREE.Mesh
         const geom = mesh.geometry
-        if (!geom || !mesh.userData?.objId || mesh.userData?.isCsgPreview) return
+      if (!mesh.visible || !geom || !mesh.userData?.objId) return
         if (!geom.boundingBox) geom.computeBoundingBox()
         const bb = geom.boundingBox
         if (!bb || bb.isEmpty()) return

@@ -217,6 +217,17 @@ export function applyLocalMatrix(o: SceneObject, local: THREE.Matrix4): SceneObj
   return { ...o, pos: t.pos, rot: t.rot, scale: t.scale }
 }
 
+export function applyWorldMatrixToObject(
+  objects: SceneObject[],
+  o: SceneObject,
+  world: THREE.Matrix4
+): SceneObject {
+  const local = parentWorldMatrix(objects, o.parentId ?? null)
+    .invert()
+    .multiply(world)
+  return applyLocalMatrix(o, local)
+}
+
 export function reparentKeepingWorld(
   objects: SceneObject[],
   o: SceneObject,

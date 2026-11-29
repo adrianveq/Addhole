@@ -18,6 +18,7 @@ import {
 } from "./types/editor"
 import { downloadBlob, fmt, uid } from "./utils/format"
 import {
+  applyWorldMatrixToObject,
   canGroupSelection,
   childrenOf,
   directChildrenInFolder,
@@ -945,54 +946,85 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const applyLayOnFace = React.useCallback(
     (objId: string, worldFaceNormal: THREE.Vector3) => {
-      const mesh = sceneRef.current?.meshMap.get(objId)
-      const obj = (sceneRef.current?.latestObjects || []).find(
-        (o) => o.id === objId
-      )
-      if (!mesh || !obj) return
+      const state = sceneRef.current
+      const latestObjects = state?.latestObjects || []
+      const clickedObj = latestObjects.find((o) => o.id === objId)
+      if (!state || !clickedObj || worldFaceNormal.lengthSq() === 0) return
 
-      mesh.updateMatrixWorld(true)
+      let obj = clickedObj
+      for (const selectedId of state.selectedIds) {
+        const selectedObj = latestObjects.find((o) => o.id === selectedId)
+        if (!selectedObj?.isAssembly) continue
+        let parentId = clickedObj.parentId ?? null
+        const visited = new Set<string>()
+        while (parentId && !visited.has(parentId)) {
+          if (parentId === selectedObj.id) {
+            obj = selectedObj
+            break
+          }
+          visited.add(parentId)
+          parentId =
+            latestObjects.find((o) => o.id === parentId)?.parentId ?? null
+        }
+        if (obj === selectedObj) break
+      }
+
+      const node = state.objectMap.get(obj.id) || state.meshMap.get(obj.id)
+      if (!node) return
+
+      state.scene.updateMatrixWorld(true)
+      node.updateMatrixWorld(true)
       const n = worldFaceNormal.clone().normalize()
       const targetDown = new THREE.Vector3(0, 0, -1)
-      const qAlign =
-        n.dot(targetDown) < -0.9999
-          ? new THREE.Quaternion().setFromAxisAngle(
-              new THREE.Vector3(1, 0, 0),
-              Math.PI
-            )
-          : new THREE.Quaternion().setFromUnitVectors(n, targetDown)
-
-      const nextQuat = qAlign.multiply(mesh.quaternion.clone()).normalize()
-      const euler = new THREE.Euler().setFromQuaternion(nextQuat, "ZYX")
-      const rx = Number(THREE.MathUtils.radToDeg(euler.x).toFixed(2))
-      const ry = Number(THREE.MathUtils.radToDeg(euler.y).toFixed(2))
-      const rz = Number(THREE.MathUtils.radToDeg(euler.z).toFixed(2))
-
-      const rotMat = new THREE.Matrix4().makeRotationFromEuler(
-        new THREE.Euler(
-          THREE.MathUtils.degToRad(rx),
-          THREE.MathUtils.degToRad(ry),
-          THREE.MathUtils.degToRad(rz),
-          "ZYX"
+      const qAlign = new THREE.Quaternion().setFromUnitVectors(n, targetDown)
+      const worldPosition = new THREE.Vector3()
+      node.getWorldPosition(worldPosition)
+      const rotationDelta = new THREE.Matrix4()
+        .makeTranslation(worldPosition.x, worldPosition.y, worldPosition.z)
+        .multiply(new THREE.Matrix4().makeRotationFromQuaternion(qAlign))
+        .multiply(
+          new THREE.Matrix4().makeTranslation(
+            -worldPosition.x,
+            -worldPosition.y,
+            -worldPosition.z
+          )
         )
-      )
-      const combined = rotMat.multiply(
-        new THREE.Matrix4().makeScale(obj.scale.sx, obj.scale.sy, obj.scale.sz)
-      )
-      const posAttr = obj.geometry.attributes.position
-      const v = new THREE.Vector3()
-      let minZMm = Infinity
-      for (let i = 0; i < posAttr.count; i++) {
-        v.fromBufferAttribute(posAttr, i).applyMatrix4(combined)
-        if (v.z < minZMm) minZMm = v.z
-      }
-      const nextPosZCm = isFinite(minZMm) ? Number((-minZMm / 10).toFixed(2)) : 0
+      const targetWorld = rotationDelta.clone().multiply(node.matrixWorld)
 
-      patchObject(objId, (o) => ({
-        ...o,
-        rot: { x: rx, y: ry, z: rz },
-        pos: { ...o.pos, z: nextPosZCm },
-      }))
+      const meshes: THREE.Mesh[] = []
+      node.traverse((child) => {
+        const mesh = child as THREE.Mesh
+        if (
+          !mesh.isMesh ||
+          (!mesh.userData.objId && !mesh.userData.isCsgPreview)
+        ) {
+          return
+        }
+        let ancestor: THREE.Object3D | null = mesh
+        while (ancestor && ancestor !== node.parent) {
+          if (!ancestor.visible) return
+          if (ancestor === node) break
+          ancestor = ancestor.parent
+        }
+        meshes.push(mesh)
+      })
+
+      let minZ = Infinity
+      const point = new THREE.Vector3()
+      for (const mesh of meshes) {
+        const position = mesh.geometry.getAttribute("position")
+        if (!position) continue
+        const transformedMesh = rotationDelta.clone().multiply(mesh.matrixWorld)
+        for (let i = 0; i < position.count; i++) {
+          point.fromBufferAttribute(position, i).applyMatrix4(transformedMesh)
+          minZ = Math.min(minZ, point.z)
+        }
+      }
+      if (!Number.isFinite(minZ)) return
+
+      targetWorld.elements[14] -= minZ
+      const nextObj = applyWorldMatrixToObject(latestObjects, obj, targetWorld)
+      patchObject(obj.id, () => nextObj)
       setLayOnFaceMode(false)
     },
     [patchObject]
