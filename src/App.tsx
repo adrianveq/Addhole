@@ -129,6 +129,28 @@ function cloneEditingGroup(
   }
 }
 
+function isVisibleWithinAssembly(
+  objects: SceneObject[],
+  object: SceneObject,
+  assemblyId: string
+): boolean {
+  let ancestor: SceneObject | undefined = object
+  const visited = new Set<string>()
+  while (
+    ancestor &&
+    ancestor.id !== assemblyId &&
+    !visited.has(ancestor.id)
+  ) {
+    visited.add(ancestor.id)
+    if (!ancestor.visible) return false
+    const parentId: string | null | undefined = ancestor.parentId
+    ancestor = parentId
+      ? objects.find((item) => item.id === parentId)
+      : undefined
+  }
+  return ancestor?.id === assemblyId
+}
+
 function makeSnapshot(
   objects: SceneObject[],
   editingGroup: EditingGroupState | null,
@@ -754,6 +776,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       selectedIds.length === 1 &&
       selectedSplitCount > 1 &&
       (selectedObj?.isAssembly || (selectedObj?.partCount || 1) > 1)
+  )
+  const canUnifySelected = Boolean(
+    !editingGroupState &&
+      selectedIds.length === 1 &&
+      selectedObj?.isAssembly &&
+      descendantsOf(objects, selectedObj.id).some(
+        (o) =>
+          !o.isAssembly &&
+          !o.isHole &&
+          isVisibleWithinAssembly(objects, o, selectedObj.id)
+      )
   )
   const showDropButton = Boolean(
     toolMode === "move" && selectedObj && isAnySelectedOffPlate
@@ -1594,12 +1627,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const parentId = selectedObj.parentId ?? null
       const parentInverse = parentWorldMatrix(objects, parentId).invert()
       const newItems: SceneObject[] = []
+      const newItemsBySource = new Map<string, SceneObject[]>()
 
       childMeshes.forEach((source) => {
         const sourceWorld = worldMatrixOf(objects, source)
         const baked = source.geometry.clone()
         baked.applyMatrix4(parentInverse.clone().multiply(sourceWorld))
         const parts = splitGeometryIntoParts(baked)
+        const sourceItems: SceneObject[] = []
 
         parts.forEach((partGeom, idx) => {
           partGeom.computeBoundingBox()
@@ -1611,7 +1646,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           partGeom.computeBoundingBox()
           const b2 = partGeom.boundingBox!
           const suffix = parts.length > 1 ? ` #${idx + 1}` : ""
-          newItems.push({
+          const item: SceneObject = {
             id: uid(`split_${newItems.length}`),
             name: `${source.name.replace(/\.[^/.]+$/, "")}${suffix}`,
             color: source.color,
@@ -1633,26 +1668,50 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               z: Number((minZ / 10).toFixed(2)),
             },
             rot: { x: 0, y: 0, z: 0 },
-          })
+          }
+          newItems.push(item)
+          sourceItems.push(item)
         })
+        newItemsBySource.set(source.id, sourceItems)
       })
 
-      const replacedIds = new Set(childMeshes.map((o) => o.id))
+      const directChildIds = new Set(directChildren.map((o) => o.id))
       const childGroupIds = new Set(childGroups.map((o) => o.id))
-      commitObjects((prev) =>
-        ungroupAssembly(prev, selectedObj.id)
-          .filter((o) => !replacedIds.has(o.id))
-          .map((o) =>
-            childGroupIds.has(o.id)
-              ? { ...o, visible: o.visible && selectedObj.visible }
-              : o
-          )
-          .concat(newItems)
+      const splitResultIds = directChildren.flatMap((child) =>
+        child.isAssembly
+          ? [child.id]
+          : (newItemsBySource.get(child.id) || []).map((o) => o.id)
       )
-      setSelectedIds([
-        ...childGroups.map((o) => o.id),
-        ...newItems.map((o) => o.id),
-      ])
+      commitObjects((prev) => {
+        const groupIndex = prev.findIndex((o) => o.id === selectedObj.id)
+        if (groupIndex < 0) return prev
+        const removedIds = new Set([selectedObj.id, ...directChildIds])
+        const ungrouped = ungroupAssembly(prev, selectedObj.id)
+        const promotedGroups = new Map(
+          ungrouped
+            .filter((o) => childGroupIds.has(o.id))
+            .map((o) =>
+              [o.id, { ...o, visible: o.visible && selectedObj.visible }] as const
+            )
+        )
+        const splitResults = directChildren.flatMap((child) => {
+          if (child.isAssembly) {
+            const promoted = promotedGroups.get(child.id)
+            return promoted ? [promoted] : []
+          }
+          return newItemsBySource.get(child.id) || []
+        })
+        const remaining = ungrouped.filter((o) => !directChildIds.has(o.id))
+        const insertionIndex = prev
+          .slice(0, groupIndex)
+          .filter((o) => !removedIds.has(o.id)).length
+        return [
+          ...remaining.slice(0, insertionIndex),
+          ...splitResults,
+          ...remaining.slice(insertionIndex),
+        ]
+      })
+      setSelectedIds(splitResultIds)
       return
     }
 
@@ -1697,11 +1756,111 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
     })
 
-    commitObjects((prev) => [
-      ...prev.filter((o) => o.id !== selectedObj.id),
-      ...newItems,
-    ])
+    commitObjects((prev) => {
+      const sourceIndex = prev.findIndex((o) => o.id === selectedObj.id)
+      if (sourceIndex < 0) return prev
+      const remaining = prev.filter((o) => o.id !== selectedObj.id)
+      return [
+        ...remaining.slice(0, sourceIndex),
+        ...newItems,
+        ...remaining.slice(sourceIndex),
+      ]
+    })
     setSelectedIds(newItems.map((n) => n.id))
+  }
+
+  const handleUnifySelected = async () => {
+    if (!selectedObj?.isAssembly) return
+    const descendants = descendantsOf(objects, selectedObj.id)
+    const visibleMembers = descendants.filter(
+      (o) =>
+        !o.isAssembly &&
+        isVisibleWithinAssembly(objects, o, selectedObj.id)
+    )
+    const solids = visibleMembers.filter((o) => !o.isHole)
+    if (!solids.length) return
+
+    setLoadingText("Unifying group...")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    try {
+      const parentId = selectedObj.parentId ?? null
+      const parentInverse = parentWorldMatrix(objects, parentId).invert()
+      const bakeMember = (object: SceneObject) => {
+        const geometry = object.geometry.clone()
+        geometry.applyMatrix4(
+          parentInverse.clone().multiply(worldMatrixOf(objects, object))
+        )
+        return geometry
+      }
+      const resultGeom = evaluateCsgGroup(
+        solids.map((solid) => ({
+          geometry: bakeMember(solid),
+          color: solid.color,
+        })),
+        visibleMembers
+          .filter((o) => o.isHole)
+          .map((hole) => ({ geometry: bakeMember(hole) }))
+      )
+      resultGeom.computeBoundingBox()
+      const bounds = resultGeom.boundingBox
+      if (!bounds || bounds.isEmpty() || !Number.isFinite(bounds.min.x)) {
+        throw new Error("Unify produced empty geometry.")
+      }
+
+      const cx = (bounds.min.x + bounds.max.x) / 2
+      const cy = (bounds.min.y + bounds.max.y) / 2
+      const minZ = bounds.min.z
+      resultGeom.translate(-cx, -cy, -minZ)
+      resultGeom.computeBoundingBox()
+      const finalBounds = resultGeom.boundingBox!
+      const unified: SceneObject = {
+        id: uid("unify"),
+        name: selectedObj.name,
+        color: solids[0].color,
+        opacity: solids[0].opacity ?? 1,
+        isHole: false,
+        type: "mesh",
+        parentId,
+        partCount: findConnectedComponents(resultGeom).length,
+        visible: selectedObj.visible,
+        geometry: resultGeom,
+        baseDim: {
+          x: Math.max(0.01, (finalBounds.max.x - finalBounds.min.x) / 10),
+          y: Math.max(0.01, (finalBounds.max.y - finalBounds.min.y) / 10),
+          z: Math.max(0.01, (finalBounds.max.z - finalBounds.min.z) / 10),
+        },
+        scale: { sx: 1, sy: 1, sz: 1 },
+        pos: {
+          x: Number((cx / 10).toFixed(2)),
+          y: Number((cy / 10).toFixed(2)),
+          z: Number((minZ / 10).toFixed(2)),
+        },
+        rot: { x: 0, y: 0, z: 0 },
+      }
+      commitObjects((prev) => {
+        const groupIndex = prev.findIndex((o) => o.id === selectedObj.id)
+        if (groupIndex < 0) return prev
+        const removedIds = new Set([
+          selectedObj.id,
+          ...descendantsOf(prev, selectedObj.id).map((o) => o.id),
+        ])
+        const remaining = prev.filter((o) => !removedIds.has(o.id))
+        const insertionIndex = prev
+          .slice(0, groupIndex)
+          .filter((o) => !removedIds.has(o.id)).length
+        return [
+          ...remaining.slice(0, insertionIndex),
+          unified,
+          ...remaining.slice(insertionIndex),
+        ]
+      })
+      setSelectedIds([unified.id])
+    } catch (error) {
+      console.error(error)
+      alert("Unify failed — ensure the solid and hole meshes are valid.")
+    } finally {
+      setLoadingText("")
+    }
   }
 
   const handleMirrorAxis = (axis: "x" | "y" | "z") => {
@@ -2639,6 +2798,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         canSplitSelected={canSplitSelected}
         splitCount={selectedSplitCount}
         handleSplitSelected={handleSplitSelected}
+        canUnifySelected={canUnifySelected}
+        handleUnifySelected={handleUnifySelected}
         selectedObj={selectedObj}
         objectsListHeight={objectsListHeight}
         setObjectsListHeight={setObjectsListHeight}

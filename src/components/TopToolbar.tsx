@@ -50,6 +50,8 @@ export function TopToolbar({
   canSplitSelected,
   splitCount,
   handleSplitSelected,
+  canUnifySelected,
+  handleUnifySelected,
   selectedObj,
   objectsListHeight,
   setObjectsListHeight,
@@ -110,6 +112,8 @@ export function TopToolbar({
   canSplitSelected: boolean
   splitCount: number
   handleSplitSelected: () => void
+  canUnifySelected: boolean
+  handleUnifySelected: () => void
   selectedObj: SceneObject | null
   objectsListHeight: number
   setObjectsListHeight: React.Dispatch<React.SetStateAction<number>>
@@ -1220,6 +1224,29 @@ export function TopToolbar({
                     >
                       <Icon name="split" size={12} />
                       <span>Split ({splitCount})</span>
+                    </button>
+                  )}
+                  {canUnifySelected && (
+                    <button
+                      type="button"
+                      title="Unify group into one mesh"
+                      aria-label="Unify group into one mesh"
+                      onClick={handleUnifySelected}
+                      style={{
+                        width: 26,
+                        height: 24,
+                        padding: 0,
+                        borderRadius: 4,
+                        border: "1px solid rgba(255,255,255,0.18)",
+                        backgroundColor: "rgba(255,255,255,0.1)",
+                        color: "#F8FAFC",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <Icon name="unify" size={13} />
                     </button>
                   )}
                 </>

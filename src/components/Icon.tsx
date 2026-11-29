@@ -225,6 +225,28 @@ export function Icon({
         <polyline points="16 8 20 12 16 16" />
       </>
     ),
+    unify: (
+      <>
+        <rect
+          x="9"
+          y="3"
+          width="11"
+          height="11"
+          rx="3"
+          fill="currentColor"
+          stroke="none"
+        />
+        <rect
+          x="4"
+          y="10"
+          width="11"
+          height="11"
+          rx="3"
+          fill="currentColor"
+          stroke="none"
+        />
+      </>
+    ),
     simplify: (
       <>
         <polygon points="12 3 21 19 3 19 12 3" />
