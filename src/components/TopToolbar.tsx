@@ -4,7 +4,7 @@ import { APP_VERSION, PALETTE } from "../constants/editorConfig"
 import { EditingGroupState, SceneObject } from "../types/editor"
 import { childrenOf } from "../utils/objectGroups"
 import { iconBtn, UiTheme } from "../styles/uiStyles"
-import { Icon, SwatchCircle } from "./Icon"
+import { Icon, ObjectMiniature } from "./Icon"
 
 export function TopToolbar({
   topOffset,
@@ -521,10 +521,11 @@ export function TopToolbar({
                   />
                 </>
               ) : (
-                <SwatchCircle
+                <ObjectMiniature
                   isHole={object.isHole}
                   color={object.color}
-                  size={13}
+                  geometry={object.geometry}
+                  size={14}
                 />
               )}
             </button>
@@ -730,10 +731,11 @@ export function TopToolbar({
                   cursor: "pointer",
                 }}
               >
-                <SwatchCircle
+                <ObjectMiniature
                   isHole={child.isHole}
                   color={child.color}
-                  size={11}
+                  geometry={child.geometry}
+                  size={12}
                 />
                 <span
                   style={{
@@ -1117,12 +1119,12 @@ export function TopToolbar({
                       onClick={navigateFolderBack}
                       style={{
                         height: 24,
-                        padding: "0 8px",
+                        padding: "0 10px",
                         borderRadius: 4,
-                        border: "1px solid rgba(255,255,255,0.18)",
-                        backgroundColor: "rgba(255,255,255,0.1)",
-                        color: "#F8FAFC",
-                        fontSize: 11.5,
+                        border: "none",
+                        backgroundColor: accent,
+                        color: "#FFF",
+                        fontSize: 12,
                         fontWeight: 700,
                         display: "inline-flex",
                         alignItems: "center",
@@ -1130,7 +1132,7 @@ export function TopToolbar({
                         cursor: "pointer",
                       }}
                     >
-                      <span>Back</span>
+                      <span>Done</span>
                     </button>
                   )}
                   {canGroupSelected && (
@@ -1247,7 +1249,7 @@ export function TopToolbar({
                           onClick={() => {
                             if (crumb.id !== currentFolderId) {
                               setCurrentFolderId(crumb.id)
-                              setSelectedIds([])
+                              setSelectedIds(crumb.id ? [crumb.id] : [])
                             }
                           }}
                           style={{
@@ -1508,10 +1510,11 @@ export function TopToolbar({
                                 cursor: "pointer",
                               }}
                             >
-                              <SwatchCircle
+                              <ObjectMiniature
                                 isHole={o.isHole}
                                 color={o.color}
-                                size={13}
+                                geometry={o.geometry}
+                                size={14}
                               />
                             </button>
                           )}
@@ -1709,10 +1712,11 @@ export function TopToolbar({
                                 cursor: "pointer",
                               }}
                             >
-                              <SwatchCircle
+                              <ObjectMiniature
                                 isHole={child.isHole}
                                 color={child.color}
-                                size={11}
+                                geometry={child.geometry}
+                                size={12}
                               />
                               <span
                                 style={{

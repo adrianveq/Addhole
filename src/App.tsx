@@ -2192,11 +2192,63 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             zIndex: 18,
           }}
         >
-          <span style={{ color: accentBorder }}>
-            {breadcrumbs
-              .map((b) => (b.id === null ? "Scene" : b.name))
-              .join(" / ")}
-          </span>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "nowrap",
+              gap: 4,
+              fontSize: 11.5,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {breadcrumbs.map((crumb, bIdx) => {
+              const isLast = bIdx === breadcrumbs.length - 1
+              const label = crumb.id === null ? "Plate" : crumb.name
+              return (
+                <React.Fragment key={crumb.id ?? "scene"}>
+                  {bIdx > 0 && (
+                    <span
+                      style={{
+                        color: "#64748B",
+                        fontWeight: 600,
+                        flexShrink: 0,
+                      }}
+                    >
+                      /
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (crumb.id !== currentFolderId) {
+                        setCurrentFolderId(crumb.id)
+                        setSelectedIds(crumb.id ? [crumb.id] : [])
+                      }
+                    }}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      padding: "0 2px",
+                      color: isLast ? accentBorder : "#CBD5E1",
+                      fontWeight: isLast ? 700 : 500,
+                      fontSize: 11.5,
+                      cursor: isLast ? "default" : "pointer",
+                      maxWidth: 110,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      minWidth: 0,
+                      flexShrink: 1,
+                    }}
+                    title={label}
+                  >
+                    {label}
+                  </button>
+                </React.Fragment>
+              )
+            })}
+          </div>
           <button
             type="button"
             onClick={() => navigateFolderBack()}
@@ -2212,7 +2264,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               cursor: "pointer",
             }}
           >
-            Done (Esc)
+            Done
           </button>
         </div>
       )}
@@ -2253,7 +2305,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               cursor: "pointer",
             }}
           >
-            Done (Esc)
+            Done
           </button>
         </div>
       )}

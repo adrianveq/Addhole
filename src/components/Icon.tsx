@@ -1,4 +1,5 @@
 import * as React from "react"
+import * as THREE from "three"
 
 export function Icon({
   name,
@@ -552,5 +553,200 @@ export function SwatchCircle({
         </span>
       )}
     </span>
+  )
+}
+
+export function ObjectMiniature({
+  isHole,
+  color,
+  geometry,
+  size = 14,
+}: {
+  isHole: boolean
+  color: string
+  geometry: THREE.BufferGeometry
+  size?: number
+}) {
+  return (
+    <span
+      style={{
+        position: "relative",
+        display: "inline-flex",
+        width: size,
+        height: size,
+        flexShrink: 0,
+      }}
+    >
+      <MeshMiniature
+        geometry={geometry}
+        color={color}
+        size={size}
+        rounded={isHole}
+      />
+      {isHole && (
+        <>
+          <span
+            style={{
+              position: "absolute",
+              inset: 0,
+              borderRadius: "50%",
+              border: "1.5px solid #FCA5A5",
+              pointerEvents: "none",
+            }}
+          />
+          <span
+            style={{
+              position: "absolute",
+              right: -3.5,
+              bottom: -3.5,
+              width: 8.5,
+              height: 8.5,
+              borderRadius: 99,
+              backgroundColor: "#EF4444",
+              border: "1px solid #0F172A",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <span
+              style={{
+                width: 4.5,
+                height: 1.4,
+                backgroundColor: "#FFFFFF",
+                borderRadius: 1,
+              }}
+            />
+          </span>
+        </>
+      )}
+    </span>
+  )
+}
+
+let thumbnailRenderer: THREE.WebGLRenderer | null = null
+let thumbnailScene: THREE.Scene | null = null
+let thumbnailCamera: THREE.OrthographicCamera | null = null
+let thumbnailMesh: THREE.Mesh | null = null
+let thumbnailMaterial: THREE.MeshStandardMaterial | null = null
+let emptyThumbnailGeometry: THREE.BufferGeometry | null = null
+
+function MeshMiniature({
+  geometry,
+  color,
+  size,
+  rounded,
+}: {
+  geometry: THREE.BufferGeometry
+  color: string
+  size: number
+  rounded: boolean
+}) {
+  const canvasRef = React.useRef<HTMLCanvasElement>(null)
+
+  React.useEffect(() => {
+    const canvas = canvasRef.current
+    const positions = geometry.getAttribute("position")
+    if (!canvas || !positions || positions.count < 3) return
+
+    const context = canvas.getContext("2d")
+    if (!context) return
+
+    const resolution = Math.max(24, Math.round(size * 2))
+    canvas.width = resolution
+    canvas.height = resolution
+    context.clearRect(0, 0, resolution, resolution)
+
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    const box = geometry.boundingBox
+    if (!box) return
+    const maxDimension = Math.max(
+      box.max.x - box.min.x,
+      box.max.y - box.min.y,
+      box.max.z - box.min.z,
+      0.001
+    )
+    if (!thumbnailRenderer) {
+      thumbnailRenderer = new THREE.WebGLRenderer({
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        powerPreference: "low-power",
+      })
+      thumbnailRenderer.setPixelRatio(1)
+      thumbnailRenderer.setClearColor(0x000000, 0)
+      thumbnailScene = new THREE.Scene()
+      thumbnailCamera = new THREE.OrthographicCamera(
+        -0.9,
+        0.9,
+        0.9,
+        -0.9,
+        0.1,
+        100
+      )
+      thumbnailCamera.up.set(0, 0, 1)
+      thumbnailCamera.position.set(3, -4, 3.5)
+      thumbnailCamera.lookAt(0, 0, 0)
+      thumbnailScene.add(new THREE.AmbientLight(0xffffff, 1.2))
+      const light = new THREE.DirectionalLight(0xffffff, 1.8)
+      light.position.set(3, -4, 5)
+      thumbnailScene.add(light)
+      thumbnailMaterial = new THREE.MeshStandardMaterial({
+        roughness: 0.72,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+      })
+      emptyThumbnailGeometry = new THREE.BufferGeometry()
+      thumbnailMesh = new THREE.Mesh(emptyThumbnailGeometry, thumbnailMaterial)
+      thumbnailScene.add(thumbnailMesh)
+    }
+
+    const renderer = thumbnailRenderer
+    const scene = thumbnailScene
+    const camera = thumbnailCamera
+    const mesh = thumbnailMesh
+    const material = thumbnailMaterial
+    const emptyGeometry = emptyThumbnailGeometry
+    if (!renderer || !scene || !camera || !mesh || !material || !emptyGeometry) {
+      throw new Error("Mesh miniature renderer did not initialize.")
+    }
+
+    const previewGeometry = new THREE.BufferGeometry()
+    previewGeometry.setAttribute("position", positions)
+    const normals = geometry.getAttribute("normal")
+    if (normals) previewGeometry.setAttribute("normal", normals)
+    if (geometry.getIndex()) previewGeometry.setIndex(geometry.getIndex())
+    if (!normals) previewGeometry.computeVertexNormals()
+
+    mesh.geometry = previewGeometry
+    mesh.scale.setScalar(1 / maxDimension)
+    mesh.position.set(
+      -(box.min.x + box.max.x) / (2 * maxDimension),
+      -(box.min.y + box.max.y) / (2 * maxDimension),
+      -(box.min.z + box.max.z) / (2 * maxDimension)
+    )
+    material.color.set(color)
+    renderer.setSize(resolution, resolution, false)
+    try {
+      renderer.render(scene, camera)
+      context.drawImage(renderer.domElement, 0, 0, resolution, resolution)
+    } finally {
+      previewGeometry.dispose()
+      mesh.geometry = emptyGeometry
+    }
+  }, [color, geometry, size])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      style={{
+        display: "block",
+        width: size,
+        height: size,
+        flexShrink: 0,
+        borderRadius: rounded ? "50%" : undefined,
+      }}
+    />
   )
 }
