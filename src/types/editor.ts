@@ -79,6 +79,7 @@ export interface SceneObject {
 export interface EditingGroupState {
   groupId: string
   groupName: string
+  groupIndex: number
   children: SceneObject[]
   otherObjects: SceneObject[]
 }

@@ -81,7 +81,7 @@ export function ContextMenu({
           style={{ ...ctxMenuItemStyle, color: accentBorder }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-            <Icon name="merge" size={13} />
+            <Icon name="group" size={13} />
             <span>Group ({selectedIds.length})</span>
           </span>
         </button>
@@ -113,7 +113,7 @@ export function ContextMenu({
           style={ctxMenuItemStyle}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-            <Icon name="split" size={13} />
+            <Icon name="scissors" size={13} />
             <span>Split ({splitCount})</span>
           </span>
         </button>

@@ -124,6 +124,7 @@ function cloneEditingGroup(
   return {
     groupId: state.groupId,
     groupName: state.groupName,
+    groupIndex: state.groupIndex,
     children: state.children.map(cloneSceneObject),
     otherObjects: state.otherObjects.map(cloneSceneObject),
   }
@@ -530,6 +531,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setEditingGroupState({
         groupId: grp.id,
         groupName: grp.name,
+        groupIndex: objects.findIndex((o) => o.id === grp.id),
         children: editableChildren,
         otherObjects: others,
       })
@@ -548,7 +550,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const exitGroupIsolation = React.useCallback(
     async (nextSelectedIdsAfterExit?: string[]) => {
       if (!editingGroupState || !sceneRef.current) return
-      const { groupId, groupName, otherObjects } = editingGroupState
+      const { groupId, groupName, groupIndex, otherObjects } = editingGroupState
       const currentMembers = objects.filter((o) => o.isGroupMember)
       const activeMembers = currentMembers.filter((o) => o.visible)
       const solids = activeMembers.filter((t) => !t.isHole)
@@ -655,7 +657,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         )
         editingGroupStateRef.current = null
         setEditingGroupState(null)
-        commitObjects(() => [...otherObjects, updatedGroup], false)
+        commitObjects(() => {
+          const next = [...otherObjects]
+          next.splice(
+            Math.max(0, Math.min(groupIndex, next.length)),
+            0,
+            updatedGroup
+          )
+          return next
+        }, false)
         setSelectedIds(nextSelectedIdsAfterExit || [groupId])
       } catch (err) {
         console.error(err)
@@ -1611,10 +1621,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
     })
 
-    commitObjects((prev) => [
-      ...prev.filter((o) => o.id !== selectedObj.id),
-      ...restored,
-    ])
+    commitObjects((prev) => {
+      const sourceIndex = prev.findIndex((o) => o.id === selectedObj.id)
+      if (sourceIndex < 0) return prev
+      const remaining = prev.filter((o) => o.id !== selectedObj.id)
+      return [
+        ...remaining.slice(0, sourceIndex),
+        ...restored,
+        ...remaining.slice(sourceIndex),
+      ]
+    })
     setSelectedIds(restored.map((r) => r.id))
   }
 

@@ -366,10 +366,17 @@ export function groupSelectionAtCenter(
     color,
     pos,
   })
-  const withGroup = [...objects, newGroup]
+  const childSet = new Set(childIds)
+  const firstChildIndex = objects.findIndex((o) => childSet.has(o.id))
+  const insertionIndex =
+    firstChildIndex < 0 ? objects.length : firstChildIndex
+  const withGroup = [
+    ...objects.slice(0, insertionIndex),
+    newGroup,
+    ...objects.slice(insertionIndex),
+  ]
   const groupWorld = worldMatrixOf(withGroup, newGroup)
   const invGroup = groupWorld.clone().invert()
-  const childSet = new Set(childIds)
 
   return withGroup.map((o) => {
     if (o.id === groupId) return o

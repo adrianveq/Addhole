@@ -153,6 +153,11 @@ export function TopToolbar({
     isDragging: boolean
   } | null>(null)
   const suppressClickRef = React.useRef(false)
+  const ungroupCount = selectedObj
+    ? selectedObj.isAssembly
+      ? childrenOf(allObjects, selectedObj.id).length
+      : selectedObj.groupChildren?.length || 0
+    : 0
 
   const resolveDropTarget = (
     clientX: number,
@@ -1154,48 +1159,50 @@ export function TopToolbar({
                     <button
                       type="button"
                       title="Group selected objects"
+                      aria-label={`Group selected objects (${selectedIds.length})`}
                       onClick={handleGroupSelected}
                       style={{
+                        minWidth: 40,
                         height: 24,
-                        padding: "0 8px",
+                        padding: "0 5px",
                         borderRadius: 4,
                         border: "none",
                         backgroundColor: accent,
                         color: "#FFF",
-                        fontSize: 11.5,
-                        fontWeight: 700,
                         display: "inline-flex",
+                        justifyContent: "center",
                         alignItems: "center",
-                        gap: 4,
+                        gap: 3,
                         cursor: "pointer",
                       }}
                     >
-                      <Icon name="merge" size={12} />
-                      <span>Group ({selectedIds.length})</span>
+                      <Icon name="group" size={14} />
+                      <span style={{ fontSize: 11.5 }}>{selectedIds.length}</span>
                     </button>
                   )}
                   {canUngroupSelected && (
                     <button
                       type="button"
-                      title="Ungroup into original objects"
+                      title={`Ungroup into ${ungroupCount} objects`}
+                      aria-label={`Ungroup into ${ungroupCount} objects`}
                       onClick={handleUngroupSelected}
                       style={{
+                        minWidth: 40,
                         height: 24,
-                        padding: "0 8px",
+                        padding: "0 5px",
                         borderRadius: 4,
                         border: "1px solid rgba(255,255,255,0.18)",
                         backgroundColor: "rgba(255,255,255,0.1)",
                         color: "#F8FAFC",
-                        fontSize: 11.5,
-                        fontWeight: 700,
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: 4,
+                        justifyContent: "center",
+                        gap: 3,
                         cursor: "pointer",
                       }}
                     >
-                      <Icon name="ungroup" size={12} />
-                      <span>Ungroup</span>
+                      <Icon name="ungroup" size={14} />
+                      <span style={{ fontSize: 11.5 }}>{ungroupCount}</span>
                     </button>
                   )}
                   {canSplitSelected && selectedObj && (
@@ -1206,24 +1213,25 @@ export function TopToolbar({
                           ? "Split group into separate meshes"
                           : "Split disconnected parts"
                       }
+                      aria-label={`Split into ${splitCount} meshes`}
                       onClick={handleSplitSelected}
                       style={{
+                        minWidth: 40,
                         height: 24,
-                        padding: "0 8px",
+                        padding: "0 5px",
                         borderRadius: 4,
                         border: "1px solid rgba(255,255,255,0.18)",
                         backgroundColor: "rgba(255,255,255,0.1)",
                         color: "#F8FAFC",
-                        fontSize: 11.5,
-                        fontWeight: 700,
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: 4,
+                        justifyContent: "center",
+                        gap: 3,
                         cursor: "pointer",
                       }}
                     >
-                      <Icon name="split" size={12} />
-                      <span>Split ({splitCount})</span>
+                      <Icon name="scissors" size={14} />
+                      <span style={{ fontSize: 11.5 }}>{splitCount}</span>
                     </button>
                   )}
                   {canUnifySelected && (
@@ -1239,14 +1247,14 @@ export function TopToolbar({
                         borderRadius: 4,
                         border: "1px solid rgba(255,255,255,0.18)",
                         backgroundColor: "rgba(255,255,255,0.1)",
-                        color: "#F8FAFC",
+                        color: "#34D399",
                         display: "inline-flex",
                         alignItems: "center",
                         justifyContent: "center",
                         cursor: "pointer",
                       }}
                     >
-                      <Icon name="unify" size={13} />
+                      <Icon name="check" size={14} strokeWidth={2.6} />
                     </button>
                   )}
                 </>

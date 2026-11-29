@@ -201,21 +201,17 @@ export function Icon({
         <line x1="3" y1="21" x2="21" y2="21" stroke={accent} strokeWidth={2.4} />
       </>
     ),
-    merge: (
-      <>
-        <polyline points="8 3 3 3 3 8" />
-        <line x1="3" y1="3" x2="10" y2="10" />
-        <polyline points="16 3 21 3 21 8" />
-        <line x1="21" y1="3" x2="14" y2="10" />
-        <line x1="12" y1="12" x2="12" y2="21" />
-      </>
+    group: (
+      <path
+        d="M11 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h4V5a2 2 0 0 1 2-2z"
+        fill="currentColor"
+        stroke="none"
+      />
     ),
     ungroup: (
       <>
-        <rect x="3" y="3" width="7" height="7" rx="1" />
-        <rect x="14" y="14" width="7" height="7" rx="1" />
-        <path d="M14 6h4v4" />
-        <path d="M10 18H6v-4" />
+        <rect x="13" y="3" width="8" height="8" rx="2" />
+        <rect x="3" y="13" width="8" height="8" rx="2" />
       </>
     ),
     split: (
@@ -225,26 +221,12 @@ export function Icon({
         <polyline points="16 8 20 12 16 16" />
       </>
     ),
-    unify: (
+    scissors: (
       <>
-        <rect
-          x="9"
-          y="3"
-          width="11"
-          height="11"
-          rx="3"
-          fill="currentColor"
-          stroke="none"
-        />
-        <rect
-          x="4"
-          y="10"
-          width="11"
-          height="11"
-          rx="3"
-          fill="currentColor"
-          stroke="none"
-        />
+        <circle cx="6" cy="7" r="2" />
+        <circle cx="6" cy="17" r="2" />
+        <line x1="8" y1="8" x2="19" y2="19" />
+        <line x1="8" y1="16" x2="19" y2="5" />
       </>
     ),
     simplify: (
