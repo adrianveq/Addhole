@@ -641,9 +641,13 @@ export function TopToolbar({
                   style={{
                     display: "flex",
                     alignItems: "center",
-                    flexWrap: "wrap",
+                    flexWrap: "nowrap",
                     gap: 4,
                     fontSize: 11.5,
+                    height: 16,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    whiteSpace: "nowrap",
                   }}
                 >
                   {breadcrumbs.map((crumb, bIdx) => {
@@ -652,7 +656,13 @@ export function TopToolbar({
                     return (
                       <React.Fragment key={crumb.id ?? "scene"}>
                         {bIdx > 0 && (
-                          <span style={{ color: "#64748B", fontWeight: 600 }}>
+                          <span
+                            style={{
+                              color: "#64748B",
+                              fontWeight: 600,
+                              flexShrink: 0,
+                            }}
+                          >
                             /
                           </span>
                         )}
@@ -676,6 +686,8 @@ export function TopToolbar({
                             overflow: "hidden",
                             textOverflow: "ellipsis",
                             whiteSpace: "nowrap",
+                            minWidth: 0,
+                            flexShrink: 1,
                           }}
                           title={label}
                         >
@@ -709,7 +721,8 @@ export function TopToolbar({
                     : isLegacyGroup
                       ? o.groupChildren![1]
                       : null
-                  const isGroupExpanded = isGroup && !collapsedGroups[o.id]
+                  const isGroupExpanded =
+                    isGroup && collapsedGroups[o.id] === false
                   const groupCount = o.isAssembly
                     ? directKids.length
                     : o.groupChildren?.length || 0
@@ -807,7 +820,7 @@ export function TopToolbar({
                                 e.stopPropagation()
                                 setCollapsedGroups((prev) => ({
                                   ...prev,
-                                  [o.id]: !prev[o.id],
+                                  [o.id]: isGroupExpanded,
                                 }))
                               }}
                               onDoubleClick={(e) => e.stopPropagation()}
