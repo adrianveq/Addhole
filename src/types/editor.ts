@@ -97,7 +97,7 @@ export interface SvgLayerInfo {
   color: string
   isBg: boolean
   included: boolean
-  contours: THREE.Vector2[][]
+  contourGroups: THREE.Vector2[][][]
   bounds: { minX: number; maxX: number; minY: number; maxY: number }
 }
 

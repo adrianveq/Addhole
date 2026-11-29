@@ -55,7 +55,7 @@ import {
 } from "./utils/projectStorage"
 import {
   analyzeSvg,
-  buildGeometryFromContours,
+  buildGeometryFromContourGroups,
   parse3mfToGeometry,
   parseStepToGeometry,
 } from "./utils/fileLoaders"
@@ -1756,8 +1756,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           const asp = an.spanY / an.spanX
           const active = an.layers.filter((l) => l.included)
           const b = an.getBounds(active)
-          const geom = buildGeometryFromContours(
-            active.flatMap((l) => l.contours),
+          const geom = buildGeometryFromContourGroups(
+            active.flatMap((l) => l.contourGroups),
             b.minX,
             b.minY,
             ((asp <= 1 ? svgLongCm : svgLongCm / asp) * 10) / (b.maxX - b.minX),
@@ -1875,8 +1875,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
     if (!svgModal.splitByColor || active.length === 1) {
       addSceneObject(
-        buildGeometryFromContours(
-          active.flatMap((l) => l.contours),
+        buildGeometryFromContourGroups(
+          active.flatMap((l) => l.contourGroups),
           b.minX,
           b.minY,
           sx,
@@ -1893,8 +1893,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         opacity: 1,
         isHole: false,
         visible: true,
-        geometry: buildGeometryFromContours(
-          l.contours,
+        geometry: buildGeometryFromContourGroups(
+          l.contourGroups,
           b.minX,
           b.minY,
           sx,
@@ -2283,12 +2283,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             alignItems: "center",
             gap: 10,
             fontSize: 13,
-            fontWeight: 600,
+            fontWeight: 400,
             zIndex: 18,
           }}
         >
-          <span style={{ color: accentBorder }}>
-            Editing Group: {editingGroupState.groupName}
+          <span style={{ color: "rgba(226,232,240,0.72)" }}>
+            Editing Group:{" "}
+            <span style={{ color: accentBorder }}>
+              {editingGroupState.groupName}
+            </span>
           </span>
           <button
             type="button"

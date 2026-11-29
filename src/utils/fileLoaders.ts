@@ -104,7 +104,7 @@ export function analyzeSvg(svgText: string, fileName: string): SvgAnalysis {
         color: colorStr,
         isBg,
         included: !isBg,
-        contours: [],
+        contourGroups: [],
         bounds: {
           minX: Infinity,
           maxX: -Infinity,
@@ -115,7 +115,7 @@ export function analyzeSvg(svgText: string, fileName: string): SvgAnalysis {
     }
 
     const g = groupsMap.get(key)!
-    g.contours.push(...contours)
+    g.contourGroups.push(contours)
     g.bounds.minX = Math.min(g.bounds.minX, minX)
     g.bounds.maxX = Math.max(g.bounds.maxX, maxX)
     g.bounds.minY = Math.min(g.bounds.minY, minY)
@@ -156,52 +156,55 @@ export function analyzeSvg(svgText: string, fileName: string): SvgAnalysis {
   }
 }
 
-export function buildGeometryFromContours(
-  contours: THREE.Vector2[][],
+export function buildGeometryFromContourGroups(
+  contourGroups: THREE.Vector2[][][],
   minX: number,
   minY: number,
   scaleX: number,
   scaleY: number,
   depthMm: number
 ): THREE.BufferGeometry {
-  const items = contours
-    .map((pts, i) => {
-      const scaled = pts.map(
-        (p) => new THREE.Vector2((p.x - minX) * scaleX, (p.y - minY) * scaleY)
-      )
-      return {
-        i,
-        pts: scaled,
-        area: Math.abs(THREE.ShapeUtils.area(scaled)),
-        depth: 0,
-        parent: -1,
-      }
-    })
-    .sort((a, b) => b.area - a.area)
-
-  for (let i = 0; i < items.length; i++) {
-    let depth = 0
-    let parent = -1
-    for (let j = 0; j < i; j++) {
-      if (pointInPoly(items[i].pts[0], items[j].pts)) {
-        depth++
-        parent = j
-      }
-    }
-    items[i].depth = depth
-    items[i].parent = parent
-  }
-
   const shapes: THREE.Shape[] = []
-  for (let i = 0; i < items.length; i++) {
-    if (items[i].depth % 2 === 1) continue
-    const shape = new THREE.Shape(items[i].pts)
-    for (let j = i + 1; j < items.length; j++) {
-      if (items[j].depth === items[i].depth + 1 && items[j].parent === i) {
-        shape.holes.push(new THREE.Path(items[j].pts))
+  for (const contours of contourGroups) {
+    const items = contours
+      .map((pts, i) => {
+        const scaled = pts.map(
+          (p) =>
+            new THREE.Vector2((p.x - minX) * scaleX, (p.y - minY) * scaleY)
+        )
+        return {
+          i,
+          pts: scaled,
+          area: Math.abs(THREE.ShapeUtils.area(scaled)),
+          depth: 0,
+          parent: -1,
+        }
+      })
+      .sort((a, b) => b.area - a.area)
+
+    for (let i = 0; i < items.length; i++) {
+      let depth = 0
+      let parent = -1
+      for (let j = 0; j < i; j++) {
+        if (pointInPoly(items[i].pts[0], items[j].pts)) {
+          depth++
+          parent = j
+        }
       }
+      items[i].depth = depth
+      items[i].parent = parent
     }
-    shapes.push(shape)
+
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].depth % 2 === 1) continue
+      const shape = new THREE.Shape(items[i].pts)
+      for (let j = i + 1; j < items.length; j++) {
+        if (items[j].depth === items[i].depth + 1 && items[j].parent === i) {
+          shape.holes.push(new THREE.Path(items[j].pts))
+        }
+      }
+      shapes.push(shape)
+    }
   }
 
   const geom = new THREE.ExtrudeGeometry(shapes, {
