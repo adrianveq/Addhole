@@ -27,6 +27,7 @@ import {
   groupDepth,
   groupSelectionAtCenter,
   idsForDelete,
+  lowestSolidWorldZ,
   maxSubtreeDepth,
   objectsWithFolderGhost,
   nextGroupName,
@@ -663,36 +664,62 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       sceneRef.current?.objectMap.get(o.id) ||
       sceneRef.current?.meshMap.get(o.id)
     if (node) {
+      sceneRef.current?.scene.updateMatrixWorld(true)
       node.updateMatrixWorld(true)
-      const box = new THREE.Box3().setFromObject(node)
-      if (isFinite(box.min.z)) return box.min.z
+      return lowestSolidWorldZ(node, objects)
     }
-    return o.pos.z * 10
-  }, [])
+    return Infinity
+  }, [objects])
 
   const isAnySelectedOffPlate = React.useMemo(() => {
     if (!selectedIds.length) return false
     return objects.some(
-      (o) =>
-        selectedIds.includes(o.id) &&
-        !o.isGhostContext &&
-        Math.abs(getWorldMinZMm(o)) > 0.15
+      (o) => {
+        if (!selectedIds.includes(o.id) || o.isGhostContext) return false
+        const minZ = getWorldMinZMm(o)
+        return Number.isFinite(minZ) && Math.abs(minZ) > 0.15
+      }
     )
   }, [objects, selectedIds, getWorldMinZMm])
 
   const handleDropToPlate = React.useCallback(() => {
     if (!selectedIds.length) return
-    const set = new Set(selectedIds)
+    const state = sceneRef.current
+    if (!state) return
     commitObjects(
-      (prev) =>
-        prev.map((o) => {
-          if (!set.has(o.id) || o.isGhostContext) return o
-          const curMinZMm = getWorldMinZMm(o)
-          const nextZCm = Number((o.pos.z - curMinZMm / 10).toFixed(2))
-          return { ...o, pos: { ...o.pos, z: nextZCm } }
-        })
+      (prev) => {
+        const roots = selectionRoots(prev, selectedIds).filter(
+          (root) => !root.isGhostContext
+        )
+        let next = [...prev]
+        for (const root of roots) {
+          const node =
+            state.objectMap.get(root.id) || state.meshMap.get(root.id)
+          if (!node) continue
+
+          state.scene.updateMatrixWorld(true)
+          node.updateMatrixWorld(true)
+          const minZ = lowestSolidWorldZ(node, prev)
+          if (!Number.isFinite(minZ)) continue
+
+          const targetWorld = node.matrixWorld.clone()
+          targetWorld.elements[14] -= minZ
+          const parentWorld = node.parent?.matrixWorld || new THREE.Matrix4()
+          const targetLocal = parentWorld
+            .clone()
+            .invert()
+            .multiply(targetWorld)
+          targetLocal.decompose(node.position, node.quaternion, node.scale)
+          node.updateMatrixWorld(true)
+          state.scene.updateMatrixWorld(true)
+
+          const updatedRoot = applyWorldMatrixToObject(next, root, targetWorld)
+          next = next.map((o) => (o.id === root.id ? updatedRoot : o))
+        }
+        return next
+      }
     )
-  }, [selectedIds, commitObjects, getWorldMinZMm])
+  }, [selectedIds, commitObjects])
 
   const isScaleModified = Boolean(selectedObj && isScaleAwayFromHome(selectedObj))
   const isPosModified = Boolean(selectedObj && isPosAwayFromHome(selectedObj))

@@ -138,6 +138,44 @@ export function selectionRoots(objects: SceneObject[], selectedIds: string[]): S
   return roots
 }
 
+export function lowestSolidWorldZ(
+  node: THREE.Object3D,
+  objects: SceneObject[]
+): number {
+  const solidIds = new Set(objects.filter((o) => !o.isHole).map((o) => o.id))
+  const point = new THREE.Vector3()
+  let minZ = Infinity
+
+  node.updateMatrixWorld(true)
+  node.traverse((child) => {
+    const mesh = child as THREE.Mesh
+    if (
+      !mesh.isMesh ||
+      (!mesh.userData.isCsgPreview &&
+        (!mesh.userData.objId || !solidIds.has(mesh.userData.objId)))
+    ) {
+      return
+    }
+
+    let ancestor: THREE.Object3D | null = mesh
+    while (ancestor) {
+      if (!ancestor.visible) return
+      if (ancestor === node) break
+      ancestor = ancestor.parent
+    }
+    if (ancestor !== node) return
+
+    const position = mesh.geometry.getAttribute("position")
+    if (!position) return
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
+      minZ = Math.min(minZ, point.z)
+    }
+  })
+
+  return minZ
+}
+
 export function idsForDelete(objects: SceneObject[], ids: string[]): string[] {
   const roots = selectionRoots(objects, ids)
   const source = roots.length
