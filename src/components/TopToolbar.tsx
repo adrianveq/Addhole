@@ -48,6 +48,7 @@ export function TopToolbar({
   canUngroupSelected,
   handleUngroupSelected,
   canSplitSelected,
+  splitCount,
   handleSplitSelected,
   selectedObj,
   objectsListHeight,
@@ -107,6 +108,7 @@ export function TopToolbar({
   canUngroupSelected: boolean
   handleUngroupSelected: () => void
   canSplitSelected: boolean
+  splitCount: number
   handleSplitSelected: () => void
   selectedObj: SceneObject | null
   objectsListHeight: number
@@ -339,6 +341,11 @@ export function TopToolbar({
       : []
     const isLegacyGroup = Boolean((object.groupChildren?.length || 0) > 1)
     const isGroup = Boolean(object.isAssembly) || isLegacyGroup
+    const firstChild = object.isAssembly
+      ? directChildren[0] || null
+      : isLegacyGroup
+        ? object.groupChildren![0]
+        : null
     const secondChild = object.isAssembly
       ? directChildren[1] || null
       : isLegacyGroup
@@ -499,12 +506,12 @@ export function TopToolbar({
                       width: 11,
                       height: 11,
                       borderRadius: 99,
-                      backgroundColor: secondChild?.isHole
-                        ? "#1E293B"
-                        : secondChild?.color || object.color,
-                      border: secondChild?.isHole
-                        ? "1.5px solid #FCA5A5"
-                        : "1px solid rgba(255,255,255,0.7)",
+                      backgroundColor: secondChild
+                        ? secondChild.isHole
+                          ? "#F87171"
+                          : secondChild.color || object.color
+                        : object.color,
+                      border: "1px solid rgba(255,255,255,0.7)",
                     }}
                   />
                   <span
@@ -515,8 +522,12 @@ export function TopToolbar({
                       width: 11,
                       height: 11,
                       borderRadius: 99,
-                      backgroundColor: object.color,
-                      border: "1px solid rgba(255,255,255,0.85)",
+                      backgroundColor: firstChild
+                        ? firstChild.isHole
+                          ? "#F87171"
+                          : firstChild.color || object.color
+                        : object.color,
+                      border: "1px solid rgba(255,255,255,0.7)",
                     }}
                   />
                 </>
@@ -1186,7 +1197,11 @@ export function TopToolbar({
                   {canSplitSelected && selectedObj && (
                     <button
                       type="button"
-                      title="Split disconnected parts"
+                      title={
+                        selectedObj.isAssembly
+                          ? "Split group into separate meshes"
+                          : "Split disconnected parts"
+                      }
                       onClick={handleSplitSelected}
                       style={{
                         height: 24,
@@ -1204,7 +1219,7 @@ export function TopToolbar({
                       }}
                     >
                       <Icon name="split" size={12} />
-                      <span>Split ({selectedObj.partCount})</span>
+                      <span>Split ({splitCount})</span>
                     </button>
                   )}
                 </>
@@ -1294,6 +1309,11 @@ export function TopToolbar({
                   const isLegacyGroup = Boolean((o.groupChildren?.length || 0) > 1)
                   const isGroup =
                     !editingGroupState && (Boolean(o.isAssembly) || isLegacyGroup)
+                  const firstChild = o.isAssembly
+                    ? directKids[0] || null
+                    : isLegacyGroup
+                      ? o.groupChildren![0]
+                      : null
                   const secondChild = o.isAssembly
                     ? directKids[1] || null
                     : isLegacyGroup
@@ -1469,12 +1489,12 @@ export function TopToolbar({
                                     width: 11,
                                     height: 11,
                                     borderRadius: 99,
-                                    backgroundColor: secondChild?.isHole
-                                      ? "#1E293B"
-                                      : secondChild?.color || o.color,
-                                    border: secondChild?.isHole
-                                      ? "1.5px solid #FCA5A5"
-                                      : "1px solid rgba(255,255,255,0.7)",
+                                    backgroundColor: secondChild
+                                      ? secondChild.isHole
+                                        ? "#F87171"
+                                        : secondChild.color || o.color
+                                      : o.color,
+                                    border: "1px solid rgba(255,255,255,0.7)",
                                   }}
                                 />
                                 <span
@@ -1485,8 +1505,12 @@ export function TopToolbar({
                                     width: 11,
                                     height: 11,
                                     borderRadius: 99,
-                                    backgroundColor: o.color,
-                                    border: "1px solid rgba(255,255,255,0.85)",
+                                    backgroundColor: firstChild
+                                      ? firstChild.isHole
+                                        ? "#F87171"
+                                        : firstChild.color || o.color
+                                      : o.color,
+                                    border: "1px solid rgba(255,255,255,0.7)",
                                   }}
                                 />
                               </>

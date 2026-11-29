@@ -579,46 +579,35 @@ export function ObjectMiniature({
     >
       <MeshMiniature
         geometry={geometry}
-        color={color}
+        color={isHole ? "#F87171" : color}
         size={size}
         rounded={isHole}
       />
       {isHole && (
-        <>
+        <span
+          style={{
+            position: "absolute",
+            right: -3.5,
+            bottom: -3.5,
+            width: 8.5,
+            height: 8.5,
+            borderRadius: 99,
+            backgroundColor: "#EF4444",
+            border: "1px solid #0F172A",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
           <span
             style={{
-              position: "absolute",
-              inset: 0,
-              borderRadius: "50%",
-              border: "1.5px solid #FCA5A5",
-              pointerEvents: "none",
+              width: 4.5,
+              height: 1.4,
+              backgroundColor: "#FFFFFF",
+              borderRadius: 1,
             }}
           />
-          <span
-            style={{
-              position: "absolute",
-              right: -3.5,
-              bottom: -3.5,
-              width: 8.5,
-              height: 8.5,
-              borderRadius: 99,
-              backgroundColor: "#EF4444",
-              border: "1px solid #0F172A",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <span
-              style={{
-                width: 4.5,
-                height: 1.4,
-                backgroundColor: "#FFFFFF",
-                borderRadius: 1,
-              }}
-            />
-          </span>
-        </>
+        </span>
       )}
     </span>
   )

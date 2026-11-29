@@ -1013,6 +1013,41 @@ export function EditorModals({
               />
               <span>Import each SVG color as an editable group part</span>
             </label>
+            {svgModal.layers.some((layer) => layer.isBg) && (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  fontSize: 12.5,
+                  color: "#CBD5E1",
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={svgModal.layers
+                    .filter((layer) => layer.isBg)
+                    .every((layer) => layer.included)}
+                  onChange={(e) =>
+                    setSvgModal((s) =>
+                      s
+                        ? {
+                            ...s,
+                            layers: s.layers.map((layer) =>
+                              layer.isBg
+                                ? { ...layer, included: e.target.checked }
+                                : layer
+                            ),
+                          }
+                        : null
+                    )
+                  }
+                  style={{ accentColor: accent, width: 15, height: 15 }}
+                />
+                <span>Include detected SVG background color</span>
+              </label>
+            )}
             <div
               style={{
                 display: "flex",

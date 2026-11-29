@@ -15,6 +15,7 @@ export function ContextMenu({
   canGroupSelected,
   canUngroupSelected,
   canSplitSelected,
+  splitCount,
   handleGroupSelected,
   handleUngroupSelected,
   handleSplitSelected,
@@ -38,6 +39,7 @@ export function ContextMenu({
   canGroupSelected: boolean
   canUngroupSelected: boolean
   canSplitSelected: boolean
+  splitCount: number
   handleGroupSelected: () => void
   handleUngroupSelected: () => void
   handleSplitSelected: () => void
@@ -112,7 +114,7 @@ export function ContextMenu({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Icon name="split" size={13} />
-            <span>Split ({selectedObj.partCount})</span>
+            <span>Split ({splitCount})</span>
           </span>
         </button>
       )}

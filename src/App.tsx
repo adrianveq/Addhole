@@ -32,6 +32,7 @@ import {
   maxSubtreeDepth,
   objectsWithFolderGhost,
   nextGroupName,
+  parentWorldMatrix,
   reparentKeepingWorld,
   selectionBBoxCenterInParent,
   selectionRoots,
@@ -739,10 +740,20 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       selectedIds.length === 1 &&
       (selectedObj?.isAssembly || (selectedObj?.groupChildren?.length || 0) > 1)
   )
+  const selectedSplitCount = selectedObj
+    ? selectedObj.isAssembly
+      ? childrenOf(objects, selectedObj.id).reduce(
+          (count, child) =>
+            count + (child.isAssembly ? 1 : Math.max(1, child.partCount)),
+          0
+        )
+      : selectedObj.partCount || 1
+    : 0
   const canSplitSelected = Boolean(
     !editingGroupState &&
       selectedIds.length === 1 &&
-      (selectedObj?.partCount || 1) > 1
+      selectedSplitCount > 1 &&
+      (selectedObj?.isAssembly || (selectedObj?.partCount || 1) > 1)
   )
   const showDropButton = Boolean(
     toolMode === "move" && selectedObj && isAnySelectedOffPlate
@@ -1576,6 +1587,75 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const handleSplitSelected = () => {
     if (!selectedObj || !sceneRef.current) return
+    if (selectedObj.isAssembly) {
+      const directChildren = childrenOf(objects, selectedObj.id)
+      const childMeshes = directChildren.filter((o) => !o.isAssembly)
+      const childGroups = directChildren.filter((o) => o.isAssembly)
+      const parentId = selectedObj.parentId ?? null
+      const parentInverse = parentWorldMatrix(objects, parentId).invert()
+      const newItems: SceneObject[] = []
+
+      childMeshes.forEach((source) => {
+        const sourceWorld = worldMatrixOf(objects, source)
+        const baked = source.geometry.clone()
+        baked.applyMatrix4(parentInverse.clone().multiply(sourceWorld))
+        const parts = splitGeometryIntoParts(baked)
+
+        parts.forEach((partGeom, idx) => {
+          partGeom.computeBoundingBox()
+          const bb = partGeom.boundingBox!
+          const cx = (bb.min.x + bb.max.x) / 2
+          const cy = (bb.min.y + bb.max.y) / 2
+          const minZ = bb.min.z
+          partGeom.translate(-cx, -cy, -minZ)
+          partGeom.computeBoundingBox()
+          const b2 = partGeom.boundingBox!
+          const suffix = parts.length > 1 ? ` #${idx + 1}` : ""
+          newItems.push({
+            id: uid(`split_${newItems.length}`),
+            name: `${source.name.replace(/\.[^/.]+$/, "")}${suffix}`,
+            color: source.color,
+            opacity: source.opacity ?? 1,
+            isHole: source.isHole,
+            partCount: 1,
+            visible: source.visible && selectedObj.visible,
+            parentId,
+            geometry: partGeom,
+            baseDim: {
+              x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
+              y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
+              z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
+            },
+            scale: { sx: 1, sy: 1, sz: 1 },
+            pos: {
+              x: Number((cx / 10).toFixed(2)),
+              y: Number((cy / 10).toFixed(2)),
+              z: Number((minZ / 10).toFixed(2)),
+            },
+            rot: { x: 0, y: 0, z: 0 },
+          })
+        })
+      })
+
+      const replacedIds = new Set(childMeshes.map((o) => o.id))
+      const childGroupIds = new Set(childGroups.map((o) => o.id))
+      commitObjects((prev) =>
+        ungroupAssembly(prev, selectedObj.id)
+          .filter((o) => !replacedIds.has(o.id))
+          .map((o) =>
+            childGroupIds.has(o.id)
+              ? { ...o, visible: o.visible && selectedObj.visible }
+              : o
+          )
+          .concat(newItems)
+      )
+      setSelectedIds([
+        ...childGroups.map((o) => o.id),
+        ...newItems.map((o) => o.id),
+      ])
+      return
+    }
+
     const mesh = sceneRef.current.meshMap.get(selectedObj.id)
     if (!mesh) return
     mesh.updateMatrixWorld(true)
@@ -2142,6 +2222,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           canGroupSelected={canGroupSelected}
           canUngroupSelected={canUngroupSelected}
           canSplitSelected={canSplitSelected}
+          splitCount={selectedSplitCount}
           handleGroupSelected={handleGroupSelected}
           handleUngroupSelected={handleUngroupSelected}
           handleSplitSelected={handleSplitSelected}
@@ -2556,6 +2637,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         canUngroupSelected={canUngroupSelected}
         handleUngroupSelected={handleUngroupSelected}
         canSplitSelected={canSplitSelected}
+        splitCount={selectedSplitCount}
         handleSplitSelected={handleSplitSelected}
         selectedObj={selectedObj}
         objectsListHeight={objectsListHeight}
