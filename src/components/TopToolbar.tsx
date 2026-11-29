@@ -636,7 +636,7 @@ export function TopToolbar({
 
           {!objectsCollapsed && (
             <>
-              {currentFolderId && !editingGroupState && (
+              {!editingGroupState && (
                 <div
                   style={{
                     display: "flex",
