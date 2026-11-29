@@ -22,6 +22,7 @@ import {
   canGroupSelection,
   childrenOf,
   directChildrenInFolder,
+  descendantsOf,
   duplicateSelectionTree,
   folderBreadcrumbs,
   groupDepth,
@@ -31,9 +32,11 @@ import {
   maxSubtreeDepth,
   objectsWithFolderGhost,
   nextGroupName,
+  reparentKeepingWorld,
   selectionBBoxCenterInParent,
   selectionRoots,
   ungroupAssembly,
+  worldMatrixOf,
 } from "./utils/objectGroups"
 import { snapCm, wrapRotationDegrees } from "./utils/transformSnap"
 import {
@@ -411,6 +414,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     (updater: (prev: SceneObject[]) => SceneObject[], recordHistory = true) => {
       setObjects((prev) => {
         const next = updater(prev)
+        if (next === prev) return prev
         if (recordHistory) {
           pushPast(
             makeSnapshot(
@@ -836,17 +840,104 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const moveObjectInList = (id: string, direction: -1 | 1) => {
     commitObjects((prev) => {
-      const idx = prev.findIndex((o) => o.id === id)
-      if (idx < 0) return prev
-      const targetIdx = idx + direction
-      if (targetIdx < 0 || targetIdx >= prev.length) return prev
-      if (editingGroupState && !prev[targetIdx]?.isGroupMember) return prev
+      const item = prev.find((o) => o.id === id)
+      if (!item) return prev
+      const siblings = prev.filter(
+        (o) =>
+          (o.parentId ?? null) === (item.parentId ?? null) &&
+          (editingGroupState ? o.isGroupMember : !o.isGhostContext)
+      )
+      const idx = siblings.findIndex((o) => o.id === id)
+      const target = siblings[idx + direction]
+      if (!target) return prev
+      const itemIdx = prev.findIndex((o) => o.id === id)
+      const targetIdx = prev.findIndex((o) => o.id === target.id)
       const copy = [...prev]
-      const [item] = copy.splice(idx, 1)
-      copy.splice(targetIdx, 0, item)
+      ;[copy[itemIdx], copy[targetIdx]] = [copy[targetIdx], copy[itemIdx]]
       return copy
     })
   }
+
+  const moveObjectInHierarchy = React.useCallback(
+    (
+      id: string,
+      targetId: string,
+      placement: "before" | "after" | "inside"
+    ) => {
+      commitObjects((prev) => {
+        const source = prev.find((o) => o.id === id && !o.isGhostContext)
+        const target = prev.find((o) => o.id === targetId && !o.isGhostContext)
+        if (!source || !target || source.id === target.id) return prev
+
+        if (editingGroupState) {
+          if (
+            !source.isGroupMember ||
+            !target.isGroupMember ||
+            placement === "inside"
+          ) {
+            return prev
+          }
+        }
+
+        const newParentId =
+          placement === "inside" ? target.id : target.parentId ?? null
+        if (placement === "inside" && !target.isAssembly) return prev
+        if (
+          source.isAssembly &&
+          newParentId &&
+          (newParentId === source.id ||
+            descendantsOf(prev, source.id).some((o) => o.id === newParentId))
+        ) {
+          return prev
+        }
+        if (
+          !editingGroupState &&
+          groupDepth(prev, newParentId) + maxSubtreeDepth(prev, source.id) > 2
+        ) {
+          return prev
+        }
+
+        const next = [...prev]
+        const sourceIndex = next.findIndex((o) => o.id === source.id)
+        next.splice(sourceIndex, 1)
+
+        let insertionIndex: number
+        if (placement === "inside") {
+          const childIndexes = next
+            .map((o, index) => (o.parentId === newParentId ? index : -1))
+            .filter((index) => index >= 0)
+          insertionIndex = childIndexes.length
+            ? childIndexes[childIndexes.length - 1] + 1
+            : next.findIndex((o) => o.id === newParentId) + 1
+        } else {
+          const targetIndex = next.findIndex((o) => o.id === target.id)
+          insertionIndex = targetIndex + (placement === "after" ? 1 : 0)
+        }
+
+        const moved =
+          (source.parentId ?? null) === newParentId || editingGroupState
+            ? { ...source, parentId: newParentId }
+            : reparentKeepingWorld(
+                prev,
+                source,
+                newParentId,
+                worldMatrixOf(prev, source)
+              )
+        next.splice(insertionIndex, 0, moved)
+        if (
+          next.every(
+            (object, index) =>
+              object.id === prev[index]?.id &&
+              (object.parentId ?? null) === (prev[index]?.parentId ?? null)
+          )
+        ) {
+          return prev
+        }
+        return next
+      })
+    },
+    [commitObjects, editingGroupState]
+  )
 
   const handleSimplifySelected = async () => {
     if (!selectedObj) return
@@ -2425,6 +2516,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         setRenameText={setRenameText}
         patchObject={patchObject}
         moveObjectInList={moveObjectInList}
+        moveObjectInHierarchy={moveObjectInHierarchy}
         requestDeleteObjects={requestDeleteObjects}
       />
 

@@ -63,6 +63,7 @@ export function TopToolbar({
   setRenameText,
   patchObject,
   moveObjectInList,
+  moveObjectInHierarchy,
   requestDeleteObjects,
 }: {
   topOffset: number
@@ -121,10 +122,161 @@ export function TopToolbar({
   setRenameText: React.Dispatch<React.SetStateAction<string>>
   patchObject: (id: string, fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
   moveObjectInList: (id: string, direction: -1 | 1) => void
+  moveObjectInHierarchy: (
+    id: string,
+    targetId: string,
+    placement: "before" | "after" | "inside"
+  ) => void
   requestDeleteObjects: (ids: string[]) => void
 }) {
   const [mainMenuOpen, setMainMenuOpen] = React.useState(false)
   const mainMenuRef = React.useRef<HTMLDivElement>(null)
+  const [draggingObjectId, setDraggingObjectId] = React.useState<string | null>(
+    null
+  )
+  const [dropTarget, setDropTarget] = React.useState<{
+    id: string
+    placement: "before" | "after" | "inside"
+  } | null>(null)
+  const [dragPointerId, setDragPointerId] = React.useState<number | null>(null)
+  const dragSessionRef = React.useRef<{
+    id: string
+    pointerId: number
+    startX: number
+    startY: number
+    isDragging: boolean
+  } | null>(null)
+  const suppressClickRef = React.useRef(false)
+
+  const resolveDropTarget = (
+    clientX: number,
+    clientY: number,
+    draggedId: string
+  ) => {
+    const element = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>("[data-hierarchy-id]")
+    const id = element?.dataset.hierarchyId
+    if (!element || !id || id === draggedId) return null
+
+    const rect = element.getBoundingClientRect()
+    const relativeY = (clientY - rect.top) / rect.height
+    const placement =
+      element.dataset.hierarchyContainer === "true" &&
+      relativeY >= 0.25 &&
+      relativeY <= 0.75
+        ? "inside"
+        : relativeY < 0.5
+          ? "before"
+          : "after"
+    return { id, placement } as const
+  }
+
+  const beginHierarchyDrag = (
+    id: string,
+    event: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (event.button !== 0 || !event.isPrimary) return
+    if (
+      event.target instanceof Element &&
+      event.target.closest("button, input, textarea, select")
+    ) {
+      return
+    }
+    dragSessionRef.current = {
+      id,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      isDragging: false,
+    }
+    setDragPointerId(event.pointerId)
+  }
+
+  React.useEffect(() => {
+    if (dragPointerId === null) return
+
+    const onPointerMove = (event: PointerEvent) => {
+      const session = dragSessionRef.current
+      if (!session || session.pointerId !== event.pointerId) return
+      if (!session.isDragging) {
+        if (
+          Math.hypot(
+            event.clientX - session.startX,
+            event.clientY - session.startY
+          ) < 6
+        ) {
+          return
+        }
+        session.isDragging = true
+        setDraggingObjectId(session.id)
+      }
+      setDropTarget(
+        resolveDropTarget(event.clientX, event.clientY, session.id)
+      )
+    }
+
+    const finishDrag = (event: PointerEvent) => {
+      const session = dragSessionRef.current
+      if (!session || session.pointerId !== event.pointerId) return
+      if (session.isDragging) {
+        const destination = resolveDropTarget(
+          event.clientX,
+          event.clientY,
+          session.id
+        )
+        if (destination) {
+          moveObjectInHierarchy(
+            session.id,
+            destination.id,
+            destination.placement
+          )
+        }
+        suppressClickRef.current = true
+        window.setTimeout(() => {
+          suppressClickRef.current = false
+        }, 0)
+      }
+      dragSessionRef.current = null
+      setDragPointerId(null)
+      setDraggingObjectId(null)
+      setDropTarget(null)
+    }
+
+    const cancelDrag = (event: PointerEvent) => {
+      const session = dragSessionRef.current
+      if (!session || session.pointerId !== event.pointerId) return
+      dragSessionRef.current = null
+      setDragPointerId(null)
+      setDraggingObjectId(null)
+      setDropTarget(null)
+    }
+
+    window.addEventListener("pointermove", onPointerMove)
+    window.addEventListener("pointerup", finishDrag)
+    window.addEventListener("pointercancel", cancelDrag)
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", finishDrag)
+      window.removeEventListener("pointercancel", cancelDrag)
+    }
+  }, [dragPointerId, moveObjectInHierarchy])
+
+  const hierarchyDropStyle = (id: string): React.CSSProperties => {
+    if (dropTarget?.id !== id) return {}
+    if (dropTarget.placement === "inside") {
+      return {
+        boxShadow: `inset 0 0 0 1px ${accentBorder}`,
+        backgroundColor: "rgba(13,148,136,0.22)",
+      }
+    }
+    return {
+      boxShadow:
+        dropTarget.placement === "before"
+          ? `inset 0 2px ${accentBorder}`
+          : `inset 0 -2px ${accentBorder}`,
+    }
+  }
 
   React.useEffect(() => {
     if (!mainMenuOpen) return
@@ -209,7 +361,16 @@ export function TopToolbar({
         }}
       >
         <div
+          data-hierarchy-id={object.id}
+          data-hierarchy-container={object.isAssembly ? "true" : undefined}
+          onPointerDown={(event) => beginHierarchyDrag(object.id, event)}
           onClick={(event) => {
+            if (suppressClickRef.current) {
+              event.preventDefault()
+              event.stopPropagation()
+              suppressClickRef.current = false
+              return
+            }
             if (
               event.shiftKey ||
               event.ctrlKey ||
@@ -258,9 +419,12 @@ export function TopToolbar({
                   ? "rgba(255,255,255,0.14)"
                   : "transparent"
             }`,
-            cursor: "pointer",
+            cursor: draggingObjectId === object.id ? "grabbing" : "grab",
+            touchAction: "none",
             fontSize: 12.5,
             fontWeight: isGroup ? 700 : 400,
+            opacity: draggingObjectId === object.id ? 0.55 : 1,
+            ...hierarchyDropStyle(object.id),
           }}
         >
           <span
@@ -1150,7 +1314,16 @@ export function TopToolbar({
                       }}
                     >
                       <div
+                        data-hierarchy-id={o.id}
+                        data-hierarchy-container={o.isAssembly ? "true" : undefined}
+                        onPointerDown={(e) => beginHierarchyDrag(o.id, e)}
                         onClick={(e) => {
+                          if (suppressClickRef.current) {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            suppressClickRef.current = false
+                            return
+                          }
                           if (
                             e.shiftKey ||
                             e.ctrlKey ||
@@ -1200,9 +1373,12 @@ export function TopToolbar({
                                 ? "rgba(255,255,255,0.14)"
                                 : "transparent"
                           }`,
-                          cursor: "pointer",
+                          cursor: draggingObjectId === o.id ? "grabbing" : "grab",
+                          touchAction: "none",
                           fontSize: 12.5,
                           fontWeight: isGroup ? 700 : 400,
+                          opacity: draggingObjectId === o.id ? 0.55 : 1,
+                          ...hierarchyDropStyle(o.id),
                         }}
                       >
                         <span

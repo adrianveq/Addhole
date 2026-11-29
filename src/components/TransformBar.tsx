@@ -130,14 +130,18 @@ export function TransformBar({
               type="button"
               title={`Mirror along ${ax.toUpperCase()} axis`}
               onClick={() => handleMirrorAxis(ax)}
-              style={contextualBtnStyle(false)}
+              style={{
+                ...contextualBtnStyle(false),
+                padding: "0 7px",
+                gap: 4,
+              }}
             >
               <Icon
                 name={`mirror-${ax}`}
                 size={16}
                 accent={accentBorder}
               />
-              <span>Mirror {ax.toUpperCase()}</span>
+              <span>{ax.toUpperCase()}</span>
             </button>
           ))}
           <button
