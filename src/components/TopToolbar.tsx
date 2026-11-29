@@ -176,6 +176,418 @@ export function TopToolbar({
     </button>
   )
 
+  function renderAssemblyChild(
+    object: SceneObject,
+    siblings: SceneObject[],
+    parentId: string
+  ): React.ReactNode {
+    const selected = selectedIds.includes(object.id)
+    const directChildren = object.isAssembly
+      ? childrenOf(allObjects, object.id)
+      : []
+    const isLegacyGroup = Boolean((object.groupChildren?.length || 0) > 1)
+    const isGroup = Boolean(object.isAssembly) || isLegacyGroup
+    const secondChild = object.isAssembly
+      ? directChildren[1] || null
+      : isLegacyGroup
+        ? object.groupChildren![1]
+        : null
+    const isExpanded = isGroup && collapsedGroups[object.id] === false
+    const groupCount = object.isAssembly
+      ? directChildren.length
+      : object.groupChildren?.length || 0
+    const index = siblings.findIndex((sibling) => sibling.id === object.id)
+
+    return (
+      <div
+        key={object.id}
+        style={{
+          position: "relative",
+          display: "flex",
+          flexDirection: "column",
+          gap: 3,
+        }}
+      >
+        <div
+          onClick={(event) => {
+            if (
+              event.shiftKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              marqueeSelectMode
+            ) {
+              setSelectedIds((current) =>
+                current.includes(object.id)
+                  ? current.filter((id) => id !== object.id)
+                  : [...current, object.id]
+              )
+            } else {
+              setCurrentFolderId(parentId)
+              setSelectedIds([object.id])
+            }
+          }}
+          onDoubleClick={(event) => {
+            event.stopPropagation()
+            if (object.isAssembly) {
+              setCurrentFolderId(object.id)
+              setSelectedIds(directChildren[0] ? [directChildren[0].id] : [])
+            } else if (isLegacyGroup) {
+              enterGroupIsolation(object.id, 0)
+            } else {
+              setCurrentFolderId(parentId)
+              setSelectedIds([object.id])
+            }
+          }}
+          title={isGroup ? "Double-click bar to enter group" : undefined}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 6,
+            padding: "6px 7px",
+            borderRadius: Math.min(5, rSm),
+            backgroundColor: selected
+              ? "rgba(13,148,136,0.26)"
+              : isGroup
+                ? "rgba(30, 41, 59, 0.85)"
+                : "rgba(255,255,255,0.04)",
+            border: `1px solid ${
+              selected
+                ? accentBorder
+                : isGroup
+                  ? "rgba(255,255,255,0.14)"
+                  : "transparent"
+            }`,
+            cursor: "pointer",
+            fontSize: 12.5,
+            fontWeight: isGroup ? 700 : 400,
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              minWidth: 0,
+              flex: 1,
+            }}
+          >
+            {isGroup && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  setCollapsedGroups((previous) => ({
+                    ...previous,
+                    [object.id]: isExpanded,
+                  }))
+                }}
+                onDoubleClick={(event) => event.stopPropagation()}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: accentBorder,
+                  padding: 0,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  cursor: "pointer",
+                  flexShrink: 0,
+                }}
+              >
+                <Icon
+                  name={isExpanded ? "chevron-down" : "chevron-right"}
+                  size={14}
+                />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation()
+                setColorPopoverId((current) =>
+                  current === object.id ? null : object.id
+                )
+              }}
+              onDoubleClick={(event) => event.stopPropagation()}
+              title={isGroup ? "Group" : "Object color"}
+              style={{
+                position: "relative",
+                width: 16,
+                height: 16,
+                background: "none",
+                border: "none",
+                padding: 0,
+                flexShrink: 0,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {isGroup ? (
+                <>
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: 0,
+                      right: 0,
+                      width: 11,
+                      height: 11,
+                      borderRadius: 99,
+                      backgroundColor: secondChild?.isHole
+                        ? "#1E293B"
+                        : secondChild?.color || object.color,
+                      border: secondChild?.isHole
+                        ? "1.5px solid #FCA5A5"
+                        : "1px solid rgba(255,255,255,0.7)",
+                    }}
+                  />
+                  <span
+                    style={{
+                      position: "absolute",
+                      bottom: 0,
+                      left: 0,
+                      width: 11,
+                      height: 11,
+                      borderRadius: 99,
+                      backgroundColor: object.color,
+                      border: "1px solid rgba(255,255,255,0.85)",
+                    }}
+                  />
+                </>
+              ) : (
+                <SwatchCircle
+                  isHole={object.isHole}
+                  color={object.color}
+                  size={13}
+                />
+              )}
+            </button>
+
+            {renamingId === object.id ? (
+              <input
+                autoFocus
+                value={renameText}
+                onClick={(event) => event.stopPropagation()}
+                onDoubleClick={(event) => event.stopPropagation()}
+                onChange={(event) => setRenameText(event.target.value)}
+                onBlur={() => {
+                  if (renameText.trim()) {
+                    patchObject(object.id, (item) => ({
+                      ...item,
+                      name: renameText.trim(),
+                    }))
+                  }
+                  setRenamingId(null)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    if (renameText.trim()) {
+                      patchObject(object.id, (item) => ({
+                        ...item,
+                        name: renameText.trim(),
+                      }))
+                    }
+                    setRenamingId(null)
+                  } else if (event.key === "Escape") {
+                    setRenamingId(null)
+                  }
+                }}
+                style={{
+                  width: "100%",
+                  height: 20,
+                  borderRadius: 4,
+                  border: `1px solid ${accentBorder}`,
+                  background: "#09101D",
+                  color: "#FFF",
+                  fontSize: 12,
+                  padding: "0 5px",
+                  outline: "none",
+                }}
+              />
+            ) : (
+              <span
+                onDoubleClick={(event) => {
+                  if (isGroup) {
+                    event.stopPropagation()
+                    if (object.isAssembly) {
+                      setCurrentFolderId(object.id)
+                      setSelectedIds(
+                        directChildren[0] ? [directChildren[0].id] : []
+                      )
+                    } else {
+                      enterGroupIsolation(object.id, 0)
+                    }
+                  } else {
+                    event.stopPropagation()
+                    setRenamingId(object.id)
+                    setRenameText(object.name)
+                  }
+                }}
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                  opacity: object.visible ? 1 : 0.45,
+                }}
+              >
+                {object.name}
+                {isGroup && (
+                  <span
+                    style={{
+                      color: accentBorder,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      marginLeft: 5,
+                    }}
+                  >
+                    ({groupCount})
+                  </span>
+                )}
+              </span>
+            )}
+          </span>
+
+          <span
+            onDoubleClick={(event) => event.stopPropagation()}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 4,
+              flexShrink: 0,
+            }}
+          >
+            <button
+              type="button"
+              title="Move up"
+              disabled={index <= 0}
+              onClick={(event) => {
+                event.stopPropagation()
+                moveObjectInList(object.id, -1)
+              }}
+              style={{
+                ...iconBtn(index <= 0 ? "#475569" : "#94A3B8"),
+                opacity: index <= 0 ? 0.35 : 1,
+              }}
+            >
+              <Icon name="arrow-up" size={12} />
+            </button>
+            <button
+              type="button"
+              title="Move down"
+              disabled={index === siblings.length - 1}
+              onClick={(event) => {
+                event.stopPropagation()
+                moveObjectInList(object.id, 1)
+              }}
+              style={{
+                ...iconBtn(
+                  index === siblings.length - 1 ? "#475569" : "#94A3B8"
+                ),
+                opacity: index === siblings.length - 1 ? 0.35 : 1,
+              }}
+            >
+              <Icon name="arrow-down" size={12} />
+            </button>
+            <button
+              type="button"
+              title="Hide / Show (H)"
+              onClick={(event) => {
+                event.stopPropagation()
+                patchObject(object.id, (item) => ({
+                  ...item,
+                  visible: !item.visible,
+                }))
+              }}
+              style={iconBtn("#94A3B8")}
+            >
+              <Icon name={object.visible ? "eye" : "eye-off"} size={13} />
+            </button>
+            <button
+              type="button"
+              title="Delete (Del)"
+              onClick={(event) => {
+                event.stopPropagation()
+                requestDeleteObjects([object.id])
+              }}
+              style={iconBtn("#FCA5A5")}
+            >
+              <Icon name="trash" size={13} />
+            </button>
+          </span>
+        </div>
+
+        {isExpanded && object.isAssembly && (
+          <div
+            style={{
+              marginLeft: 14,
+              paddingLeft: 8,
+              borderLeft: "1.5px solid rgba(20, 184, 166, 0.35)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 3,
+            }}
+          >
+            {directChildren.map((child) =>
+              renderAssemblyChild(child, directChildren, object.id)
+            )}
+          </div>
+        )}
+        {isExpanded && !object.isAssembly && object.groupChildren && (
+          <div
+            style={{
+              marginLeft: 14,
+              paddingLeft: 8,
+              borderLeft: "1.5px solid rgba(20, 184, 166, 0.35)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 3,
+            }}
+          >
+            {object.groupChildren.map((child, childIndex) => (
+              <div
+                key={`${object.id}_c_${childIndex}`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  enterGroupIsolation(object.id, childIndex)
+                }}
+                title="Click to edit this part inside group"
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 7,
+                  padding: "4.5px 7px",
+                  borderRadius: Math.min(4, rSm),
+                  backgroundColor: "rgba(15, 23, 42, 0.55)",
+                  border: "1px solid rgba(255,255,255,0.06)",
+                  fontSize: 11.5,
+                  color: "#CBD5E1",
+                  cursor: "pointer",
+                }}
+              >
+                <SwatchCircle
+                  isHole={child.isHole}
+                  color={child.color}
+                  size={11}
+                />
+                <span
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {child.name}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div
       style={{
@@ -1083,162 +1495,9 @@ export function TopToolbar({
                             gap: 3,
                           }}
                         >
-                          {directKids.map((child) => {
-                            const subKids = child.isAssembly
-                              ? childrenOf(allObjects, child.id)
-                              : []
-                            return (
-                              <div
-                                key={child.id}
-                                style={{
-                                  display: "flex",
-                                  flexDirection: "column",
-                                  gap: 2,
-                                }}
-                              >
-                                <div
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    setCurrentFolderId(o.id)
-                                    setSelectedIds([child.id])
-                                  }}
-                                  onDoubleClick={(e) => {
-                                    e.stopPropagation()
-                                    if (child.isAssembly) {
-                                      setCurrentFolderId(child.id)
-                                      setSelectedIds(
-                                        subKids[0] ? [subKids[0].id] : []
-                                      )
-                                    } else {
-                                      setCurrentFolderId(o.id)
-                                      setSelectedIds([child.id])
-                                    }
-                                  }}
-                                  title={
-                                    child.isAssembly
-                                      ? "Double-click to enter subgroup"
-                                      : "Click to edit this part inside group"
-                                  }
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: 7,
-                                    padding: "4.5px 7px",
-                                    borderRadius: Math.min(4, rSm),
-                                    backgroundColor: "rgba(15, 23, 42, 0.55)",
-                                    border: "1px solid rgba(255,255,255,0.06)",
-                                    fontSize: 11.5,
-                                    color: "#CBD5E1",
-                                    cursor: "pointer",
-                                    fontWeight: child.isAssembly ? 600 : 400,
-                                  }}
-                                >
-                                  {child.isAssembly ? (
-                                    <span
-                                      title="Subgroup"
-                                      style={{
-                                        position: "relative",
-                                        width: 13,
-                                        height: 13,
-                                        display: "inline-flex",
-                                        flexShrink: 0,
-                                      }}
-                                    >
-                                      <span style={{
-                                        position: "absolute", top: 0, right: 0,
-                                        width: 9, height: 9, borderRadius: 99,
-                                        backgroundColor: childrenOf(allObjects, child.id)[1]?.isHole ? "#1E293B" : childrenOf(allObjects, child.id)[1]?.color || child.color,
-                                        border: childrenOf(allObjects, child.id)[1]?.isHole ? "1.5px solid #FCA5A5" : "1px solid rgba(255,255,255,0.7)",
-                                      }} />
-                                      <span style={{
-                                        position: "absolute", bottom: 0, left: 0,
-                                        width: 9, height: 9, borderRadius: 99,
-                                        backgroundColor: child.color,
-                                        border: "1px solid rgba(255,255,255,0.85)",
-                                      }} />
-                                    </span>
-                                  ) : (
-                                    <SwatchCircle
-                                      isHole={child.isHole}
-                                      color={child.color}
-                                      size={11}
-                                    />
-                                  )}
-                                  <span
-                                    style={{
-                                      overflow: "hidden",
-                                      textOverflow: "ellipsis",
-                                      whiteSpace: "nowrap",
-                                    }}
-                                  >
-                                    {child.name}
-                                    {child.isAssembly && (
-                                      <span
-                                        style={{
-                                          color: accentBorder,
-                                          fontSize: 10.5,
-                                          marginLeft: 4,
-                                        }}
-                                      >
-                                        ({subKids.length})
-                                      </span>
-                                    )}
-                                  </span>
-                                </div>
-                                {child.isAssembly && subKids.length > 0 && (
-                                  <div
-                                    style={{
-                                      marginLeft: 12,
-                                      paddingLeft: 7,
-                                      borderLeft:
-                                        "1px solid rgba(20, 184, 166, 0.25)",
-                                      display: "flex",
-                                      flexDirection: "column",
-                                      gap: 2,
-                                    }}
-                                  >
-                                    {subKids.map((grandChild) => (
-                                      <div
-                                        key={grandChild.id}
-                                        onClick={(e) => {
-                                          e.stopPropagation()
-                                          setCurrentFolderId(child.id)
-                                          setSelectedIds([grandChild.id])
-                                        }}
-                                        style={{
-                                          display: "flex",
-                                          alignItems: "center",
-                                          gap: 6,
-                                          padding: "3.5px 6px",
-                                          borderRadius: Math.min(4, rSm),
-                                          backgroundColor:
-                                            "rgba(15, 23, 42, 0.4)",
-                                          fontSize: 11,
-                                          color: "#94A3B8",
-                                          cursor: "pointer",
-                                        }}
-                                      >
-                                        <SwatchCircle
-                                          isHole={grandChild.isHole}
-                                          color={grandChild.color}
-                                          size={10}
-                                        />
-                                        <span
-                                          style={{
-                                            overflow: "hidden",
-                                            textOverflow: "ellipsis",
-                                            whiteSpace: "nowrap",
-                                          }}
-                                        >
-                                          {grandChild.name}
-                                        </span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            )
-                          })}
+                          {directKids.map((child) =>
+                            renderAssemblyChild(child, directKids, o.id)
+                          )}
                         </div>
                       )}
 
