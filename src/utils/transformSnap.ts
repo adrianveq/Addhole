@@ -3,6 +3,7 @@ export const SNAP_CM_STEP = 0.05
 /** Position drag snap while Shift is held (0.5 cm = 5 mm). */
 export const SNAP_POSITION_SHIFT_CM_STEP = 0.5
 export const SNAP_ROTATION_DEG_STEP = 5
+export const ROTATION_PERIOD_DEG = 360
 /** Rotation drag snap while Shift is held. */
 export const SNAP_ROTATION_SHIFT_DEG_STEP = 15
 
@@ -29,6 +30,14 @@ export const snapCm = (v: number) => snapToStep(v, SNAP_CM_STEP)
 export const snapPositionCm = snapCm
 
 export const snapRotationDeg = (v: number) => snapToStep(v, SNAP_ROTATION_DEG_STEP)
+
+export function wrapRotationDegrees(value: number) {
+  if (!Number.isFinite(value)) return value
+  const wrapped = value % ROTATION_PERIOD_DEG
+  if (wrapped === 0 && value > 0) return ROTATION_PERIOD_DEG
+  if (wrapped === 0 && value < 0) return -ROTATION_PERIOD_DEG
+  return wrapped
+}
 
 /** After position drag: `startCm + deltaCm`, snapped once to the grid. */
 export function snapDragPositionCm(

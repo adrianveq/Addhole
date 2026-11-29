@@ -54,9 +54,9 @@ import {
   rotationDragSnap,
   SNAP_ROTATION_DEG_STEP,
   SNAP_ROTATION_SHIFT_DEG_STEP,
-  snapRotationDeg,
   snapRotationDeltaDeg,
   snapToStep,
+  wrapRotationDegrees,
 } from "../utils/transformSnap"
 
 type DimAxis = "x" | "y" | "z"
@@ -142,8 +142,8 @@ function formatOffsetDisplay(offsetCm: number, unit: LengthUnit) {
   return fmt(unit === "mm" ? snapped * 10 : snapped)
 }
 
-function formatRotationDeltaDisplay(deg: number) {
-  return fmt(snapRotationDeg(deg))
+function formatRotationDisplay(deg: number) {
+  return fmt(deg)
 }
 
 interface DimEdgeView {
@@ -169,8 +169,8 @@ interface DimCalloutView {
   moveDeltaCm?: number
   /** Absolute size along one axis (centimetres, full span). */
   valueCm?: number
-  /** Rotation delta from drag start (degrees). */
-  rotationDeltaDeg?: number
+  /** Wrapped rotation value in degrees. */
+  rotationValueDeg?: number
   labelAxis?: DimAxis
   labelX?: number
   labelY?: number
@@ -307,7 +307,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       symmetric: boolean
     },
     draggingRotateAxis: false,
-    rotateLiveDeltaDeg: 0,
     /** Pinned screen position for gizmo value labels (does not orbit while dragging). */
     labelScreenAnchor: null as null | {
       pinId: string
@@ -496,6 +495,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       >
       startAngle: number
+      lastRotateAngle: number
+      accumulatedRotateAngle: number
       scaleDrag: null | {
         kind: "corner" | "face" | "center"
         handleId: string
@@ -754,6 +755,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           startScreenY: e.clientY,
           startTransforms,
           startAngle,
+          lastRotateAngle: startAngle,
+          accumulatedRotateAngle: 0,
           scaleDrag: opts?.scaleDrag ?? null,
           moveAxis: opts?.moveAxis?.clone() ?? null,
           rotBasis: basis ?? null,
@@ -806,7 +809,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           cornerUiRef.current.pinnedId = pin
           cornerUiRef.current.editing = null
           cornerUiRef.current.draggingRotateAxis = true
-          cornerUiRef.current.rotateLiveDeltaDeg = 0
           clearAxisDraft(ROTATE_PIN_TO_AXIS[pin])
           cornerUiRef.current.rotateAxisSession = {
             ids: [...curSelIds],
@@ -1064,6 +1066,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               startScreenY: e.clientY,
               startTransforms: captureStartTransforms(nextSel),
               startAngle: 0,
+              lastRotateAngle: 0,
+              accumulatedRotateAngle: 0,
               scaleDrag: null,
               moveAxis: null,
               rotBasis: null,
@@ -1230,7 +1234,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         pivotWorld,
         startHit,
         startTransforms,
-        startAngle,
       } = activeDrag
       const moveDamping = 0.72
       const doCommit = commitRef.current
@@ -1434,22 +1437,32 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           offset.dot(basis.yDir),
           offset.dot(basis.xDir)
         )
-        const rawDeltaDeg = THREE.MathUtils.radToDeg(curAngle - startAngle)
+        const angleDelta = Math.atan2(
+          Math.sin(curAngle - activeDrag.lastRotateAngle),
+          Math.cos(curAngle - activeDrag.lastRotateAngle)
+        )
+        activeDrag.accumulatedRotateAngle += angleDelta
+        activeDrag.lastRotateAngle = curAngle
+        const rawDeltaDeg = THREE.MathUtils.radToDeg(
+          activeDrag.accumulatedRotateAngle
+        )
         const rotSnap = rotationDragSnap(e)
-        const deltaDeg = snapRotationDeltaDeg(
+        const snappedDeltaDeg = snapRotationDeltaDeg(
           rawDeltaDeg,
           rotSnap.enabled,
           rotSnap.stepDeg
         )
-        cornerUiRef.current.rotateLiveDeltaDeg = deltaDeg
+        const rotationAxis =
+          axis === "rx" ? "x" : axis === "ry" ? "y" : "z"
         doCommit(
           (prev) =>
             prev.map((o) =>
               startTransforms[o.id]
-                ? applyRotationDeltaToObject(
+                ? applyRotationAxisDeltaToObject(
                     o,
                     startTransforms[o.id],
-                    deltaDeg,
+                    snappedDeltaDeg,
+                    rotationAxis,
                     basis.axis,
                     pivotWorld,
                     snap
@@ -1616,29 +1629,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       return snapCm(span[axis])
     }
 
-    const measureRotationDeltaDeg = () => {
-      if (activeDrag?.axis && ROTATE_GIZMO_TO_PIN[activeDrag.axis]) {
-        return snapRotationDeg(cornerUiRef.current.rotateLiveDeltaDeg)
-      }
+    const measureRotationValueDeg = (axis: DimAxis) => {
       const sess = cornerUiRef.current.rotateAxisSession
       if (!sess) return 0
       const primary = sess.ids[sess.ids.length - 1]
-      const st = sess.startTransforms[primary]
       const obj = (sceneRef.current?.latestObjects || []).find(
         (o) => o.id === primary
       )
-      if (!st || !obj) return 0
-      const euler = new THREE.Euler(
-        THREE.MathUtils.degToRad(obj.rot.x),
-        THREE.MathUtils.degToRad(obj.rot.y),
-        THREE.MathUtils.degToRad(obj.rot.z),
-        "ZYX"
-      )
-      const q1 = new THREE.Quaternion().setFromEuler(euler)
-      const dq = q1.clone().multiply(st.quat.clone().invert()).normalize()
-      const sinHalf = new THREE.Vector3(dq.x, dq.y, dq.z).dot(sess.rotBasis.axis)
-      const deg = THREE.MathUtils.radToDeg(2 * Math.atan2(sinHalf, dq.w))
-      return snapRotationDeg(deg)
+      return obj ? wrapRotationDegrees(obj.rot[axis]) : 0
     }
 
     const publishCornerCallout = () => {
@@ -1900,7 +1898,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
         const axis = ROTATE_PIN_TO_AXIS[activeId]
         const gizmoAxis = ROTATE_PIN_TO_GIZMO[activeId]
-        const deltaDeg = measureRotationDeltaDeg()
+        const rotationValueDeg = measureRotationValueDeg(axis)
         if (!host || !container) {
           hide()
           return
@@ -1947,13 +1945,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           id: activeId,
           labelOnly: true,
           labelAxis: axis,
-          rotationDeltaDeg: deltaDeg,
+          rotationValueDeg,
           labelX,
           labelY,
           edges: [
             {
               axis,
-              length: deltaDeg,
+              length: rotationValueDeg,
               color: TRANSFORM_AXIS_CSS[axis],
               ex1: 0,
               ey1: 0,
@@ -1969,7 +1967,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           ],
         }
         calloutGeomRef.current = view
-        const sig = `${activeId}|${formatRotationDeltaDisplay(deltaDeg)}`
+        const sig = `${activeId}|${formatRotationDisplay(rotationValueDeg)}`
         const typing =
           cornerUiRef.current.editing === axis &&
           cornerUiRef.current.pinnedId === activeId
@@ -1979,7 +1977,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             typing && prev?.id === activeId
               ? {
                   ...prev,
-                  rotationDeltaDeg: deltaDeg,
+                  rotationValueDeg,
                   edges: view.edges,
                 }
               : view
@@ -2850,7 +2848,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     cornerUiRef.current.moveAxisSession = null
     cornerUiRef.current.scaleGizmoSession = null
     cornerUiRef.current.rotateAxisSession = null
-    cornerUiRef.current.rotateLiveDeltaDeg = 0
     cornerUiRef.current.labelScreenAnchor = null
     calloutGeomRef.current = null
     setCornerCallout(null)
@@ -3021,7 +3018,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (!sess) return
     const nextDisplay = parseFloat(raw.replace(/,/g, ".").trim())
     if (!Number.isFinite(nextDisplay)) return
-    const deltaDeg = snapRotationDeg(nextDisplay)
+    const axis =
+      sess.gizmoAxis === "rx" ? "x" : sess.gizmoAxis === "ry" ? "y" : "z"
+    const primary = sess.ids[sess.ids.length - 1]
+    const startRotation = wrapRotationDegrees(
+      sess.startTransforms[primary]?.rot[axis] ?? 0
+    )
+    const targetRotation = wrapRotationDegrees(nextDisplay)
+    const deltaDeg = targetRotation - startRotation
     const idSet = new Set(sess.ids)
     const pivotWorld = sess.pivotWorld
     const rotAxis = sess.rotBasis.axis
@@ -3031,10 +3035,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           if (!idSet.has(o.id)) return o
           const st = sess.startTransforms[o.id]
           if (!st) return o
-          return applyRotationDeltaToObject(
+          return applyRotationAxisDeltaToObject(
             o,
             st,
             deltaDeg,
+            axis,
             rotAxis,
             pivotWorld,
             false
@@ -3042,7 +3047,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }),
       recordHistory
     )
-    cornerUiRef.current.rotateLiveDeltaDeg = deltaDeg
   }
 
   const transformLabelKeyboardTarget = (): {
@@ -3379,18 +3383,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   )
 }
 
-function applyRotationDeltaToObject(
+function applyRotationAxisDeltaToObject(
   obj: SceneObject,
   st: {
     pos: { x: number; y: number; z: number }
     rot: { x: number; y: number; z: number }
-    scale: { sx: number; sy: number; sz: number }
-    quat: THREE.Quaternion
     parentId?: string | null
     worldMatrix?: THREE.Matrix4
     parentWorldInv?: THREE.Matrix4
   },
   deltaDeg: number,
+  axis: "x" | "y" | "z",
   rotAxisVec: THREE.Vector3,
   pivotWorld: THREE.Vector3,
   snap: boolean
@@ -3400,42 +3403,41 @@ function applyRotationDeltaToObject(
     rotAxisVec,
     deltaRad
   )
-  if (st.parentId && st.worldMatrix && st.parentWorldInv) {
-    const wPos = new THREE.Vector3()
-    const wQuat = new THREE.Quaternion()
-    const wScale = new THREE.Vector3()
-    st.worldMatrix.decompose(wPos, wQuat, wScale)
-    const offsetMm = wPos.clone().sub(pivotWorld).applyQuaternion(deltaQuat)
-    const nextWPos = pivotWorld.clone().add(offsetMm)
-    const nextWQuat = deltaQuat.clone().multiply(wQuat).normalize()
-    const nextWorld = new THREE.Matrix4().compose(nextWPos, nextWQuat, wScale)
-    const nextLocal = new THREE.Matrix4().multiplyMatrices(
-      st.parentWorldInv,
-      nextWorld
+  const worldPosition = new THREE.Vector3()
+  if (st.worldMatrix) {
+    st.worldMatrix.decompose(
+      worldPosition,
+      new THREE.Quaternion(),
+      new THREE.Vector3()
     )
-    return applyLocalMatrix(obj, nextLocal)
+  } else {
+    worldPosition.set(st.pos.x * 10, st.pos.y * 10, st.pos.z * 10)
   }
-  const offsetMm = new THREE.Vector3(
-    st.pos.x * 10 - pivotWorld.x,
-    st.pos.y * 10 - pivotWorld.y,
-    st.pos.z * 10 - pivotWorld.z
-  ).applyQuaternion(deltaQuat)
-  const nextQuat = deltaQuat.clone().multiply(st.quat).normalize()
-  const euler = new THREE.Euler().setFromQuaternion(nextQuat, "ZYX")
-  const px = (pivotWorld.x + offsetMm.x) / 10
-  const py = (pivotWorld.y + offsetMm.y) / 10
-  const pz = (pivotWorld.z + offsetMm.z) / 10
+  const nextWorldPosition = worldPosition
+    .sub(pivotWorld)
+    .applyQuaternion(deltaQuat)
+    .add(pivotWorld)
+  const nextLocalPosition =
+    st.parentId && st.parentWorldInv
+      ? nextWorldPosition.applyMatrix4(st.parentWorldInv)
+      : nextWorldPosition
+  const position = {
+    x: nextLocalPosition.x / 10,
+    y: nextLocalPosition.y / 10,
+    z: nextLocalPosition.z / 10,
+  }
   return {
     ...obj,
     pos: {
-      x: snap ? snapCm(px) : px,
-      y: snap ? snapCm(py) : py,
-      z: snap ? snapCm(pz) : pz,
+      x: snap ? snapCm(position.x) : position.x,
+      y: snap ? snapCm(position.y) : position.y,
+      z: snap ? snapCm(position.z) : position.z,
     },
     rot: {
-      x: Number(THREE.MathUtils.radToDeg(euler.x).toFixed(2)),
-      y: Number(THREE.MathUtils.radToDeg(euler.y).toFixed(2)),
-      z: Number(THREE.MathUtils.radToDeg(euler.z).toFixed(2)),
+      ...st.rot,
+      [axis]: wrapRotationDegrees(
+        wrapRotationDegrees(st.rot[axis]) + deltaDeg
+      ),
     },
   }
 }
@@ -3589,10 +3591,10 @@ function TransformAxisValueLabel({
       : mode === "size"
         ? (callout.valueCm ?? 0)
         : 0
-  const rotDeg = callout.rotationDeltaDeg ?? 0
+  const rotDeg = callout.rotationValueDeg ?? 0
   const shown =
     mode === "rotation"
-      ? formatRotationDeltaDisplay(rotDeg)
+      ? formatRotationDisplay(rotDeg)
       : formatOffsetDisplay(valueCm, lengthUnit)
   const color = TRANSFORM_AXIS_CSS[axis]
   const lx = callout.labelX ?? callout.edges[0]?.lx ?? 0
@@ -3604,7 +3606,7 @@ function TransformAxisValueLabel({
       const curDeg = Number.isFinite(curDisplay) ? curDisplay : rotDeg
       const step = shiftKey ? SNAP_ROTATION_SHIFT_DEG_STEP : SNAP_ROTATION_DEG_STEP
       const nextDeg = snapToStep(curDeg + dir * step, step)
-      onDraft(formatRotationDeltaDisplay(nextDeg))
+      onDraft(formatRotationDisplay(nextDeg))
       return
     }
     const stepCm = lengthUnit === "mm" ? 0.1 : 0.1

@@ -34,7 +34,7 @@ import {
   selectionRoots,
   ungroupAssembly,
 } from "./utils/objectGroups"
-import { snapCm, snapRotationDeg } from "./utils/transformSnap"
+import { snapCm, wrapRotationDegrees } from "./utils/transformSnap"
 import {
   acceptPosAsHome,
   acceptRotAsHome,
@@ -756,9 +756,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       z: fmt(lengthUnit === "mm" ? snapCm(pos.z) * 10 : snapCm(pos.z)),
     })
     setRotInputs({
-      x: fmt(snapRotationDeg(rot.x)),
-      y: fmt(snapRotationDeg(rot.y)),
-      z: fmt(snapRotationDeg(rot.z)),
+      x: fmt(wrapRotationDegrees(rot.x)),
+      y: fmt(wrapRotationDegrees(rot.y)),
+      z: fmt(wrapRotationDegrees(rot.z)),
     })
   }, [selectedObj, scaleUnit, lengthUnit])
 

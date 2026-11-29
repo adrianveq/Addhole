@@ -11,7 +11,7 @@ import {
 import {
   SNAP_ROTATION_DEG_STEP,
   snapCm,
-  snapRotationDeg,
+  wrapRotationDegrees,
 } from "../utils/transformSnap"
 import { inp, lbl, neutralChipBtn } from "../styles/uiStyles"
 import { getTransformHome } from "../utils/transformHome"
@@ -291,14 +291,20 @@ export function InspectorPanel({
     }))
   }
 
-  const commitRotAxis = (ax: "x" | "y" | "z", raw: string, fine: boolean) => {
+  const commitRotAxis = (ax: "x" | "y" | "z", raw: string) => {
     const num = parseFloat(raw.replace(",", "."))
-    if (!Number.isFinite(num)) return
-    const v = fine ? num : snapRotationDeg(num)
-    setRotInputs((p) => ({ ...p, [ax]: fmt(v) }))
+    if (!Number.isFinite(num)) {
+      setRotInputs((p) => ({
+        ...p,
+        [ax]: fmt(wrapRotationDegrees(selectedObj.rot[ax])),
+      }))
+      return
+    }
+    const rotation = wrapRotationDegrees(num)
+    setRotInputs((p) => ({ ...p, [ax]: fmt(rotation) }))
     patchObject(selectedObj.id, (o) => ({
       ...o,
-      rot: { ...o.rot, [ax]: v },
+      rot: { ...o.rot, [ax]: rotation },
     }))
   }
 
@@ -696,29 +702,12 @@ export function InspectorPanel({
                     step={SNAP_ROTATION_DEG_STEP}
                     value={rotInputs[ax]}
                     onChange={(e) => {
-                      const raw = e.target.value
-                      const num = parseFloat(raw)
-                      setRotInputs((p) => ({ ...p, [ax]: raw }))
-                      if (!isNaN(num)) {
-                        patchObject(
-                          selectedObj.id,
-                          (o) => ({
-                            ...o,
-                            rot: { ...o.rot, [ax]: num },
-                          }),
-                          false
-                        )
-                      }
+                      setRotInputs((p) => ({ ...p, [ax]: e.target.value }))
                     }}
-                    onBlur={(e) => commitRotAxis(ax, e.currentTarget.value, false)}
+                    onBlur={(e) => commitRotAxis(ax, e.currentTarget.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault()
-                        commitRotAxis(
-                          ax,
-                          e.currentTarget.value,
-                          e.altKey || e.ctrlKey
-                        )
                         e.currentTarget.blur()
                       }
                     }}
