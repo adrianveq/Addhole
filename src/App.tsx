@@ -770,33 +770,56 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const selectedAssemblyDescendants = selectedObj?.isAssembly
     ? descendantsOf(objects, selectedObj.id)
     : []
+  const selectedLegacyGroupSplitCount = React.useMemo(
+    () =>
+      selectedObj?.groupChildren?.reduce(
+        (count, child) =>
+          count + Math.max(1, findConnectedComponents(child.geometry).length),
+        0
+      ) || 0,
+    [selectedObj]
+  )
   const selectedSplitCount = selectedObj
     ? selectedObj.isAssembly
       ? selectedAssemblyDescendants
           .filter((child) => !child.isAssembly)
-          .reduce(
-            (count, mesh) => count + Math.max(1, mesh.partCount),
-            0
-          )
-      : !selectedObj.groupChildren?.length
-        ? selectedObj.partCount || 1
-        : 0
+          .reduce((count, mesh) => count + Math.max(1, mesh.partCount), 0)
+      : selectedObj.groupChildren?.length
+        ? selectedLegacyGroupSplitCount
+        : selectedObj.partCount || 1
     : 0
-  const splitMatchesUngroup = Boolean(
-    selectedObj?.isAssembly &&
-      selectedObj.visible !== false &&
-      selectedAssemblyDescendants.every(
-        (child) => !child.isAssembly && child.partCount === 1
+  const selectedAssemblyMeshes = selectedAssemblyDescendants.filter(
+    (child) => !child.isAssembly
+  )
+  const selectedVisibleAssemblyMeshes = selectedAssemblyMeshes.filter(
+    (child) =>
+      selectedObj?.visible &&
+      isVisibleWithinAssembly(objects, child, selectedObj.id)
+  )
+  const selectedAssemblyHasBooleanCut = Boolean(
+    selectedVisibleAssemblyMeshes.some((child) => !child.isHole) &&
+      selectedVisibleAssemblyMeshes.some((child) => child.isHole)
+  )
+  const selectedLegacyGroupHasBooleanCut = Boolean(
+    selectedObj?.visible &&
+      selectedObj.groupChildren?.some(
+        (child) => child.visible !== false && !child.isHole
+      ) &&
+      selectedObj.groupChildren.some(
+        (child) => child.visible !== false && child.isHole
       )
   )
   const canSplitSelected = Boolean(
     !editingGroupState &&
       selectedIds.length === 1 &&
-      selectedSplitCount > 1 &&
       selectedObj &&
       (selectedObj.isAssembly
-        ? !splitMatchesUngroup
-        : !selectedObj.groupChildren?.length)
+        ? selectedAssemblyHasBooleanCut ||
+          selectedAssemblyMeshes.some((child) => child.partCount > 1)
+        : selectedObj.groupChildren?.length
+          ? selectedLegacyGroupHasBooleanCut ||
+            selectedLegacyGroupSplitCount > selectedObj.groupChildren.length
+          : selectedObj.partCount > 1)
   )
   const canUngroupSelected = Boolean(
     !editingGroupState &&
@@ -1652,56 +1675,135 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const handleSplitSelected = () => {
     if (!selectedObj || !sceneRef.current) return
+    const makeSplitItems = (
+      parts: THREE.BufferGeometry[],
+      source: {
+        name: string
+        color: string
+        opacity?: number
+        isHole: boolean
+        visible: boolean
+        parentId?: string | null
+      }
+    ): SceneObject[] =>
+      parts.map((partGeom, idx) => {
+        partGeom.computeBoundingBox()
+        const bb = partGeom.boundingBox!
+        const cx = (bb.min.x + bb.max.x) / 2
+        const cy = (bb.min.y + bb.max.y) / 2
+        const minZ = bb.min.z
+        partGeom.translate(-cx, -cy, -minZ)
+        partGeom.computeBoundingBox()
+        const b2 = partGeom.boundingBox!
+        const suffix = parts.length > 1 ? ` #${idx + 1}` : ""
+        return {
+          id: uid("split"),
+          name: `${source.name.replace(/\.[^/.]+$/, "")}${suffix}`,
+          color: source.color,
+          opacity: source.opacity ?? 1,
+          isHole: source.isHole,
+          partCount: 1,
+          visible: source.visible,
+          parentId: source.parentId ?? null,
+          geometry: partGeom,
+          baseDim: {
+            x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
+            y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
+            z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
+          },
+          scale: { sx: 1, sy: 1, sz: 1 },
+          pos: {
+            x: Number((cx / 10).toFixed(2)),
+            y: Number((cy / 10).toFixed(2)),
+            z: Number((minZ / 10).toFixed(2)),
+          },
+          rot: { x: 0, y: 0, z: 0 },
+        }
+      })
+
     if (selectedObj.isAssembly) {
       const descendants = selectedAssemblyDescendants
       const childMeshes = descendants.filter((o) => !o.isAssembly)
       const parentId = selectedObj.parentId ?? null
       const parentInverse = parentWorldMatrix(objects, parentId).invert()
-      const newItems: SceneObject[] = []
+      const visibleMeshes = childMeshes.filter(
+        (source) =>
+          selectedObj.visible &&
+          isVisibleWithinAssembly(objects, source, selectedObj.id)
+      )
+      const solids = visibleMeshes.filter((source) => !source.isHole)
+      const holes = visibleMeshes.filter((source) => source.isHole)
+      let newItems: SceneObject[] = []
 
-      childMeshes.forEach((source) => {
+      const bakeMember = (source: SceneObject) => {
         const sourceWorld = worldMatrixOf(objects, source)
         const baked = source.geometry.clone()
         baked.applyMatrix4(parentInverse.clone().multiply(sourceWorld))
-        const parts = splitGeometryIntoParts(baked)
+        return baked
+      }
 
-        parts.forEach((partGeom, idx) => {
-          partGeom.computeBoundingBox()
-          const bb = partGeom.boundingBox!
-          const cx = (bb.min.x + bb.max.x) / 2
-          const cy = (bb.min.y + bb.max.y) / 2
-          const minZ = bb.min.z
-          partGeom.translate(-cx, -cy, -minZ)
-          partGeom.computeBoundingBox()
-          const b2 = partGeom.boundingBox!
-          const suffix = parts.length > 1 ? ` #${idx + 1}` : ""
-          newItems.push({
-            id: uid(`split_${newItems.length}`),
-            name: `${source.name.replace(/\.[^/.]+$/, "")}${suffix}`,
-            color: source.color,
-            opacity: source.opacity ?? 1,
-            isHole: source.isHole,
-            partCount: 1,
-            visible:
-              selectedObj.visible !== false &&
-              isVisibleWithinAssembly(objects, source, selectedObj.id),
+      if (solids.length && holes.length) {
+        try {
+          const result = evaluateCsgGroup(
+            solids.map((source) => ({
+              geometry: bakeMember(source),
+              color: source.color,
+            })),
+            holes.map((source) => ({ geometry: bakeMember(source) }))
+          )
+          result.computeBoundingBox()
+          if (!result.boundingBox || result.boundingBox.isEmpty()) {
+            alert("Split produced empty geometry.")
+            return
+          }
+          newItems = makeSplitItems(splitGeometryIntoParts(result), {
+            name: solids[0].name,
+            color: solids[0].color,
+            opacity: solids[0].opacity,
+            isHole: false,
+            visible: true,
             parentId,
-            geometry: partGeom,
-            baseDim: {
-              x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
-              y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
-              z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
-            },
-            scale: { sx: 1, sy: 1, sz: 1 },
-            pos: {
-              x: Number((cx / 10).toFixed(2)),
-              y: Number((cy / 10).toFixed(2)),
-              z: Number((minZ / 10).toFixed(2)),
-            },
-            rot: { x: 0, y: 0, z: 0 },
           })
+          childMeshes
+            .filter((source) => !visibleMeshes.includes(source))
+            .forEach((source) => {
+              newItems.push(
+                ...makeSplitItems(splitGeometryIntoParts(bakeMember(source)), {
+                  name: source.name,
+                  color: source.color,
+                  opacity: source.opacity,
+                  isHole: source.isHole,
+                  visible: false,
+                  parentId,
+                })
+              )
+            })
+        } catch (error) {
+          alert(
+            error instanceof Error ? error.message : "Failed to split group."
+          )
+          return
+        }
+      } else {
+        childMeshes.forEach((source) => {
+          const visible =
+            selectedObj.visible &&
+            isVisibleWithinAssembly(objects, source, selectedObj.id)
+          newItems.push(
+            ...makeSplitItems(
+              splitGeometryIntoParts(bakeMember(source)),
+              {
+                name: source.name,
+                color: source.color,
+                opacity: source.opacity,
+                isHole: source.isHole,
+                visible,
+                parentId,
+              }
+            )
+          )
         })
-      })
+      }
 
       if (!newItems.length) return
       const removedIds = new Set([
@@ -1724,7 +1826,102 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setSelectedIds(newItems.map((o) => o.id))
       return
     }
-    if (selectedObj.groupChildren?.length) return
+    if (selectedObj.groupChildren?.length) {
+      const mesh = sceneRef.current.meshMap.get(selectedObj.id)
+      if (!mesh) return
+      mesh.updateMatrixWorld(true)
+      const parentId = selectedObj.parentId ?? null
+      const { cx, cy, minZ } = selectedObj.groupOriginWorld || {
+        cx: 0,
+        cy: 0,
+        minZ: 0,
+      }
+      const fullDelta = parentWorldMatrix(objects, parentId)
+        .invert()
+        .multiply(mesh.matrixWorld)
+        .multiply(new THREE.Matrix4().makeTranslation(-cx, -cy, -minZ))
+      const transformedChildren = selectedObj.groupChildren.map((child) => ({
+        ...child,
+        geometry: child.geometry.clone().applyMatrix4(fullDelta),
+      }))
+      const visibleChildren = transformedChildren.filter(
+        (child) => selectedObj.visible && child.visible !== false
+      )
+      const solids = visibleChildren.filter((child) => !child.isHole)
+      const holes = visibleChildren.filter((child) => child.isHole)
+      let newItems: SceneObject[] = []
+
+      if (solids.length && holes.length) {
+        try {
+          const result = evaluateCsgGroup(
+            solids.map((child) => ({
+              geometry: child.geometry,
+              color: child.color,
+            })),
+            holes.map((child) => ({ geometry: child.geometry }))
+          )
+          result.computeBoundingBox()
+          if (!result.boundingBox || result.boundingBox.isEmpty()) {
+            alert("Split produced empty geometry.")
+            return
+          }
+          newItems = makeSplitItems(splitGeometryIntoParts(result), {
+            name: solids[0].name,
+            color: solids[0].color,
+            opacity: solids[0].opacity,
+            isHole: false,
+            visible: true,
+            parentId,
+          })
+          transformedChildren
+            .filter((child) => !visibleChildren.includes(child))
+            .forEach((child) => {
+              newItems.push(
+                ...makeSplitItems(splitGeometryIntoParts(child.geometry), {
+                  name: child.name,
+                  color: child.color,
+                  opacity: child.opacity,
+                  isHole: child.isHole,
+                  visible: false,
+                  parentId,
+                })
+              )
+            })
+        } catch (error) {
+          alert(
+            error instanceof Error ? error.message : "Failed to split group."
+          )
+          return
+        }
+      } else {
+        transformedChildren.forEach((child) => {
+          newItems.push(
+            ...makeSplitItems(splitGeometryIntoParts(child.geometry), {
+              name: child.name,
+              color: child.color,
+              opacity: child.opacity,
+              isHole: child.isHole,
+              visible: selectedObj.visible && child.visible !== false,
+              parentId,
+            })
+          )
+        })
+      }
+
+      if (!newItems.length) return
+      commitObjects((prev) => {
+        const groupIndex = prev.findIndex((o) => o.id === selectedObj.id)
+        if (groupIndex < 0) return prev
+        const remaining = prev.filter((o) => o.id !== selectedObj.id)
+        return [
+          ...remaining.slice(0, groupIndex),
+          ...newItems,
+          ...remaining.slice(groupIndex),
+        ]
+      })
+      setSelectedIds(newItems.map((o) => o.id))
+      return
+    }
     const mesh = sceneRef.current.meshMap.get(selectedObj.id)
     if (!mesh) return
     mesh.updateMatrixWorld(true)
@@ -1732,38 +1929,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     baked.applyMatrix4(mesh.matrixWorld)
     const parts = splitGeometryIntoParts(baked)
     if (parts.length <= 1) return
-
-    const newItems: SceneObject[] = parts.map((partGeom, idx) => {
-      partGeom.computeBoundingBox()
-      const bb = partGeom.boundingBox!
-      const cx = (bb.min.x + bb.max.x) / 2
-      const cy = (bb.min.y + bb.max.y) / 2
-      const minZ = bb.min.z
-      partGeom.translate(-cx, -cy, -minZ)
-      partGeom.computeBoundingBox()
-      const b2 = partGeom.boundingBox!
-      return {
-        id: uid(`split_${idx}`),
-        name: `${selectedObj.name.replace(/\.[^/.]+$/, "")} #${idx + 1}`,
-        color: selectedObj.color,
-        opacity: selectedObj.opacity ?? 1,
-        isHole: selectedObj.isHole,
-        partCount: 1,
-        visible: true,
-        geometry: partGeom,
-        baseDim: {
-          x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
-          y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
-          z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
-        },
-        scale: { sx: 1, sy: 1, sz: 1 },
-        pos: {
-          x: Number((cx / 10).toFixed(2)),
-          y: Number((cy / 10).toFixed(2)),
-          z: Number((minZ / 10).toFixed(2)),
-        },
-        rot: { x: 0, y: 0, z: 0 },
-      }
+    const newItems = makeSplitItems(parts, {
+      name: selectedObj.name,
+      color: selectedObj.color,
+      opacity: selectedObj.opacity,
+      isHole: selectedObj.isHole,
+      visible: true,
     })
 
     commitObjects((prev) => {
@@ -2690,6 +2861,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {selectedIds.length > 0 && (
         <TransformBar
           topOffset={topOffset}
+          objectsCollapsed={objectsCollapsed}
           glass={glass}
           rSm={rSm}
           accent={accent}

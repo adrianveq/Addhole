@@ -4,6 +4,7 @@ import { Icon } from "./Icon"
 
 export function TransformBar({
   topOffset,
+  objectsCollapsed,
   glass,
   rSm,
   accent,
@@ -19,6 +20,7 @@ export function TransformBar({
   contextualBtnStyle,
 }: {
   topOffset: number
+  objectsCollapsed: boolean
   glass: React.CSSProperties
   rSm: number
   accent: string
@@ -35,6 +37,7 @@ export function TransformBar({
 }) {
   return (
     <div
+      className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}`}
       style={{
         position: "absolute",
         top: topOffset,

@@ -45,3 +45,175 @@ html, body, #root {
 .adivi-ctx-btn:hover {
   background: rgba(255, 255, 255, 0.1) !important;
 }
+
+@media (max-width: 700px) {
+  .adivi-top-toolbar {
+    top: max(8px, env(safe-area-inset-top)) !important;
+    left: 8px !important;
+    right: 8px;
+    width: auto !important;
+    max-width: none !important;
+    gap: 5px !important;
+  }
+
+  .adivi-top-toolbar > div:first-child {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  .adivi-top-toolbar > div:first-child::-webkit-scrollbar,
+  .adivi-bottom-display::-webkit-scrollbar {
+    display: none;
+  }
+
+  .adivi-top-toolbar > div:first-child > button,
+  .adivi-top-toolbar > div:first-child > div > button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .adivi-objects-panel {
+    max-height: 42dvh;
+  }
+
+  .adivi-top-toolbar-expanded {
+    max-height: 32dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .adivi-objects-panel > div:first-child > button {
+    min-height: 40px;
+  }
+
+  .adivi-objects-panel .adivi-objects-scroll {
+    max-height: 28dvh !important;
+  }
+
+  .adivi-inspector-panel > div:first-child > button {
+    min-height: 40px;
+  }
+
+  .adivi-inspector-panel {
+    top: auto !important;
+    right: 8px !important;
+    bottom: calc(144px + env(safe-area-inset-bottom)) !important;
+    left: 8px;
+    width: auto !important;
+    max-width: none !important;
+    max-height: min(48dvh, 420px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .adivi-transform-bar {
+    top: calc(max(8px, env(safe-area-inset-top)) + 94px) !important;
+    max-width: calc(100vw - 16px);
+  }
+
+  .adivi-transform-bar-below-objects {
+    top: calc(max(8px, env(safe-area-inset-top)) + 34dvh) !important;
+  }
+
+  .adivi-transform-bar > div {
+    max-width: 100%;
+  }
+
+  .adivi-bottom-bar {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: calc(8px + env(safe-area-inset-bottom)) !important;
+    display: flex !important;
+    flex-direction: column-reverse;
+    align-items: stretch !important;
+    gap: 5px !important;
+  }
+
+  .adivi-bottom-display {
+    width: 100%;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 6px !important;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    pointer-events: auto !important;
+    padding-bottom: 1px;
+  }
+
+  .adivi-display-toggles,
+  .adivi-view-presets {
+    flex-wrap: nowrap !important;
+    flex-shrink: 0;
+  }
+
+  .adivi-view-presets button {
+    padding-right: 6px !important;
+    padding-left: 6px !important;
+  }
+
+  .adivi-display-toggles button,
+  .adivi-view-presets button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .adivi-bottom-actions {
+    justify-content: flex-end;
+    gap: 6px !important;
+  }
+
+  .adivi-bottom-actions > button,
+  .adivi-bottom-actions > div > button {
+    min-width: 42px;
+    height: 40px !important;
+    justify-content: center;
+  }
+
+  .adivi-bottom-actions > button > span {
+    display: none;
+  }
+
+  .adivi-bottom-actions > div > button:first-child {
+    width: 42px;
+    padding: 0 !important;
+  }
+
+  .adivi-bottom-actions > div > button:first-child > span {
+    display: none;
+  }
+
+  .adivi-bottom-actions > div > button:last-child {
+    min-width: 34px;
+    height: 40px !important;
+  }
+}
+
+@media (max-width: 380px) {
+  .adivi-transform-bar {
+    top: calc(max(8px, env(safe-area-inset-top)) + 94px) !important;
+  }
+
+  .adivi-inspector-panel {
+    bottom: calc(144px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+@media (max-height: 520px) and (min-width: 701px) and (max-width: 900px) {
+  .adivi-inspector-panel {
+    max-height: calc(100dvh - 130px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .adivi-objects-scroll {
+    max-height: calc(100dvh - 270px) !important;
+  }
+
+  .adivi-bottom-display button,
+  .adivi-bottom-actions > button,
+  .adivi-bottom-actions > div > button {
+    min-height: 40px;
+  }
+}

@@ -776,6 +776,7 @@ export function TopToolbar({
 
   return (
     <div
+      className={`adivi-top-toolbar${objectsCollapsed ? "" : " adivi-top-toolbar-expanded"}`}
       style={{
         position: "absolute",
         top: topOffset,
@@ -1028,6 +1029,7 @@ export function TopToolbar({
       {/* OBJECTS TREE PANEL */}
       {visibleListObjects.length > 0 && (
         <div
+          className="adivi-objects-panel"
           style={{
             ...glass,
             borderRadius: radius,
@@ -1209,7 +1211,7 @@ export function TopToolbar({
                     <button
                       type="button"
                       title={
-                        selectedObj.isAssembly
+                        selectedObj.isAssembly || selectedObj.groupChildren?.length
                           ? "Split group into separate meshes"
                           : "Split disconnected parts"
                       }

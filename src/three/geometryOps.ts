@@ -386,10 +386,12 @@ export function findConnectedComponents(rawGeom: THREE.BufferGeometry): number[]
 export function splitGeometryIntoParts(rawGeom: THREE.BufferGeometry): THREE.BufferGeometry[] {
   const geom = rawGeom.index ? rawGeom.toNonIndexed() : rawGeom
   const pos = geom.attributes.position
+  const color = geom.attributes.color
   const components = findConnectedComponents(geom)
   if (components.length <= 1) return [rawGeom]
   return components.map((tris) => {
     const arr = new Float32Array(tris.length * 9)
+    const colorArr = color ? new Float32Array(tris.length * 9) : null
     let off = 0
     for (const t of tris) {
       for (let k = 0; k < 3; k++) {
@@ -397,10 +399,17 @@ export function splitGeometryIntoParts(rawGeom: THREE.BufferGeometry): THREE.Buf
         arr[off++] = pos.getX(vi)
         arr[off++] = pos.getY(vi)
         arr[off++] = pos.getZ(vi)
+        if (colorArr && color) {
+          const colorOffset = (off - 3)
+          colorArr[colorOffset] = color.getX(vi)
+          colorArr[colorOffset + 1] = color.getY(vi)
+          colorArr[colorOffset + 2] = color.getZ(vi)
+        }
       }
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute("position", new THREE.BufferAttribute(arr, 3))
+    if (colorArr) g.setAttribute("color", new THREE.BufferAttribute(colorArr, 3))
     g.computeVertexNormals()
     return g
   })

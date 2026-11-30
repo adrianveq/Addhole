@@ -310,6 +310,7 @@ export function InspectorPanel({
 
   return (
     <div
+      className="adivi-inspector-panel"
       style={{
         ...glass,
         position: "absolute",

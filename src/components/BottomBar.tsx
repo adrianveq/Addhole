@@ -65,6 +65,7 @@ export function BottomBar({
 }) {
   return (
     <div
+      className="adivi-bottom-bar"
       style={{
         position: "absolute",
         bottom: 14,
@@ -80,6 +81,7 @@ export function BottomBar({
     >
       {/* BOTTOM-LEFT: 4 SUBTLE DISPLAY TOGGLES ABOVE CAMERA VIEWS */}
       <div
+        className="adivi-bottom-display"
         style={{
           display: "flex",
           flexDirection: "column",
@@ -88,7 +90,7 @@ export function BottomBar({
           pointerEvents: "auto",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+        <div className="adivi-display-toggles" style={{ display: "flex", alignItems: "center", gap: 5 }}>
           <button
             type="button"
             title={
@@ -135,7 +137,7 @@ export function BottomBar({
           </button>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        <div className="adivi-view-presets" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           {[
             { l: "Front", p: [0, -1, 0] },
             { l: "Left", p: [-1, 0, 0] },
@@ -212,6 +214,7 @@ export function BottomBar({
 
       {/* BOTTOM-RIGHT: SNAPSHOT + SAVE .ADIV + EXPORT STL */}
       <div
+        className="adivi-bottom-actions"
         style={{
           display: "flex",
           alignItems: "center",
