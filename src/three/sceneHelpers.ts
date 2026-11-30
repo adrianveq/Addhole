@@ -6,18 +6,23 @@ export function buildCornerBracketsGeometry(
   minY: number,
   maxY: number,
   minZ: number,
-  maxZ: number
+  maxZ: number,
+  scaleX = 1,
+  scaleY = 1,
+  scaleZ = 1
 ): THREE.BufferGeometry {
   const lx = Math.min(Math.max(2, maxX - minX) * 0.24, 14)
   const ly = Math.min(Math.max(2, maxY - minY) * 0.24, 14)
   const lz = Math.min(Math.max(2, maxZ - minZ) * 0.24, 14)
-  const pad = 0.8
-  const x0 = minX - pad
-  const x1 = maxX + pad
-  const y0 = minY - pad
-  const y1 = maxY + pad
-  const z0 = minZ - pad
-  const z1 = maxZ + pad
+  const xPad = 0.8 / Math.max(Math.abs(scaleX), 1e-4)
+  const yPad = 0.8 / Math.max(Math.abs(scaleY), 1e-4)
+  const zPad = 0.8 / Math.max(Math.abs(scaleZ), 1e-4)
+  const x0 = minX - xPad
+  const x1 = maxX + xPad
+  const y0 = minY - yPad
+  const y1 = maxY + yPad
+  const z0 = minZ - zPad
+  const z1 = maxZ + zPad
 
   const pts: number[] = []
   for (const [cx, cy, cz, dx, dy, dz] of [

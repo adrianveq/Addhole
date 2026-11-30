@@ -19,9 +19,19 @@ export type PrimitiveKind =
   | "pyramid"
   | "prism"
   | "torus"
-  | "tube"
+  | "pipe"
   | "wedge"
   | "arch"
+
+export interface PipeDimensions {
+  outerDiameterMm: number
+  holeDiameterMm: number
+}
+
+export const DEFAULT_PIPE_DIMENSIONS: PipeDimensions = {
+  outerDiameterMm: 27,
+  holeDiameterMm: 13,
+}
 
 export interface Vec3 {
   x: number
@@ -60,6 +70,8 @@ export interface SceneObject {
   partCount: number
   visible: boolean
   geometry: THREE.BufferGeometry
+  primitiveKind?: PrimitiveKind
+  pipeDimensions?: PipeDimensions
   baseDim: Vec3
   scale: Scale3
   pos: Vec3

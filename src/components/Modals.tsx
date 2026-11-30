@@ -3,15 +3,32 @@ import { APP_VERSION } from "../constants/editorConfig"
 import {
   BevelMode,
   ConfirmDialogState,
+  LengthUnit,
   PrimitiveKind,
   SnapAction,
   SvgModalState,
 } from "../types/editor"
 import { createPrimitiveGeometry } from "../three/geometryOps"
 import { fmt } from "../utils/format"
+import { lengthFromDisplay, lengthStep, lengthToDisplay } from "../utils/dimUnits"
 import { iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../styles/uiStyles"
 import { Icon, ObjectMiniature } from "./Icon"
 import { RoundedBox3DPreview } from "./RoundedBox3DPreview"
+
+function displayLengthText(value: string, unit: LengthUnit) {
+  if (!value) return ""
+  const parsed = Number(value)
+  return Number.isFinite(parsed)
+    ? String(lengthToDisplay(parsed, unit))
+    : value
+}
+
+function storeLengthText(value: string, unit: LengthUnit) {
+  const parsed = parseFloat(value.replace(",", "."))
+  return Number.isFinite(parsed)
+    ? String(lengthFromDisplay(parsed, unit))
+    : value
+}
 
 function PrimitivePreview({
   kind,
@@ -38,6 +55,7 @@ export function EditorModals({
   rSm,
   accent,
   accentBorder,
+  lengthUnit,
   aboutModalOpen,
   setAboutModalOpen,
   addMenuOpen,
@@ -84,6 +102,7 @@ export function EditorModals({
   rSm: number
   accent: string
   accentBorder: string
+  lengthUnit: LengthUnit
   aboutModalOpen: boolean
   setAboutModalOpen: React.Dispatch<React.SetStateAction<boolean>>
   addMenuOpen: boolean
@@ -309,9 +328,9 @@ export function EditorModals({
                 { k: "pyramid" as const, l: "Pyramid" },
                 { k: "prism" as const, l: "Hex Prism" },
                 { k: "torus" as const, l: "Torus" },
-                { k: "tube" as const, l: "Tube" },
                 { k: "wedge" as const, l: "Wedge" },
                 { k: "arch" as const, l: "Arch" },
+                { k: "pipe" as const, l: "Pipe" },
               ].map((p) => (
                 <button
                   key={p.k}
@@ -497,7 +516,7 @@ export function EditorModals({
                       fontWeight: 700,
                     }}
                   >
-                    Dimensions (cm)
+                    Dimensions ({lengthUnit})
                   </span>
                   <button
                     type="button"
@@ -517,34 +536,41 @@ export function EditorModals({
                 >
                   {(["x", "y", "z"] as const).map((ax) => (
                     <label key={ax} style={lbl}>
-                      <span>{ax.toUpperCase()} (cm)</span>
+                      <span>{ax.toUpperCase()} ({lengthUnit})</span>
                       <input
                         className="adivi-num-input"
                         type="number"
-                        step="0.1"
-                        min="0.1"
-                        value={rbDimCm[ax]}
+                        step={lengthStep(lengthUnit)}
+                        min={lengthUnit === "mm" ? 1 : 0.1}
+                        value={displayLengthText(rbDimCm[ax], lengthUnit)}
                         onChange={(e) => {
                           const raw = e.target.value
                           const num = parseFloat(raw)
+                          const dimensionCm = Number.isFinite(num)
+                            ? lengthFromDisplay(num, lengthUnit)
+                            : NaN
                           if (!rbLockProp || isNaN(num) || num <= 0) {
-                            setRbDimCm((p) => ({ ...p, [ax]: raw }))
+                            setRbDimCm((p) => ({
+                              ...p,
+                              [ax]: storeLengthText(raw, lengthUnit),
+                            }))
                           } else {
                             const ratio =
-                              num / Math.max(0.1, parseFloat(rbDimCm[ax]) || 2)
+                              dimensionCm /
+                              Math.max(0.1, parseFloat(rbDimCm[ax]) || 2)
                             setRbDimCm({
                               x:
                                 ax === "x"
-                                  ? raw
-                                  : fmt((parseFloat(rbDimCm.x) || 2) * ratio),
+                                  ? storeLengthText(raw, lengthUnit)
+                                  : String((parseFloat(rbDimCm.x) || 2) * ratio),
                               y:
                                 ax === "y"
-                                  ? raw
-                                  : fmt((parseFloat(rbDimCm.y) || 2) * ratio),
+                                  ? storeLengthText(raw, lengthUnit)
+                                  : String((parseFloat(rbDimCm.y) || 2) * ratio),
                               z:
                                 ax === "z"
-                                  ? raw
-                                  : fmt((parseFloat(rbDimCm.z) || 2) * ratio),
+                                  ? storeLengthText(raw, lengthUnit)
+                                  : String((parseFloat(rbDimCm.z) || 2) * ratio),
                             })
                           }
                         }}
@@ -585,24 +611,30 @@ export function EditorModals({
                 <label style={{ ...lbl, textAlign: "left", gap: 4 }}>
                   <span>
                     {bevelMode === "chamfer"
-                      ? "Chamfer Bevel (mm)"
-                      : "Fillet Radius (mm)"}
+                      ? `Chamfer Bevel (${lengthUnit})`
+                      : `Fillet Radius (${lengthUnit})`}
                   </span>
                   <input
                     className="adivi-num-input"
                     type="number"
-                    min={0.1}
-                    max={25}
-                    step={0.1}
-                    value={bevelRadiusMm}
-                    onChange={(e) =>
-                      setBevelRadiusMm(
-                        Math.max(
-                          0.1,
-                          Math.min(25, parseFloat(e.target.value) || 2)
+                    min={lengthUnit === "mm" ? 0.1 : 0.01}
+                    max={lengthUnit === "mm" ? 25 : 2.5}
+                    step={lengthUnit === "mm" ? 0.1 : 0.01}
+                    value={lengthToDisplay(bevelRadiusMm / 10, lengthUnit)}
+                    onChange={(e) => {
+                      const parsed = parseFloat(e.target.value)
+                      if (Number.isFinite(parsed)) {
+                        setBevelRadiusMm(
+                          Math.max(
+                            0.1,
+                            Math.min(
+                              25,
+                              lengthFromDisplay(parsed, lengthUnit) * 10
+                            )
+                          )
                         )
-                      )
-                    }
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") confirmAddRoundedBox()
                     }}
@@ -839,14 +871,17 @@ export function EditorModals({
               }}
             >
               <label style={lbl}>
-                <span>Plate Size (cm)</span>
+                <span>Plate Size ({lengthUnit})</span>
                 <input
                   className="adivi-num-input"
                   type="number"
-                  min={5}
-                  max={100}
-                  value={plateSizeText}
-                  onChange={(e) => setPlateSizeText(e.target.value)}
+                  min={lengthUnit === "mm" ? 50 : 5}
+                  max={lengthUnit === "mm" ? 1000 : 100}
+                  step={lengthUnit === "mm" ? 10 : 1}
+                  value={displayLengthText(plateSizeText, lengthUnit)}
+                  onChange={(e) =>
+                    setPlateSizeText(storeLengthText(e.target.value, lengthUnit))
+                  }
                   onKeyDown={(e) => {
                     if (e.key === "Enter") applyPlateSettings()
                   }}
@@ -854,14 +889,17 @@ export function EditorModals({
                 />
               </label>
               <label style={lbl}>
-                <span>Major Grid (cm)</span>
+                <span>Major Grid ({lengthUnit})</span>
                 <input
                   className="adivi-num-input"
                   type="number"
-                  min={1}
-                  max={25}
-                  value={plateStepText}
-                  onChange={(e) => setPlateStepText(e.target.value)}
+                  min={lengthUnit === "mm" ? 10 : 1}
+                  max={lengthUnit === "mm" ? 250 : 25}
+                  step={lengthUnit === "mm" ? 10 : 1}
+                  value={displayLengthText(plateStepText, lengthUnit)}
+                  onChange={(e) =>
+                    setPlateStepText(storeLengthText(e.target.value, lengthUnit))
+                  }
                   onKeyDown={(e) => {
                     if (e.key === "Enter") applyPlateSettings()
                   }}
@@ -1020,7 +1058,7 @@ export function EditorModals({
               <span
                 style={{ fontSize: 12.5, color: "#94A3B8", fontWeight: 700 }}
               >
-                Dimensions (cm)
+                Dimensions ({lengthUnit})
               </span>
               <button
                 type="button"
@@ -1049,20 +1087,28 @@ export function EditorModals({
                   <input
                     className="adivi-num-input"
                     type="number"
-                    step="0.1"
-                    value={svgModal[k]}
+                    step={lengthStep(lengthUnit)}
+                    value={displayLengthText(svgModal[k], lengthUnit)}
                     onChange={(e) => {
                       const raw = e.target.value
-                      const num = parseFloat(raw)
+                      const num = parseFloat(raw.replace(",", "."))
                       const asp = svgModal.an.spanY / svgModal.an.spanX
                       setSvgModal((s) => {
                         if (!s) return null
                         if (!s.lockXY || isNaN(num) || num <= 0 || k === "dimZ") {
-                          return { ...s, [k]: raw }
+                          return { ...s, [k]: storeLengthText(raw, lengthUnit) }
                         }
                         return k === "dimX"
-                          ? { ...s, dimX: raw, dimY: fmt(num * asp) }
-                          : { ...s, dimY: raw, dimX: fmt(num / asp) }
+                          ? {
+                              ...s,
+                              dimX: storeLengthText(raw, lengthUnit),
+                              dimY: storeLengthText(String(num * asp), lengthUnit),
+                            }
+                          : {
+                              ...s,
+                              dimY: storeLengthText(raw, lengthUnit),
+                              dimX: storeLengthText(String(num / asp), lengthUnit),
+                            }
                       })
                     }}
                     style={inp}

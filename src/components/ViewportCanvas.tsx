@@ -195,7 +195,6 @@ export interface ViewportCanvasProps {
   showGrid: boolean
   showScaleRef: boolean
   showWireframe: boolean
-  showEdgeHighlight: boolean
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
   marqueeSelectMode: boolean
@@ -240,7 +239,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     showGrid,
     showScaleRef,
     showWireframe,
-    showEdgeHighlight,
     layOnFaceMode,
     setLayOnFaceMode,
     marqueeSelectMode,
@@ -272,6 +270,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   const publishCalloutRef = React.useRef<(() => void) | null>(null)
   lengthUnitRef.current = lengthUnit
   scaleUnitRef.current = scaleUnit
+  const scaleLengthUnit: LengthUnit =
+    scaleUnit === "%" ? lengthUnit : scaleUnit
   const cornerUiRef = React.useRef({
     hoverId: null as string | null,
     pinnedId: null as string | null,
@@ -415,13 +415,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.36))
-    const hemi = new THREE.HemisphereLight(0xf8fafc, 0x0f172a, 0.42)
+    const hemi = new THREE.HemisphereLight(0xffffff, 0x303030, 0.42)
     hemi.position.set(0, 0, 300)
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.15)
     keyLight.position.set(-190, -240, 310)
-    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.42)
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.42)
     fillLight.position.set(240, 160, 95)
-    const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.35)
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.35)
     rimLight.position.set(40, 260, -140)
     scene.add(hemi, keyLight, fillLight, rimLight)
 
@@ -2457,7 +2457,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           "sel_brackets",
           "bed_contact",
           "wireframe_overlay",
-          "edge_highlight_overlay",
         ]) {
           const oldChild = mesh.getObjectByName(childName)
           if (oldChild) {
@@ -2508,36 +2507,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
 
       mat.emissive.set(
-        isSel
-          ? obj.isHole
+        obj.isHole
+          ? isSel
             ? "#EF4444"
-            : accent
-          : obj.isHole
-            ? "#7F1D1D"
-            : "#000000"
+            : "#7F1D1D"
+          : "#000000"
       )
-      mat.emissiveIntensity = isSel ? 0.16 : obj.isHole ? 0.12 : 0
-
-      let edgeOverlay = mesh.getObjectByName("edge_highlight_overlay") as
-        | THREE.LineSegments
-        | undefined
-      if (showEdgeHighlight && obj.visible && !obj.isGhostContext) {
-        if (!edgeOverlay) {
-          edgeOverlay = new THREE.LineSegments(
-            new THREE.EdgesGeometry(obj.geometry, 26),
-            new THREE.LineBasicMaterial({
-              color: 0xffffff,
-              transparent: true,
-              opacity: isSel ? 0.34 : 0.22,
-            })
-          )
-          edgeOverlay.name = "edge_highlight_overlay"
-          mesh.add(edgeOverlay)
-        }
-        edgeOverlay.visible = true
-      } else if (edgeOverlay) {
-        edgeOverlay.visible = false
-      }
+      mat.emissiveIntensity = obj.isHole ? (isSel ? 0.16 : 0.12) : 0
 
       let wireOverlay = mesh.getObjectByName("wireframe_overlay") as
         | THREE.LineSegments
@@ -2597,32 +2573,43 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         | THREE.LineSegments
         | undefined
       if (isSel && obj.visible && toolMode !== "transform") {
-        if (!brackets) {
+        const bracketScaleKey = `${mesh.scale.x}_${mesh.scale.y}_${mesh.scale.z}`
+        if (!brackets || brackets.userData.scaleKey !== bracketScaleKey) {
           obj.geometry.computeBoundingBox()
           const bb = obj.geometry.boundingBox!
-          brackets = new THREE.LineSegments(
-            buildCornerBracketsGeometry(
-              bb.min.x,
-              bb.max.x,
-              bb.min.y,
-              bb.max.y,
-              bb.min.z,
-              bb.max.z
-            ),
-            new THREE.LineBasicMaterial({
-              color: 0xe2e8f0,
-              transparent: false,
-              opacity: 1,
-              depthTest: true,
-              depthWrite: false,
-              polygonOffset: true,
-              polygonOffsetFactor: -2,
-              polygonOffsetUnits: -2,
-            })
+          const geometry = buildCornerBracketsGeometry(
+            bb.min.x,
+            bb.max.x,
+            bb.min.y,
+            bb.max.y,
+            bb.min.z,
+            bb.max.z,
+            mesh.scale.x,
+            mesh.scale.y,
+            mesh.scale.z
           )
-          brackets.name = "sel_brackets"
-          brackets.renderOrder = 1002
-          mesh.add(brackets)
+          if (brackets) {
+            brackets.geometry.dispose()
+            brackets.geometry = geometry
+          } else {
+            brackets = new THREE.LineSegments(
+              geometry,
+              new THREE.LineBasicMaterial({
+                color: 0xe2e8f0,
+                transparent: false,
+                opacity: 1,
+                depthTest: true,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2,
+              })
+            )
+            brackets.name = "sel_brackets"
+            brackets.renderOrder = 1002
+            mesh.add(brackets)
+          }
+          brackets.userData.scaleKey = bracketScaleKey
         }
         brackets.visible = true
       } else if (brackets) {
@@ -2712,8 +2699,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           entry.mesh.visible = true
           if (entry.mesh.parent !== groupNode) groupNode.add(entry.mesh)
           const csgMat = entry.mesh.material as THREE.MeshStandardMaterial
-          const isGroupSel =
-            !obj.isGhostContext && (selSet.has(obj.id) || isAncestorSelected(obj))
           if (obj.isGhostContext) {
             csgMat.color.set("#64748B")
             csgMat.vertexColors = false
@@ -2729,8 +2714,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             csgMat.transparent = false
             csgMat.opacity = 1
             csgMat.depthWrite = true
-            csgMat.emissive.set(isGroupSel ? accent : "#000000")
-            csgMat.emissiveIntensity = isGroupSel ? 0.16 : 0
+            csgMat.emissive.set("#000000")
+            csgMat.emissiveIntensity = 0
           }
           csgMat.needsUpdate = true
           for (const k of [...directSolids, ...directHoles]) {
@@ -2801,7 +2786,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               localBox.min.y,
               localBox.max.y,
               localBox.min.z,
-              localBox.max.z
+              localBox.max.z,
+              groupNode.scale.x,
+              groupNode.scale.y,
+              groupNode.scale.z
             ),
             new THREE.LineBasicMaterial({
               color: 0xe2e8f0,
@@ -2863,7 +2851,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setTargets([])
       st.transformRig.setVisible(false)
     }
-  }, [objects, selectedIds, currentFolderId, showWireframe, showEdgeHighlight, accent, accentBorder, toolMode])
+  }, [objects, selectedIds, currentFolderId, showWireframe, accent, accentBorder, toolMode])
 
   const selectionKey = selectedIds.join("\0")
   React.useEffect(() => {
@@ -2991,10 +2979,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const axis = SCALE_PIN_TO_AXIS[pin]
     const nextDisplay = parseFloat(raw.replace(/,/g, ".").trim())
     if (!Number.isFinite(nextDisplay) || nextDisplay <= 0) return
-    const nextCm = snapCm(lengthFromDisplay(nextDisplay, lengthUnit))
+    const nextCm = snapCm(lengthFromDisplay(nextDisplay, scaleLengthUnit))
     const frame = rig.getFrame()
     const half = { x: frame.hx, y: frame.hy, z: frame.hz }
-    const prevCm = half[axis] * 2
+    const prevCm = snapCm((half[axis] * 2) / 10)
     if (!(prevCm > 0)) return
     if (Math.abs(nextCm - prevCm) < 1e-4) return
     const scaled = dimensionEditScale(
@@ -3340,7 +3328,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         <TransformAxisValueLabel
           inputRef={transformLabelInputRef}
           callout={labelCallout}
-          lengthUnit={lengthUnit}
+          lengthUnit={
+            isScaleGizmoPin(labelCallout.id) ? scaleLengthUnit : lengthUnit
+          }
           mode={
             isMovePin(labelCallout.id)
               ? "offset"

@@ -58,6 +58,8 @@ export function serializeProjectPayload(
       rot: { ...o.rot },
       transformHome: o.transformHome ? { ...o.transformHome, scale: { ...o.transformHome.scale }, pos: { ...o.transformHome.pos }, rot: { ...o.transformHome.rot } } : undefined,
       baseDim: { ...o.baseDim },
+      primitiveKind: o.primitiveKind,
+      pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
       parentId: o.parentId ?? null,
       isAssembly: o.isAssembly || undefined,
       type: o.type,
@@ -102,6 +104,13 @@ export function deserializeProjectPayload(data: any): {
         partCount: raw.partCount || findConnectedComponents(geometry).length,
         visible: raw.visible !== false,
         geometry,
+        primitiveKind: raw.primitiveKind,
+        pipeDimensions: raw.pipeDimensions
+          ? {
+              outerDiameterMm: raw.pipeDimensions.outerDiameterMm,
+              holeDiameterMm: raw.pipeDimensions.holeDiameterMm,
+            }
+          : undefined,
         baseDim: raw.baseDim || { x: 2, y: 2, z: 2 },
         scale: raw.scale || { sx: 1, sy: 1, sz: 1 },
         pos: raw.pos || { x: 0, y: 0, z: 0 },

@@ -1,5 +1,12 @@
 import * as React from "react"
-import { LengthUnit, ScaleDimUnit, SceneObject } from "../types/editor"
+import {
+  DEFAULT_PIPE_DIMENSIONS,
+  LengthUnit,
+  PipeDimensions,
+  ScaleDimUnit,
+  SceneObject,
+} from "../types/editor"
+import { createPrimitiveGeometry } from "../three/geometryOps"
 import { fmt } from "../utils/format"
 import {
   lengthFromDisplay,
@@ -171,13 +178,118 @@ export function InspectorPanel({
   handleSimplifySelected: () => void
 }) {
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
+  const [pipeInputs, setPipeInputs] = React.useState({
+    outerDiameter: "",
+    holeDiameter: "",
+  })
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
+  const pipeEditSessionRef = React.useRef<string | null>(null)
+  const scaleEditStartRef = React.useRef<{
+    objectId: string
+    scale: SceneObject["scale"]
+  } | null>(null)
+  const fineScaleCommitRef = React.useRef(false)
+  const pipeDimensions = selectedObj.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
+
+  React.useEffect(() => {
+    if (pipeEditSessionRef.current === selectedObj.id) return
+    setPipeInputs({
+      outerDiameter: String(
+        lengthToDisplay(pipeDimensions.outerDiameterMm / 10, lengthUnit)
+      ),
+      holeDiameter: String(
+        lengthToDisplay(pipeDimensions.holeDiameterMm / 10, lengthUnit)
+      ),
+    })
+  }, [
+    selectedObj.id,
+    selectedObj.primitiveKind,
+    pipeDimensions.outerDiameterMm,
+    pipeDimensions.holeDiameterMm,
+    lengthUnit,
+  ])
+
+  const getScaleEditStart = () => {
+    if (scaleEditStartRef.current?.objectId === selectedObj.id) {
+      return scaleEditStartRef.current.scale
+    }
+    const scale = { ...selectedObj.scale }
+    scaleEditStartRef.current = { objectId: selectedObj.id, scale }
+    return scale
+  }
 
   const startColorEdit = () => {
     if (colorEditSessionRef.current === selectedObj.id) return
     colorEditSessionRef.current = selectedObj.id
     patchObject(selectedObj.id, (o) => o)
+  }
+
+  const updatePipeDimension = (
+    field: keyof PipeDimensions,
+    input: HTMLInputElement,
+    reportInvalid = false
+  ): boolean => {
+    const parsed = Number(input.value.replace(",", "."))
+    const valueMm = lengthFromDisplay(parsed, lengthUnit) * 10
+    const nextDimensions = {
+      ...pipeDimensions,
+      [field]: valueMm,
+    }
+    const valid =
+      Number.isFinite(parsed) &&
+      valueMm > 0 &&
+      nextDimensions.outerDiameterMm - nextDimensions.holeDiameterMm >= 1
+    input.setCustomValidity(
+      valid
+        ? ""
+        : field === "outerDiameterMm"
+          ? "Outer diameter must be at least 1 mm larger than the hole diameter."
+          : "Hole diameter must be at least 1 mm smaller than the outer diameter."
+    )
+    if (!valid) {
+      if (reportInvalid) input.reportValidity()
+      return false
+    }
+
+    input.setCustomValidity("")
+    const unchanged =
+      Math.abs(
+        nextDimensions.outerDiameterMm - pipeDimensions.outerDiameterMm
+      ) < 1e-6 &&
+      Math.abs(nextDimensions.holeDiameterMm - pipeDimensions.holeDiameterMm) <
+        1e-6
+    if (unchanged) return true
+
+    const geometry = createPrimitiveGeometry("pipe", {
+      pipeDimensions: nextDimensions,
+    })
+    geometry.computeBoundingBox()
+    const bounds = geometry.boundingBox
+    if (!bounds || bounds.isEmpty()) {
+      geometry.dispose()
+      throw new Error("Pipe geometry has no measurable bounds.")
+    }
+    const recordHistory = pipeEditSessionRef.current !== selectedObj.id
+    patchObject(
+      selectedObj.id,
+      (object) =>
+        object.primitiveKind === "pipe"
+          ? {
+              ...object,
+              geometry,
+              pipeDimensions: nextDimensions,
+              baseDim: {
+                x: (bounds.max.x - bounds.min.x) / 10,
+                y: (bounds.max.y - bounds.min.y) / 10,
+                z: (bounds.max.z - bounds.min.z) / 10,
+              },
+            }
+          : object,
+      recordHistory
+    )
+    pipeEditSessionRef.current = selectedObj.id
+    return true
   }
 
   React.useEffect(() => {
@@ -203,23 +315,30 @@ export function InspectorPanel({
         ? (num / 100) * selectedObj.baseDim[ax]
         : lengthFromDisplay(num, scaleUnit)
     const snappedCm = fine ? sizeCm : snapCm(sizeCm)
-    const s = snappedCm / selectedObj.baseDim[ax]
+    const targetScale = snappedCm / selectedObj.baseDim[ax]
     if (lockProp) {
+      const startScale = getScaleEditStart()
+      const factor = targetScale / startScale[k]
+      const nextScale = {
+        sx: startScale.sx * factor,
+        sy: startScale.sy * factor,
+        sz: startScale.sz * factor,
+      }
       setDimInputs({
-        x: fmt(scaleSizeToDisplay(selectedObj.baseDim.x * s, selectedObj.baseDim.x, scaleUnit)),
-        y: fmt(scaleSizeToDisplay(selectedObj.baseDim.y * s, selectedObj.baseDim.y, scaleUnit)),
-        z: fmt(scaleSizeToDisplay(selectedObj.baseDim.z * s, selectedObj.baseDim.z, scaleUnit)),
+        x: fmt(scaleSizeToDisplay(selectedObj.baseDim.x * nextScale.sx, selectedObj.baseDim.x, scaleUnit)),
+        y: fmt(scaleSizeToDisplay(selectedObj.baseDim.y * nextScale.sy, selectedObj.baseDim.y, scaleUnit)),
+        z: fmt(scaleSizeToDisplay(selectedObj.baseDim.z * nextScale.sz, selectedObj.baseDim.z, scaleUnit)),
       })
       patchObject(selectedObj.id, (o) => ({
         ...o,
-        scale: { sx: s, sy: s, sz: s },
+        scale: nextScale,
       }))
     } else {
       setDimInputs((p) => ({
         ...p,
         [ax]: fmt(
           scaleSizeToDisplay(
-            selectedObj.baseDim[ax] * s,
+            selectedObj.baseDim[ax] * targetScale,
             selectedObj.baseDim[ax],
             scaleUnit
           )
@@ -227,7 +346,7 @@ export function InspectorPanel({
       }))
       patchObject(selectedObj.id, (o) => ({
         ...o,
-        scale: { ...o.scale, [k]: s },
+        scale: { ...o.scale, [k]: targetScale },
       }))
     }
   }
@@ -658,15 +777,17 @@ export function InspectorPanel({
                   <input
                     className="adivi-num-input"
                     type="number"
+                    data-transform-kind="scale"
+                    data-transform-axis={ax}
                     step={scaleUnit === "%" ? "0.5" : lengthStep(scaleUnit)}
                     value={dimInputs[ax]}
                     onChange={(e) => {
                       const raw = e.target.value
                       const num = parseFloat(raw)
+                      const k = `s${ax}` as "sx" | "sy" | "sz"
                       if (!lockProp || isNaN(num) || num <= 0) {
                         setDimInputs((p) => ({ ...p, [ax]: raw }))
                         if (!isNaN(num) && num > 0) {
-                          const k = `s${ax}` as "sx" | "sy" | "sz"
                           const s = scaleFactorFromDisplay(
                             num,
                             selectedObj.baseDim[ax],
@@ -682,18 +803,25 @@ export function InspectorPanel({
                           )
                         }
                       } else {
-                        const s = scaleFactorFromDisplay(
+                        const targetScale = scaleFactorFromDisplay(
                           num,
                           selectedObj.baseDim[ax],
                           scaleUnit
                         )
+                        const startScale = getScaleEditStart()
+                        const factor = targetScale / startScale[k]
+                        const nextScale = {
+                          sx: startScale.sx * factor,
+                          sy: startScale.sy * factor,
+                          sz: startScale.sz * factor,
+                        }
                         setDimInputs({
                           x:
                             ax === "x"
                               ? raw
                               : fmt(
                                   scaleSizeToDisplay(
-                                    selectedObj.baseDim.x * s,
+                                    selectedObj.baseDim.x * nextScale.sx,
                                     selectedObj.baseDim.x,
                                     scaleUnit
                                   )
@@ -703,7 +831,7 @@ export function InspectorPanel({
                               ? raw
                               : fmt(
                                   scaleSizeToDisplay(
-                                    selectedObj.baseDim.y * s,
+                                    selectedObj.baseDim.y * nextScale.sy,
                                     selectedObj.baseDim.y,
                                     scaleUnit
                                   )
@@ -713,7 +841,7 @@ export function InspectorPanel({
                               ? raw
                               : fmt(
                                   scaleSizeToDisplay(
-                                    selectedObj.baseDim.z * s,
+                                    selectedObj.baseDim.z * nextScale.sz,
                                     selectedObj.baseDim.z,
                                     scaleUnit
                                   )
@@ -723,21 +851,32 @@ export function InspectorPanel({
                           selectedObj.id,
                           (o) => ({
                             ...o,
-                            scale: { sx: s, sy: s, sz: s },
+                            scale: nextScale,
                           }),
                           false
                         )
                       }
                     }}
-                    onBlur={(e) => commitScaleAxis(ax, e.currentTarget.value, false)}
+                    onFocus={() => {
+                      scaleEditStartRef.current = {
+                        objectId: selectedObj.id,
+                        scale: { ...selectedObj.scale },
+                      }
+                      fineScaleCommitRef.current = false
+                    }}
+                    onBlur={(e) => {
+                      commitScaleAxis(
+                        ax,
+                        e.currentTarget.value,
+                        fineScaleCommitRef.current
+                      )
+                      fineScaleCommitRef.current = false
+                      scaleEditStartRef.current = null
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault()
-                        commitScaleAxis(
-                          ax,
-                          e.currentTarget.value,
-                          e.altKey || e.ctrlKey
-                        )
+                        fineScaleCommitRef.current = e.altKey || e.ctrlKey
                         e.currentTarget.blur()
                       }
                     }}
@@ -789,6 +928,8 @@ export function InspectorPanel({
                   <input
                     className="adivi-num-input"
                     type="number"
+                    data-transform-kind="position"
+                    data-transform-axis={ax}
                     step={lengthStep(lengthUnit)}
                     value={posInputs[ax]}
                     onChange={(e) => {
@@ -868,6 +1009,8 @@ export function InspectorPanel({
                   <input
                     className="adivi-num-input"
                     type="number"
+                    data-transform-kind="rotation"
+                    data-transform-axis={ax}
                     step={SNAP_ROTATION_DEG_STEP}
                     value={rotInputs[ax]}
                     onChange={(e) => {
@@ -886,6 +1029,111 @@ export function InspectorPanel({
               ))}
             </div>
           </div>
+
+          {selectedObj.primitiveKind === "pipe" && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                paddingTop: 10,
+                borderTop: "1px solid rgba(255,255,255,0.12)",
+              }}
+            >
+              <span style={sectionTitle}>Pipe dimensions</span>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                  gap: 6,
+                }}
+              >
+                {(
+                  [
+                    {
+                      key: "outerDiameter" as const,
+                      dimension: "outerDiameterMm" as const,
+                      label: "Outer",
+                    },
+                    {
+                      key: "holeDiameter" as const,
+                      dimension: "holeDiameterMm" as const,
+                      label: "Hole",
+                    },
+                  ] as const
+                ).map(({ key, dimension, label }) => {
+                  const minMm =
+                    dimension === "outerDiameterMm"
+                      ? pipeDimensions.holeDiameterMm + 1
+                      : 1
+                  const maxMm =
+                    dimension === "holeDiameterMm"
+                      ? pipeDimensions.outerDiameterMm - 1
+                      : undefined
+                  const minDisplay = lengthToDisplay(minMm / 10, lengthUnit)
+                  const maxDisplay =
+                    maxMm === undefined
+                      ? undefined
+                      : lengthToDisplay(maxMm / 10, lengthUnit)
+                  return (
+                    <label key={key} style={lbl}>
+                      <span>
+                        {label} ({lengthUnit})
+                      </span>
+                      <input
+                        className="adivi-num-input"
+                        type="number"
+                        aria-label={`${label} (${lengthUnit})`}
+                        min={
+                          dimension === "outerDiameterMm"
+                            ? minDisplay
+                            : 0
+                        }
+                        max={maxDisplay}
+                        step={1}
+                        value={pipeInputs[key]}
+                        onChange={(event) => {
+                          event.currentTarget.setCustomValidity("")
+                          setPipeInputs((current) => ({
+                            ...current,
+                            [key]: event.target.value,
+                          }))
+                          updatePipeDimension(dimension, event.currentTarget)
+                        }}
+                        onBlur={(event) => {
+                          const valid = updatePipeDimension(
+                            dimension,
+                            event.currentTarget,
+                            true
+                          )
+                          pipeEditSessionRef.current = null
+                          if (!valid) {
+                            event.currentTarget.setCustomValidity("")
+                            setPipeInputs((current) => ({
+                              ...current,
+                              [key]: String(
+                                lengthToDisplay(
+                                  pipeDimensions[dimension] / 10,
+                                  lengthUnit
+                                )
+                              ),
+                            }))
+                          }
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault()
+                            event.currentTarget.blur()
+                          }
+                        }}
+                        style={inp}
+                      />
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          )}
 
           {/* WIREFRAME & SIMPLIFY MESH TOOLS */}
           <div

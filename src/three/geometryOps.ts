@@ -2,7 +2,12 @@ import * as THREE from "three"
 import { SimplifyModifier } from "three/examples/jsm/modifiers/SimplifyModifier.js"
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { SUBTRACTION, ADDITION, Brush, Evaluator } from "three-bvh-csg"
-import { BevelMode, PrimitiveKind } from "../types/editor"
+import {
+  BevelMode,
+  DEFAULT_PIPE_DIMENSIONS,
+  PipeDimensions,
+  PrimitiveKind,
+} from "../types/editor"
 
 export function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.computeBoundingBox()
@@ -114,6 +119,7 @@ export function createPrimitiveGeometry(
     dimMm?: { x: number; y: number; z: number }
     sizeMm?: number
     mode?: BevelMode
+    pipeDimensions?: PipeDimensions
   }
 ): THREE.BufferGeometry {
   let g: THREE.BufferGeometry
@@ -147,17 +153,53 @@ export function createPrimitiveGeometry(
     g.rotateX(Math.PI / 2)
   } else if (kind === "torus") {
     g = new THREE.TorusGeometry(10, 3.5, 18, 40)
-  } else if (kind === "tube") {
-    const s = new THREE.Shape()
-    s.absarc(0, 0, 10, 0, Math.PI * 2, false)
-    const h = new THREE.Path()
-    h.absarc(0, 0, 6.5, 0, Math.PI * 2, true)
-    s.holes.push(h)
-    g = new THREE.ExtrudeGeometry(s, {
-      depth: 20,
-      bevelEnabled: false,
-      curveSegments: 36,
+  } else if (kind === "pipe") {
+    const segmentCount = 48
+    const dimensions = opts?.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
+    const outerRadius = dimensions.outerDiameterMm / 2
+    const innerRadius = dimensions.holeDiameterMm / 2
+    const halfHeight = 3.5
+    if (
+      !Number.isFinite(outerRadius) ||
+      !Number.isFinite(innerRadius) ||
+      innerRadius <= 0 ||
+      outerRadius <= innerRadius
+    ) {
+      throw new Error("Pipe outer diameter must be greater than its hole diameter.")
+    }
+    const sections = Array.from({ length: segmentCount }, (_, i) => {
+      const angle = (i / segmentCount) * Math.PI * 2
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      return [
+        new THREE.Vector3(outerRadius * cos, outerRadius * sin, halfHeight),
+        new THREE.Vector3(innerRadius * cos, innerRadius * sin, halfHeight),
+        new THREE.Vector3(innerRadius * cos, innerRadius * sin, -halfHeight),
+        new THREE.Vector3(outerRadius * cos, outerRadius * sin, -halfHeight),
+      ]
     })
+    const positions: number[] = []
+    for (let i = 0; i < segmentCount; i++) {
+      const current = sections[i]
+      const next = sections[(i + 1) % segmentCount]
+      for (let side = 0; side < 4; side++) {
+        const a = current[side]
+        const b = next[side]
+        const c = next[(side + 1) % 4]
+        const d = current[(side + 1) % 4]
+        positions.push(
+          a.x, a.y, a.z,
+          b.x, b.y, b.z,
+          c.x, c.y, c.z,
+          a.x, a.y, a.z,
+          c.x, c.y, c.z,
+          d.x, d.y, d.z
+        )
+      }
+    }
+    g = new THREE.BufferGeometry()
+    g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+    g.computeVertexNormals()
   } else if (kind === "arch") {
     const s = new THREE.Shape()
     s.moveTo(-10, 0)

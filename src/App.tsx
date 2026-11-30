@@ -6,6 +6,7 @@ import {
   AdiviEditorProps,
   BevelMode,
   ConfirmDialogState,
+  DEFAULT_PIPE_DIMENSIONS,
   DimUnit,
   EditingGroupState,
   EditorSnapshot,
@@ -113,7 +114,7 @@ const PRIMITIVE_LABELS: Record<PrimitiveKind, string> = {
   pyramid: "Pyramid",
   prism: "Hex Prism",
   torus: "Torus",
-  tube: "Tube",
+  pipe: "Pipe",
   wedge: "Wedge",
   arch: "Arch",
 }
@@ -129,6 +130,7 @@ function cloneSceneObject(o: SceneObject): SceneObject {
     pos: { ...o.pos },
     rot: { ...o.rot },
     baseDim: { ...o.baseDim },
+    pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
     transformHome: o.transformHome
       ? {
           scale: { ...o.transformHome.scale },
@@ -306,11 +308,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [renamingId, setRenamingId] = React.useState<string | null>(null)
   const [renameText, setRenameText] = React.useState<string>("")
 
-  // Mesh Simplify, Wireframe & Optional Edge Highlight
+  // Mesh Simplify & Wireframe
   const [simplifyOpen, setSimplifyOpen] = React.useState(false)
   const [simplifyPercent, setSimplifyPercent] = React.useState<number>(40)
   const [showWireframe, setShowWireframe] = React.useState(false)
-  const [showEdgeHighlight, setShowEdgeHighlight] = React.useState(false)
 
   // Snapshot settings
   const [snapshotModalOpen, setSnapshotModalOpen] = React.useState(false)
@@ -966,10 +967,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   React.useEffect(() => {
     if (!selectedObj) return
     const { baseDim, scale, pos, rot } = selectedObj
+    const activeInput = document.activeElement as HTMLInputElement | null
+    const editingKind = activeInput?.dataset.transformKind
+    const editingAxis = activeInput?.dataset.transformAxis as
+      | "x"
+      | "y"
+      | "z"
+      | undefined
     const sizeX = snapCm(baseDim.x * scale.sx)
     const sizeY = snapCm(baseDim.y * scale.sy)
     const sizeZ = snapCm(baseDim.z * scale.sz)
-    setDimInputs({
+    const nextDimInputs = {
       x: fmt(
         scaleUnit === "%"
           ? (sizeX / baseDim.x) * 100
@@ -991,17 +999,32 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             ? sizeZ * 10
             : sizeZ
       ),
-    })
-    setPosInputs({
+    }
+    const nextPosInputs = {
       x: fmt(lengthUnit === "mm" ? snapCm(pos.x) * 10 : snapCm(pos.x)),
       y: fmt(lengthUnit === "mm" ? snapCm(pos.y) * 10 : snapCm(pos.y)),
       z: fmt(lengthUnit === "mm" ? snapCm(pos.z) * 10 : snapCm(pos.z)),
-    })
-    setRotInputs({
+    }
+    const nextRotInputs = {
       x: fmt(wrapRotationDegrees(rot.x)),
       y: fmt(wrapRotationDegrees(rot.y)),
       z: fmt(wrapRotationDegrees(rot.z)),
-    })
+    }
+    setDimInputs((current) =>
+      editingKind === "scale" && editingAxis
+        ? { ...nextDimInputs, [editingAxis]: current[editingAxis] }
+        : nextDimInputs
+    )
+    setPosInputs((current) =>
+      editingKind === "position" && editingAxis
+        ? { ...nextPosInputs, [editingAxis]: current[editingAxis] }
+        : nextPosInputs
+    )
+    setRotInputs((current) =>
+      editingKind === "rotation" && editingAxis
+        ? { ...nextRotInputs, [editingAxis]: current[editingAxis] }
+        : nextRotInputs
+    )
   }, [selectedObj, scaleUnit, lengthUnit])
 
   React.useEffect(() => {
@@ -1664,7 +1687,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       rawGeom: THREE.BufferGeometry,
       name: string,
       colorHex = defaultModelHex,
-      pos = { x: 0, y: 0, z: 0 }
+      pos = { x: 0, y: 0, z: 0 },
+      primitiveKind?: PrimitiveKind
     ) => {
       normalizeBottomCenter(rawGeom)
       rawGeom.computeBoundingBox()
@@ -1680,6 +1704,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         partCount: findConnectedComponents(rawGeom).length,
         visible: true,
         geometry: rawGeom,
+        primitiveKind,
+        pipeDimensions:
+          primitiveKind === "pipe" ? { ...DEFAULT_PIPE_DIMENSIONS } : undefined,
         baseDim: {
           x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
           y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
@@ -2212,7 +2239,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       createPrimitiveGeometry(kind),
       label,
       defaultModelHex,
-      positionInCurrentFolder(position)
+      positionInCurrentFolder(position),
+      kind
     )
     setAddMenuOpen(false)
   }
@@ -2735,7 +2763,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         showGrid={showGrid}
         showScaleRef={showScaleRef}
         showWireframe={showWireframe}
-        showEdgeHighlight={showEdgeHighlight}
         layOnFaceMode={layOnFaceMode}
         setLayOnFaceMode={setLayOnFaceMode}
         marqueeSelectMode={marqueeSelectMode}
@@ -2995,6 +3022,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         rSm={rSm}
         accent={accent}
         accentBorder={accentBorder}
+        lengthUnit={lengthUnit}
         aboutModalOpen={aboutModalOpen}
         setAboutModalOpen={setAboutModalOpen}
         addMenuOpen={addMenuOpen}
@@ -3094,7 +3122,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {/* EMPTY SCENE DROP ZONE */}
       {objects.length === 0 && !loadingText && (
         <div
-          onClick={() => triggerFileInput()}
+          onClick={() => setAddMenuOpen(true)}
           style={{
             position: "absolute",
             left: "50%",
@@ -3129,7 +3157,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             {texts?.emptyTitle || "Drop 3D, SVG or .adiv project files"}
           </div>
           <div style={{ fontSize: 13, color: "#94A3B8", marginTop: 4 }}>
-            STL, 3MF, STEP, SVG, .adiv or click + to add shapes
+            STL, 3MF, STEP, SVG, .adiv or click to add shapes
           </div>
         </div>
       )}
@@ -3270,8 +3298,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         setShowScaleRef={setShowScaleRef}
         refTooltip={refTooltip}
         onTriggerRefModelInput={() => refModelInputRef.current?.click()}
-        showEdgeHighlight={showEdgeHighlight}
-        setShowEdgeHighlight={setShowEdgeHighlight}
         showGrid={showGrid}
         setShowGrid={setShowGrid}
         sceneRef={sceneRef}

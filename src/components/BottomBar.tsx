@@ -14,8 +14,6 @@ export function BottomBar({
   setShowScaleRef,
   refTooltip,
   onTriggerRefModelInput,
-  showEdgeHighlight,
-  setShowEdgeHighlight,
   showGrid,
   setShowGrid,
   sceneRef,
@@ -44,8 +42,6 @@ export function BottomBar({
   setShowScaleRef: React.Dispatch<React.SetStateAction<boolean>>
   refTooltip: string
   onTriggerRefModelInput: () => void
-  showEdgeHighlight: boolean
-  setShowEdgeHighlight: React.Dispatch<React.SetStateAction<boolean>>
   showGrid: boolean
   setShowGrid: React.Dispatch<React.SetStateAction<boolean>>
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
@@ -116,15 +112,6 @@ export function BottomBar({
             style={subtleSqBtn(showScaleRef)}
           >
             <Icon name="banana" size={14} />
-          </button>
-
-          <button
-            type="button"
-            title="Toggle Model Edge Lines"
-            onClick={() => setShowEdgeHighlight((v) => !v)}
-            style={subtleSqBtn(showEdgeHighlight)}
-          >
-            <Icon name="edgeGlow" size={14} />
           </button>
 
           <button
