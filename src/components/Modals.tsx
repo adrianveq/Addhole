@@ -371,32 +371,11 @@ export function EditorModals({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
                 gap: 8,
                 paddingTop: 2,
               }}
             >
-              <button
-                type="button"
-                onClick={() => handleAddPrimitive("roundedBox", "Rounded Box")}
-                style={{
-                  height: 52,
-                  borderRadius: rSm,
-                  border: "1px solid rgba(255,255,255,0.18)",
-                  backgroundColor: "rgba(255,255,255,0.08)",
-                  color: "#F8FAFC",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 6,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                <Icon name="roundedBox" size={16} />
-                <span>Rounded Box</span>
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -617,9 +596,9 @@ export function EditorModals({
                   <input
                     className="adivi-num-input"
                     type="number"
-                    min={lengthUnit === "mm" ? 0.1 : 0.01}
+                    min={lengthUnit === "mm" ? 0.5 : 0.05}
                     max={lengthUnit === "mm" ? 25 : 2.5}
-                    step={lengthUnit === "mm" ? 0.1 : 0.01}
+                    step={lengthUnit === "mm" ? 0.5 : 0.05}
                     value={lengthToDisplay(bevelRadiusMm / 10, lengthUnit)}
                     onChange={(e) => {
                       const parsed = parseFloat(e.target.value)

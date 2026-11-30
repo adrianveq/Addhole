@@ -6,6 +6,7 @@ import {
   AdiviEditorProps,
   BevelMode,
   ConfirmDialogState,
+  DEFAULT_BOX_EDGE_SIZE_MM,
   DEFAULT_PIPE_DIMENSIONS,
   DimUnit,
   EditingGroupState,
@@ -283,7 +284,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [roundedBoxModalOpen, setRoundedBoxModalOpen] = React.useState(false)
   const [rbDimCm, setRbDimCm] = React.useState({ x: "2", y: "2", z: "2" })
   const [rbLockProp, setRbLockProp] = React.useState(false)
-  const [bevelRadiusMm, setBevelRadiusMm] = React.useState<number>(2.5)
+  const [bevelRadiusMm, setBevelRadiusMm] = React.useState<number>(1)
   const [bevelMode, setBevelMode] = React.useState<BevelMode>("fillet")
   const [layOnFaceMode, setLayOnFaceMode] = React.useState(false)
   const [contextMenu, setContextMenu] = React.useState<null | {
@@ -360,8 +361,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [isTurntable, setIsTurntable] = React.useState(
     viewerDefaults?.autoRotate ?? false
   )
-  const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("cm")
-  const [scaleUnit, setScaleUnit] = React.useState<DimUnit>("cm")
+  const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("mm")
+  const [scaleUnit, setScaleUnit] = React.useState<DimUnit>("mm")
   const [lockProp, setLockProp] = React.useState(true)
   const [copiedShot, setCopiedShot] = React.useState(false)
 
@@ -1707,6 +1708,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         primitiveKind,
         pipeDimensions:
           primitiveKind === "pipe" ? { ...DEFAULT_PIPE_DIMENSIONS } : undefined,
+        boxEdgeTreatment: primitiveKind === "box" ? "none" : undefined,
+        boxEdgeSizeMm:
+          primitiveKind === "box" ? DEFAULT_BOX_EDGE_SIZE_MM : undefined,
         baseDim: {
           x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
           y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),

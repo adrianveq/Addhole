@@ -123,11 +123,16 @@ export function createPrimitiveGeometry(
   }
 ): THREE.BufferGeometry {
   let g: THREE.BufferGeometry
-  if (kind === "box") g = new THREE.BoxGeometry(20, 20, 20)
-  else if (kind === "roundedBox") {
+  if (kind === "box") {
+    const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
+    g =
+      opts?.mode && opts.sizeMm !== undefined
+        ? createRoundedBoxGeometry(dimMm, opts.sizeMm, opts.mode)
+        : new THREE.BoxGeometry(dimMm.x, dimMm.y, dimMm.z)
+  } else if (kind === "roundedBox") {
     g = createRoundedBoxGeometry(
       opts?.dimMm ?? { x: 20, y: 20, z: 20 },
-      opts?.sizeMm ?? 2.5,
+      opts?.sizeMm ?? 1,
       opts?.mode ?? "fillet"
     )
   } else if (kind === "cylinder") {

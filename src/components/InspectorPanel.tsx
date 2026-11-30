@@ -1,5 +1,7 @@
 import * as React from "react"
 import {
+  BoxEdgeTreatment,
+  DEFAULT_BOX_EDGE_SIZE_MM,
   DEFAULT_PIPE_DIMENSIONS,
   LengthUnit,
   PipeDimensions,
@@ -182,15 +184,19 @@ export function InspectorPanel({
     outerDiameter: "",
     holeDiameter: "",
   })
+  const [boxEdgeInput, setBoxEdgeInput] = React.useState("")
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
   const pipeEditSessionRef = React.useRef<string | null>(null)
+  const boxEditSessionRef = React.useRef<string | null>(null)
   const scaleEditStartRef = React.useRef<{
     objectId: string
     scale: SceneObject["scale"]
   } | null>(null)
   const fineScaleCommitRef = React.useRef(false)
   const pipeDimensions = selectedObj.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
+  const boxEdgeTreatment = selectedObj.boxEdgeTreatment ?? "none"
+  const boxEdgeSizeMm = selectedObj.boxEdgeSizeMm ?? DEFAULT_BOX_EDGE_SIZE_MM
 
   React.useEffect(() => {
     if (pipeEditSessionRef.current === selectedObj.id) return
@@ -207,6 +213,18 @@ export function InspectorPanel({
     selectedObj.primitiveKind,
     pipeDimensions.outerDiameterMm,
     pipeDimensions.holeDiameterMm,
+    lengthUnit,
+  ])
+
+  React.useEffect(() => {
+    if (boxEditSessionRef.current === selectedObj.id) return
+    setBoxEdgeInput(
+      String(lengthToDisplay(boxEdgeSizeMm / 10, lengthUnit))
+    )
+  }, [
+    selectedObj.id,
+    selectedObj.primitiveKind,
+    boxEdgeSizeMm,
     lengthUnit,
   ])
 
@@ -290,6 +308,83 @@ export function InspectorPanel({
     )
     pipeEditSessionRef.current = selectedObj.id
     return true
+  }
+
+  const updateBoxEdgeSize = (
+    input: HTMLInputElement,
+    reportInvalid = false
+  ): boolean => {
+    const parsed = Number(input.value.replace(",", "."))
+    const sizeMm = lengthFromDisplay(parsed, lengthUnit) * 10
+    const dimensionsMm = {
+      x: selectedObj.baseDim.x * 10,
+      y: selectedObj.baseDim.y * 10,
+      z: selectedObj.baseDim.z * 10,
+    }
+    const maxSizeMm = Math.max(
+      0.1,
+      Math.min(dimensionsMm.x, dimensionsMm.y, dimensionsMm.z) / 2 - 0.1
+    )
+    const valid =
+      Number.isFinite(parsed) && sizeMm >= 0.5 && sizeMm <= maxSizeMm
+    input.setCustomValidity(
+      valid
+        ? ""
+        : `Edge size must be between 0.5 and ${fmt(lengthToDisplay(maxSizeMm / 10, lengthUnit))} ${lengthUnit}.`
+    )
+    if (!valid) {
+      if (reportInvalid) input.reportValidity()
+      return false
+    }
+
+    input.setCustomValidity("")
+    if (Math.abs(sizeMm - boxEdgeSizeMm) < 1e-6) return true
+    const geometry =
+      boxEdgeTreatment === "none"
+        ? undefined
+        : createPrimitiveGeometry("box", {
+            dimMm: dimensionsMm,
+            sizeMm,
+            mode: boxEdgeTreatment,
+          })
+    const recordHistory = boxEditSessionRef.current !== selectedObj.id
+    patchObject(
+      selectedObj.id,
+      (object) =>
+        object.primitiveKind === "box"
+          ? {
+              ...object,
+              boxEdgeSizeMm: sizeMm,
+              ...(geometry ? { geometry } : {}),
+            }
+          : object,
+      recordHistory
+    )
+    boxEditSessionRef.current = selectedObj.id
+    return true
+  }
+
+  const updateBoxEdgeTreatment = (treatment: BoxEdgeTreatment) => {
+    if (boxEdgeTreatment === treatment) return
+    const dimensionsMm = {
+      x: selectedObj.baseDim.x * 10,
+      y: selectedObj.baseDim.y * 10,
+      z: selectedObj.baseDim.z * 10,
+    }
+    const geometry =
+      treatment === "none"
+        ? createPrimitiveGeometry("box", { dimMm: dimensionsMm })
+        : createPrimitiveGeometry("box", {
+            dimMm: dimensionsMm,
+            sizeMm: boxEdgeSizeMm,
+            mode: treatment,
+          })
+    patchObject(selectedObj.id, (object) =>
+      object.primitiveKind === "box"
+        ? { ...object, geometry, boxEdgeTreatment: treatment }
+        : object
+    )
+    boxEditSessionRef.current = null
   }
 
   React.useEffect(() => {
@@ -1029,6 +1124,98 @@ export function InspectorPanel({
               ))}
             </div>
           </div>
+
+          {selectedObj.primitiveKind === "box" && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                paddingTop: 10,
+                borderTop: "1px solid rgba(255,255,255,0.12)",
+              }}
+            >
+              <span style={sectionTitle}>Box edges</span>
+              <div style={{ display: "flex", gap: 5 }}>
+                {(
+                  [
+                    { value: "none", label: "None" },
+                    { value: "chamfer", label: "Chamfer" },
+                    { value: "fillet", label: "Fillet" },
+                  ] as const
+                ).map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={boxEdgeTreatment === value}
+                    onClick={() => updateBoxEdgeTreatment(value)}
+                    style={{
+                      ...neutralChipBtn(boxEdgeTreatment === value),
+                      height: 25,
+                      flex: 1,
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {boxEdgeTreatment !== "none" && (
+                <label style={lbl}>
+                  <span>Edge size ({lengthUnit})</span>
+                  <input
+                    className="adivi-num-input"
+                    type="number"
+                    aria-label={`Edge size (${lengthUnit})`}
+                    min={lengthUnit === "mm" ? 0.5 : 0.05}
+                    max={lengthToDisplay(
+                      Math.max(
+                        0.1,
+                        Math.min(
+                          selectedObj.baseDim.x * 10,
+                          selectedObj.baseDim.y * 10,
+                          selectedObj.baseDim.z * 10
+                        ) /
+                          2 -
+                          0.1
+                      ) / 10,
+                      lengthUnit
+                    )}
+                    step={lengthUnit === "mm" ? 0.5 : 0.05}
+                    value={boxEdgeInput}
+                    onChange={(event) => {
+                      event.currentTarget.setCustomValidity("")
+                      setBoxEdgeInput(event.target.value)
+                      updateBoxEdgeSize(event.currentTarget)
+                    }}
+                    onBlur={(event) => {
+                      const valid = updateBoxEdgeSize(
+                        event.currentTarget,
+                        true
+                      )
+                      boxEditSessionRef.current = null
+                      if (!valid) {
+                        event.currentTarget.setCustomValidity("")
+                        setBoxEdgeInput(
+                          String(
+                            lengthToDisplay(boxEdgeSizeMm / 10, lengthUnit)
+                          )
+                        )
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault()
+                        event.currentTarget.blur()
+                      }
+                    }}
+                    style={inp}
+                  />
+                </label>
+              )}
+            </div>
+          )}
 
           {selectedObj.primitiveKind === "pipe" && (
             <div

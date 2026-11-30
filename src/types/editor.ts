@@ -7,7 +7,10 @@ export type ScaleDimUnit = LengthUnit | "%"
 /** Scale can use %; position and mesh size use {@link LengthUnit}. */
 export type DimUnit = ScaleDimUnit
 export type BevelMode = "fillet" | "chamfer"
+export type BoxEdgeTreatment = BevelMode | "none"
 export type SnapAction = "clipboard" | "file"
+
+export const DEFAULT_BOX_EDGE_SIZE_MM = 1
 
 export type PrimitiveKind =
   | "box"
@@ -72,6 +75,8 @@ export interface SceneObject {
   geometry: THREE.BufferGeometry
   primitiveKind?: PrimitiveKind
   pipeDimensions?: PipeDimensions
+  boxEdgeTreatment?: BoxEdgeTreatment
+  boxEdgeSizeMm?: number
   baseDim: Vec3
   scale: Scale3
   pos: Vec3
