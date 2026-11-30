@@ -7,10 +7,30 @@ import {
   SnapAction,
   SvgModalState,
 } from "../types/editor"
+import { createPrimitiveGeometry } from "../three/geometryOps"
 import { fmt } from "../utils/format"
 import { iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../styles/uiStyles"
-import { Icon } from "./Icon"
+import { Icon, ObjectMiniature } from "./Icon"
 import { RoundedBox3DPreview } from "./RoundedBox3DPreview"
+
+function PrimitivePreview({
+  kind,
+  color,
+}: {
+  kind: PrimitiveKind
+  color: string
+}) {
+  const geometry = React.useMemo(() => createPrimitiveGeometry(kind), [kind])
+  React.useEffect(() => () => geometry.dispose(), [geometry])
+  return (
+    <ObjectMiniature
+      isHole={false}
+      color={color}
+      geometry={geometry}
+      size={30}
+    />
+  )
+}
 
 export function EditorModals({
   glass,
@@ -23,6 +43,7 @@ export function EditorModals({
   addMenuOpen,
   setAddMenuOpen,
   handleAddPrimitive,
+  onTriggerFileInput,
   onTriggerSvgInput,
   roundedBoxModalOpen,
   setRoundedBoxModalOpen,
@@ -67,7 +88,12 @@ export function EditorModals({
   setAboutModalOpen: React.Dispatch<React.SetStateAction<boolean>>
   addMenuOpen: boolean
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
-  handleAddPrimitive: (kind: PrimitiveKind, label: string) => void
+  handleAddPrimitive: (
+    kind: PrimitiveKind,
+    label: string,
+    position?: { x: number; y: number; z: number }
+  ) => void
+  onTriggerFileInput: () => void
   onTriggerSvgInput: () => void
   roundedBoxModalOpen: boolean
   setRoundedBoxModalOpen: React.Dispatch<React.SetStateAction<boolean>>
@@ -103,6 +129,8 @@ export function EditorModals({
   setSvgModal: React.Dispatch<React.SetStateAction<SvgModalState | null>>
   confirmSvgImport: () => void
 }) {
+  const [draggingPrimitive, setDraggingPrimitive] = React.useState(false)
+
   return (
     <>
       {/* ABOUT MODAL */}
@@ -220,18 +248,29 @@ export function EditorModals({
 
       {/* ADD SHAPE & SVG MODAL */}
       {addMenuOpen && (
-        <div onClick={() => setAddMenuOpen(false)} style={modalBackdrop}>
+        <div
+          onClick={() => setAddMenuOpen(false)}
+          style={{
+            ...modalBackdrop,
+            backgroundColor: draggingPrimitive
+              ? "rgba(2, 6, 23, 0.18)"
+              : modalBackdrop.backgroundColor,
+          }}
+        >
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
               ...glass,
               width: "100%",
               maxWidth: 430,
+              maxHeight: "calc(100vh - 32px)",
+              overflowY: "auto",
+              boxSizing: "border-box",
               borderRadius: radius,
-              padding: 18,
+              padding: 14,
               display: "flex",
               flexDirection: "column",
-              gap: 12,
+              gap: 8,
             }}
           >
             <div
@@ -244,11 +283,15 @@ export function EditorModals({
               <strong style={{ fontSize: 15.5 }}>Add Shape or SVG</strong>
               <button
                 type="button"
+                aria-label="Close add shape menu"
                 onClick={() => setAddMenuOpen(false)}
                 style={iconBtn("#94A3B8")}
               >
                 <Icon name="x" size={16} />
               </button>
+            </div>
+            <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
+              Click to add at the plate center, or drag a shape onto the plate.
             </div>
             <div
               style={{
@@ -274,6 +317,16 @@ export function EditorModals({
                   key={p.k}
                   type="button"
                   onClick={() => handleAddPrimitive(p.k, p.l)}
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData(
+                      "application/x-adivi-primitive",
+                      p.k
+                    )
+                    event.dataTransfer.effectAllowed = "copy"
+                    setDraggingPrimitive(true)
+                  }}
+                  onDragEnd={() => setDraggingPrimitive(false)}
                   style={{
                     height: 58,
                     borderRadius: rSm,
@@ -284,13 +337,14 @@ export function EditorModals({
                     flexDirection: "column",
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: 5,
+                    gap: 4,
                     fontSize: 11.5,
                     fontWeight: 600,
-                    cursor: "pointer",
+                    cursor: "grab",
+                    touchAction: "none",
                   }}
                 >
-                  <Icon name={p.k} size={17} />
+                  <PrimitivePreview kind={p.k} color="#E2E8F0" />
                   <span>{p.l}</span>
                 </button>
               ))}
@@ -298,7 +352,7 @@ export function EditorModals({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "1fr 1fr",
+                gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                 gap: 8,
                 paddingTop: 2,
               }}
@@ -315,14 +369,39 @@ export function EditorModals({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 8,
-                  fontSize: 13,
+                  gap: 6,
+                  fontSize: 12,
                   fontWeight: 700,
                   cursor: "pointer",
                 }}
               >
-                <Icon name="roundedBox" size={18} />
+                <Icon name="roundedBox" size={16} />
                 <span>Rounded Box</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddMenuOpen(false)
+                  setDraggingPrimitive(false)
+                  onTriggerFileInput()
+                }}
+                style={{
+                  height: 52,
+                  borderRadius: rSm,
+                  border: "1px solid rgba(255,255,255,0.18)",
+                  backgroundColor: "rgba(255,255,255,0.08)",
+                  color: "#F8FAFC",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 6,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                <Icon name="upload" size={16} />
+                <span>Import 3D</span>
               </button>
               <button
                 type="button"
@@ -339,13 +418,13 @@ export function EditorModals({
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 8,
-                  fontSize: 13,
+                  gap: 6,
+                  fontSize: 12,
                   fontWeight: 700,
                   cursor: "pointer",
                 }}
               >
-                <Icon name="svgFile" size={18} />
+                <Icon name="svgFile" size={16} />
                 <span>Import SVG</span>
               </button>
             </div>

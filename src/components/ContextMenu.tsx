@@ -70,6 +70,43 @@ export function ContextMenu({
         boxShadow: "0 12px 28px rgba(0,0,0,0.45)",
       }}
     >
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <button
+          type="button"
+          className="adivi-ctx-btn"
+          onClick={() => {
+            setContextMenu(null)
+            setAddMenuOpen(true)
+          }}
+          style={ctxMenuItemStyle}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+            <Icon name="plus" size={13} />
+            <span>Add Shape or SVG...</span>
+          </span>
+        </button>
+        <button
+          type="button"
+          className="adivi-ctx-btn"
+          onClick={() => {
+            setContextMenu(null)
+            onTriggerFileInput()
+          }}
+          style={ctxMenuItemStyle}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+            <Icon name="upload" size={13} />
+            <span>Import 3D...</span>
+          </span>
+        </button>
+      </div>
+      <div
+        style={{
+          height: 1,
+          backgroundColor: "rgba(255,255,255,0.1)",
+          margin: "2px 4px",
+        }}
+      />
       {canGroupSelected && (
         <button
           type="button"
@@ -188,32 +225,6 @@ export function ContextMenu({
           >
             <span>Delete</span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Del</span>
-          </button>
-        </>
-      )}
-      {selectedIds.length === 0 && (
-        <>
-          <button
-            type="button"
-            className="adivi-ctx-btn"
-            onClick={() => {
-              setContextMenu(null)
-              setAddMenuOpen(true)
-            }}
-            style={ctxMenuItemStyle}
-          >
-            <span>Add Shape...</span>
-          </button>
-          <button
-            type="button"
-            className="adivi-ctx-btn"
-            onClick={() => {
-              setContextMenu(null)
-              onTriggerFileInput()
-            }}
-            style={ctxMenuItemStyle}
-          >
-            <span>Import File...</span>
           </button>
         </>
       )}

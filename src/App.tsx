@@ -64,6 +64,7 @@ import {
 import {
   createPrimitiveGeometry,
   evaluateCsgGroup,
+  evaluateCsgUnion,
   findConnectedComponents,
   getTriangleCount,
   mergeBakedGeometries,
@@ -101,6 +102,25 @@ function copyDataViewBuffer(view: DataView): ArrayBuffer {
 const HISTORY_CAP = 40
 
 type HistoryStacks = { past: EditorSnapshot[]; future: EditorSnapshot[] }
+
+const PRIMITIVE_LABELS: Record<PrimitiveKind, string> = {
+  box: "Box",
+  roundedBox: "Rounded Box",
+  cylinder: "Cylinder",
+  sphere: "Sphere",
+  hemisphere: "Dome",
+  cone: "Cone",
+  pyramid: "Pyramid",
+  prism: "Hex Prism",
+  torus: "Torus",
+  tube: "Tube",
+  wedge: "Wedge",
+  arch: "Arch",
+}
+
+function isPrimitiveKind(value: string): value is PrimitiveKind {
+  return Object.prototype.hasOwnProperty.call(PRIMITIVE_LABELS, value)
+}
 
 function cloneSceneObject(o: SceneObject): SceneObject {
   return {
@@ -788,15 +808,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       ) || 0,
     [selectedObj]
   )
-  const selectedSplitCount = selectedObj
-    ? selectedObj.isAssembly
-      ? selectedAssemblyDescendants
-          .filter((child) => !child.isAssembly)
-          .reduce((count, mesh) => count + Math.max(1, mesh.partCount), 0)
-      : selectedObj.groupChildren?.length
-        ? selectedLegacyGroupSplitCount
-        : selectedObj.partCount || 1
-    : 0
   const selectedAssemblyMeshes = selectedAssemblyDescendants.filter(
     (child) => !child.isAssembly
   )
@@ -818,9 +829,107 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         (child) => child.visible !== false && child.isHole
       )
   )
+  const selectedBooleanSplitCount = React.useMemo(() => {
+    if (!selectedObj) return null
+    try {
+      if (selectedObj.isAssembly && selectedAssemblyHasBooleanCut) {
+        const childMeshes = descendantsOf(objects, selectedObj.id).filter(
+          (child) => !child.isAssembly
+        )
+        const visibleMeshes = childMeshes.filter(
+          (child) =>
+            selectedObj.visible &&
+            isVisibleWithinAssembly(objects, child, selectedObj.id)
+        )
+        const solids = visibleMeshes.filter((child) => !child.isHole)
+        const holes = visibleMeshes.filter((child) => child.isHole)
+        const parentInverse = parentWorldMatrix(
+          objects,
+          selectedObj.parentId ?? null
+        ).invert()
+        const bakeMember = (child: SceneObject) =>
+          child.geometry
+            .clone()
+            .applyMatrix4(
+              parentInverse
+                .clone()
+                .multiply(worldMatrixOf(objects, child))
+            )
+        const result = evaluateCsgUnion(
+          solids.map((child) => ({ geometry: bakeMember(child) })),
+          holes.map((child) => ({ geometry: bakeMember(child) }))
+        )
+        const hiddenCount = childMeshes
+          .filter((child) => !visibleMeshes.includes(child))
+          .reduce(
+            (count, child) =>
+              count +
+              Math.max(1, findConnectedComponents(bakeMember(child)).length),
+            0
+          )
+        return findConnectedComponents(result).length + hiddenCount
+      }
+
+      const legacyChildren = selectedObj.groupChildren
+      if (legacyChildren?.length && selectedLegacyGroupHasBooleanCut) {
+        const { cx, cy, minZ } = selectedObj.groupOriginWorld || {
+          cx: 0,
+          cy: 0,
+          minZ: 0,
+        }
+        const parentId = selectedObj.parentId ?? null
+        const fullDelta = parentWorldMatrix(objects, parentId)
+          .invert()
+          .multiply(worldMatrixOf(objects, selectedObj))
+          .multiply(new THREE.Matrix4().makeTranslation(-cx, -cy, -minZ))
+        const transformedChildren = legacyChildren.map((child) => ({
+          ...child,
+          geometry: child.geometry.clone().applyMatrix4(fullDelta),
+        }))
+        const visibleChildren = transformedChildren.filter(
+          (child) => selectedObj.visible && child.visible !== false
+        )
+        const solids = visibleChildren.filter((child) => !child.isHole)
+        const holes = visibleChildren.filter((child) => child.isHole)
+        const result = evaluateCsgUnion(
+          solids.map((child) => ({ geometry: child.geometry })),
+          holes.map((child) => ({ geometry: child.geometry }))
+        )
+        const hiddenCount = transformedChildren
+          .filter((child) => !visibleChildren.includes(child))
+          .reduce(
+            (count, child) =>
+              count +
+              Math.max(1, findConnectedComponents(child.geometry).length),
+            0
+          )
+        return findConnectedComponents(result).length + hiddenCount
+      }
+    } catch {
+      return null
+    }
+    return null
+  }, [
+    objects,
+    selectedObj,
+    selectedAssemblyHasBooleanCut,
+    selectedLegacyGroupHasBooleanCut,
+  ])
+  const selectedSplitCount =
+    selectedBooleanSplitCount ??
+    (selectedObj
+      ? selectedObj.isAssembly
+        ? selectedAssemblyDescendants
+            .filter((child) => !child.isAssembly)
+            .reduce((count, mesh) => count + Math.max(1, mesh.partCount), 0)
+        : selectedObj.groupChildren?.length
+          ? selectedLegacyGroupSplitCount
+          : selectedObj.partCount || 1
+      : 0)
   const canSplitSelected = Boolean(
     !editingGroupState &&
       selectedIds.length === 1 &&
+      selectedSplitCount > 1 &&
       selectedObj &&
       (selectedObj.isAssembly
         ? selectedAssemblyHasBooleanCut ||
@@ -1753,11 +1862,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
       if (solids.length && holes.length) {
         try {
-          const result = evaluateCsgGroup(
-            solids.map((source) => ({
-              geometry: bakeMember(source),
-              color: source.color,
-            })),
+          const result = evaluateCsgUnion(
+            solids.map((source) => ({ geometry: bakeMember(source) })),
             holes.map((source) => ({ geometry: bakeMember(source) }))
           )
           result.computeBoundingBox()
@@ -1836,9 +1942,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       return
     }
     if (selectedObj.groupChildren?.length) {
-      const mesh = sceneRef.current.meshMap.get(selectedObj.id)
-      if (!mesh) return
-      mesh.updateMatrixWorld(true)
       const parentId = selectedObj.parentId ?? null
       const { cx, cy, minZ } = selectedObj.groupOriginWorld || {
         cx: 0,
@@ -1847,7 +1950,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       const fullDelta = parentWorldMatrix(objects, parentId)
         .invert()
-        .multiply(mesh.matrixWorld)
+        .multiply(worldMatrixOf(objects, selectedObj))
         .multiply(new THREE.Matrix4().makeTranslation(-cx, -cy, -minZ))
       const transformedChildren = selectedObj.groupChildren.map((child) => ({
         ...child,
@@ -1862,11 +1965,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
       if (solids.length && holes.length) {
         try {
-          const result = evaluateCsgGroup(
-            solids.map((child) => ({
-              geometry: child.geometry,
-              color: child.color,
-            })),
+          const result = evaluateCsgUnion(
+            solids.map((child) => ({ geometry: child.geometry })),
             holes.map((child) => ({ geometry: child.geometry }))
           )
           result.computeBoundingBox()
@@ -1982,11 +2082,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         )
         return geometry
       }
-      const resultGeom = evaluateCsgGroup(
-        solids.map((solid) => ({
-          geometry: bakeMember(solid),
-          color: solid.color,
-        })),
+      const resultGeom = evaluateCsgUnion(
+        solids.map((solid) => ({ geometry: bakeMember(solid) })),
         visibleMembers
           .filter((o) => o.isHole)
           .map((hole) => ({ geometry: bakeMember(hole) }))
@@ -2082,17 +2179,41 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     })
   }
 
-  const handleAddPrimitive = (kind: PrimitiveKind, label: string) => {
+  const positionInCurrentFolder = (position: {
+    x: number
+    y: number
+    z: number
+  }) => {
+    const parentId = editingGroupState ? null : currentFolderId
+    if (!parentId) return position
+    const localPosition = new THREE.Vector3(
+      position.x * 10,
+      position.y * 10,
+      position.z * 10
+    ).applyMatrix4(parentWorldMatrix(objects, parentId).invert())
+    return {
+      x: localPosition.x / 10,
+      y: localPosition.y / 10,
+      z: localPosition.z / 10,
+    }
+  }
+
+  const handleAddPrimitive = (
+    kind: PrimitiveKind,
+    label: string,
+    position = getPlacementPosition()
+  ) => {
     if (kind === "roundedBox") {
       setAddMenuOpen(false)
       setRoundedBoxModalOpen(true)
       return
     }
-    addSceneObject(createPrimitiveGeometry(kind), label, defaultModelHex, {
-      x: (objects.length % 5) * 1.2,
-      y: 0,
-      z: 0,
-    })
+    addSceneObject(
+      createPrimitiveGeometry(kind),
+      label,
+      defaultModelHex,
+      positionInCurrentFolder(position)
+    )
     setAddMenuOpen(false)
   }
 
@@ -2111,7 +2232,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }),
       label,
       defaultModelHex,
-      { x: (objects.length % 5) * 1.2, y: 0, z: 0 }
+      positionInCurrentFolder(getPlacementPosition())
     )
     setRoundedBoxModalOpen(false)
   }
@@ -2212,7 +2333,31 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
   }, [initialModel?.file, initialModel?.name, svgLongCm, svgHeightCm, addSceneObject])
 
-  const handleFiles = async (fileList: FileList | File[]) => {
+  const getPlacementPosition = () => {
+    const roots = selectionRoots(objects, selectedIds).filter(
+      (object) => !object.isGhostContext
+    )
+    if (!roots.length) return { x: 0, y: 0, z: 0 }
+
+    const position =
+      selectedIds.length > 1
+        ? selectionBBoxCenterInParent(
+            objects,
+            roots.map((object) => object.id),
+            null
+          )
+        : new THREE.Vector3()
+            .setFromMatrixPosition(worldMatrixOf(objects, roots[0]))
+
+    return { x: position.x / 10, y: position.y / 10, z: position.z / 10 }
+  }
+
+  const triggerFileInput = () => fileInputRef.current?.click()
+
+  const handleFiles = async (
+    fileList: FileList | File[],
+    importPosition = getPlacementPosition()
+  ) => {
     for (const file of Array.from(fileList || [])) {
       const ext = file.name.split(".").pop()?.toLowerCase() || ""
       if (
@@ -2279,7 +2424,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             : ext === "3mf"
               ? await parse3mfToGeometry(buf)
               : new STLLoader().parse(buf)
-        addSceneObject(geom, file.name)
+        addSceneObject(
+          geom,
+          file.name,
+          defaultModelHex,
+          positionInCurrentFolder(importPosition)
+        )
       } catch (e: any) {
         alert(e?.message || `Error loading ${file.name}`)
       } finally {
@@ -2301,6 +2451,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       Math.max(1e-3, b.maxY - b.minY)
     const zMm = Math.max(0.5, (parseFloat(svgModal.dimZ) || svgHeightCm) * 10)
     const cleanSvgTitle = svgModal.an.fileName.replace(/\.svg$/i, "")
+    const position = positionInCurrentFolder(getPlacementPosition())
 
     if (!svgModal.splitByColor || active.length === 1) {
       addSceneObject(
@@ -2313,7 +2464,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           zMm
         ),
         cleanSvgTitle,
-        active[0]?.color || defaultModelHex
+        active[0]?.color || defaultModelHex,
+        position
       )
     } else {
       const children = active.map((l) => ({
@@ -2359,7 +2511,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
         },
         scale: { sx: 1, sy: 1, sz: 1 },
-        pos: { x: 0, y: 0, z: 0 },
+        pos: position,
         rot: { x: 0, y: 0, z: 0 },
       }
       commitObjects((prev) => [...prev, svgGroupObj])
@@ -2515,6 +2667,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }}
       onDragOver={(e) => {
         e.preventDefault()
+        if (
+          Array.from(e.dataTransfer.types).includes(
+            "application/x-adivi-primitive"
+          )
+        ) {
+          return
+        }
         if (!isDragOver) setIsDragOver(true)
       }}
       onDragLeave={(e) => {
@@ -2523,6 +2682,25 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       onDrop={(e) => {
         e.preventDefault()
         setIsDragOver(false)
+        const primitiveKind = e.dataTransfer.getData(
+          "application/x-adivi-primitive"
+        )
+        if (primitiveKind) {
+          setAddMenuOpen(false)
+          if (!isPrimitiveKind(primitiveKind)) return
+          const position = sceneRef.current?.platePositionAt(
+            e.clientX,
+            e.clientY
+          )
+          if (position) {
+            handleAddPrimitive(
+              primitiveKind,
+              PRIMITIVE_LABELS[primitiveKind],
+              position
+            )
+          }
+          return
+        }
         if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files)
       }}
       style={{
@@ -2606,7 +2784,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           patchSelected={patchSelected}
           requestDeleteObjects={requestDeleteObjects}
           setAddMenuOpen={setAddMenuOpen}
-          onTriggerFileInput={() => fileInputRef.current?.click()}
+          onTriggerFileInput={() => triggerFileInput()}
         />
       )}
 
@@ -2822,6 +3000,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         addMenuOpen={addMenuOpen}
         setAddMenuOpen={setAddMenuOpen}
         handleAddPrimitive={handleAddPrimitive}
+        onTriggerFileInput={() => triggerFileInput()}
         onTriggerSvgInput={() => svgInputRef.current?.click()}
         roundedBoxModalOpen={roundedBoxModalOpen}
         setRoundedBoxModalOpen={setRoundedBoxModalOpen}
@@ -2915,7 +3094,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {/* EMPTY SCENE DROP ZONE */}
       {objects.length === 0 && !loadingText && (
         <div
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => triggerFileInput()}
           style={{
             position: "absolute",
             left: "50%",
@@ -2987,8 +3166,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         uiTheme={uiTheme}
         onChangeUiTheme={patchUiTheme}
         onResetUiTheme={resetUiTheme}
-        onTriggerFileInput={() => fileInputRef.current?.click()}
-        importButtonLabel={texts?.importButtonLabel}
+        onTriggerFileInput={() => triggerFileInput()}
         addMenuOpen={addMenuOpen}
         setAddMenuOpen={setAddMenuOpen}
         marqueeSelectMode={marqueeSelectMode}

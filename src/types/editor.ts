@@ -194,6 +194,7 @@ export interface SceneControllerHandle {
     includeBg: boolean
   }) => Promise<Blob | null>
   setOrthoMode: (ortho: boolean) => void
+  platePositionAt: (clientX: number, clientY: number) => Vec3 | null
   focusObject: (id: string | null) => void
   setViewPreset: (x: number, y: number, z: number) => void
 }

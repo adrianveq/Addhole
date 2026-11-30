@@ -24,7 +24,6 @@ export function TopToolbar({
   onChangeUiTheme,
   onResetUiTheme,
   onTriggerFileInput,
-  importButtonLabel,
   addMenuOpen,
   setAddMenuOpen,
   marqueeSelectMode,
@@ -87,7 +86,6 @@ export function TopToolbar({
   onChangeUiTheme: (patch: Partial<UiTheme>) => void
   onResetUiTheme: () => void
   onTriggerFileInput: () => void
-  importButtonLabel?: string
   addMenuOpen: boolean
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
   marqueeSelectMode: boolean
@@ -827,7 +825,7 @@ export function TopToolbar({
               }}
             >
               {menuItem("New Project", "filePlus", onNewProject)}
-              {menuItem("Load", "upload", onTriggerFileInput)}
+              {menuItem("Import 3D", "upload", onTriggerFileInput)}
               {menuItem("Save", "save", onSaveProject, !canSaveProject)}
               {menuItem("Export STL", "download", onExport, !canSaveProject)}
               {menuItem("Export 3MF", "download", onExport3mf, !canSaveProject)}
@@ -956,30 +954,6 @@ export function TopToolbar({
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          title="Import STL, 3MF, STEP, SVG or .adiv project"
-          onClick={onTriggerFileInput}
-          style={{
-            ...glass,
-            height: 34,
-            padding: "0 11px",
-            borderRadius: rSm,
-            backgroundColor: accent,
-            borderColor: accentBorder,
-            fontWeight: 700,
-            fontSize: 12.5,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 5,
-            cursor: "pointer",
-            flexShrink: 0,
-          }}
-        >
-          <Icon name="upload" size={13} />
-          <span>{importButtonLabel || "Import"}</span>
-        </button>
 
         <button
           type="button"

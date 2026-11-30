@@ -265,6 +265,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   } = props
 
   const mountRef = React.useRef<HTMLDivElement>(null)
+  const gridSizeRef = React.useRef(gridSizeCm)
+  gridSizeRef.current = gridSizeCm
   const lengthUnitRef = React.useRef(lengthUnit)
   const scaleUnitRef = React.useRef(scaleUnit)
   const publishCalloutRef = React.useRef<(() => void) | null>(null)
@@ -2177,6 +2179,36 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         activeCam = nextCam
         controls.object = activeCam
         controls.update()
+      },
+      platePositionAt: (clientX: number, clientY: number) => {
+        const rect = renderer.domElement.getBoundingClientRect()
+        if (
+          rect.width <= 0 ||
+          rect.height <= 0 ||
+          clientX < rect.left ||
+          clientX > rect.right ||
+          clientY < rect.top ||
+          clientY > rect.bottom
+        ) {
+          return null
+        }
+        pointer.set(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1
+        )
+        raycaster.setFromCamera(pointer, activeCam)
+        const hit = raycaster.ray.intersectPlane(
+          new THREE.Plane(new THREE.Vector3(0, 0, 1), 0),
+          new THREE.Vector3()
+        )
+        if (
+          !hit ||
+          Math.abs(hit.x) > gridSizeRef.current * 5 ||
+          Math.abs(hit.y) > gridSizeRef.current * 5
+        ) {
+          return null
+        }
+        return { x: hit.x / 10, y: hit.y / 10, z: 0 }
       },
       focusObject: (id: string | null) => {
         const m = id ? objectMap.get(id) || meshMap.get(id) : null

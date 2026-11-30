@@ -509,3 +509,35 @@ export function evaluateCsgGroup(
   out.computeVertexNormals()
   return out
 }
+
+export function evaluateCsgUnion(
+  solids: Array<{ geometry: THREE.BufferGeometry }>,
+  holes: Array<{ geometry: THREE.BufferGeometry }>
+): THREE.BufferGeometry {
+  if (!solids.length) throw new Error("Cannot unify without solid geometry.")
+
+  const evaluator = new Evaluator()
+  evaluator.useGroups = false
+  let result = buildValidCsgBrush(solids[0].geometry)
+
+  for (let i = 1; i < solids.length; i++) {
+    result = evaluator.evaluate(
+      result,
+      buildValidCsgBrush(solids[i].geometry),
+      ADDITION
+    )
+  }
+  for (const hole of holes) {
+    result = evaluator.evaluate(
+      result,
+      buildValidCsgBrush(hole.geometry),
+      SUBTRACTION
+    )
+  }
+
+  const geometry = result.geometry.index
+    ? result.geometry.toNonIndexed()
+    : result.geometry
+  geometry.computeVertexNormals()
+  return geometry
+}
