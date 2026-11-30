@@ -10,6 +10,7 @@ import {
   PipeDimensions,
   PrimitiveKind,
   RingDimensions,
+  Scale3,
 } from "../types/editor"
 
 export function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -527,6 +528,30 @@ export function splitGeometryIntoParts(rawGeom: THREE.BufferGeometry): THREE.Buf
     g.computeVertexNormals()
     return g
   })
+
+}
+
+export function createScaledEdgeGeometry(
+  kind: "box" | "cylinder",
+  baseDimCm: { x: number; y: number; z: number },
+  scale: Scale3,
+  sizeMm: number,
+  mode: BevelMode
+): THREE.BufferGeometry {
+  const scaled = {
+    x: baseDimCm.x * scale.sx * 10,
+    y: baseDimCm.y * scale.sy * 10,
+    z: baseDimCm.z * scale.sz * 10,
+  }
+  const geometry = createPrimitiveGeometry(kind, {
+    dimMm: scaled,
+    sizeMm,
+    mode,
+  })
+  geometry.scale(1 / scale.sx, 1 / scale.sy, 1 / scale.sz)
+  geometry.computeBoundingBox()
+  geometry.computeVertexNormals()
+  return geometry
 }
 
 export function mergeBakedGeometries(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry {

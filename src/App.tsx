@@ -66,6 +66,7 @@ import {
   parseStepToGeometry,
 } from "./utils/fileLoaders"
 import {
+  createScaledEdgeGeometry,
   createPrimitiveGeometry,
   evaluateCsgGroup,
   evaluateCsgUnion,
@@ -470,8 +471,50 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const commitObjects = React.useCallback(
     (updater: (prev: SceneObject[]) => SceneObject[], recordHistory = true) => {
       setObjects((prev) => {
-        const next = updater(prev)
-        if (next === prev) return prev
+        const updated = updater(prev)
+        if (updated === prev) return prev
+        const previousById = new Map(prev.map((object) => [object.id, object]))
+        const next = updated.map((object) => {
+          const previous = previousById.get(object.id)
+          if (
+            !previous ||
+            (previous.scale.sx === object.scale.sx &&
+              previous.scale.sy === object.scale.sy &&
+              previous.scale.sz === object.scale.sz)
+          ) {
+            return object
+          }
+          const treatment =
+            object.primitiveKind === "box"
+              ? object.boxEdgeTreatment
+              : object.primitiveKind === "cylinder"
+                ? object.cylinderEdgeTreatment
+                : undefined
+          const sizeMm =
+            object.primitiveKind === "box"
+              ? object.boxEdgeSizeMm
+              : object.primitiveKind === "cylinder"
+                ? object.cylinderEdgeSizeMm
+                : undefined
+          if (
+            (object.primitiveKind !== "box" &&
+              object.primitiveKind !== "cylinder") ||
+            (treatment !== "fillet" && treatment !== "chamfer") ||
+            sizeMm === undefined
+          ) {
+            return object
+          }
+          return {
+            ...object,
+            geometry: createScaledEdgeGeometry(
+              object.primitiveKind,
+              object.baseDim,
+              object.scale,
+              sizeMm,
+              treatment
+            ),
+          }
+        })
         if (recordHistory) {
           pushPast(
             makeSnapshot(

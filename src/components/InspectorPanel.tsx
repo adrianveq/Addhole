@@ -10,7 +10,10 @@ import {
   ScaleDimUnit,
   SceneObject,
 } from "../types/editor"
-import { createPrimitiveGeometry } from "../three/geometryOps"
+import {
+  createPrimitiveGeometry,
+  createScaledEdgeGeometry,
+} from "../three/geometryOps"
 import { fmt } from "../utils/format"
 import {
   lengthFromDisplay,
@@ -224,6 +227,11 @@ export function InspectorPanel({
     edgeKind === "cylinder"
       ? selectedObj.cylinderEdgeSizeMm ?? DEFAULT_EDGE_SIZE_MM
       : selectedObj.boxEdgeSizeMm ?? DEFAULT_EDGE_SIZE_MM
+  const edgeDimensionsMm = {
+    x: selectedObj.baseDim.x * selectedObj.scale.sx * 10,
+    y: selectedObj.baseDim.y * selectedObj.scale.sy * 10,
+    z: selectedObj.baseDim.z * selectedObj.scale.sz * 10,
+  }
   const prismWalls = selectedObj.prismWalls ?? DEFAULT_PRISM_WALLS
 
   React.useEffect(() => {
@@ -358,14 +366,10 @@ export function InspectorPanel({
     if (!edgeKind) return false
     const parsed = Number(input.value.replace(",", "."))
     const sizeMm = Math.round(lengthFromDisplay(parsed, lengthUnit) * 1000) / 100
-    const dimensionsMm = {
-      x: selectedObj.baseDim.x * 10,
-      y: selectedObj.baseDim.y * 10,
-      z: selectedObj.baseDim.z * 10,
-    }
     const maxSizeMm = Math.max(
       0.1,
-      Math.min(dimensionsMm.x, dimensionsMm.y, dimensionsMm.z) / 2 - 0.1
+      Math.min(edgeDimensionsMm.x, edgeDimensionsMm.y, edgeDimensionsMm.z) / 2 -
+        0.1
     )
     const valid =
       Number.isFinite(parsed) && sizeMm >= 0.5 && sizeMm <= maxSizeMm
@@ -384,11 +388,13 @@ export function InspectorPanel({
     const geometry =
       edgeTreatment === "none"
         ? undefined
-        : createPrimitiveGeometry(edgeKind, {
-            dimMm: dimensionsMm,
+        : createScaledEdgeGeometry(
+            edgeKind,
+            selectedObj.baseDim,
+            selectedObj.scale,
             sizeMm,
-            mode: edgeTreatment,
-          })
+            edgeTreatment
+          )
     const recordHistory = edgeEditSessionRef.current !== selectedObj.id
     const sizeProperty =
       edgeKind === "box" ? "boxEdgeSizeMm" : "cylinderEdgeSizeMm"
@@ -410,19 +416,22 @@ export function InspectorPanel({
 
   const updateEdgeTreatment = (treatment: BoxEdgeTreatment) => {
     if (!edgeKind || edgeTreatment === treatment) return
-    const dimensionsMm = {
-      x: selectedObj.baseDim.x * 10,
-      y: selectedObj.baseDim.y * 10,
-      z: selectedObj.baseDim.z * 10,
-    }
     const geometry =
       treatment === "none"
-        ? createPrimitiveGeometry(edgeKind, { dimMm: dimensionsMm })
-        : createPrimitiveGeometry(edgeKind, {
-            dimMm: dimensionsMm,
-            sizeMm: edgeSizeMm,
-            mode: treatment,
+        ? createPrimitiveGeometry(edgeKind, {
+            dimMm: {
+              x: selectedObj.baseDim.x * 10,
+              y: selectedObj.baseDim.y * 10,
+              z: selectedObj.baseDim.z * 10,
+            },
           })
+        : createScaledEdgeGeometry(
+            edgeKind,
+            selectedObj.baseDim,
+            selectedObj.scale,
+            edgeSizeMm,
+            treatment
+          )
     const treatmentProperty =
       edgeKind === "box" ? "boxEdgeTreatment" : "cylinderEdgeTreatment"
     patchObject(selectedObj.id, (object) =>
@@ -1237,9 +1246,27 @@ export function InspectorPanel({
                 borderTop: "1px solid rgba(255,255,255,0.12)",
               }}
             >
-              <span style={sectionTitle}>
-                {edgeKind === "box" ? "Box" : "Cylinder"} edges
-              </span>
+              <div style={sectionHead}>
+                <span style={sectionTitle}>
+                  {edgeKind === "box" ? "Box" : "Cylinder"} edges
+                </span>
+                <TransformSectionActions
+                  modified={edgeTreatment !== "none"}
+                  acceptTitle="Accept edge treatment as mesh"
+                  onAccept={() =>
+                    patchObject(selectedObj.id, (object) => ({
+                      ...object,
+                      primitiveKind: undefined,
+                      boxEdgeTreatment: undefined,
+                      boxEdgeSizeMm: undefined,
+                      cylinderEdgeTreatment: undefined,
+                      cylinderEdgeSizeMm: undefined,
+                    }))
+                  }
+                  resetTitle="Reset edge treatment"
+                  onReset={() => updateEdgeTreatment("none")}
+                />
+              </div>
               <div style={{ display: "flex", gap: 5 }}>
                 {(
                   [
@@ -1277,9 +1304,9 @@ export function InspectorPanel({
                       Math.max(
                         0.1,
                         Math.min(
-                          selectedObj.baseDim.x * 10,
-                          selectedObj.baseDim.y * 10,
-                          selectedObj.baseDim.z * 10
+                          edgeDimensionsMm.x,
+                          edgeDimensionsMm.y,
+                          edgeDimensionsMm.z
                         ) /
                           2 -
                           0.1

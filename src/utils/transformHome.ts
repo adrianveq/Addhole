@@ -46,12 +46,28 @@ export function acceptScaleAsHome(o: SceneObject): SceneObject {
   const home = getTransformHome(o)
   const { sx, sy, sz } = o.scale
   const geometry = cloneGeometryWithScale(o.geometry, sx, sy, sz)
+  const hasBakedEdges =
+    (o.primitiveKind === "box" &&
+      (o.boxEdgeTreatment === "fillet" ||
+        o.boxEdgeTreatment === "chamfer")) ||
+    (o.primitiveKind === "cylinder" &&
+      (o.cylinderEdgeTreatment === "fillet" ||
+        o.cylinderEdgeTreatment === "chamfer"))
   return {
     ...o,
     geometry,
     baseDim: baseDimCmFromGeometry(geometry),
     partCount: findConnectedComponents(geometry).length,
     scale: { sx: 1, sy: 1, sz: 1 },
+    ...(hasBakedEdges
+      ? {
+          primitiveKind: undefined,
+          boxEdgeTreatment: undefined,
+          boxEdgeSizeMm: undefined,
+          cylinderEdgeTreatment: undefined,
+          cylinderEdgeSizeMm: undefined,
+        }
+      : {}),
     transformHome: {
       ...home,
       scale: { sx: 1, sy: 1, sz: 1 },
