@@ -160,6 +160,7 @@ function cloneEditingGroup(
     groupId: state.groupId,
     groupName: state.groupName,
     groupIndex: state.groupIndex,
+    isHole: state.isHole,
     children: state.children.map(cloneSceneObject),
     otherObjects: state.otherObjects.map(cloneSceneObject),
   }
@@ -608,6 +609,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         groupId: grp.id,
         groupName: grp.name,
         groupIndex: objects.findIndex((o) => o.id === grp.id),
+        isHole: Boolean(grp.isHole),
         children: editableChildren,
         otherObjects: others,
       })
@@ -704,7 +706,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           name: groupName,
           color: bakedSolids[0].color,
           opacity: bakedSolids[0].opacity ?? 1,
-          isHole: false,
+          isHole: editingGroupState.isHole,
           partCount: findConnectedComponents(resultGeom).length,
           groupChildren: allBakedChildren,
           groupOriginWorld: { cx, cy, minZ },
@@ -2192,7 +2194,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         name: selectedObj.name,
         color: solids[0].color,
         opacity: solids[0].opacity ?? 1,
-        isHole: false,
+        isHole: selectedObj.isHole,
         type: "mesh",
         parentId,
         partCount: findConnectedComponents(resultGeom).length,

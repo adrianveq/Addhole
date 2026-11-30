@@ -112,6 +112,90 @@ const SCALE_PIN_TO_GIZMO: Record<string, "sx" | "sy" | "sz"> = {
 
 const isMovePin = (id: string | null | undefined): id is "move-x" | "move-y" | "move-z" =>
   id === "move-x" || id === "move-y" || id === "move-z"
+
+type AssemblyCsgParts = {
+  solids: Array<{ geometry: THREE.BufferGeometry; color: string }>
+  holes: Array<{ geometry: THREE.BufferGeometry }>
+}
+
+function evaluateAssemblyCsgParts(
+  objects: SceneObject[],
+  assembly: SceneObject
+): AssemblyCsgParts {
+  const solids: AssemblyCsgParts["solids"] = []
+  const holes: AssemblyCsgParts["holes"] = []
+
+  for (const child of objects) {
+    if (
+      child.parentId !== assembly.id ||
+      child.isGhostContext ||
+      !child.visible
+    ) {
+      continue
+    }
+
+    if (child.isAssembly) {
+      const nested = evaluateAssemblyCsgParts(objects, child)
+      const matrix = objectLocalMatrix(child)
+      const nestedSolids = nested.solids.map((solid) => ({
+        geometry: solid.geometry.clone().applyMatrix4(matrix),
+        color: solid.color,
+      }))
+      if (child.isHole) {
+        for (const solid of nestedSolids) holes.push({ geometry: solid.geometry })
+      } else {
+        solids.push(...nestedSolids)
+      }
+      continue
+    }
+
+    const geometry = child.geometry
+      .clone()
+      .applyMatrix4(objectLocalMatrix(child))
+    if (child.isHole) holes.push({ geometry })
+    else solids.push({ geometry, color: child.color })
+  }
+
+  return { solids, holes }
+}
+
+function assemblyCsgSignature(objects: SceneObject[], assembly: SceneObject): string {
+  const parts: string[] = []
+  const walk = (node: SceneObject) => {
+    parts.push(
+      [
+         node.id,
+         node.geometry.uuid,
+         node.isAssembly ? 1 : 0,
+         node.isHole ? 1 : 0,
+         node.visible ? 1 : 0,
+         node.color,
+         node.opacity ?? 1,
+       ].join(":")
+    )
+    if (!node.isAssembly) return
+    for (const child of objects) {
+      if (child.parentId === node.id && !child.isGhostContext) walk(child)
+    }
+  }
+  walk(assembly)
+  return parts.join("|")
+}
+
+function hasAncestorInSet(
+  objects: SceneObject[],
+  objectId: string,
+  ancestorIds: Set<string>
+): boolean {
+  let current = objects.find((item) => item.id === objectId)
+  const visited = new Set<string>()
+  while (current?.parentId && !visited.has(current.id)) {
+    visited.add(current.id)
+    if (ancestorIds.has(current.parentId)) return true
+    current = objects.find((item) => item.id === current!.parentId)
+  }
+  return false
+}
 const isScaleGizmoPin = (id: string | null | undefined): id is "scale-x" | "scale-y" | "scale-z" =>
   id === "scale-x" || id === "scale-y" || id === "scale-z"
 
@@ -2735,40 +2819,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         currentFolderId !== null &&
         (obj.id === currentFolderId ||
           isDescendantOfFolder(objects, currentFolderId, obj.id))
-      const directKids = objects.filter((k) => k.parentId === obj.id)
-      const directSolids = directKids.filter(
-        (k) => !k.isAssembly && !k.isHole && k.visible
-      )
-      const directHoles = directKids.filter(
-        (k) => !k.isAssembly && k.isHole && k.visible
-      )
+      const parts = evaluateAssemblyCsgParts(objects, obj)
+      const hasCut = parts.solids.length > 0 && parts.holes.length > 0
+      const isHoleGroup = obj.isHole && parts.solids.length > 0
 
       if (
         obj.visible &&
         !isAncestorOfCurrent &&
-        directSolids.length > 0 &&
-        directHoles.length > 0
+        (hasCut || isHoleGroup)
       ) {
-        const sig = [...directSolids, ...directHoles]
-          .map(
-            (k) =>
-              `${k.id}:${k.geometry.uuid}:${k.pos.x},${k.pos.y},${k.pos.z}:${k.rot.x},${k.rot.y},${k.rot.z}:${k.scale.sx},${k.scale.sy},${k.scale.sz}:${k.color}:${k.opacity ?? 1}:${k.isHole}`
-          )
-          .join("|")
+        const sig = assemblyCsgSignature(objects, obj)
         let entry = st.csgPreviewMap.get(obj.id)
         if (!entry || entry.sig !== sig) {
           try {
-            const localSolids = directSolids.map((s) => {
-              const g = s.geometry.clone()
-              g.applyMatrix4(objectLocalMatrix(s))
-              return { geometry: g, color: s.color }
-            })
-            const localHoles = directHoles.map((h) => {
-              const g = h.geometry.clone()
-              g.applyMatrix4(objectLocalMatrix(h))
-              return { geometry: g }
-            })
-            const csgGeom = evaluateCsgGroup(localSolids, localHoles)
+            const csgGeom = evaluateCsgGroup(parts.solids, parts.holes)
             if (!entry) {
               const csgMesh = new THREE.Mesh(
                 csgGeom,
@@ -2790,7 +2854,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               entry.sig = sig
             }
           } catch {
-            // If CSG fails, leave individual meshes visible
             if (entry) entry.mesh.visible = false
             entry = undefined
           }
@@ -2807,6 +2870,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             csgMat.depthWrite = false
             csgMat.emissive.set("#000000")
             csgMat.emissiveIntensity = 0
+          } else if (obj.isHole) {
+            csgMat.color.set("#F87171")
+            csgMat.vertexColors = false
+            csgMat.transparent = true
+            csgMat.opacity = 0.44
+            csgMat.depthWrite = false
+            csgMat.emissive.set("#7F1D1D")
+            csgMat.emissiveIntensity = 0.12
           } else {
             const hasVC = Boolean(entry.mesh.geometry.attributes?.color)
             csgMat.color.set(hasVC ? "#FFFFFF" : obj.color)
@@ -2818,15 +2889,32 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             csgMat.emissiveIntensity = 0
           }
           csgMat.needsUpdate = true
-          for (const k of [...directSolids, ...directHoles]) {
-            const km = st.meshMap.get(k.id)
-            if (km) km.visible = false
+          for (const did of descendantMeshIds(objects, obj.id)) {
+            const dm = st.meshMap.get(did)
+            if (dm) dm.visible = false
           }
         }
       } else {
         const entry = st.csgPreviewMap.get(obj.id)
         if (entry) entry.mesh.visible = false
       }
+    }
+
+    const activePreviewIds = new Set<string>()
+    for (const [id, entry] of st.csgPreviewMap) {
+      if (entry.mesh.visible) activePreviewIds.add(id)
+    }
+    for (const obj of objects) {
+      if (obj.isAssembly || !obj.visible) continue
+      if (!hasAncestorInSet(objects, obj.id, activePreviewIds)) continue
+      const mesh = st.meshMap.get(obj.id)
+      if (mesh) mesh.visible = false
+    }
+    for (const [id, entry] of st.csgPreviewMap) {
+      if (!entry.mesh.visible || !hasAncestorInSet(objects, id, activePreviewIds)) {
+        continue
+      }
+      entry.mesh.visible = false
     }
 
     st.scene.updateMatrixWorld(true)
