@@ -316,7 +316,8 @@ export function TopToolbar({
     label: string,
     icon: string,
     onClick: () => void,
-    disabled = false
+    disabled = false,
+    itemStyle?: React.CSSProperties
   ) => (
     <button
       type="button"
@@ -341,6 +342,7 @@ export function TopToolbar({
         cursor: disabled ? "not-allowed" : "pointer",
         textAlign: "left",
         opacity: disabled ? 0.4 : 1,
+        ...itemStyle,
       }}
       className="adivi-ctx-btn"
     >
@@ -836,8 +838,34 @@ export function TopToolbar({
             >
               {menuItem("New Project", "filePlus", onNewProject)}
               {menuItem("Import 3D", "upload", onTriggerFileInput)}
-              {menuItem("Snapshot", "camera", onSnapshot)}
-              {menuItem("Snapshot Settings", "gear", onSnapshotSettings)}
+              <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+                {menuItem("Snapshot", "camera", onSnapshot, false, { flex: 1, width: "auto" })}
+                <button
+                  type="button"
+                  title="Snapshot Settings"
+                  aria-label="Snapshot Settings"
+                  onClick={() => {
+                    closeMenu()
+                    onSnapshotSettings()
+                  }}
+                  style={{
+                    width: 28,
+                    height: 28,
+                    flexShrink: 0,
+                    border: "none",
+                    borderRadius: Math.min(5, rSm),
+                    background: "transparent",
+                    color: "#94A3B8",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                  }}
+                  className="adivi-ctx-btn"
+                >
+                  <Icon name="gear" size={14} />
+                </button>
+              </div>
               {menuItem("Save", "save", onSaveProject, !canSaveProject)}
               {menuItem("Export STL", "download", onExport, !canSaveProject)}
               {menuItem("Export 3MF", "download", onExport3mf, !canSaveProject)}

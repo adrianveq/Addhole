@@ -359,6 +359,54 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   React.useEffect(() => {
     commitRef.current = commitObjects
   }, [commitObjects])
+  const pendingDragCommitRef = React.useRef<{
+    updater: (prev: SceneObject[]) => SceneObject[]
+    recordHistory: boolean
+  } | null>(null)
+  const dragCommitFrameRef = React.useRef<number | null>(null)
+  // Preview grouped drags in Three.js and commit editor state once on release.
+  const dragPreviewHandlerRef = React.useRef<
+    | ((
+        updater: (prev: SceneObject[]) => SceneObject[],
+        recordHistory: boolean
+      ) => boolean)
+    | null
+  >(null)
+  const dragPreviewActiveRef = React.useRef(false)
+  const flushDragCommit = React.useCallback(() => {
+    if (dragCommitFrameRef.current !== null) {
+      cancelAnimationFrame(dragCommitFrameRef.current)
+      dragCommitFrameRef.current = null
+    }
+    const pending = pendingDragCommitRef.current
+    pendingDragCommitRef.current = null
+    if (!pending) return false
+    const previewed =
+      dragPreviewHandlerRef.current?.(
+        pending.updater,
+        pending.recordHistory
+      ) || false
+    if (!previewed) {
+      commitRef.current(pending.updater, pending.recordHistory)
+    } else {
+      dragPreviewActiveRef.current = true
+    }
+    return true
+  }, [])
+  const scheduleDragCommit = React.useCallback(
+    (
+      updater: (prev: SceneObject[]) => SceneObject[],
+      recordHistory = false
+    ) => {
+      pendingDragCommitRef.current = { updater, recordHistory }
+      if (dragCommitFrameRef.current !== null) return
+      dragCommitFrameRef.current = requestAnimationFrame(() => {
+        dragCommitFrameRef.current = null
+        flushDragCommit()
+      })
+    },
+    [flushDragCommit]
+  )
 
   React.useEffect(() => {
     const container = mountRef.current
@@ -515,6 +563,37 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       moveAxis: THREE.Vector3 | null
       rotBasis: null | { axis: THREE.Vector3; xDir: THREE.Vector3; yDir: THREE.Vector3 }
     } = null
+    dragPreviewHandlerRef.current = (updater, recordHistory) => {
+      if (recordHistory || !activeDrag || activeDrag.ids.length !== 1) return false
+      const id = activeDrag.ids[0]
+      const st = sceneRef.current
+      if (!st) return false
+      const objects = st.latestObjects
+      const object = objects?.find((item) => item.id === id)
+      const node = objectMap.get(id) || meshMap.get(id)
+      if (
+        !objects ||
+        !object ||
+        !node ||
+        (!object.isAssembly && (object.groupChildren?.length || 0) <= 1)
+      ) {
+        return false
+      }
+
+      const nextObjects = updater(objects)
+      const updated = nextObjects.find((item) => item.id === id)
+      if (!updated) return false
+      node.position.set(updated.pos.x * 10, updated.pos.y * 10, updated.pos.z * 10)
+      node.rotation.set(
+        THREE.MathUtils.degToRad(updated.rot.x),
+        THREE.MathUtils.degToRad(updated.rot.y),
+        THREE.MathUtils.degToRad(updated.rot.z),
+        "ZYX"
+      )
+      node.scale.set(updated.scale.sx, updated.scale.sy, updated.scale.sz)
+      st.latestObjects = nextObjects
+      return true
+    }
 
     let marqueeState: null | {
       startX: number
@@ -763,6 +842,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           moveAxis: opts?.moveAxis?.clone() ?? null,
           rotBasis: basis ?? null,
         }
+        dragPreviewActiveRef.current = false
         if (
           (axis === "mx" || axis === "my" || axis === "mz") &&
           opts?.moveAxis
@@ -1074,6 +1154,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               moveAxis: null,
               rotBasis: null,
             }
+            dragPreviewActiveRef.current = false
           }
         }
         return
@@ -1238,7 +1319,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         startTransforms,
       } = activeDrag
       const moveDamping = 0.72
-      const doCommit = commitRef.current
+      const doCommit = scheduleDragCommit
       const snap = gizmoSnapEnabled(e)
       const posSnap = positionDragSnap(e)
 
@@ -1478,6 +1559,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const onPointerUp = (e: PointerEvent) => {
       controls.enabled = true
+      const hasPendingDragCommit = flushDragCommit()
 
       if (rightPointerDown) {
         const rDist = Math.hypot(
@@ -1529,6 +1611,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       if (activeDrag) {
         const moved =
+          hasPendingDragCommit ||
           activeDrag.axis !== "mxy_direct" ||
           Math.hypot(
             (sceneRef.current?.latestObjects.find(
@@ -1554,6 +1637,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         cornerUiRef.current.draggingScaleGizmo = false
         cornerUiRef.current.draggingRigScale = false
         cornerUiRef.current.draggingRotateAxis = false
+        if (dragPreviewActiveRef.current) {
+          const latestObjects = sceneRef.current?.latestObjects
+          if (latestObjects) commitRef.current(() => latestObjects, false)
+          dragPreviewActiveRef.current = false
+        }
         activeDrag = null
         activeDragRef.current = null
       }
@@ -2073,6 +2161,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       controls.autoRotateSpeed = 2.2
       controls.update()
       transformRig.update(activeCam)
+      if (dragPreviewActiveRef.current && activeDrag) {
+        const frame = transformRig.getFrame()
+        gizmoCtrl.root.position.copy(frame.center)
+        gizmoCtrl.root.quaternion.copy(frame.quaternion)
+      }
       publishCornerCallout()
       gizmoCtrl.updatePerspectiveOrientation(activeCam)
       renderer.render(scene, activeCam)
@@ -2094,7 +2187,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       csgPreviewMap,
       currentFolderId: null as string | null,
       selectedIds: [] as string[],
-      toolMode: "move" as ToolMode,
+      toolMode: "transform" as ToolMode,
       latestObjects: [] as SceneObject[],
       isTurntable: false,
       layOnFaceMode: false,
@@ -2235,6 +2328,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     return () => {
       publishCalloutRef.current = null
+      flushDragCommit()
+      if (dragPreviewActiveRef.current) {
+        const latestObjects = sceneRef.current?.latestObjects
+        if (latestObjects) commitRef.current(() => latestObjects, false)
+        dragPreviewActiveRef.current = false
+      }
+      dragPreviewHandlerRef.current = null
       cancelAnimationFrame(raf)
       controls.removeEventListener("change", publishCornerCallout)
       transformRig.dispose()
@@ -2246,7 +2346,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       window.removeEventListener("pointerup", onPointerUp)
       renderer.dispose()
     }
-  }, [bgHex, bananaCm, accentBorder])
+  }, [bgHex, bananaCm, accentBorder, flushDragCommit])
 
   // Update build plate grid dimensions
   React.useEffect(() => {

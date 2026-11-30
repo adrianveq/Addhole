@@ -61,7 +61,7 @@ export function TransformBar({
         }}
       >
         {[
-          { id: "transform" as const, label: "Transform", key: "", icon: "transform" },
+          { id: "transform" as const, label: "Transform", key: "T", icon: "transform" },
           { id: "move" as const, label: "Move", key: "M", icon: "move" },
           { id: "rotate" as const, label: "Rotate", key: "R", icon: "rotate" },
           { id: "scale" as const, label: "Scale", key: "S", icon: "scale" },

@@ -339,7 +339,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const [objects, setObjects] = React.useState<SceneObject[]>([])
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
-  const [toolMode, setToolMode] = React.useState<ToolMode>("move")
+  const [toolMode, setToolMode] = React.useState<ToolMode>("transform")
   const [isOrtho, setIsOrtho] = React.useState(false)
   const [colorPopoverId, setColorPopoverId] = React.useState<string | null>(null)
   const [confirmDialog, setConfirmDialog] =
@@ -1601,6 +1601,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       if (!ctrl && key === "m" && selectedIds.length > 0) {
         setToolMode("move")
+        return
+      }
+      if (!ctrl && key === "t" && selectedIds.length > 0) {
+        setToolMode("transform")
         return
       }
       if (!ctrl && key === "r" && selectedIds.length > 0) {
