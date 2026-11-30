@@ -19,7 +19,7 @@ function displayLengthText(value: string, unit: LengthUnit) {
   if (!value) return ""
   const parsed = Number(value)
   return Number.isFinite(parsed)
-    ? String(lengthToDisplay(parsed, unit))
+    ? fmt(lengthToDisplay(parsed, unit))
     : value
 }
 
@@ -599,7 +599,7 @@ export function EditorModals({
                     min={lengthUnit === "mm" ? 0.5 : 0.05}
                     max={lengthUnit === "mm" ? 25 : 2.5}
                     step={lengthUnit === "mm" ? 0.5 : 0.05}
-                    value={lengthToDisplay(bevelRadiusMm / 10, lengthUnit)}
+                    value={fmt(lengthToDisplay(bevelRadiusMm / 10, lengthUnit))}
                     onChange={(e) => {
                       const parsed = parseFloat(e.target.value)
                       if (Number.isFinite(parsed)) {

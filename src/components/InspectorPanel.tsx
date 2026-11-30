@@ -972,7 +972,10 @@ export function InspectorPanel({
                       const num = parseFloat(raw)
                       const k = `s${ax}` as "sx" | "sy" | "sz"
                       if (!lockProp || isNaN(num) || num <= 0) {
-                        setDimInputs((p) => ({ ...p, [ax]: raw }))
+                        setDimInputs((p) => ({
+                          ...p,
+                          [ax]: Number.isFinite(num) ? fmt(num) : raw,
+                        }))
                         if (!isNaN(num) && num > 0) {
                           const s = scaleFactorFromDisplay(
                             num,
@@ -1004,7 +1007,7 @@ export function InspectorPanel({
                         setDimInputs({
                           x:
                             ax === "x"
-                              ? raw
+                              ? fmt(num)
                               : fmt(
                                   scaleSizeToDisplay(
                                     selectedObj.baseDim.x * nextScale.sx,
@@ -1014,7 +1017,7 @@ export function InspectorPanel({
                                 ),
                           y:
                             ax === "y"
-                              ? raw
+                              ? fmt(num)
                               : fmt(
                                   scaleSizeToDisplay(
                                     selectedObj.baseDim.y * nextScale.sy,
@@ -1024,7 +1027,7 @@ export function InspectorPanel({
                                 ),
                           z:
                             ax === "z"
-                              ? raw
+                              ? fmt(num)
                               : fmt(
                                   scaleSizeToDisplay(
                                     selectedObj.baseDim.z * nextScale.sz,
@@ -1121,7 +1124,10 @@ export function InspectorPanel({
                     onChange={(e) => {
                       const raw = e.target.value
                       const num = parseFloat(raw)
-                      setPosInputs((p) => ({ ...p, [ax]: raw }))
+                      setPosInputs((p) => ({
+                        ...p,
+                        [ax]: Number.isFinite(num) ? fmt(num) : raw,
+                      }))
                       if (!isNaN(num)) {
                         patchObject(
                           selectedObj.id,
@@ -1200,7 +1206,12 @@ export function InspectorPanel({
                     step={SNAP_ROTATION_DEG_STEP}
                     value={rotInputs[ax]}
                     onChange={(e) => {
-                      setRotInputs((p) => ({ ...p, [ax]: e.target.value }))
+                      const raw = e.target.value
+                      const num = parseFloat(raw.replace(",", "."))
+                      setRotInputs((p) => ({
+                        ...p,
+                        [ax]: Number.isFinite(num) ? fmt(num) : raw,
+                      }))
                     }}
                     onBlur={(e) => commitRotAxis(ax, e.currentTarget.value)}
                     onKeyDown={(e) => {
@@ -1280,14 +1291,19 @@ export function InspectorPanel({
                     onChange={(event) => {
                       event.currentTarget.setCustomValidity("")
                       const value = limitToTwoDecimals(event.currentTarget.value)
-                      event.currentTarget.value = value
-                      setEdgeSizeInput(value)
+                      const parsed = Number(value.replace(",", "."))
+                      const formatted = Number.isFinite(parsed) ? fmt(parsed) : value
+                      event.currentTarget.value = formatted
+                      setEdgeSizeInput(formatted)
                       updateEdgeSize(event.currentTarget)
                     }}
                     onBlur={(event) => {
                       const valid = updateEdgeSize(event.currentTarget, true)
                       edgeEditSessionRef.current = null
-                      if (!valid) {
+                      if (valid) {
+                        const parsed = Number(event.currentTarget.value.replace(",", "."))
+                        setEdgeSizeInput(fmt(parsed))
+                      } else {
                         event.currentTarget.setCustomValidity("")
                         setEdgeSizeInput(
                           fmt(lengthToDisplay(edgeSizeMm / 10, lengthUnit))
@@ -1422,10 +1438,12 @@ export function InspectorPanel({
                           const value = limitToTwoDecimals(
                             event.currentTarget.value
                           )
-                          event.currentTarget.value = value
+                          const parsed = Number(value.replace(",", "."))
+                          const formatted = Number.isFinite(parsed) ? fmt(parsed) : value
+                          event.currentTarget.value = formatted
                           setRingInputs((current) => ({
                             ...current,
-                            [key]: value,
+                            [key]: formatted,
                           }))
                           updateRingDimension(dimension, event.currentTarget)
                         }}
@@ -1436,7 +1454,15 @@ export function InspectorPanel({
                             true
                           )
                           ringEditSessionRef.current = null
-                          if (!valid) {
+                          if (valid) {
+                            const parsed = Number(
+                              event.currentTarget.value.replace(",", ".")
+                            )
+                            setRingInputs((current) => ({
+                              ...current,
+                              [key]: fmt(parsed),
+                            }))
+                          } else {
                             event.currentTarget.setCustomValidity("")
                             setRingInputs((current) => ({
                               ...current,
