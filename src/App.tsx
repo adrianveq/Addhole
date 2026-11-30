@@ -767,25 +767,41 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       canGroupSelection(objects, selectedIds, currentFolderId),
     [editingGroupState, objects, selectedIds, currentFolderId]
   )
-  const canUngroupSelected = Boolean(
-    !editingGroupState &&
-      selectedIds.length === 1 &&
-      (selectedObj?.isAssembly || (selectedObj?.groupChildren?.length || 0) > 1)
-  )
+  const selectedAssemblyDescendants = selectedObj?.isAssembly
+    ? descendantsOf(objects, selectedObj.id)
+    : []
   const selectedSplitCount = selectedObj
     ? selectedObj.isAssembly
-      ? childrenOf(objects, selectedObj.id).reduce(
-          (count, child) =>
-            count + (child.isAssembly ? 1 : Math.max(1, child.partCount)),
-          0
-        )
-      : selectedObj.partCount || 1
+      ? selectedAssemblyDescendants
+          .filter((child) => !child.isAssembly)
+          .reduce(
+            (count, mesh) => count + Math.max(1, mesh.partCount),
+            0
+          )
+      : !selectedObj.groupChildren?.length
+        ? selectedObj.partCount || 1
+        : 0
     : 0
+  const splitMatchesUngroup = Boolean(
+    selectedObj?.isAssembly &&
+      selectedObj.visible !== false &&
+      selectedAssemblyDescendants.every(
+        (child) => !child.isAssembly && child.partCount === 1
+      )
+  )
   const canSplitSelected = Boolean(
     !editingGroupState &&
       selectedIds.length === 1 &&
       selectedSplitCount > 1 &&
-      (selectedObj?.isAssembly || (selectedObj?.partCount || 1) > 1)
+      selectedObj &&
+      (selectedObj.isAssembly
+        ? !splitMatchesUngroup
+        : !selectedObj.groupChildren?.length)
+  )
+  const canUngroupSelected = Boolean(
+    !editingGroupState &&
+      selectedIds.length === 1 &&
+      (selectedObj?.isAssembly || (selectedObj?.groupChildren?.length || 0) > 1)
   )
   const canUnifySelected = Boolean(
     !editingGroupState &&
@@ -1637,20 +1653,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const handleSplitSelected = () => {
     if (!selectedObj || !sceneRef.current) return
     if (selectedObj.isAssembly) {
-      const directChildren = childrenOf(objects, selectedObj.id)
-      const childMeshes = directChildren.filter((o) => !o.isAssembly)
-      const childGroups = directChildren.filter((o) => o.isAssembly)
+      const descendants = selectedAssemblyDescendants
+      const childMeshes = descendants.filter((o) => !o.isAssembly)
       const parentId = selectedObj.parentId ?? null
       const parentInverse = parentWorldMatrix(objects, parentId).invert()
       const newItems: SceneObject[] = []
-      const newItemsBySource = new Map<string, SceneObject[]>()
 
       childMeshes.forEach((source) => {
         const sourceWorld = worldMatrixOf(objects, source)
         const baked = source.geometry.clone()
         baked.applyMatrix4(parentInverse.clone().multiply(sourceWorld))
         const parts = splitGeometryIntoParts(baked)
-        const sourceItems: SceneObject[] = []
 
         parts.forEach((partGeom, idx) => {
           partGeom.computeBoundingBox()
@@ -1662,14 +1675,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           partGeom.computeBoundingBox()
           const b2 = partGeom.boundingBox!
           const suffix = parts.length > 1 ? ` #${idx + 1}` : ""
-          const item: SceneObject = {
+          newItems.push({
             id: uid(`split_${newItems.length}`),
             name: `${source.name.replace(/\.[^/.]+$/, "")}${suffix}`,
             color: source.color,
             opacity: source.opacity ?? 1,
             isHole: source.isHole,
             partCount: 1,
-            visible: source.visible && selectedObj.visible,
+            visible:
+              selectedObj.visible !== false &&
+              isVisibleWithinAssembly(objects, source, selectedObj.id),
             parentId,
             geometry: partGeom,
             baseDim: {
@@ -1684,53 +1699,32 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               z: Number((minZ / 10).toFixed(2)),
             },
             rot: { x: 0, y: 0, z: 0 },
-          }
-          newItems.push(item)
-          sourceItems.push(item)
+          })
         })
-        newItemsBySource.set(source.id, sourceItems)
       })
 
-      const directChildIds = new Set(directChildren.map((o) => o.id))
-      const childGroupIds = new Set(childGroups.map((o) => o.id))
-      const splitResultIds = directChildren.flatMap((child) =>
-        child.isAssembly
-          ? [child.id]
-          : (newItemsBySource.get(child.id) || []).map((o) => o.id)
-      )
+      if (!newItems.length) return
+      const removedIds = new Set([
+        selectedObj.id,
+        ...descendants.map((o) => o.id),
+      ])
       commitObjects((prev) => {
         const groupIndex = prev.findIndex((o) => o.id === selectedObj.id)
         if (groupIndex < 0) return prev
-        const removedIds = new Set([selectedObj.id, ...directChildIds])
-        const ungrouped = ungroupAssembly(prev, selectedObj.id)
-        const promotedGroups = new Map(
-          ungrouped
-            .filter((o) => childGroupIds.has(o.id))
-            .map((o) =>
-              [o.id, { ...o, visible: o.visible && selectedObj.visible }] as const
-            )
-        )
-        const splitResults = directChildren.flatMap((child) => {
-          if (child.isAssembly) {
-            const promoted = promotedGroups.get(child.id)
-            return promoted ? [promoted] : []
-          }
-          return newItemsBySource.get(child.id) || []
-        })
-        const remaining = ungrouped.filter((o) => !directChildIds.has(o.id))
+        const remaining = prev.filter((o) => !removedIds.has(o.id))
         const insertionIndex = prev
           .slice(0, groupIndex)
           .filter((o) => !removedIds.has(o.id)).length
         return [
           ...remaining.slice(0, insertionIndex),
-          ...splitResults,
+          ...newItems,
           ...remaining.slice(insertionIndex),
         ]
       })
-      setSelectedIds(splitResultIds)
+      setSelectedIds(newItems.map((o) => o.id))
       return
     }
-
+    if (selectedObj.groupChildren?.length) return
     const mesh = sceneRef.current.meshMap.get(selectedObj.id)
     if (!mesh) return
     mesh.updateMatrixWorld(true)
