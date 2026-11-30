@@ -1,7 +1,16 @@
 import * as THREE from "three"
+import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js"
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js"
+import { strToU8, unzipSync, zipSync } from "fflate"
 import { OCCT_CDN } from "../constants/editorConfig"
 import { SvgAnalysis, SvgLayerInfo } from "../types/editor"
+
+function getMaterialColor(material: THREE.Material | undefined): THREE.Color {
+  if (material && "color" in material && material.color instanceof THREE.Color) {
+    return material.color
+  }
+  return new THREE.Color("#FFFFFF")
+}
 
 function pointInPoly(pt: THREE.Vector2, poly: THREE.Vector2[]): boolean {
   let inside = false
@@ -216,96 +225,382 @@ export function buildGeometryFromContourGroups(
   return geom
 }
 
-export async function parse3mfToGeometry(
-  buffer: ArrayBuffer
-): Promise<THREE.BufferGeometry> {
-  const view = new DataView(buffer)
-  const bytes = new Uint8Array(buffer)
-  const dec = new TextDecoder()
-  const models: string[] = []
-  let pos = 0
+function get3mfUnitScale(buffer: ArrayBuffer): number {
+  const zip = unzipSync(new Uint8Array(buffer))
+  const relationshipXml = zip["_rels/.rels"]
+  const relationshipDoc = relationshipXml
+    ? new DOMParser().parseFromString(
+        new TextDecoder().decode(relationshipXml),
+        "application/xml"
+      )
+    : null
+  const modelTarget = relationshipDoc
+    ?.querySelector(
+      'Relationship[Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"]'
+    )
+    ?.getAttribute("Target")
+    ?.replace(/^\/+/, "")
+  const modelPath =
+    (modelTarget && zip[modelTarget] ? modelTarget : undefined) ||
+    Object.keys(zip).find((path) => /^3D\/.*\.model$/i.test(path))
+  if (!modelPath) throw new Error("No 3D model found in 3MF")
 
-  while (pos + 30 <= bytes.byteLength) {
-    if (view.getUint32(pos, true) !== 0x04034b50) {
-      pos++
-      continue
-    }
-    const method = view.getUint16(pos + 8, true)
-    const comp = view.getUint32(pos + 18, true)
-    const nLen = view.getUint16(pos + 26, true)
-    const eLen = view.getUint16(pos + 28, true)
-    const start = pos + 30 + nLen + eLen
-    const name = dec.decode(bytes.subarray(pos + 30, pos + 30 + nLen))
-    if (comp > 0 && start + comp <= bytes.byteLength) {
-      if (/\.model$/i.test(name)) {
-        const raw = bytes.subarray(start, start + comp)
-        if (method === 0) {
-          models.push(dec.decode(raw))
-        } else {
-          const ds = new DecompressionStream("deflate-raw")
-          const w = ds.writable.getWriter()
-          w.write(raw).catch(() => {})
-          w.close().catch(() => {})
-          const buf = await new Response(ds.readable).arrayBuffer()
-          models.push(dec.decode(buf))
-        }
-      }
-      pos = start + comp
-    } else {
-      pos = start
-    }
+  const modelDoc = new DOMParser().parseFromString(
+    new TextDecoder().decode(zip[modelPath]),
+    "application/xml"
+  )
+  if (modelDoc.querySelector("parsererror")) {
+    throw new Error("Invalid 3MF model XML")
   }
-
-  if (!models.length) throw new Error("No mesh found in 3MF")
-
   const units: Record<string, number> = {
     micron: 0.001,
     millimeter: 1,
     centimeter: 10,
     inch: 25.4,
+    foot: 304.8,
     meter: 1000,
   }
-  const coords: number[] = []
-  const parser = new DOMParser()
-
-  for (const xml of models) {
-    const doc = parser.parseFromString(xml, "application/xml")
-    const s =
-      units[
-        (doc.querySelector("model")?.getAttribute("unit") || "millimeter").toLowerCase()
-      ] ?? 1
-    doc.querySelectorAll("mesh").forEach((mesh) => {
-      const vs = mesh.querySelectorAll("vertex")
-      const ts = mesh.querySelectorAll("triangle")
-      const arr = new Float32Array(vs.length * 3)
-      vs.forEach((v, i) => {
-        arr[i * 3] = parseFloat(v.getAttribute("x") || "0") * s
-        arr[i * 3 + 1] = parseFloat(v.getAttribute("y") || "0") * s
-        arr[i * 3 + 2] = parseFloat(v.getAttribute("z") || "0") * s
-      })
-      ts.forEach((t) => {
-        const i1 = parseInt(t.getAttribute("v1") || "0", 10) * 3
-        const i2 = parseInt(t.getAttribute("v2") || "0", 10) * 3
-        const i3 = parseInt(t.getAttribute("v3") || "0", 10) * 3
-        coords.push(
-          arr[i1],
-          arr[i1 + 1],
-          arr[i1 + 2],
-          arr[i2],
-          arr[i2 + 1],
-          arr[i2 + 2],
-          arr[i3],
-          arr[i3 + 1],
-          arr[i3 + 2]
+  const model =
+    modelDoc.documentElement.localName === "model"
+      ? modelDoc.documentElement
+      : Array.from(modelDoc.getElementsByTagName("*")).find(
+          (element) => element.localName === "model"
         )
-      })
-    })
+  const unit = model?.getAttribute("unit") || "millimeter"
+  return units[unit.toLowerCase()] ?? 1
+}
+
+function parse3mfMeshData(buffer: ArrayBuffer): THREE.BufferGeometry {
+  const zip = unzipSync(new Uint8Array(buffer))
+  const modelPaths = Object.keys(zip).filter((path) => /^3D\/.*\.model$/i.test(path))
+  const positions: number[] = []
+  const colors: number[] = []
+
+  const descendants = (node: Element, name: string) =>
+    [
+      ...(node.localName === name ? [node] : []),
+      ...Array.from(node.getElementsByTagName("*")).filter(
+        (element) => element.localName === name
+      ),
+    ]
+  const parseTransform = (value: string | null) => {
+    if (!value) return new THREE.Matrix4()
+    const t = value.trim().split(/[\s,]+/).map(Number)
+    if (t.length !== 12 || t.some((n) => !Number.isFinite(n))) {
+      throw new Error("Invalid 3MF component transform")
+    }
+    return new THREE.Matrix4().set(
+      t[0], t[3], t[6], t[9],
+      t[1], t[4], t[7], t[10],
+      t[2], t[5], t[8], t[11],
+      0, 0, 0, 1
+    )
+  }
+  const readColor = (value: string | null) => {
+    if (!value) return new THREE.Color("#FFFFFF")
+    const color = new THREE.Color()
+    color.setStyle(value.slice(0, 7), THREE.SRGBColorSpace)
+    return color
   }
 
-  const geom = new THREE.BufferGeometry()
-  geom.setAttribute("position", new THREE.Float32BufferAttribute(coords, 3))
-  geom.computeVertexNormals()
-  return geom
+  for (const modelPath of modelPaths) {
+    const doc = new DOMParser().parseFromString(
+      new TextDecoder().decode(zip[modelPath]),
+      "application/xml"
+    )
+    if (doc.querySelector("parsererror")) continue
+    const model = descendants(doc.documentElement, "model")[0]
+    if (!model) continue
+
+    const units: Record<string, number> = {
+      micron: 0.001,
+      millimeter: 1,
+      centimeter: 10,
+      inch: 25.4,
+      foot: 304.8,
+      meter: 1000,
+    }
+    const unitScale =
+      units[(model.getAttribute("unit") || "millimeter").toLowerCase()] ?? 1
+    const resourceNodes = descendants(model, "resources")
+    const resources = resourceNodes[0]
+    if (!resources) continue
+
+    const propertyColors = new Map<string, THREE.Color[]>()
+    for (const tag of ["basematerials", "colorgroup"]) {
+      for (const resource of descendants(resources, tag)) {
+        const id = resource.getAttribute("id")
+        if (!id) continue
+        const propertyNodes =
+          tag === "basematerials"
+            ? descendants(resource, "base")
+            : descendants(resource, "color")
+        propertyColors.set(
+          id,
+          propertyNodes.map((property) =>
+            readColor(
+              property.getAttribute(
+                tag === "basematerials" ? "displaycolor" : "color"
+              )
+            )
+          )
+        )
+      }
+    }
+
+    const objects = new Map<string, Element>()
+    for (const object of descendants(resources, "object")) {
+      const id = object.getAttribute("id")
+      if (id) objects.set(id, object)
+    }
+
+    const addObject = (
+      objectId: string,
+      transform: THREE.Matrix4,
+      ancestors: Set<string>
+    ) => {
+      if (ancestors.has(objectId)) return
+      const object = objects.get(objectId)
+      if (!object) return
+      const nextAncestors = new Set(ancestors).add(objectId)
+      const mesh = descendants(object, "mesh")[0]
+
+      if (mesh) {
+        const verticesNode = descendants(mesh, "vertices")[0]
+        const vertexNodes = verticesNode
+          ? descendants(verticesNode, "vertex")
+          : []
+        const vertices = vertexNodes.map(
+          (vertex) =>
+            new THREE.Vector3(
+              Number(vertex.getAttribute("x")),
+              Number(vertex.getAttribute("y")),
+              Number(vertex.getAttribute("z"))
+            )
+        )
+        const trianglesNode = descendants(mesh, "triangles")[0]
+        if (!trianglesNode) return
+
+        for (const triangle of descendants(trianglesNode, "triangle")) {
+          const indices = ["v1", "v2", "v3"].map((attribute) =>
+            Number(triangle.getAttribute(attribute))
+          )
+          if (indices.some((index) => !Number.isInteger(index) || !vertices[index])) {
+            continue
+          }
+
+          const pid = triangle.getAttribute("pid") || object.getAttribute("pid")
+          const colorSet = pid ? propertyColors.get(pid) : undefined
+          const propertyIndices = ["p1", "p2", "p3"].map((attribute) => {
+            const value =
+              triangle.getAttribute(attribute) ??
+              object.getAttribute("pindex") ??
+              "0"
+            return Number(value)
+          })
+
+          for (let corner = 0; corner < 3; corner++) {
+            const vertex = vertices[indices[corner]]
+              .clone()
+              .applyMatrix4(transform)
+              .multiplyScalar(unitScale)
+            positions.push(vertex.x, vertex.y, vertex.z)
+            const color = colorSet?.[propertyIndices[corner]] ??
+              colorSet?.[propertyIndices[0]] ??
+              new THREE.Color("#FFFFFF")
+            colors.push(color.r, color.g, color.b)
+          }
+        }
+        return
+      }
+
+      for (const component of descendants(object, "component")) {
+        const childId = component.getAttribute("objectid")
+        if (!childId) continue
+        addObject(
+          childId,
+          transform.clone().multiply(parseTransform(component.getAttribute("transform"))),
+          nextAncestors
+        )
+      }
+    }
+
+    const build = descendants(model, "build")[0]
+    const buildItems = build ? descendants(build, "item") : []
+    if (buildItems.length) {
+      for (const item of buildItems) {
+        const objectId = item.getAttribute("objectid")
+        if (objectId) {
+          addObject(objectId, parseTransform(item.getAttribute("transform")), new Set())
+        }
+      }
+    } else {
+      for (const objectId of objects.keys()) {
+        addObject(objectId, new THREE.Matrix4(), new Set())
+      }
+    }
+  }
+
+  if (!positions.length) throw new Error("No mesh found in 3MF")
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+export async function parse3mfToGeometry(
+  buffer: ArrayBuffer
+): Promise<THREE.BufferGeometry> {
+  try {
+    const unitScale = get3mfUnitScale(buffer)
+    const root = new ThreeMFLoader().parse(buffer)
+    root.updateMatrixWorld(true)
+
+    const positions: number[] = []
+    const colors: number[] = []
+    const vertex = new THREE.Vector3()
+
+    root.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return
+
+      const source = node.geometry
+      const geometry = source.index ? source.toNonIndexed() : source.clone()
+      const position = geometry.getAttribute("position")
+      const vertexColor = geometry.getAttribute("color")
+      const materialList = Array.isArray(node.material)
+        ? node.material
+        : [node.material]
+      const groups = geometry.groups
+
+      for (let i = 0; i < position.count; i++) {
+        vertex.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld)
+        positions.push(vertex.x * unitScale, vertex.y * unitScale, vertex.z * unitScale)
+
+        if (vertexColor) {
+          colors.push(vertexColor.getX(i), vertexColor.getY(i), vertexColor.getZ(i))
+        } else {
+          const group = groups.find(
+            (item: { start: number; count: number; materialIndex: number }) =>
+              i >= item.start && i < item.start + item.count
+          )
+          const material = materialList[group?.materialIndex ?? 0]
+          const color = getMaterialColor(material)
+          colors.push(color.r, color.g, color.b)
+        }
+      }
+
+      if (geometry !== source) geometry.dispose()
+    })
+
+    if (!positions.length) throw new Error("No mesh found in 3MF")
+
+    const result = new THREE.BufferGeometry()
+    result.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+    result.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+    result.computeVertexNormals()
+    return result
+  } catch {
+    return parse3mfMeshData(buffer)
+  }
+}
+
+export function export3mf(
+  meshes: Array<{ mesh: THREE.Mesh; name: string }>
+): Blob {
+  const materialColors = new Map<string, number>()
+  const objects: string[] = []
+  const buildItems: string[] = []
+
+  meshes.forEach(({ mesh, name }, objectIndex) => {
+    mesh.updateWorldMatrix(true, false)
+    const geometry = mesh.geometry
+    const position = geometry.getAttribute("position")
+    const index = geometry.getIndex()
+    const vertexColor = geometry.getAttribute("color")
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    const triangleCount = index ? index.count / 3 : position.count / 3
+    const vertices: string[] = []
+    const triangles: string[] = []
+    const vertex = new THREE.Vector3()
+    const color = new THREE.Color()
+
+    for (let i = 0; i < position.count; i++) {
+      vertex.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
+      vertices.push(
+        `<vertex x="${vertex.x}" y="${vertex.y}" z="${vertex.z}"/>`
+      )
+    }
+
+    for (let triangle = 0; triangle < triangleCount; triangle++) {
+      const start = triangle * 3
+      const a = index ? index.getX(start) : start
+      const b = index ? index.getX(start + 1) : start + 1
+      const c = index ? index.getX(start + 2) : start + 2
+      const group = geometry.groups.find(
+        (item) => start >= item.start && start < item.start + item.count
+      )
+      const material = materials[group?.materialIndex ?? 0]
+      const materialColor = getMaterialColor(material)
+
+      if (vertexColor) {
+        color.setRGB(
+          (vertexColor.getX(a) + vertexColor.getX(b) + vertexColor.getX(c)) / 3,
+          (vertexColor.getY(a) + vertexColor.getY(b) + vertexColor.getY(c)) / 3,
+          (vertexColor.getZ(a) + vertexColor.getZ(b) + vertexColor.getZ(c)) / 3
+        )
+      } else {
+        color.copy(materialColor)
+      }
+
+      const hex = `#${color.getHexString(THREE.SRGBColorSpace).toUpperCase()}`
+      let colorIndex = materialColors.get(hex)
+      if (colorIndex === undefined) {
+        colorIndex = materialColors.size
+        materialColors.set(hex, colorIndex)
+      }
+      triangles.push(
+        `<triangle v1="${a}" v2="${b}" v3="${c}" pid="1" p1="${colorIndex}"/>`
+      )
+    }
+
+    const safeName = name.replace(/[&<>"']/g, (char) => {
+      const entities: Record<string, string> = {
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&apos;",
+      }
+      return entities[char]
+    })
+    const objectId = objectIndex + 2
+    objects.push(
+      `<object id="${objectId}" type="model" name="${safeName}"><mesh><vertices>${vertices.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh></object>`
+    )
+    buildItems.push(`<item objectid="${objectId}"/>`)
+  })
+
+  const materialBases = Array.from(materialColors.entries())
+    .sort((a, b) => a[1] - b[1])
+    .map(
+      ([hex]) =>
+        `<base name="${hex}" displaycolor="${hex}"/>`
+    )
+    .join("")
+  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><basematerials id="1">${materialBases}</basematerials>${objects.join("")}</resources><build>${buildItems.join("")}</build></model>`
+  const archive = zipSync({
+    "[Content_Types].xml": strToU8(
+      `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`
+    ),
+    "_rels/.rels": strToU8(
+      `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`
+    ),
+    "3D/3dmodel.model": strToU8(model),
+  })
+  const blobBuffer = new ArrayBuffer(archive.byteLength)
+  new Uint8Array(blobBuffer).set(archive)
+  return new Blob([blobBuffer], { type: "model/3mf" })
 }
 
 let occtPromise: Promise<any> | null = null

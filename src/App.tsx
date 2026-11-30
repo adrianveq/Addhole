@@ -57,6 +57,7 @@ import {
 import {
   analyzeSvg,
   buildGeometryFromContourGroups,
+  export3mf,
   parse3mfToGeometry,
   parseStepToGeometry,
 } from "./utils/fileLoaders"
@@ -88,6 +89,14 @@ import { TransformBar } from "./components/TransformBar"
 import { InspectorPanel } from "./components/InspectorPanel"
 import { BottomBar } from "./components/BottomBar"
 import { EditorModals } from "./components/Modals"
+
+function copyDataViewBuffer(view: DataView): ArrayBuffer {
+  const buffer = new ArrayBuffer(view.byteLength)
+  new Uint8Array(buffer).set(
+    new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
+  )
+  return buffer
+}
 
 const HISTORY_CAP = 40
 
@@ -2371,8 +2380,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const mesh = sceneRef.current.meshMap.get(pool[0].id)
       if (!mesh) return
       mesh.updateMatrixWorld(true)
+      const stl = new STLExporter().parse(mesh, { binary: true })
       downloadBlob(
-        new Blob([new STLExporter().parse(mesh, { binary: true })], {
+        new Blob([copyDataViewBuffer(stl)], {
           type: "application/octet-stream",
         }),
         `${pool[0].name.replace(/\.[^/.]+$/, "")}.stl`
@@ -2390,9 +2400,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       downloadBlob(
         new Blob(
           [
-            new STLExporter().parse(new THREE.Mesh(mergeBakedGeometries(baked)), {
-              binary: true,
-            }),
+            copyDataViewBuffer(
+              new STLExporter().parse(
+                new THREE.Mesh(mergeBakedGeometries(baked)),
+                { binary: true }
+              )
+            ),
           ],
           { type: "application/octet-stream" }
         ),
@@ -2401,6 +2414,27 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           : "adivi_plate_all.stl"
       )
     }
+  }
+
+  const handleExport3mf = () => {
+    if (!sceneRef.current) return
+    const hasSel = selectedIds.length > 0
+    const pool = hasSel
+      ? objects.filter((o) => selectedIds.includes(o.id) && !o.isHole)
+      : objects.filter((o) => !o.isHole && o.visible && !o.isGhostContext)
+    const meshes = pool.flatMap((object) => {
+      const mesh = sceneRef.current?.meshMap.get(object.id)
+      return mesh ? [{ mesh, name: object.name }] : []
+    })
+    if (!meshes.length) return
+
+    const filename =
+      hasSel && pool.length === 1
+        ? `${pool[0].name.replace(/\.[^/.]+$/, "")}.3mf`
+        : hasSel
+          ? `${pool[0].name.replace(/\.[^/.]+$/, "")}_selected.3mf`
+          : "adivi_plate_all.3mf"
+    downloadBlob(export3mf(meshes), filename)
   }
 
   const executeSnapshot = async () => {
@@ -2948,6 +2982,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onNewProject={requestNewProject}
         onSaveProject={handleSaveProjectFile}
         onExport={handleExportStl}
+        onExport3mf={handleExport3mf}
         canSaveProject={objects.length > 0}
         uiTheme={uiTheme}
         onChangeUiTheme={patchUiTheme}

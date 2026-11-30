@@ -18,6 +18,7 @@ export function TopToolbar({
   onNewProject,
   onSaveProject,
   onExport,
+  onExport3mf,
   canSaveProject,
   uiTheme,
   onChangeUiTheme,
@@ -80,6 +81,7 @@ export function TopToolbar({
   onNewProject: () => void
   onSaveProject: () => void
   onExport: () => void
+  onExport3mf: () => void
   canSaveProject: boolean
   uiTheme: UiTheme
   onChangeUiTheme: (patch: Partial<UiTheme>) => void
@@ -828,6 +830,7 @@ export function TopToolbar({
               {menuItem("Load", "upload", onTriggerFileInput)}
               {menuItem("Save", "save", onSaveProject, !canSaveProject)}
               {menuItem("Export STL", "download", onExport, !canSaveProject)}
+              {menuItem("Export 3MF", "download", onExport3mf, !canSaveProject)}
 
               <div
                 style={{

@@ -16,6 +16,25 @@ export function deserializeGeometry(coords: number[]): THREE.BufferGeometry {
   return g
 }
 
+function serializeVertexColors(geom: THREE.BufferGeometry): number[] | undefined {
+  const nonIndexed = geom.index ? geom.toNonIndexed() : geom
+  const colors = nonIndexed.getAttribute("color")
+  const result = colors ? Array.from(colors.array) : undefined
+  if (nonIndexed !== geom) nonIndexed.dispose()
+  return result
+}
+
+function deserializeGeometryWithColors(
+  coords: number[],
+  colors?: number[]
+): THREE.BufferGeometry {
+  const geometry = deserializeGeometry(coords)
+  if (colors) {
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+  }
+  return geometry
+}
+
 export function serializeProjectPayload(
   objects: SceneObject[],
   gridSizeCm: number,
@@ -44,6 +63,7 @@ export function serializeProjectPayload(
       type: o.type,
       groupOriginWorld: o.groupOriginWorld ? { ...o.groupOriginWorld } : undefined,
       coords: serializeGeometry(o.geometry),
+      vertexColors: serializeVertexColors(o.geometry),
       groupChildren: o.groupChildren
         ? o.groupChildren.map((c) => ({
             name: c.name,
@@ -52,6 +72,7 @@ export function serializeProjectPayload(
             isHole: Boolean(c.isHole),
             visible: c.visible !== false,
             coords: serializeGeometry(c.geometry),
+            vertexColors: serializeVertexColors(c.geometry),
           }))
         : undefined,
     })),
@@ -68,7 +89,10 @@ export function deserializeProjectPayload(data: any): {
   }
   return {
     objects: data.objects.map((raw: any) => {
-      const geometry = deserializeGeometry(raw.coords || [])
+      const geometry = deserializeGeometryWithColors(
+        raw.coords || [],
+        raw.vertexColors
+      )
       return {
         id: raw.id || uid(),
         name: raw.name || "Object",
@@ -100,7 +124,10 @@ export function deserializeProjectPayload(data: any): {
               opacity: c.opacity ?? 1,
               isHole: Boolean(c.isHole),
               visible: c.visible !== false,
-              geometry: deserializeGeometry(c.coords || []),
+              geometry: deserializeGeometryWithColors(
+                c.coords || [],
+                c.vertexColors
+              ),
             }))
           : undefined,
       }
