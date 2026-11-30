@@ -58,6 +58,18 @@ export function Icon({
         <circle cx="12" cy="13" r="4" />
       </>
     ),
+    objects: (
+      <>
+        <path d="m12 3 9 5-9 5-9-5 9-5z" />
+        <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
+      </>
+    ),
+    mesh: (
+      <>
+        <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+        <path d="m4 7.5 8 4.5 8-4.5M12 12v9M8 5.25v9l8 4.5" />
+      </>
+    ),
     gear: (
       <>
         <circle cx="12" cy="12" r="3" />

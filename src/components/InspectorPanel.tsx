@@ -578,7 +578,7 @@ export function InspectorPanel({
   return (
     <div
       ref={panelRef}
-      className="adivi-inspector-panel"
+      className={`adivi-inspector-panel${inspectorCollapsed ? " adivi-inspector-panel-collapsed" : ""}`}
       style={{
         ...glass,
         position: "absolute",
@@ -604,6 +604,24 @@ export function InspectorPanel({
       >
         <button
           type="button"
+          title={
+            inspectorCollapsed
+              ? selectedIds.length > 1
+                ? `Expand Align & Transform panel (${selectedIds.length} selected)`
+                : "Expand Mesh panel"
+              : selectedIds.length > 1
+                ? `Collapse Align & Transform panel (${selectedIds.length} selected)`
+                : "Collapse Mesh panel"
+          }
+          aria-label={
+            inspectorCollapsed
+              ? selectedIds.length > 1
+                ? `Expand Align & Transform panel (${selectedIds.length} selected)`
+                : "Expand Mesh panel"
+              : selectedIds.length > 1
+                ? `Collapse Align & Transform panel (${selectedIds.length} selected)`
+                : "Collapse Mesh panel"
+          }
           onClick={() => setInspectorCollapsed((v) => !v)}
           style={{
             background: "none",
@@ -618,15 +636,11 @@ export function InspectorPanel({
             cursor: "pointer",
           }}
         >
+          <Icon name="mesh" size={16} />
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
-            size={14}
+            size={13}
           />
-          <span>
-            {selectedIds.length > 1
-              ? `Align & Transform (${selectedIds.length})`
-              : "Mesh"}
-          </span>
         </button>
         {!inspectorCollapsed && (
           <div style={{ display: "flex", alignItems: "center", gap: 5 }}>

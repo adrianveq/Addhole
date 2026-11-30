@@ -19,6 +19,8 @@ export function TopToolbar({
   onSaveProject,
   onExport,
   onExport3mf,
+  onSnapshot,
+  onSnapshotSettings,
   canSaveProject,
   uiTheme,
   onChangeUiTheme,
@@ -81,6 +83,8 @@ export function TopToolbar({
   onSaveProject: () => void
   onExport: () => void
   onExport3mf: () => void
+  onSnapshot: () => void
+  onSnapshotSettings: () => void
   canSaveProject: boolean
   uiTheme: UiTheme
   onChangeUiTheme: (patch: Partial<UiTheme>) => void
@@ -832,6 +836,8 @@ export function TopToolbar({
             >
               {menuItem("New Project", "filePlus", onNewProject)}
               {menuItem("Import 3D", "upload", onTriggerFileInput)}
+              {menuItem("Snapshot", "camera", onSnapshot)}
+              {menuItem("Snapshot Settings", "gear", onSnapshotSettings)}
               {menuItem("Save", "save", onSaveProject, !canSaveProject)}
               {menuItem("Export STL", "download", onExport, !canSaveProject)}
               {menuItem("Export 3MF", "download", onExport3mf, !canSaveProject)}
@@ -1012,7 +1018,7 @@ export function TopToolbar({
       {/* OBJECTS TREE PANEL */}
       {visibleListObjects.length > 0 && (
         <div
-          className="adivi-objects-panel"
+          className={`adivi-objects-panel${objectsCollapsed ? " adivi-objects-panel-collapsed" : ""}`}
           style={{
             ...glass,
             borderRadius: radius,
@@ -1036,6 +1042,8 @@ export function TopToolbar({
           >
             <button
               type="button"
+              title={objectsCollapsed ? "Expand Objects panel" : "Collapse Objects panel"}
+              aria-label={objectsCollapsed ? "Expand Objects panel" : "Collapse Objects panel"}
               onClick={() => setObjectsCollapsed((v) => !v)}
               style={{
                 background: "none",
@@ -1050,42 +1058,26 @@ export function TopToolbar({
                 cursor: "pointer",
               }}
             >
+              <Icon name="objects" size={16} />
+              <span
+                aria-label={`${visibleListObjects.length} objects`}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: "1px 6px",
+                  borderRadius: 99,
+                  color: currentFolderId ? accentBorder : "#E2E8F0",
+                }}
+              >
+                {visibleListObjects.length}
+              </span>
               <Icon
                 name={objectsCollapsed ? "chevron-right" : "chevron-down"}
-                size={14}
+                size={13}
               />
-              {editingGroupState ? (
-                <span>
-                  Group: {editingGroupState.groupName} ({visibleListObjects.length})
-                </span>
-              ) : (
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                  }}
-                >
-                  <Icon name="box" size={13} />
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      padding: "1px 6px",
-                      borderRadius: 99,
-                      backgroundColor: currentFolderId
-                        ? "rgba(20,184,166,0.22)"
-                        : "rgba(255,255,255,0.1)",
-                      color: currentFolderId ? accentBorder : "#E2E8F0",
-                    }}
-                  >
-                    {visibleListObjects.length}
-                  </span>
-                </span>
-              )}
             </button>
 
-            <div
+            {!objectsCollapsed && <div
               style={{
                 display: "inline-flex",
                 alignItems: "center",
@@ -1244,7 +1236,7 @@ export function TopToolbar({
                   )}
                 </>
               )}
-            </div>
+            </div>}
           </div>
 
           {!objectsCollapsed && (

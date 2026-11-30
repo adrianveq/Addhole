@@ -300,7 +300,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   // Responsive collapsible panels
   const isMobileInit =
-    typeof window !== "undefined" ? window.innerWidth < 768 : false
+    typeof window !== "undefined" ? window.innerWidth < 1024 : false
   const [objectsCollapsed, setObjectsCollapsed] =
     React.useState<boolean>(isMobileInit)
   const [inspectorCollapsed, setInspectorCollapsed] =
@@ -3246,6 +3246,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onSaveProject={handleSaveProjectFile}
         onExport={handleExportStl}
         onExport3mf={handleExport3mf}
+        onSnapshot={executeSnapshot}
+        onSnapshotSettings={() => setSnapshotModalOpen(true)}
         canSaveProject={objects.length > 0}
         uiTheme={uiTheme}
         onChangeUiTheme={patchUiTheme}

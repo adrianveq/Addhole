@@ -46,6 +46,23 @@ html, body, #root {
   background: rgba(255, 255, 255, 0.1) !important;
 }
 
+@media (max-width: 1024px) {
+  .adivi-bottom-actions {
+    display: none !important;
+  }
+}
+
+.adivi-objects-panel-collapsed {
+  align-self: flex-start;
+  width: max-content;
+  max-width: 100%;
+}
+
+.adivi-inspector-panel-collapsed {
+  width: max-content !important;
+  max-width: calc(100vw - 28px) !important;
+}
+
 @media (max-width: 700px) {
   .adivi-top-toolbar {
     top: max(8px, env(safe-area-inset-top)) !important;
@@ -106,6 +123,11 @@ html, body, #root {
     max-height: min(48dvh, 420px);
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  .adivi-inspector-panel.adivi-inspector-panel-collapsed {
+    left: auto !important;
+    width: max-content !important;
   }
 
   .adivi-transform-bar {
