@@ -1628,7 +1628,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const measureGizmoScaleSizeCm = (axis: DimAxis) => {
       const frame = transformRig.getFrame()
       const span = { x: frame.hx * 2, y: frame.hy * 2, z: frame.hz * 2 }
-      return snapCm(span[axis])
+      return snapCm(span[axis] / 10)
     }
 
     const measureRotationValueDeg = (axis: DimAxis) => {
@@ -3800,18 +3800,18 @@ function CornerDimensionCallout({
               y1={edge.ey1}
               x2={edge.x1}
               y2={edge.y1}
-              stroke={edge.color}
+              stroke="#94A3B8"
               strokeWidth={1}
-              opacity={0.85}
+              opacity={0.45}
             />
             <line
               x1={edge.ex2}
               y1={edge.ey2}
               x2={edge.x2}
               y2={edge.y2}
-              stroke={edge.color}
+              stroke="#94A3B8"
               strokeWidth={1}
-              opacity={0.85}
+              opacity={0.45}
             />
             <line
               x1={edge.x1}
@@ -3820,14 +3820,17 @@ function CornerDimensionCallout({
               y2={edge.y2}
               stroke={edge.color}
               strokeWidth={1.5}
+              opacity={0.8}
             />
             <path
               d={dimensionArrow(edge.x1, edge.y1, edge.x2, edge.y2, true)}
               fill={edge.color}
+              opacity={0.8}
             />
             <path
               d={dimensionArrow(edge.x1, edge.y1, edge.x2, edge.y2, false)}
               fill={edge.color}
+              opacity={0.8}
             />
           </g>
         ))}

@@ -145,6 +145,7 @@ export function TopToolbar({
     placement: "before" | "after" | "inside"
   } | null>(null)
   const [dragPointerId, setDragPointerId] = React.useState<number | null>(null)
+  const colorEditSessionRef = React.useRef<string | null>(null)
   const dragSessionRef = React.useRef<{
     id: string
     pointerId: number
@@ -153,6 +154,11 @@ export function TopToolbar({
     isDragging: boolean
   } | null>(null)
   const suppressClickRef = React.useRef(false)
+  const startColorEdit = (id: string) => {
+    if (colorEditSessionRef.current === id) return
+    colorEditSessionRef.current = id
+    patchObject(id, (object) => object)
+  }
   const ungroupCount = selectedObj
     ? selectedObj.isAssembly
       ? childrenOf(allObjects, selectedObj.id).length
@@ -1770,7 +1776,7 @@ export function TopToolbar({
                         </div>
                       )}
 
-                      {/* COLOR / OPACITY / SOLID & HOLE POPOVER */}
+                      {/* COLOR / OPACITY POPOVER */}
                       {colorPopoverId === o.id && (
                         <div
                           onClick={(e) => e.stopPropagation()}
@@ -1843,12 +1849,17 @@ export function TopToolbar({
                               <input
                                 type="color"
                                 value={o.color}
+                                onPointerDown={() => startColorEdit(o.id)}
+                                onFocus={() => startColorEdit(o.id)}
+                                onBlur={() => {
+                                  colorEditSessionRef.current = null
+                                }}
                                 onChange={(e) =>
                                   patchObject(o.id, (it) => ({
                                     ...it,
                                     color: e.target.value,
                                     isHole: false,
-                                  }))
+                                  }), false)
                                 }
                                 style={{
                                   position: "absolute",
@@ -1914,6 +1925,7 @@ export function TopToolbar({
                           >
                             <button
                               type="button"
+                              aria-label="Set object as solid"
                               onClick={() => {
                                 patchObject(o.id, (it) => ({
                                   ...it,
@@ -1943,6 +1955,7 @@ export function TopToolbar({
                             </button>
                             <button
                               type="button"
+                              aria-label="Set object as hole"
                               onClick={() => {
                                 patchObject(o.id, (it) => ({
                                   ...it,

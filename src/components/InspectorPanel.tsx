@@ -13,6 +13,7 @@ import {
   snapCm,
   wrapRotationDegrees,
 } from "../utils/transformSnap"
+import { PALETTE } from "../constants/editorConfig"
 import { inp, lbl, neutralChipBtn } from "../styles/uiStyles"
 import { getTransformHome } from "../utils/transformHome"
 import { Icon } from "./Icon"
@@ -86,74 +87,6 @@ function TransformSectionActions({
         </>
       )}
       {children}
-    </div>
-  )
-}
-
-function UnitSegment({
-  lengthUnit,
-  scaleUnit,
-  setLengthUnit,
-  setScaleUnit,
-  accentBorder,
-}: {
-  lengthUnit: LengthUnit
-  scaleUnit: ScaleDimUnit
-  setLengthUnit: React.Dispatch<React.SetStateAction<LengthUnit>>
-  setScaleUnit: React.Dispatch<React.SetStateAction<ScaleDimUnit>>
-  accentBorder: string
-}) {
-  const pick = (u: "mm" | "cm" | "%") => {
-    if (u === "%") {
-      setScaleUnit("%")
-      return
-    }
-    setLengthUnit(u)
-    setScaleUnit(u)
-  }
-  return (
-    <div
-      style={{
-        display: "flex",
-        borderRadius: 4,
-        overflow: "hidden",
-        border: "1px solid rgba(255,255,255,0.16)",
-        flexShrink: 0,
-        height: 18,
-      }}
-    >
-      {(["mm", "cm", "%"] as const).map((u) => {
-        const active =
-          u === "%"
-            ? scaleUnit === "%"
-            : lengthUnit === u && scaleUnit === u
-        return (
-          <button
-            key={u}
-            type="button"
-            title={
-              u === "%"
-                ? "Show scale as percent of base size (click mm or cm to leave %)"
-                : u === "mm"
-                  ? "Millimetres for scale and position"
-                  : "Centimetres for scale and position"
-            }
-            onClick={() => pick(u)}
-            style={{
-              ...miniChip(active),
-              width: 26,
-              height: 18,
-              minWidth: 26,
-              fontSize: 9.5,
-              fontWeight: 800,
-              borderRadius: 0,
-              border: "none",
-            }}
-          >
-            {u}
-          </button>
-        )
-      })}
     </div>
   )
 }
@@ -237,6 +170,26 @@ export function InspectorPanel({
   setSimplifyPercent: React.Dispatch<React.SetStateAction<number>>
   handleSimplifySelected: () => void
 }) {
+  const [appearanceOpen, setAppearanceOpen] = React.useState(false)
+  const panelRef = React.useRef<HTMLDivElement>(null)
+  const colorEditSessionRef = React.useRef<string | null>(null)
+
+  const startColorEdit = () => {
+    if (colorEditSessionRef.current === selectedObj.id) return
+    colorEditSessionRef.current = selectedObj.id
+    patchObject(selectedObj.id, (o) => o)
+  }
+
+  React.useEffect(() => {
+    const closePopovers = (event: PointerEvent) => {
+      if (!panelRef.current?.contains(event.target as Node)) {
+        setAppearanceOpen(false)
+      }
+    }
+    document.addEventListener("pointerdown", closePopovers)
+    return () => document.removeEventListener("pointerdown", closePopovers)
+  }, [])
+
   const commitScaleAxis = (
     ax: "x" | "y" | "z",
     raw: string,
@@ -310,6 +263,7 @@ export function InspectorPanel({
 
   return (
     <div
+      ref={panelRef}
       className="adivi-inspector-panel"
       style={{
         ...glass,
@@ -328,6 +282,7 @@ export function InspectorPanel({
     >
       <div
         style={{
+          position: "relative",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
@@ -360,13 +315,198 @@ export function InspectorPanel({
           </span>
         </button>
         {!inspectorCollapsed && (
-          <UnitSegment
-            lengthUnit={lengthUnit}
-            scaleUnit={scaleUnit}
-            setLengthUnit={setLengthUnit}
-            setScaleUnit={setScaleUnit}
-            accentBorder={accentBorder}
-          />
+          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+            <button
+              type="button"
+              title={selectedObj.isHole ? "Set as solid" : "Set as solid and edit appearance"}
+              aria-label="Solid"
+              onClick={() => {
+                patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
+                setAppearanceOpen((open) => !open || selectedObj.isHole)
+              }}
+              style={{
+                width: 22,
+                height: 22,
+                padding: 2,
+                borderRadius: "50%",
+                border: `1px solid ${!selectedObj.isHole ? accentBorder : "rgba(255,255,255,0.2)"}`,
+                background: "rgba(255,255,255,0.06)",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <span
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: "50%",
+                  backgroundColor: selectedObj.color || "#E2E8F0",
+                  border: "1px solid rgba(255,255,255,0.75)",
+                }}
+              />
+            </button>
+            <button
+              type="button"
+              title="Set as hole"
+              aria-label="Hole"
+              onClick={() => {
+                patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
+                setAppearanceOpen(false)
+              }}
+              style={{
+                width: 22,
+                height: 22,
+                padding: 2,
+                borderRadius: "50%",
+                border: `1px solid ${selectedObj.isHole ? "#FCA5A5" : "rgba(255,255,255,0.2)"}`,
+                background: "rgba(255,255,255,0.06)",
+                color: "#F87171",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <span
+                style={{
+                  width: 14,
+                  height: 14,
+                  borderRadius: "50%",
+                  background:
+                    "repeating-linear-gradient(135deg, #EF4444 0 2px, #7F1D1D 2px 4px)",
+                  border: "1px solid #FCA5A5",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Icon name="holeIcon" size={11} />
+              </span>
+            </button>
+          </div>
+        )}
+
+        {!inspectorCollapsed && appearanceOpen && (
+          <div
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              ...glass,
+              position: "absolute",
+              top: 29,
+              right: 0,
+              width: 224,
+              padding: 10,
+              borderRadius: rSm,
+              display: "flex",
+              flexDirection: "column",
+              gap: 9,
+              zIndex: 25,
+              boxShadow: "0 10px 26px rgba(0,0,0,0.45)",
+            }}
+          >
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              {PALETTE.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  title={`Set color ${hex}`}
+                  aria-label={`Set color ${hex}`}
+                  onClick={() =>
+                    patchObject(selectedObj.id, (o) => ({
+                      ...o,
+                      color: hex,
+                      isHole: false,
+                    }))
+                  }
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: "50%",
+                    backgroundColor: hex,
+                    border:
+                      selectedObj.color === hex
+                        ? `2px solid ${accentBorder}`
+                        : "1.5px solid rgba(255,255,255,0.5)",
+                    padding: 0,
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                />
+              ))}
+              <label
+                title="Custom color"
+                style={{
+                  position: "relative",
+                  width: 20,
+                  height: 20,
+                  borderRadius: "50%",
+                  background:
+                    "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
+                  border: "1.5px solid rgba(255,255,255,0.7)",
+                  cursor: "pointer",
+                  overflow: "hidden",
+                  flexShrink: 0,
+                }}
+              >
+                <input
+                  type="color"
+                  value={selectedObj.color}
+                  aria-label="Custom object color"
+                  onPointerDown={startColorEdit}
+                  onFocus={startColorEdit}
+                  onBlur={() => {
+                    colorEditSessionRef.current = null
+                  }}
+                  onChange={(event) =>
+                    patchObject(selectedObj.id, (o) => ({
+                      ...o,
+                      color: event.target.value,
+                      isHole: false,
+                    }), false)
+                  }
+                  style={{
+                    position: "absolute",
+                    inset: -6,
+                    width: 32,
+                    height: 32,
+                    opacity: 0,
+                    cursor: "pointer",
+                  }}
+                />
+              </label>
+            </div>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <span
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: 11.5,
+                  color: "#CBD5E1",
+                }}
+              >
+                <span>Opacity</span>
+                <strong style={{ color: accentBorder }}>
+                  {Math.round((selectedObj.opacity ?? 1) * 100)}%
+                </strong>
+              </span>
+              <input
+                type="range"
+                min={15}
+                max={100}
+                step={5}
+                value={Math.round((selectedObj.opacity ?? 1) * 100)}
+                onChange={(event) =>
+                  patchObject(selectedObj.id, (o) => ({
+                    ...o,
+                    opacity: Number(event.target.value) / 100,
+                  }))
+                }
+                style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
+              />
+            </label>
+          </div>
         )}
       </div>
 
@@ -484,8 +624,36 @@ export function InspectorPanel({
             >
               {(["x", "y", "z"] as const).map((ax) => (
                 <label key={ax} style={lbl}>
-                  <span>
-                    <span style={{ color: axisInk(ax) }}>{ax.toUpperCase()}</span> ({scaleUnit})
+                  <span style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <span style={{ color: axisInk(ax) }}>{ax.toUpperCase()}</span>
+                    <span style={{ position: "relative", marginLeft: 2 }}>
+                      <button
+                        type="button"
+                        title="Cycle scale units; cm and mm also change position units"
+                        aria-label={`Scale unit for ${ax.toUpperCase()}: ${scaleUnit}. Click to change`}
+                        onClick={() => {
+                          const nextUnit =
+                            scaleUnit === "cm"
+                              ? "mm"
+                              : scaleUnit === "mm"
+                                ? "%"
+                                : "cm"
+                          setScaleUnit(nextUnit)
+                          if (nextUnit !== "%") setLengthUnit(nextUnit)
+                        }}
+                        style={{
+                          border: "none",
+                          background: "transparent",
+                          color: "#94A3B8",
+                          padding: 0,
+                          font: "inherit",
+                          fontWeight: 400,
+                          cursor: "pointer",
+                        }}
+                      >
+                        ({scaleUnit})
+                      </button>
+                    </span>
                   </span>
                   <input
                     className="adivi-num-input"
