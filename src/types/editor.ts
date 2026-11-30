@@ -10,7 +10,8 @@ export type BevelMode = "fillet" | "chamfer"
 export type BoxEdgeTreatment = BevelMode | "none"
 export type SnapAction = "clipboard" | "file"
 
-export const DEFAULT_BOX_EDGE_SIZE_MM = 1
+export const DEFAULT_EDGE_SIZE_MM = 1
+export const DEFAULT_PRISM_WALLS = 6
 
 export type PrimitiveKind =
   | "box"
@@ -26,14 +27,21 @@ export type PrimitiveKind =
   | "wedge"
   | "arch"
 
-export interface PipeDimensions {
+export interface RingDimensions {
   outerDiameterMm: number
   holeDiameterMm: number
 }
 
-export const DEFAULT_PIPE_DIMENSIONS: PipeDimensions = {
-  outerDiameterMm: 27,
-  holeDiameterMm: 13,
+export type PipeDimensions = RingDimensions
+
+export const DEFAULT_PIPE_DIMENSIONS: RingDimensions = {
+  outerDiameterMm: 20,
+  holeDiameterMm: 10,
+}
+
+export const DEFAULT_TORUS_DIMENSIONS: RingDimensions = {
+  outerDiameterMm: 20,
+  holeDiameterMm: 10,
 }
 
 export interface Vec3 {
@@ -75,8 +83,12 @@ export interface SceneObject {
   geometry: THREE.BufferGeometry
   primitiveKind?: PrimitiveKind
   pipeDimensions?: PipeDimensions
+  torusDimensions?: RingDimensions
+  prismWalls?: number
   boxEdgeTreatment?: BoxEdgeTreatment
   boxEdgeSizeMm?: number
+  cylinderEdgeTreatment?: BoxEdgeTreatment
+  cylinderEdgeSizeMm?: number
   baseDim: Vec3
   scale: Scale3
   pos: Vec3

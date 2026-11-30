@@ -60,8 +60,12 @@ export function serializeProjectPayload(
       baseDim: { ...o.baseDim },
       primitiveKind: o.primitiveKind,
       pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
+      torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
+      prismWalls: o.prismWalls,
       boxEdgeTreatment: o.boxEdgeTreatment,
       boxEdgeSizeMm: o.boxEdgeSizeMm,
+      cylinderEdgeTreatment: o.cylinderEdgeTreatment,
+      cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
       parentId: o.parentId ?? null,
       isAssembly: o.isAssembly || undefined,
       type: o.type,
@@ -113,8 +117,17 @@ export function deserializeProjectPayload(data: any): {
               holeDiameterMm: raw.pipeDimensions.holeDiameterMm,
             }
           : undefined,
+        torusDimensions: raw.torusDimensions
+          ? {
+              outerDiameterMm: raw.torusDimensions.outerDiameterMm,
+              holeDiameterMm: raw.torusDimensions.holeDiameterMm,
+            }
+          : undefined,
+        prismWalls: raw.prismWalls,
         boxEdgeTreatment: raw.boxEdgeTreatment,
         boxEdgeSizeMm: raw.boxEdgeSizeMm,
+        cylinderEdgeTreatment: raw.cylinderEdgeTreatment,
+        cylinderEdgeSizeMm: raw.cylinderEdgeSizeMm,
         baseDim: raw.baseDim || { x: 2, y: 2, z: 2 },
         scale: raw.scale || { sx: 1, sy: 1, sz: 1 },
         pos: raw.pos || { x: 0, y: 0, z: 0 },

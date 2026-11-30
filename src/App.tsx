@@ -6,8 +6,10 @@ import {
   AdiviEditorProps,
   BevelMode,
   ConfirmDialogState,
-  DEFAULT_BOX_EDGE_SIZE_MM,
+  DEFAULT_EDGE_SIZE_MM,
   DEFAULT_PIPE_DIMENSIONS,
+  DEFAULT_PRISM_WALLS,
+  DEFAULT_TORUS_DIMENSIONS,
   DimUnit,
   EditingGroupState,
   EditorSnapshot,
@@ -1708,9 +1710,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         primitiveKind,
         pipeDimensions:
           primitiveKind === "pipe" ? { ...DEFAULT_PIPE_DIMENSIONS } : undefined,
+        torusDimensions:
+          primitiveKind === "torus" ? { ...DEFAULT_TORUS_DIMENSIONS } : undefined,
+        prismWalls: primitiveKind === "prism" ? DEFAULT_PRISM_WALLS : undefined,
         boxEdgeTreatment: primitiveKind === "box" ? "none" : undefined,
         boxEdgeSizeMm:
-          primitiveKind === "box" ? DEFAULT_BOX_EDGE_SIZE_MM : undefined,
+          primitiveKind === "box" ? DEFAULT_EDGE_SIZE_MM : undefined,
+        cylinderEdgeTreatment:
+          primitiveKind === "cylinder" ? "none" : undefined,
+        cylinderEdgeSizeMm:
+          primitiveKind === "cylinder" ? DEFAULT_EDGE_SIZE_MM : undefined,
         baseDim: {
           x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
           y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),

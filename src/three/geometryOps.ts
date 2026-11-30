@@ -5,8 +5,11 @@ import { SUBTRACTION, ADDITION, Brush, Evaluator } from "three-bvh-csg"
 import {
   BevelMode,
   DEFAULT_PIPE_DIMENSIONS,
+  DEFAULT_PRISM_WALLS,
+  DEFAULT_TORUS_DIMENSIONS,
   PipeDimensions,
   PrimitiveKind,
+  RingDimensions,
 } from "../types/editor"
 
 export function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -113,6 +116,38 @@ export function createRoundedBoxGeometry(
   return g
 }
 
+function createChamferedCylinderGeometry(
+  dimMm: { x: number; y: number; z: number },
+  bevelMm: number,
+  mode: BevelMode
+): THREE.BufferGeometry {
+  const radius = Math.min(dimMm.x, dimMm.y) / 2
+  const bevel = THREE.MathUtils.clamp(
+    bevelMm,
+    0.1,
+    Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
+  )
+  const shape = new THREE.Shape()
+  shape.absarc(0, 0, radius, 0, Math.PI * 2, false)
+  shape.closePath()
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.2, dimMm.z - 2 * bevel),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: mode === "chamfer" ? 1 : 6,
+    curveSegments: 48,
+  })
+  geometry.computeBoundingBox()
+  const bounds = geometry.boundingBox!
+  geometry.scale(
+    dimMm.x / Math.max(1e-3, bounds.max.x - bounds.min.x),
+    dimMm.y / Math.max(1e-3, bounds.max.y - bounds.min.y),
+    dimMm.z / Math.max(1e-3, bounds.max.z - bounds.min.z)
+  )
+  return geometry
+}
+
 export function createPrimitiveGeometry(
   kind: PrimitiveKind,
   opts?: {
@@ -120,6 +155,8 @@ export function createPrimitiveGeometry(
     sizeMm?: number
     mode?: BevelMode
     pipeDimensions?: PipeDimensions
+    torusDimensions?: RingDimensions
+    prismWalls?: number
   }
 ): THREE.BufferGeometry {
   let g: THREE.BufferGeometry
@@ -136,8 +173,18 @@ export function createPrimitiveGeometry(
       opts?.mode ?? "fillet"
     )
   } else if (kind === "cylinder") {
-    g = new THREE.CylinderGeometry(10, 10, 20, 36)
-    g.rotateX(Math.PI / 2)
+    const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
+    if (opts?.mode && opts.sizeMm !== undefined) {
+      g = createChamferedCylinderGeometry(dimMm, opts.sizeMm, opts.mode)
+    } else {
+      g = new THREE.CylinderGeometry(
+        Math.min(dimMm.x, dimMm.y) / 2,
+        Math.min(dimMm.x, dimMm.y) / 2,
+        dimMm.z,
+        36
+      )
+      g.rotateX(Math.PI / 2)
+    }
   } else if (kind === "sphere") {
     g = new THREE.SphereGeometry(10, 32, 24)
   } else if (kind === "hemisphere") {
@@ -154,16 +201,36 @@ export function createPrimitiveGeometry(
     g.rotateX(Math.PI / 2)
     g.rotateZ(Math.PI / 4)
   } else if (kind === "prism") {
-    g = new THREE.CylinderGeometry(10, 10, 20, 6)
+    const walls = opts?.prismWalls ?? DEFAULT_PRISM_WALLS
+    if (!Number.isInteger(walls) || walls < 3 || walls > 64) {
+      throw new Error("Hex prism walls must be a whole number between 3 and 64.")
+    }
+    g = new THREE.CylinderGeometry(10, 10, 20, walls)
     g.rotateX(Math.PI / 2)
   } else if (kind === "torus") {
-    g = new THREE.TorusGeometry(10, 3.5, 18, 40)
+    const dimensions = opts?.torusDimensions ?? DEFAULT_TORUS_DIMENSIONS
+    const outerRadius = dimensions.outerDiameterMm / 2
+    const holeRadius = dimensions.holeDiameterMm / 2
+    if (
+      !Number.isFinite(outerRadius) ||
+      !Number.isFinite(holeRadius) ||
+      holeRadius <= 0 ||
+      outerRadius <= holeRadius
+    ) {
+      throw new Error("Torus outer diameter must be greater than its hole diameter.")
+    }
+    g = new THREE.TorusGeometry(
+      (outerRadius + holeRadius) / 2,
+      (outerRadius - holeRadius) / 2,
+      18,
+      40
+    )
   } else if (kind === "pipe") {
     const segmentCount = 48
     const dimensions = opts?.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
     const outerRadius = dimensions.outerDiameterMm / 2
     const innerRadius = dimensions.holeDiameterMm / 2
-    const halfHeight = 3.5
+    const halfHeight = 2.5
     if (
       !Number.isFinite(outerRadius) ||
       !Number.isFinite(innerRadius) ||

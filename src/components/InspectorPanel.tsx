@@ -1,8 +1,10 @@
 import * as React from "react"
 import {
   BoxEdgeTreatment,
-  DEFAULT_BOX_EDGE_SIZE_MM,
+  DEFAULT_EDGE_SIZE_MM,
   DEFAULT_PIPE_DIMENSIONS,
+  DEFAULT_PRISM_WALLS,
+  DEFAULT_TORUS_DIMENSIONS,
   LengthUnit,
   PipeDimensions,
   ScaleDimUnit,
@@ -32,6 +34,11 @@ const axisInk = (ax: "x" | "y" | "z") =>
 
 const RESET_ORANGE = "#F6C09A"
 const ACCEPT_GREEN = "#9DD9B4"
+
+function limitToTwoDecimals(value: string): string {
+  const decimalIndex = value.indexOf(".")
+  return decimalIndex < 0 ? value : value.slice(0, decimalIndex + 3)
+}
 
 const sectionHead: React.CSSProperties = {
   display: "flex",
@@ -180,51 +187,81 @@ export function InspectorPanel({
   handleSimplifySelected: () => void
 }) {
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
-  const [pipeInputs, setPipeInputs] = React.useState({
+  const [ringInputs, setRingInputs] = React.useState({
     outerDiameter: "",
     holeDiameter: "",
   })
-  const [boxEdgeInput, setBoxEdgeInput] = React.useState("")
+  const [edgeSizeInput, setEdgeSizeInput] = React.useState("")
+  const [prismWallsInput, setPrismWallsInput] = React.useState("")
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
-  const pipeEditSessionRef = React.useRef<string | null>(null)
-  const boxEditSessionRef = React.useRef<string | null>(null)
+  const ringEditSessionRef = React.useRef<string | null>(null)
+  const edgeEditSessionRef = React.useRef<string | null>(null)
+  const prismEditSessionRef = React.useRef<string | null>(null)
   const scaleEditStartRef = React.useRef<{
     objectId: string
     scale: SceneObject["scale"]
   } | null>(null)
   const fineScaleCommitRef = React.useRef(false)
-  const pipeDimensions = selectedObj.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
-  const boxEdgeTreatment = selectedObj.boxEdgeTreatment ?? "none"
-  const boxEdgeSizeMm = selectedObj.boxEdgeSizeMm ?? DEFAULT_BOX_EDGE_SIZE_MM
+  const ringKind =
+    selectedObj.primitiveKind === "pipe" || selectedObj.primitiveKind === "torus"
+      ? selectedObj.primitiveKind
+      : null
+  const ringDimensions =
+    ringKind === "torus"
+      ? selectedObj.torusDimensions ?? DEFAULT_TORUS_DIMENSIONS
+      : selectedObj.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
+  const edgeKind =
+    selectedObj.primitiveKind === "box" ||
+    selectedObj.primitiveKind === "cylinder"
+      ? selectedObj.primitiveKind
+      : null
+  const edgeTreatment =
+    edgeKind === "cylinder"
+      ? selectedObj.cylinderEdgeTreatment ?? "none"
+      : selectedObj.boxEdgeTreatment ?? "none"
+  const edgeSizeMm =
+    edgeKind === "cylinder"
+      ? selectedObj.cylinderEdgeSizeMm ?? DEFAULT_EDGE_SIZE_MM
+      : selectedObj.boxEdgeSizeMm ?? DEFAULT_EDGE_SIZE_MM
+  const prismWalls = selectedObj.prismWalls ?? DEFAULT_PRISM_WALLS
 
   React.useEffect(() => {
-    if (pipeEditSessionRef.current === selectedObj.id) return
-    setPipeInputs({
+    if (ringEditSessionRef.current === selectedObj.id) return
+    setRingInputs({
       outerDiameter: String(
-        lengthToDisplay(pipeDimensions.outerDiameterMm / 10, lengthUnit)
+        fmt(lengthToDisplay(ringDimensions.outerDiameterMm / 10, lengthUnit))
       ),
       holeDiameter: String(
-        lengthToDisplay(pipeDimensions.holeDiameterMm / 10, lengthUnit)
+        fmt(lengthToDisplay(ringDimensions.holeDiameterMm / 10, lengthUnit))
       ),
     })
   }, [
     selectedObj.id,
     selectedObj.primitiveKind,
-    pipeDimensions.outerDiameterMm,
-    pipeDimensions.holeDiameterMm,
+    ringDimensions.outerDiameterMm,
+    ringDimensions.holeDiameterMm,
     lengthUnit,
   ])
 
   React.useEffect(() => {
-    if (boxEditSessionRef.current === selectedObj.id) return
-    setBoxEdgeInput(
-      String(lengthToDisplay(boxEdgeSizeMm / 10, lengthUnit))
-    )
+    if (edgeEditSessionRef.current === selectedObj.id) return
+    setEdgeSizeInput(fmt(lengthToDisplay(edgeSizeMm / 10, lengthUnit)))
   }, [
     selectedObj.id,
     selectedObj.primitiveKind,
-    boxEdgeSizeMm,
+    edgeSizeMm,
+    edgeTreatment,
+    lengthUnit,
+  ])
+
+  React.useEffect(() => {
+    if (prismEditSessionRef.current === selectedObj.id) return
+    setPrismWallsInput(String(prismWalls))
+  }, [
+    selectedObj.id,
+    selectedObj.primitiveKind,
+    prismWalls,
     lengthUnit,
   ])
 
@@ -243,15 +280,16 @@ export function InspectorPanel({
     patchObject(selectedObj.id, (o) => o)
   }
 
-  const updatePipeDimension = (
+  const updateRingDimension = (
     field: keyof PipeDimensions,
     input: HTMLInputElement,
     reportInvalid = false
   ): boolean => {
+    if (!ringKind) return false
     const parsed = Number(input.value.replace(",", "."))
-    const valueMm = lengthFromDisplay(parsed, lengthUnit) * 10
+    const valueMm = Math.round(lengthFromDisplay(parsed, lengthUnit) * 1000) / 100
     const nextDimensions = {
-      ...pipeDimensions,
+      ...ringDimensions,
       [field]: valueMm,
     }
     const valid =
@@ -262,8 +300,8 @@ export function InspectorPanel({
       valid
         ? ""
         : field === "outerDiameterMm"
-          ? "Outer diameter must be at least 1 mm larger than the hole diameter."
-          : "Hole diameter must be at least 1 mm smaller than the outer diameter."
+          ? "Outer diameter must be at least 1 mm larger than the hole."
+          : "Hole must be at least 1 mm smaller than the outer diameter."
     )
     if (!valid) {
       if (reportInvalid) input.reportValidity()
@@ -273,30 +311,33 @@ export function InspectorPanel({
     input.setCustomValidity("")
     const unchanged =
       Math.abs(
-        nextDimensions.outerDiameterMm - pipeDimensions.outerDiameterMm
+        nextDimensions.outerDiameterMm - ringDimensions.outerDiameterMm
       ) < 1e-6 &&
-      Math.abs(nextDimensions.holeDiameterMm - pipeDimensions.holeDiameterMm) <
+      Math.abs(nextDimensions.holeDiameterMm - ringDimensions.holeDiameterMm) <
         1e-6
     if (unchanged) return true
 
-    const geometry = createPrimitiveGeometry("pipe", {
-      pipeDimensions: nextDimensions,
-    })
+    const geometry =
+      ringKind === "pipe"
+        ? createPrimitiveGeometry("pipe", { pipeDimensions: nextDimensions })
+        : createPrimitiveGeometry("torus", { torusDimensions: nextDimensions })
     geometry.computeBoundingBox()
     const bounds = geometry.boundingBox
     if (!bounds || bounds.isEmpty()) {
       geometry.dispose()
-      throw new Error("Pipe geometry has no measurable bounds.")
+      throw new Error(`${ringKind} geometry has no measurable bounds.`)
     }
-    const recordHistory = pipeEditSessionRef.current !== selectedObj.id
+    const recordHistory = ringEditSessionRef.current !== selectedObj.id
     patchObject(
       selectedObj.id,
       (object) =>
-        object.primitiveKind === "pipe"
+        object.primitiveKind === ringKind
           ? {
               ...object,
               geometry,
-              pipeDimensions: nextDimensions,
+              ...(ringKind === "pipe"
+                ? { pipeDimensions: nextDimensions }
+                : { torusDimensions: nextDimensions }),
               baseDim: {
                 x: (bounds.max.x - bounds.min.x) / 10,
                 y: (bounds.max.y - bounds.min.y) / 10,
@@ -306,16 +347,17 @@ export function InspectorPanel({
           : object,
       recordHistory
     )
-    pipeEditSessionRef.current = selectedObj.id
+    ringEditSessionRef.current = selectedObj.id
     return true
   }
 
-  const updateBoxEdgeSize = (
+  const updateEdgeSize = (
     input: HTMLInputElement,
     reportInvalid = false
   ): boolean => {
+    if (!edgeKind) return false
     const parsed = Number(input.value.replace(",", "."))
-    const sizeMm = lengthFromDisplay(parsed, lengthUnit) * 10
+    const sizeMm = Math.round(lengthFromDisplay(parsed, lengthUnit) * 1000) / 100
     const dimensionsMm = {
       x: selectedObj.baseDim.x * 10,
       y: selectedObj.baseDim.y * 10,
@@ -338,34 +380,36 @@ export function InspectorPanel({
     }
 
     input.setCustomValidity("")
-    if (Math.abs(sizeMm - boxEdgeSizeMm) < 1e-6) return true
+    if (Math.abs(sizeMm - edgeSizeMm) < 1e-6) return true
     const geometry =
-      boxEdgeTreatment === "none"
+      edgeTreatment === "none"
         ? undefined
-        : createPrimitiveGeometry("box", {
+        : createPrimitiveGeometry(edgeKind, {
             dimMm: dimensionsMm,
             sizeMm,
-            mode: boxEdgeTreatment,
+            mode: edgeTreatment,
           })
-    const recordHistory = boxEditSessionRef.current !== selectedObj.id
+    const recordHistory = edgeEditSessionRef.current !== selectedObj.id
+    const sizeProperty =
+      edgeKind === "box" ? "boxEdgeSizeMm" : "cylinderEdgeSizeMm"
     patchObject(
       selectedObj.id,
       (object) =>
-        object.primitiveKind === "box"
+        object.primitiveKind === edgeKind
           ? {
               ...object,
-              boxEdgeSizeMm: sizeMm,
+              [sizeProperty]: sizeMm,
               ...(geometry ? { geometry } : {}),
             }
           : object,
       recordHistory
     )
-    boxEditSessionRef.current = selectedObj.id
+    edgeEditSessionRef.current = selectedObj.id
     return true
   }
 
-  const updateBoxEdgeTreatment = (treatment: BoxEdgeTreatment) => {
-    if (boxEdgeTreatment === treatment) return
+  const updateEdgeTreatment = (treatment: BoxEdgeTreatment) => {
+    if (!edgeKind || edgeTreatment === treatment) return
     const dimensionsMm = {
       x: selectedObj.baseDim.x * 10,
       y: selectedObj.baseDim.y * 10,
@@ -373,18 +417,65 @@ export function InspectorPanel({
     }
     const geometry =
       treatment === "none"
-        ? createPrimitiveGeometry("box", { dimMm: dimensionsMm })
-        : createPrimitiveGeometry("box", {
+        ? createPrimitiveGeometry(edgeKind, { dimMm: dimensionsMm })
+        : createPrimitiveGeometry(edgeKind, {
             dimMm: dimensionsMm,
-            sizeMm: boxEdgeSizeMm,
+            sizeMm: edgeSizeMm,
             mode: treatment,
           })
+    const treatmentProperty =
+      edgeKind === "box" ? "boxEdgeTreatment" : "cylinderEdgeTreatment"
     patchObject(selectedObj.id, (object) =>
-      object.primitiveKind === "box"
-        ? { ...object, geometry, boxEdgeTreatment: treatment }
+      object.primitiveKind === edgeKind
+        ? { ...object, geometry, [treatmentProperty]: treatment }
         : object
     )
-    boxEditSessionRef.current = null
+    edgeEditSessionRef.current = null
+  }
+
+  const updatePrismWalls = (
+    input: HTMLInputElement,
+    reportInvalid = false
+  ): boolean => {
+    const walls = Number(input.value)
+    const valid = Number.isInteger(walls) && walls >= 3 && walls <= 64
+    input.setCustomValidity(
+      valid ? "" : "Walls must be a whole number between 3 and 64."
+    )
+    if (!valid) {
+      if (reportInvalid) input.reportValidity()
+      return false
+    }
+
+    input.setCustomValidity("")
+    if (walls === prismWalls) return true
+    const geometry = createPrimitiveGeometry("prism", { prismWalls: walls })
+    geometry.computeBoundingBox()
+    const bounds = geometry.boundingBox
+    if (!bounds || bounds.isEmpty()) {
+      geometry.dispose()
+      throw new Error("Hex prism geometry has no measurable bounds.")
+    }
+    const recordHistory = prismEditSessionRef.current !== selectedObj.id
+    patchObject(
+      selectedObj.id,
+      (object) =>
+        object.primitiveKind === "prism"
+          ? {
+              ...object,
+              geometry,
+              prismWalls: walls,
+              baseDim: {
+                x: (bounds.max.x - bounds.min.x) / 10,
+                y: (bounds.max.y - bounds.min.y) / 10,
+                z: (bounds.max.z - bounds.min.z) / 10,
+              },
+            }
+          : object,
+      recordHistory
+    )
+    prismEditSessionRef.current = selectedObj.id
+    return true
   }
 
   React.useEffect(() => {
@@ -1125,7 +1216,7 @@ export function InspectorPanel({
             </div>
           </div>
 
-          {selectedObj.primitiveKind === "box" && (
+          {edgeKind && (
             <div
               style={{
                 display: "flex",
@@ -1135,7 +1226,9 @@ export function InspectorPanel({
                 borderTop: "1px solid rgba(255,255,255,0.12)",
               }}
             >
-              <span style={sectionTitle}>Box edges</span>
+              <span style={sectionTitle}>
+                {edgeKind === "box" ? "Box" : "Cylinder"} edges
+              </span>
               <div style={{ display: "flex", gap: 5 }}>
                 {(
                   [
@@ -1147,10 +1240,10 @@ export function InspectorPanel({
                   <button
                     key={value}
                     type="button"
-                    aria-pressed={boxEdgeTreatment === value}
-                    onClick={() => updateBoxEdgeTreatment(value)}
+                    aria-pressed={edgeTreatment === value}
+                    onClick={() => updateEdgeTreatment(value)}
                     style={{
-                      ...neutralChipBtn(boxEdgeTreatment === value),
+                      ...neutralChipBtn(edgeTreatment === value),
                       height: 25,
                       flex: 1,
                       fontSize: 11.5,
@@ -1161,7 +1254,7 @@ export function InspectorPanel({
                   </button>
                 ))}
               </div>
-              {boxEdgeTreatment !== "none" && (
+              {edgeTreatment !== "none" && (
                 <label style={lbl}>
                   <span>Edge size ({lengthUnit})</span>
                   <input
@@ -1183,24 +1276,21 @@ export function InspectorPanel({
                       lengthUnit
                     )}
                     step={lengthUnit === "mm" ? 0.5 : 0.05}
-                    value={boxEdgeInput}
+                    value={edgeSizeInput}
                     onChange={(event) => {
                       event.currentTarget.setCustomValidity("")
-                      setBoxEdgeInput(event.target.value)
-                      updateBoxEdgeSize(event.currentTarget)
+                      const value = limitToTwoDecimals(event.currentTarget.value)
+                      event.currentTarget.value = value
+                      setEdgeSizeInput(value)
+                      updateEdgeSize(event.currentTarget)
                     }}
                     onBlur={(event) => {
-                      const valid = updateBoxEdgeSize(
-                        event.currentTarget,
-                        true
-                      )
-                      boxEditSessionRef.current = null
+                      const valid = updateEdgeSize(event.currentTarget, true)
+                      edgeEditSessionRef.current = null
                       if (!valid) {
                         event.currentTarget.setCustomValidity("")
-                        setBoxEdgeInput(
-                          String(
-                            lengthToDisplay(boxEdgeSizeMm / 10, lengthUnit)
-                          )
+                        setEdgeSizeInput(
+                          fmt(lengthToDisplay(edgeSizeMm / 10, lengthUnit))
                         )
                       }
                     }}
@@ -1217,7 +1307,7 @@ export function InspectorPanel({
             </div>
           )}
 
-          {selectedObj.primitiveKind === "pipe" && (
+          {selectedObj.primitiveKind === "prism" && (
             <div
               style={{
                 display: "flex",
@@ -1227,7 +1317,55 @@ export function InspectorPanel({
                 borderTop: "1px solid rgba(255,255,255,0.12)",
               }}
             >
-              <span style={sectionTitle}>Pipe dimensions</span>
+              <span style={sectionTitle}>Hex Prism</span>
+              <label style={lbl}>
+                <span>Walls</span>
+                <input
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label="Hex prism walls"
+                  min={3}
+                  max={64}
+                  step={1}
+                  value={prismWallsInput}
+                  onChange={(event) => {
+                    event.currentTarget.setCustomValidity("")
+                    setPrismWallsInput(event.target.value)
+                    updatePrismWalls(event.currentTarget)
+                  }}
+                  onBlur={(event) => {
+                    const valid = updatePrismWalls(event.currentTarget, true)
+                    prismEditSessionRef.current = null
+                    if (!valid) {
+                      event.currentTarget.setCustomValidity("")
+                      setPrismWallsInput(String(prismWalls))
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={inp}
+                />
+              </label>
+            </div>
+          )}
+
+          {ringKind && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                paddingTop: 10,
+                borderTop: "1px solid rgba(255,255,255,0.12)",
+              }}
+            >
+              <span style={sectionTitle}>
+                {ringKind === "pipe" ? "Pipe" : "Torus"} dimensions
+              </span>
               <div
                 style={{
                   display: "grid",
@@ -1251,11 +1389,11 @@ export function InspectorPanel({
                 ).map(({ key, dimension, label }) => {
                   const minMm =
                     dimension === "outerDiameterMm"
-                      ? pipeDimensions.holeDiameterMm + 1
+                      ? ringDimensions.holeDiameterMm + 1
                       : 1
                   const maxMm =
                     dimension === "holeDiameterMm"
-                      ? pipeDimensions.outerDiameterMm - 1
+                      ? ringDimensions.outerDiameterMm - 1
                       : undefined
                   const minDisplay = lengthToDisplay(minMm / 10, lengthUnit)
                   const maxDisplay =
@@ -1278,29 +1416,33 @@ export function InspectorPanel({
                         }
                         max={maxDisplay}
                         step={1}
-                        value={pipeInputs[key]}
+                        value={ringInputs[key]}
                         onChange={(event) => {
                           event.currentTarget.setCustomValidity("")
-                          setPipeInputs((current) => ({
+                          const value = limitToTwoDecimals(
+                            event.currentTarget.value
+                          )
+                          event.currentTarget.value = value
+                          setRingInputs((current) => ({
                             ...current,
-                            [key]: event.target.value,
+                            [key]: value,
                           }))
-                          updatePipeDimension(dimension, event.currentTarget)
+                          updateRingDimension(dimension, event.currentTarget)
                         }}
                         onBlur={(event) => {
-                          const valid = updatePipeDimension(
+                          const valid = updateRingDimension(
                             dimension,
                             event.currentTarget,
                             true
                           )
-                          pipeEditSessionRef.current = null
+                          ringEditSessionRef.current = null
                           if (!valid) {
                             event.currentTarget.setCustomValidity("")
-                            setPipeInputs((current) => ({
+                            setRingInputs((current) => ({
                               ...current,
-                              [key]: String(
+                              [key]: fmt(
                                 lengthToDisplay(
-                                  pipeDimensions[dimension] / 10,
+                                  ringDimensions[dimension] / 10,
                                   lengthUnit
                                 )
                               ),
