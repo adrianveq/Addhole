@@ -75,7 +75,7 @@ export function BottomBar({
         pointerEvents: "none",
       }}
     >
-      {/* BOTTOM-LEFT: 4 SUBTLE DISPLAY TOGGLES ABOVE CAMERA VIEWS */}
+      {/* BOTTOM-LEFT: DISPLAY TOGGLES */}
       <div
         className="adivi-bottom-display"
         style={{

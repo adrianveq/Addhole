@@ -14,10 +14,9 @@ import {
   createPrimitiveGeometry,
   createScaledEdgeGeometry,
 } from "../three/geometryOps"
-import { fmt } from "../utils/format"
+import { fmt, fmtTransform } from "../utils/format"
 import {
   lengthFromDisplay,
-  lengthStep,
   lengthToDisplay,
   scaleFactorFromDisplay,
   scaleSizeToDisplay,
@@ -25,6 +24,7 @@ import {
 import {
   SNAP_ROTATION_DEG_STEP,
   snapCm,
+  snapPositiveCm,
   wrapRotationDegrees,
 } from "../utils/transformSnap"
 import { PALETTE } from "../constants/editorConfig"
@@ -118,6 +118,11 @@ export function InspectorPanel({
   accent,
   accentBorder,
   selectedObj,
+  snapEnabled,
+  setSnapEnabled,
+  snapStepMm,
+  setSnapStepMm,
+  viewportScaleBaseDim,
   selectedIds,
   selectedTriCount,
   inspectorCollapsed,
@@ -157,6 +162,11 @@ export function InspectorPanel({
   accent: string
   accentBorder: string
   selectedObj: SceneObject
+  snapEnabled: boolean
+  setSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
+  snapStepMm: number
+  setSnapStepMm: React.Dispatch<React.SetStateAction<number>>
+  viewportScaleBaseDim: SceneObject["baseDim"] | null
   selectedIds: string[]
   selectedTriCount: number
   inspectorCollapsed: boolean
@@ -196,6 +206,9 @@ export function InspectorPanel({
   })
   const [edgeSizeInput, setEdgeSizeInput] = React.useState("")
   const [prismWallsInput, setPrismWallsInput] = React.useState("")
+  const [snapStepInput, setSnapStepInput] = React.useState(
+    snapStepMm.toFixed(2)
+  )
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
   const ringEditSessionRef = React.useRef<string | null>(null)
@@ -206,6 +219,7 @@ export function InspectorPanel({
     scale: SceneObject["scale"]
   } | null>(null)
   const fineScaleCommitRef = React.useRef(false)
+  const finePosCommitRef = React.useRef(false)
   const ringKind =
     selectedObj.primitiveKind === "pipe" || selectedObj.primitiveKind === "torus"
       ? selectedObj.primitiveKind
@@ -232,6 +246,7 @@ export function InspectorPanel({
     y: selectedObj.baseDim.y * selectedObj.scale.sy * 10,
     z: selectedObj.baseDim.z * selectedObj.scale.sz * 10,
   }
+  const scaleBaseDim = viewportScaleBaseDim ?? selectedObj.baseDim
   const prismWalls = selectedObj.prismWalls ?? DEFAULT_PRISM_WALLS
 
   React.useEffect(() => {
@@ -507,10 +522,11 @@ export function InspectorPanel({
     const k = `s${ax}` as "sx" | "sy" | "sz"
     const sizeCm =
       scaleUnit === "%"
-        ? (num / 100) * selectedObj.baseDim[ax]
+        ? (num / 100) * scaleBaseDim[ax]
         : lengthFromDisplay(num, scaleUnit)
-    const snappedCm = fine ? sizeCm : snapCm(sizeCm)
-    const targetScale = snappedCm / selectedObj.baseDim[ax]
+    const snappedCm =
+      fine || !snapEnabled ? sizeCm : snapPositiveCm(sizeCm, snapStepMm / 10)
+    const targetScale = snappedCm / scaleBaseDim[ax]
     if (lockProp) {
       const startScale = getScaleEditStart()
       const factor = targetScale / startScale[k]
@@ -520,9 +536,9 @@ export function InspectorPanel({
         sz: startScale.sz * factor,
       }
       setDimInputs({
-        x: fmt(scaleSizeToDisplay(selectedObj.baseDim.x * nextScale.sx, selectedObj.baseDim.x, scaleUnit)),
-        y: fmt(scaleSizeToDisplay(selectedObj.baseDim.y * nextScale.sy, selectedObj.baseDim.y, scaleUnit)),
-        z: fmt(scaleSizeToDisplay(selectedObj.baseDim.z * nextScale.sz, selectedObj.baseDim.z, scaleUnit)),
+        x: fmtTransform(scaleSizeToDisplay(scaleBaseDim.x * nextScale.sx, scaleBaseDim.x, scaleUnit)),
+        y: fmtTransform(scaleSizeToDisplay(scaleBaseDim.y * nextScale.sy, scaleBaseDim.y, scaleUnit)),
+        z: fmtTransform(scaleSizeToDisplay(scaleBaseDim.z * nextScale.sz, scaleBaseDim.z, scaleUnit)),
       })
       patchObject(selectedObj.id, (o) => ({
         ...o,
@@ -531,10 +547,10 @@ export function InspectorPanel({
     } else {
       setDimInputs((p) => ({
         ...p,
-        [ax]: fmt(
+        [ax]: fmtTransform(
           scaleSizeToDisplay(
-            selectedObj.baseDim[ax] * targetScale,
-            selectedObj.baseDim[ax],
+            scaleBaseDim[ax] * targetScale,
+            scaleBaseDim[ax],
             scaleUnit
           )
         ),
@@ -550,8 +566,11 @@ export function InspectorPanel({
     const num = parseFloat(raw.replace(",", "."))
     if (!Number.isFinite(num)) return
     const cm = lengthFromDisplay(num, lengthUnit)
-    const snapped = fine ? cm : snapCm(cm)
-    setPosInputs((p) => ({ ...p, [ax]: fmt(lengthToDisplay(snapped, lengthUnit)) }))
+    const snapped = fine || !snapEnabled ? cm : snapCm(cm, snapStepMm / 10)
+    setPosInputs((p) => ({
+      ...p,
+      [ax]: fmtTransform(lengthToDisplay(snapped, lengthUnit)),
+    }))
     patchObject(selectedObj.id, (o) => ({
       ...o,
       pos: { ...o.pos, [ax]: snapped },
@@ -988,7 +1007,13 @@ export function InspectorPanel({
                     type="number"
                     data-transform-kind="scale"
                     data-transform-axis={ax}
-                    step={scaleUnit === "%" ? "0.5" : lengthStep(scaleUnit)}
+                    step={
+                      scaleUnit === "%"
+                        ? scaleBaseDim[ax] > 0
+                          ? (0.05 / scaleBaseDim[ax]) * 100
+                          : "any"
+                        : lengthToDisplay(0.05, scaleUnit)
+                    }
                     value={dimInputs[ax]}
                     onChange={(e) => {
                       const raw = e.target.value
@@ -997,12 +1022,12 @@ export function InspectorPanel({
                       if (!lockProp || isNaN(num) || num <= 0) {
                         setDimInputs((p) => ({
                           ...p,
-                          [ax]: Number.isFinite(num) ? fmt(num) : raw,
+                          [ax]: raw,
                         }))
                         if (!isNaN(num) && num > 0) {
                           const s = scaleFactorFromDisplay(
                             num,
-                            selectedObj.baseDim[ax],
+                            scaleBaseDim[ax],
                             scaleUnit
                           )
                           patchObject(
@@ -1017,7 +1042,7 @@ export function InspectorPanel({
                       } else {
                         const targetScale = scaleFactorFromDisplay(
                           num,
-                          selectedObj.baseDim[ax],
+                          scaleBaseDim[ax],
                           scaleUnit
                         )
                         const startScale = getScaleEditStart()
@@ -1030,31 +1055,31 @@ export function InspectorPanel({
                         setDimInputs({
                           x:
                             ax === "x"
-                              ? fmt(num)
-                              : fmt(
+                              ? raw
+                              : fmtTransform(
                                   scaleSizeToDisplay(
-                                    selectedObj.baseDim.x * nextScale.sx,
-                                    selectedObj.baseDim.x,
+                                    scaleBaseDim.x * nextScale.sx,
+                                    scaleBaseDim.x,
                                     scaleUnit
                                   )
                                 ),
                           y:
                             ax === "y"
-                              ? fmt(num)
-                              : fmt(
+                              ? raw
+                              : fmtTransform(
                                   scaleSizeToDisplay(
-                                    selectedObj.baseDim.y * nextScale.sy,
-                                    selectedObj.baseDim.y,
+                                    scaleBaseDim.y * nextScale.sy,
+                                    scaleBaseDim.y,
                                     scaleUnit
                                   )
                                 ),
                           z:
                             ax === "z"
-                              ? fmt(num)
-                              : fmt(
+                              ? raw
+                              : fmtTransform(
                                   scaleSizeToDisplay(
-                                    selectedObj.baseDim.z * nextScale.sz,
-                                    selectedObj.baseDim.z,
+                                    scaleBaseDim.z * nextScale.sz,
+                                    scaleBaseDim.z,
                                     scaleUnit
                                   )
                                 ),
@@ -1142,14 +1167,14 @@ export function InspectorPanel({
                     type="number"
                     data-transform-kind="position"
                     data-transform-axis={ax}
-                    step={lengthStep(lengthUnit)}
+                    step={lengthToDisplay(0.05, lengthUnit)}
                     value={posInputs[ax]}
                     onChange={(e) => {
                       const raw = e.target.value
                       const num = parseFloat(raw)
                       setPosInputs((p) => ({
                         ...p,
-                        [ax]: Number.isFinite(num) ? fmt(num) : raw,
+                        [ax]: raw,
                       }))
                       if (!isNaN(num)) {
                         patchObject(
@@ -1165,15 +1190,18 @@ export function InspectorPanel({
                         )
                       }
                     }}
-                    onBlur={(e) => commitPosAxis(ax, e.currentTarget.value, false)}
+                    onBlur={(e) => {
+                      commitPosAxis(
+                        ax,
+                        e.currentTarget.value,
+                        finePosCommitRef.current
+                      )
+                      finePosCommitRef.current = false
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         e.preventDefault()
-                        commitPosAxis(
-                          ax,
-                          e.currentTarget.value,
-                          e.altKey || e.ctrlKey
-                        )
+                        finePosCommitRef.current = e.altKey || e.ctrlKey
                         e.currentTarget.blur()
                       }
                     }}
@@ -1674,6 +1702,74 @@ export function InspectorPanel({
                 </button>
               </div>
             )}
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 7,
+              paddingTop: 8,
+              borderTop: "1px solid rgba(255,255,255,0.12)",
+              color: "#CBD5E1",
+              fontSize: 12,
+              fontWeight: 600,
+            }}
+          >
+            <span>Snapping:</span>
+            <input
+              type="checkbox"
+              checked={snapEnabled}
+              onChange={(event) =>
+                setSnapEnabled(event.currentTarget.checked)
+              }
+              aria-label="Enable snapping"
+              title="Snap position and scale"
+              style={{
+                margin: 0,
+                accentColor: accentBorder,
+                cursor: "pointer",
+              }}
+            />
+            <input
+              className="adivi-num-input"
+              type="number"
+              min="0.5"
+              step="0.5"
+              value={snapStepInput}
+              aria-label="Snap interval in millimeters"
+              title="Snap interval in millimeters"
+              onChange={(event) => {
+                const raw = event.currentTarget.value
+                setSnapStepInput(raw)
+                const value = Number(raw.replace(",", "."))
+                if (Number.isFinite(value) && value >= 0.01) {
+                  setSnapStepMm(Math.round(value * 100) / 100)
+                }
+              }}
+              onBlur={() => {
+                const value = Number(snapStepInput.replace(",", "."))
+                if (!Number.isFinite(value) || value < 0.01) {
+                  setSnapStepInput(snapStepMm.toFixed(2))
+                  return
+                }
+                const normalized = Math.max(
+                  0.01,
+                  Math.round(value * 100) / 100
+                )
+                setSnapStepMm(normalized)
+                setSnapStepInput(normalized.toFixed(2))
+              }}
+              style={{
+                width: 58,
+                height: 22,
+                boxSizing: "border-box",
+                padding: "2px 5px",
+                fontSize: 12,
+                fontWeight: 600,
+              }}
+            />
+            <span style={{ fontWeight: 400 }}>mm</span>
           </div>
         </>
       )}

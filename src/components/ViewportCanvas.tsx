@@ -44,14 +44,15 @@ import {
   type TransformBoxRig,
 } from "../three/transformBoxRig"
 import { parse3mfToGeometry, parseStepToGeometry } from "../utils/fileLoaders"
-import { fmt } from "../utils/format"
+import { fmt, fmtTransform } from "../utils/format"
 import {
   gizmoSnapEnabled,
   positionDragSnap,
   snapCm,
   snapDragPositionCm,
-  snapDragSizeCm,
+  snapPositiveCm,
   rotationDragSnap,
+  SNAP_CM_STEP,
   SNAP_ROTATION_DEG_STEP,
   SNAP_ROTATION_SHIFT_DEG_STEP,
   snapRotationDeltaDeg,
@@ -220,10 +221,8 @@ const isRotatePin = (
 ): id is "rotate-x" | "rotate-y" | "rotate-z" =>
   id === "rotate-x" || id === "rotate-y" || id === "rotate-z"
 
-/** Snapped length/offset for on-canvas numeric labels (same step as position snapping). */
 function formatOffsetDisplay(offsetCm: number, unit: LengthUnit) {
-  const snapped = snapCm(offsetCm)
-  return fmt(unit === "mm" ? snapped * 10 : snapped)
+  return fmtTransform(unit === "mm" ? offsetCm * 10 : offsetCm)
 }
 
 function formatRotationDisplay(deg: number) {
@@ -271,6 +270,8 @@ export interface ViewportCanvasProps {
   gridStepCm: number
   objects: SceneObject[]
   selectedIds: string[]
+  snapEnabled: boolean
+  snapStepMm: number
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
   toolMode: ToolMode
   isOrtho: boolean
@@ -302,6 +303,13 @@ export interface ViewportCanvasProps {
   syncHistFlags: () => void
   lengthUnit: LengthUnit
   scaleUnit: ScaleDimUnit
+  onSelectionDimensions: (
+    dimensions: {
+      id: string
+      cm: SceneObject["baseDim"]
+      scale: SceneObject["scale"]
+    } | null
+  ) => void
 }
 
 export function ViewportCanvas(props: ViewportCanvasProps) {
@@ -315,6 +323,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     gridStepCm,
     objects,
     selectedIds,
+    snapEnabled,
+    snapStepMm,
     setSelectedIds,
     toolMode,
     isOrtho,
@@ -344,9 +354,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     syncHistFlags,
     lengthUnit,
     scaleUnit,
+    onSelectionDimensions,
   } = props
 
   const mountRef = React.useRef<HTMLDivElement>(null)
+  const snapSettingsRef = React.useRef({
+    enabled: snapEnabled,
+    stepCm: snapStepMm / 10,
+  })
+  snapSettingsRef.current = { enabled: snapEnabled, stepCm: snapStepMm / 10 }
+  const selectionDimensionsCallbackRef = React.useRef(onSelectionDimensions)
+  selectionDimensionsCallbackRef.current = onSelectionDimensions
   const gridSizeRef = React.useRef(gridSizeCm)
   gridSizeRef.current = gridSizeCm
   const lengthUnitRef = React.useRef(lengthUnit)
@@ -1051,14 +1069,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   hx: frame.hx,
                   hy: frame.hy,
                   hz: frame.hz,
-                  baseLengths:
-                    kind === "corner"
-                      ? {
-                          x: frame.hx * cmSpan,
-                          y: frame.hy * cmSpan,
-                          z: frame.hz * cmSpan,
-                        }
-                      : undefined,
+                  baseLengths: {
+                    x: frame.hx * cmSpan,
+                    y: frame.hy * cmSpan,
+                    z: frame.hz * cmSpan,
+                  },
                 },
               })
             ) {
@@ -1127,6 +1142,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                     : { x: 0, y: 0, z: 0 }
             const handleDir =
               axis === "sx" ? xAxis : axis === "sy" ? yAxis : axis === "sz" ? zAxis : null
+            const baseLengths = {
+              x: (frame.hx * 2) / 10,
+              y: (frame.hy * 2) / 10,
+              z: (frame.hz * 2) / 10,
+            }
             let pullLocal: THREE.Vector3 | undefined
             let planeN: THREE.Vector3
             if (!handleDir) {
@@ -1157,6 +1177,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   hy: frame.hy,
                   hz: frame.hz,
                   pullLocal,
+                  baseLengths,
                 },
               })
             ) {
@@ -1405,7 +1426,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const moveDamping = 0.72
       const doCommit = scheduleDragCommit
       const snap = gizmoSnapEnabled(e)
-      const posSnap = positionDragSnap(e)
+      const snapSettings = snapSettingsRef.current
+      const posSnap = positionDragSnap(e, snapSettings.enabled, snapSettings.stepCm)
+      const scaleSnap = snap && snapSettings.enabled
 
       if (activeDrag.scaleDrag) {
         if (cornerUiRef.current.editing) return
@@ -1440,7 +1463,28 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 e.shiftKey,
                 symmetric
               )
-        const { fx, fy, fz } = scaled
+        let { fx, fy, fz } = scaled
+        if (scaleSnap && activeDrag.scaleDrag.baseLengths) {
+          const base = activeDrag.scaleDrag.baseLengths
+          const uniformScale = kind === "center" || (kind === "corner" && e.shiftKey)
+          if (uniformScale) {
+            const baseLength = base.x ?? base.y ?? base.z
+            if (baseLength && Math.abs(fx - 1) > 1e-8) {
+              fx = fy = fz =
+                snapPositiveCm(baseLength * fx, snapSettings.stepCm) / baseLength
+            }
+          } else {
+            if (base.x && Math.abs(fx - 1) > 1e-8) {
+              fx = snapPositiveCm(base.x * fx, snapSettings.stepCm) / base.x
+            }
+            if (base.y && Math.abs(fy - 1) > 1e-8) {
+              fy = snapPositiveCm(base.y * fy, snapSettings.stepCm) / base.y
+            }
+            if (base.z && Math.abs(fz - 1) > 1e-8) {
+              fz = snapPositiveCm(base.z * fz, snapSettings.stepCm) / base.z
+            }
+          }
+        }
         const anchorWorld = scaled.anchor.clone().applyQuaternion(quat).add(center)
         if (cornerUiRef.current.scaleGizmoSession) {
           cornerUiRef.current.scaleGizmoSession.symmetric = symmetric
@@ -1452,9 +1496,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             const k = fx
             const su = scaleUnitRef.current
             setDimDraft({
-              x: fmt(scaleSizeToDisplay(base.x! * k, base.x!, su)),
-              y: fmt(scaleSizeToDisplay(base.y! * k, base.y!, su)),
-              z: fmt(scaleSizeToDisplay(base.z! * k, base.z!, su)),
+              x: fmtTransform(scaleSizeToDisplay(base.x! * k, base.x!, su)),
+              y: fmtTransform(scaleSizeToDisplay(base.y! * k, base.y!, su)),
+              z: fmtTransform(scaleSizeToDisplay(base.z! * k, base.z!, su)),
             })
           } else {
             setDimDraft((draft) => {
@@ -1482,7 +1526,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 fz,
                 anchorWorld,
                 quat,
-                snap,
                 st.parentId
                   ? { worldMatrix: st.worldMatrix, parentWorldInv: st.parentWorldInv }
                   : undefined
@@ -1527,13 +1570,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   },
                 }
               }
-              const worldDelta = posSnap.enabled
-                ? new THREE.Vector3(
-                    snapCm(delta.x) * 10,
-                    snapCm(delta.y) * 10,
-                    snapCm(delta.z) * 10
-                  )
-                : new THREE.Vector3(delta.x * 10, delta.y * 10, delta.z * 10)
+              const worldDelta = new THREE.Vector3(
+                delta.x * 10,
+                delta.y * 10,
+                delta.z * 10
+              )
               const nextWorld = new THREE.Matrix4()
                 .makeTranslation(worldDelta.x, worldDelta.y, worldDelta.z)
                 .multiply(st.worldMatrix)
@@ -1541,7 +1582,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 st.parentWorldInv,
                 nextWorld
               )
-              return applyLocalMatrix(o, nextLocal)
+              return snapObjectPosition(
+                applyLocalMatrix(o, nextLocal),
+                posSnap.enabled,
+                posSnap.stepCm
+              )
             }),
           false
         )
@@ -1579,16 +1624,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   },
                 }
               }
-              const wdx = posSnap.enabled ? snapCm(dx) * 10 : dx * 10
-              const wdy = posSnap.enabled ? snapCm(dy) * 10 : dy * 10
               const nextWorld = new THREE.Matrix4()
-                .makeTranslation(wdx, wdy, 0)
+                .makeTranslation(dx * 10, dy * 10, 0)
                 .multiply(st.worldMatrix)
               const nextLocal = new THREE.Matrix4().multiplyMatrices(
                 st.parentWorldInv,
                 nextWorld
               )
-              return applyLocalMatrix(o, nextLocal)
+              return snapObjectPosition(
+                applyLocalMatrix(o, nextLocal),
+                posSnap.enabled,
+                posSnap.stepCm
+              )
             }),
           false
         )
@@ -1632,7 +1679,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                     rotationAxis,
                     basis.axis,
                     pivotWorld,
-                    snap
+                    snap && snapSettings.enabled,
+                    snapSettings.stepCm
                   )
                 : o
             ),
@@ -1794,13 +1842,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const sw = new THREE.Vector3(st.pos.x * 10, st.pos.y * 10, st.pos.z * 10)
       const cw = new THREE.Vector3(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
       const deltaCm = cw.sub(sw).dot(sess.moveAxis) / 10
-      return snapCm(deltaCm)
+      return deltaCm
     }
 
     const measureGizmoScaleSizeCm = (axis: DimAxis) => {
       const frame = transformRig.getFrame()
       const span = { x: frame.hx * 2, y: frame.hy * 2, z: frame.hz * 2 }
-      return snapCm(span[axis] / 10)
+      return span[axis] / 10
     }
 
     const measureRotationValueDeg = (axis: DimAxis) => {
@@ -2047,7 +2095,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           ],
         }
         calloutGeomRef.current = view
-        const sig = `${activeId}|${formatOffsetDisplay(valueCm, lengthUnitRef.current)}`
+        const sig = `${activeId}|${fmtTransform(lengthToDisplay(valueCm, lengthUnitRef.current))}`
         const typing =
           cornerUiRef.current.editing === axis &&
           cornerUiRef.current.pinnedId === activeId
@@ -2226,7 +2274,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const sig = `${view.id}|${edges
         .map(
           (edge) =>
-            `${edge.axis}:${edge.x1.toFixed(0)},${edge.y1.toFixed(0)},${edge.x2.toFixed(0)},${edge.y2.toFixed(0)},${edge.length.toFixed(2)}`
+            `${edge.axis}:${edge.x1.toFixed(0)},${edge.y1.toFixed(0)},${edge.x2.toFixed(0)},${edge.y2.toFixed(0)},${edge.length.toFixed(6)}`
         )
         .join(";")}`
       if (sig !== calloutSig) {
@@ -2245,6 +2293,27 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       controls.autoRotateSpeed = 2.2
       controls.update()
       transformRig.update(activeCam)
+      const selectedIds = sceneRef.current?.selectedIds ?? []
+      const dimensions = transformRig.getDimensions()
+      const selectedObject =
+        selectedIds.length === 1
+          ? sceneRef.current?.latestObjects.find(
+              (object) => object.id === selectedIds[0]
+            )
+          : undefined
+      selectionDimensionsCallbackRef.current(
+        selectedObject && dimensions
+          ? {
+              id: selectedObject.id,
+              cm: {
+                x: dimensions.x * 0.1,
+                y: dimensions.y * 0.1,
+                z: dimensions.z * 0.1,
+              },
+              scale: selectedObject.scale,
+            }
+          : null
+      )
       if (dragPreviewActiveRef.current && activeDrag) {
         const frame = transformRig.getFrame()
         gizmoCtrl.root.position.copy(frame.center)
@@ -3115,7 +3184,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (!sess) return
     const nextDisplay = parseFloat(raw.replace(/,/g, ".").trim())
     if (!Number.isFinite(nextDisplay)) return
-    const offsetCm = snapCm(lengthFromDisplay(nextDisplay, lengthUnit))
+    const rawOffsetCm = lengthFromDisplay(nextDisplay, lengthUnit)
+    const snapSettings = snapSettingsRef.current
+    const offsetCm = rawOffsetCm
     const moveAxis = sess.moveAxis
     const idSet = new Set(sess.ids)
     commitRef.current(
@@ -3129,13 +3200,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             const nextWorld = sw
               .clone()
               .add(moveAxis.clone().multiplyScalar(offsetCm * 10))
+            const pos = {
+              x: nextWorld.x / 10,
+              y: nextWorld.y / 10,
+              z: nextWorld.z / 10,
+            }
             return {
               ...o,
-              pos: {
-                x: Number((nextWorld.x / 10).toFixed(2)),
-                y: Number((nextWorld.y / 10).toFixed(2)),
-                z: Number((nextWorld.z / 10).toFixed(2)),
-              },
+              pos: snapSettings.enabled
+                ? {
+                    x: snapCm(pos.x, snapSettings.stepCm),
+                    y: snapCm(pos.y, snapSettings.stepCm),
+                    z: snapCm(pos.z, snapSettings.stepCm),
+                  }
+                : pos,
             }
           }
           const nextWorld = new THREE.Matrix4()
@@ -3149,7 +3227,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             st.parentWorldInv,
             nextWorld
           )
-          return applyLocalMatrix(o, nextLocal)
+          return snapObjectPosition(
+            applyLocalMatrix(o, nextLocal),
+            snapSettings.enabled,
+            snapSettings.stepCm
+          )
         }),
       recordHistory
     )
@@ -3167,10 +3249,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const axis = SCALE_PIN_TO_AXIS[pin]
     const nextDisplay = parseFloat(raw.replace(/,/g, ".").trim())
     if (!Number.isFinite(nextDisplay) || nextDisplay <= 0) return
-    const nextCm = snapCm(lengthFromDisplay(nextDisplay, scaleLengthUnit))
+    const rawCm = lengthFromDisplay(nextDisplay, scaleLengthUnit)
+    const snapSettings = snapSettingsRef.current
+    const nextCm = snapSettings.enabled
+      ? snapPositiveCm(rawCm, snapSettings.stepCm)
+      : rawCm
     const frame = rig.getFrame()
     const half = { x: frame.hx, y: frame.hy, z: frame.hz }
-    const prevCm = snapCm((half[axis] * 2) / 10)
+    const prevCm = (half[axis] * 2) / 10
     if (!(prevCm > 0)) return
     if (Math.abs(nextCm - prevCm) < 1e-4) return
     const scaled = dimensionEditScale(
@@ -3207,7 +3293,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 fz,
                 anchorWorld,
                 quat,
-                false,
                 obj.parentId
                   ? {
                       worldMatrix: worldMatrixOf(objs, obj),
@@ -3362,7 +3447,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       lengths[planar.edge.axis] = lengths[planar.edge.axis] ?? planar.edge.length
     }
     const prevCm = lengths[axis] ?? edge.length
-    const nextCm = lengthFromDisplay(nextDisplay, lengthUnit)
+    const rawCm = lengthFromDisplay(nextDisplay, lengthUnit)
+    const snapSettings = snapSettingsRef.current
+    const nextCm = snapSettings.enabled
+      ? snapPositiveCm(rawCm, snapSettings.stepCm)
+      : rawCm
     if (!(prevCm > 0)) return
     if (Math.abs(nextCm - prevCm) < 1e-4) return
     const frame = rig.getFrame()
@@ -3395,7 +3484,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           if (key === axis) continue
           const prev = lengths[key]
           if (prev && prev > 0)
-            next[key] = fmt(lengthToDisplay(prev * factor, lengthUnit))
+            next[key] = fmtTransform(lengthToDisplay(prev * factor, lengthUnit))
         }
         return next
       })
@@ -3414,7 +3503,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               fz,
               anchorWorld,
               quat,
-              false,
               obj.parentId
                 ? {
                     worldMatrix: worldMatrixOf(objs, obj),
@@ -3606,7 +3694,8 @@ function applyRotationAxisDeltaToObject(
   axis: "x" | "y" | "z",
   rotAxisVec: THREE.Vector3,
   pivotWorld: THREE.Vector3,
-  snap: boolean
+  snapPosition: boolean,
+  snapStepCm = SNAP_CM_STEP
 ): SceneObject {
   const deltaRad = THREE.MathUtils.degToRad(deltaDeg)
   const deltaQuat = new THREE.Quaternion().setFromAxisAngle(
@@ -3639,15 +3728,31 @@ function applyRotationAxisDeltaToObject(
   return {
     ...obj,
     pos: {
-      x: snap ? snapCm(position.x) : position.x,
-      y: snap ? snapCm(position.y) : position.y,
-      z: snap ? snapCm(position.z) : position.z,
+      x: snapPosition ? snapCm(position.x, snapStepCm) : position.x,
+      y: snapPosition ? snapCm(position.y, snapStepCm) : position.y,
+      z: snapPosition ? snapCm(position.z, snapStepCm) : position.z,
     },
     rot: {
       ...st.rot,
       [axis]: wrapRotationDegrees(
         wrapRotationDegrees(st.rot[axis]) + deltaDeg
       ),
+    },
+  }
+}
+
+function snapObjectPosition(
+  obj: SceneObject,
+  enabled: boolean,
+  stepCm: number
+): SceneObject {
+  if (!enabled) return obj
+  return {
+    ...obj,
+    pos: {
+      x: snapCm(obj.pos.x, stepCm),
+      y: snapCm(obj.pos.y, stepCm),
+      z: snapCm(obj.pos.z, stepCm),
     },
   }
 }
@@ -3659,7 +3764,6 @@ function scaleObjectAboutAnchor(
   fz: number,
   anchorWorld: THREE.Vector3,
   quat: THREE.Quaternion,
-  snap: boolean,
   parentCtx?: { worldMatrix: THREE.Matrix4; parentWorldInv: THREE.Matrix4 }
 ): SceneObject {
   if (obj.parentId && parentCtx) {
@@ -3688,18 +3792,9 @@ function scaleObjectAboutAnchor(
     )
     return applyLocalMatrix(obj, nextLocal)
   }
-  const bd = obj.baseDim
-  let sfx = fx
-  let sfy = fy
-  let sfz = fz
-  if (snap && bd && !obj.isAssembly) {
-    const sx0 = bd.x * obj.scale.sx
-    const sy0 = bd.y * obj.scale.sy
-    const sz0 = bd.z * obj.scale.sz
-    if (sx0 > 1e-6) sfx = snapDragSizeCm(sx0, fx, true) / sx0
-    if (sy0 > 1e-6) sfy = snapDragSizeCm(sy0, fy, true) / sy0
-    if (sz0 > 1e-6) sfz = snapDragSizeCm(sz0, fz, true) / sz0
-  }
+  const sfx = fx
+  const sfy = fy
+  const sfz = fz
   const rel = new THREE.Vector3(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10).sub(
     anchorWorld
   )
@@ -3805,7 +3900,9 @@ function TransformAxisValueLabel({
   const shown =
     mode === "rotation"
       ? formatRotationDisplay(rotDeg)
-      : formatOffsetDisplay(valueCm, lengthUnit)
+      : mode === "size"
+        ? fmtTransform(lengthToDisplay(valueCm, lengthUnit))
+        : formatOffsetDisplay(valueCm, lengthUnit)
   const color = TRANSFORM_AXIS_CSS[axis]
   const lx = callout.labelX ?? callout.edges[0]?.lx ?? 0
   const ly = callout.labelY ?? callout.edges[0]?.ly ?? 0
@@ -3819,11 +3916,11 @@ function TransformAxisValueLabel({
       onDraft(formatRotationDisplay(nextDeg))
       return
     }
-    const stepCm = lengthUnit === "mm" ? 0.1 : 0.1
+    const stepCm = 0.05
     const curCm = Number.isFinite(curDisplay)
       ? lengthFromDisplay(curDisplay, lengthUnit)
       : valueCm
-    const nextCm = snapCm(curCm + dir * stepCm)
+    const nextCm = curCm + dir * stepCm
     onDraft(formatOffsetDisplay(nextCm, lengthUnit))
   }
 
@@ -3860,7 +3957,8 @@ function TransformAxisValueLabel({
         value={draft !== undefined ? draft : shown}
         onFocus={(e) => {
           onFocus()
-          requestAnimationFrame(() => e.currentTarget.select())
+          const input = e.currentTarget
+          requestAnimationFrame(() => input.select())
         }}
         onMouseDown={(e) => {
           e.stopPropagation()
@@ -4045,11 +4143,12 @@ function CornerDimensionCallout({
             value={
               drafts[edge.axis] !== undefined
                 ? drafts[edge.axis]
-                : fmt(edge.length)
+                : fmtTransform(edge.length)
             }
             onFocus={(e) => {
               onFocusAxis(edge.axis, callout.id)
-              requestAnimationFrame(() => e.currentTarget.select())
+              const input = e.currentTarget
+              requestAnimationFrame(() => input.select())
             }}
             onChange={(e) => {
               if (drafts[edge.axis] === undefined) {

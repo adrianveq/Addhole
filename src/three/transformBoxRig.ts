@@ -30,6 +30,7 @@ export interface TransformBoxRig {
   setVisible: (visible: boolean) => void
   setTargets: (meshes: THREE.Object3D[]) => void
   hasTargets: () => boolean
+  getDimensions: () => THREE.Vector3 | null
   setHovered: (handleId: string | null) => void
   getHitTargets: () => THREE.Object3D[]
   getFrame: () => TransformFrame
@@ -725,6 +726,7 @@ export function createTransformBoxRig(): TransformBoxRig {
   let hx = 1
   let hy = 1
   let hz = 1
+  let hasFrame = false
 
   const paint = (hs: number) => {
     for (const handle of scaleHandles) {
@@ -751,7 +753,10 @@ export function createTransformBoxRig(): TransformBoxRig {
   }
 
   const syncFrame = () => {
-    if (targets.length === 0) return false
+    if (targets.length === 0) {
+      hasFrame = false
+      return false
+    }
     let key = ""
     for (const mesh of targets) {
       const p = mesh.position
@@ -784,7 +789,10 @@ export function createTransformBoxRig(): TransformBoxRig {
         }
       })
     }
-    if (box3.isEmpty()) return false
+    if (box3.isEmpty()) {
+      hasFrame = false
+      return false
+    }
     box3.getCenter(frameCenter)
     box3.getSize(size)
     hx = Math.max(size.x * 0.5, 0.4)
@@ -797,6 +805,7 @@ export function createTransformBoxRig(): TransformBoxRig {
     boxLines.scale.set(hx * 2, hy * 2, hz * 2)
     boxLinesBehind.scale.copy(boxLines.scale)
     boxKey = key
+    hasFrame = true
     return true
   }
 
@@ -809,9 +818,12 @@ export function createTransformBoxRig(): TransformBoxRig {
       targets.length = 0
       targets.push(...meshes)
       boxKey = ""
+      hasFrame = false
       syncFrame()
     },
     hasTargets: () => targets.length > 0,
+    getDimensions: () =>
+      hasFrame ? new THREE.Vector3(hx * 2, hy * 2, hz * 2) : null,
     setHovered: (handleId) => {
       hoveredId = handleId
     },

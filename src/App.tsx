@@ -19,8 +19,9 @@ import {
   SnapAction,
   SvgModalState,
   ToolMode,
+  Vec3,
 } from "./types/editor"
-import { downloadBlob, fmt, uid } from "./utils/format"
+import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import {
   applyWorldMatrixToObject,
   canGroupSelection,
@@ -367,6 +368,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
   const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("mm")
   const [scaleUnit, setScaleUnit] = React.useState<DimUnit>("mm")
+  const [snapEnabled, setSnapEnabled] = React.useState(true)
+  const [snapStepMm, setSnapStepMm] = React.useState(0.5)
+  const snapPositionValue = React.useCallback(
+    (value: number) =>
+      snapEnabled ? snapCm(value, snapStepMm / 10) : value,
+    [snapEnabled, snapStepMm]
+  )
   const [lockProp, setLockProp] = React.useState(true)
   const [copiedShot, setCopiedShot] = React.useState(false)
 
@@ -1009,12 +1017,47 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
 
   const [dimInputs, setDimInputs] = React.useState({ x: "0", y: "0", z: "0" })
+  const [viewportSelectionDimensions, setViewportSelectionDimensions] =
+    React.useState<{
+      id: string
+      cm: Vec3
+      scale: SceneObject["scale"]
+    } | null>(null)
   const [posInputs, setPosInputs] = React.useState({ x: "0", y: "0", z: "0" })
   const [rotInputs, setRotInputs] = React.useState({ x: "0", y: "0", z: "0" })
+
+  const handleSelectionDimensions = React.useCallback(
+    (
+      dimensions: {
+        id: string
+        cm: Vec3
+        scale: SceneObject["scale"]
+      } | null
+    ) => {
+      setViewportSelectionDimensions((previous) => {
+        if (!dimensions) return previous === null ? previous : null
+        const next = dimensions
+        return previous?.id === next.id &&
+          previous.cm.x === next.cm.x &&
+          previous.cm.y === next.cm.y &&
+          previous.cm.z === next.cm.z &&
+          previous.scale.sx === next.scale.sx &&
+          previous.scale.sy === next.scale.sy &&
+          previous.scale.sz === next.scale.sz
+          ? previous
+          : next
+      })
+    },
+    []
+  )
 
   React.useEffect(() => {
     if (!selectedObj) return
     const { baseDim, scale, pos, rot } = selectedObj
+    const liveDimensions =
+      viewportSelectionDimensions?.id === selectedObj.id
+        ? viewportSelectionDimensions.cm
+        : null
     const activeInput = document.activeElement as HTMLInputElement | null
     const editingKind = activeInput?.dataset.transformKind
     const editingAxis = activeInput?.dataset.transformAxis as
@@ -1022,36 +1065,36 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       | "y"
       | "z"
       | undefined
-    const sizeX = snapCm(baseDim.x * scale.sx)
-    const sizeY = snapCm(baseDim.y * scale.sy)
-    const sizeZ = snapCm(baseDim.z * scale.sz)
+    const sizeX = liveDimensions?.x ?? baseDim.x * scale.sx
+    const sizeY = liveDimensions?.y ?? baseDim.y * scale.sy
+    const sizeZ = liveDimensions?.z ?? baseDim.z * scale.sz
     const nextDimInputs = {
-      x: fmt(
+      x: fmtTransform(
         scaleUnit === "%"
-          ? (sizeX / baseDim.x) * 100
+          ? scale.sx * 100
           : scaleUnit === "mm"
             ? sizeX * 10
             : sizeX
       ),
-      y: fmt(
+      y: fmtTransform(
         scaleUnit === "%"
-          ? (sizeY / baseDim.y) * 100
+          ? scale.sy * 100
           : scaleUnit === "mm"
             ? sizeY * 10
             : sizeY
       ),
-      z: fmt(
+      z: fmtTransform(
         scaleUnit === "%"
-          ? (sizeZ / baseDim.z) * 100
+          ? scale.sz * 100
           : scaleUnit === "mm"
             ? sizeZ * 10
             : sizeZ
       ),
     }
     const nextPosInputs = {
-      x: fmt(lengthUnit === "mm" ? snapCm(pos.x) * 10 : snapCm(pos.x)),
-      y: fmt(lengthUnit === "mm" ? snapCm(pos.y) * 10 : snapCm(pos.y)),
-      z: fmt(lengthUnit === "mm" ? snapCm(pos.z) * 10 : snapCm(pos.z)),
+      x: fmtTransform(lengthUnit === "mm" ? pos.x * 10 : pos.x),
+      y: fmtTransform(lengthUnit === "mm" ? pos.y * 10 : pos.y),
+      z: fmtTransform(lengthUnit === "mm" ? pos.z * 10 : pos.z),
     }
     const nextRotInputs = {
       x: fmt(wrapRotationDegrees(rot.x)),
@@ -1073,7 +1116,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ? { ...nextRotInputs, [editingAxis]: current[editingAxis] }
         : nextRotInputs
     )
-  }, [selectedObj, scaleUnit, lengthUnit])
+  }, [selectedObj, scaleUnit, lengthUnit, viewportSelectionDimensions])
 
   React.useEffect(() => {
     if (toolMode !== "rotate" && layOnFaceMode) setLayOnFaceMode(false)
@@ -1338,8 +1381,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       ...o,
       pos: {
         ...o.pos,
-        x: Number((o.pos.x - cx).toFixed(2)),
-        y: Number((o.pos.y - cy).toFixed(2)),
+        x: snapPositionValue(o.pos.x - cx),
+        y: snapPositionValue(o.pos.y - cy),
       },
     }))
   }
@@ -1477,7 +1520,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 ...o,
                 pos: {
                   ...o.pos,
-                  [axis]: Number((o.pos[axis] + d).toFixed(2)),
+                  [axis]: snapPositionValue(o.pos[axis] + d),
                 },
               }
         })
@@ -1650,7 +1693,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         selectedIds.length > 0
       ) {
         e.preventDefault()
-        const step = e.shiftKey ? 0.5 : 0.1
+        const step = e.shiftKey ? 0.5 : snapEnabled ? snapStepMm / 10 : 0.1
         const dx =
           key === "arrowleft" ? -step : key === "arrowright" ? step : 0
         const dy = key === "arrowup" ? step : key === "arrowdown" ? -step : 0
@@ -1659,8 +1702,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             ...o,
             pos: {
               ...o.pos,
-              z: Number(
-                (o.pos.z + (key === "arrowup" ? step : -step)).toFixed(2)
+              z: snapPositionValue(
+                o.pos.z + (key === "arrowup" ? step : -step)
               ),
             },
           }))
@@ -1669,8 +1712,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             ...o,
             pos: {
               ...o.pos,
-              x: Number((o.pos.x + dx).toFixed(2)),
-              y: Number((o.pos.y + dy).toFixed(2)),
+                x: snapPositionValue(o.pos.x + dx),
+                y: snapPositionValue(o.pos.y + dy),
             },
           }))
         }
@@ -1704,6 +1747,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     requestDeleteObjects,
     duplicateSelected,
     handleDropToPlate,
+    snapEnabled,
+    snapStepMm,
+    snapPositionValue,
   ])
 
   const handleImportRefModel = async (file: File) => {
@@ -2817,6 +2863,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         gridStepCm={gridStepCm}
         objects={viewportObjects}
         selectedIds={selectedIds}
+        snapEnabled={snapEnabled}
+        snapStepMm={snapStepMm}
         setSelectedIds={setSelectedIds}
         toolMode={toolMode}
         isOrtho={isOrtho}
@@ -2846,6 +2894,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         syncHistFlags={syncHistFlags}
         lengthUnit={lengthUnit}
         scaleUnit={scaleUnit}
+        onSelectionDimensions={handleSelectionDimensions}
       />
 
       {/* RIGHT-CLICK (PPM) CONTEXT MENU */}
@@ -3315,6 +3364,31 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           accent={accent}
           accentBorder={accentBorder}
           selectedObj={selectedObj}
+          snapEnabled={snapEnabled}
+          setSnapEnabled={setSnapEnabled}
+          snapStepMm={snapStepMm}
+          setSnapStepMm={setSnapStepMm}
+          viewportScaleBaseDim={
+            viewportSelectionDimensions?.id === selectedObj.id
+              ? {
+                  x:
+                    viewportSelectionDimensions.scale.sx !== 0
+                      ? viewportSelectionDimensions.cm.x /
+                        Math.abs(viewportSelectionDimensions.scale.sx)
+                      : selectedObj.baseDim.x,
+                  y:
+                    viewportSelectionDimensions.scale.sy !== 0
+                      ? viewportSelectionDimensions.cm.y /
+                        Math.abs(viewportSelectionDimensions.scale.sy)
+                      : selectedObj.baseDim.y,
+                  z:
+                    viewportSelectionDimensions.scale.sz !== 0
+                      ? viewportSelectionDimensions.cm.z /
+                        Math.abs(viewportSelectionDimensions.scale.sz)
+                      : selectedObj.baseDim.z,
+                }
+              : null
+          }
           selectedIds={selectedIds}
           selectedTriCount={selectedTriCount}
           inspectorCollapsed={inspectorCollapsed}

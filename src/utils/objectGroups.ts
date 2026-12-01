@@ -342,6 +342,49 @@ export function selectionBBoxCenterInParent(
   return c
 }
 
+export function measureAssemblyDimensions(
+  objects: SceneObject[],
+  groupId: string
+): SceneObject["baseDim"] | null {
+  const group = objects.find((o) => o.id === groupId && o.isAssembly)
+  if (!group) return null
+
+  const groupWorldInverse = worldMatrixOf(objects, group).invert()
+  const bounds = new THREE.Box3()
+  for (const child of descendantsOf(objects, groupId)) {
+    if (child.isAssembly) continue
+
+    let ancestor: SceneObject | undefined = child
+    let visible = true
+    while (ancestor && ancestor.id !== groupId) {
+      if (!ancestor.visible) {
+        visible = false
+        break
+      }
+      const parentId: string | null | undefined = ancestor.parentId
+      ancestor = parentId
+        ? objects.find((o) => o.id === parentId)
+        : undefined
+    }
+    if (!visible || !ancestor) continue
+
+    child.geometry.computeBoundingBox()
+    if (!child.geometry.boundingBox) continue
+    const childToGroup = groupWorldInverse
+      .clone()
+      .multiply(worldMatrixOf(objects, child))
+    bounds.union(child.geometry.boundingBox.clone().applyMatrix4(childToGroup))
+  }
+  if (bounds.isEmpty()) return null
+
+  const size = bounds.getSize(new THREE.Vector3())
+  return {
+    x: Math.max(0.01, size.x / 10),
+    y: Math.max(0.01, size.y / 10),
+    z: Math.max(0.01, size.z / 10),
+  }
+}
+
 export function groupSelectionAtCenter(
   objects: SceneObject[],
   childIds: string[],
@@ -378,13 +421,22 @@ export function groupSelectionAtCenter(
   const groupWorld = worldMatrixOf(withGroup, newGroup)
   const invGroup = groupWorld.clone().invert()
 
-  return withGroup.map((o) => {
+  const grouped = withGroup.map((o) => {
     if (o.id === groupId) return o
     if (!childSet.has(o.id)) return o
     const world = worldMatrixOf(objects, o)
     const local = new THREE.Matrix4().multiplyMatrices(invGroup, world)
     return applyLocalMatrix({ ...o, parentId: groupId }, local)
   })
+  const group = grouped.find((o) => o.id === groupId)
+  if (!group) return grouped
+  const baseDim = measureAssemblyDimensions(grouped, groupId)
+  if (!baseDim) return grouped
+  return grouped.map((o) =>
+    o.id === groupId
+      ? { ...o, baseDim }
+      : o
+  )
 }
 
 export function ungroupAssembly(objects: SceneObject[], groupId: string): SceneObject[] {
