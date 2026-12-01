@@ -84,6 +84,7 @@ import {
   clearStoredUiTheme,
   createThemeHelpers,
   DEFAULT_UI_THEME,
+  DEFAULT_SURFACE_OPACITY,
   hexToRgba,
   lightenHex,
   readStoredUiTheme,
@@ -247,6 +248,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     ...baseTheme,
     ...readStoredUiTheme(),
   }))
+  const uiThemeRef = React.useRef(uiTheme)
+  const themeCommitTimeoutRef = React.useRef<number | null>(null)
   const accent = uiTheme.accent
   const accentBorder =
     accent.toLowerCase() === baseTheme.accent.toLowerCase()
@@ -257,18 +260,54 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const defaultModelHex = colors?.modelColor || "#E2E8F0"
   const radius = Math.max(0, Number(colors?.borderRadius ?? 8))
 
-  const patchUiTheme = React.useCallback((patch: Partial<UiTheme>) => {
-    setUiTheme((prev) => {
-      const next = { ...prev, ...patch }
-      writeStoredUiTheme(next)
-      return next
-    })
-  }, [])
+  React.useEffect(
+    () => () => {
+      if (themeCommitTimeoutRef.current !== null) {
+        window.clearTimeout(themeCommitTimeoutRef.current)
+      }
+    },
+    []
+  )
+
+  const patchUiTheme = React.useCallback(
+    (patch: Partial<UiTheme>) => {
+      const next = { ...uiThemeRef.current, ...patch }
+      uiThemeRef.current = next
+      const nextAccentBorder =
+        next.accent.toLowerCase() === baseTheme.accent.toLowerCase()
+          ? colors?.accentBorder || lightenHex(next.accent, 0.28)
+          : lightenHex(next.accent, 0.28)
+      sceneRef.current?.updateThemeColors?.({
+        background: next.background,
+        accentBorder: nextAccentBorder,
+      })
+
+      if (themeCommitTimeoutRef.current !== null) {
+        window.clearTimeout(themeCommitTimeoutRef.current)
+      }
+      themeCommitTimeoutRef.current = window.setTimeout(() => {
+        themeCommitTimeoutRef.current = null
+        writeStoredUiTheme(next)
+        setUiTheme(next)
+      }, 50)
+    },
+    [baseTheme, colors?.accentBorder]
+  )
 
   const resetUiTheme = React.useCallback(() => {
+    if (themeCommitTimeoutRef.current !== null) {
+      window.clearTimeout(themeCommitTimeoutRef.current)
+      themeCommitTimeoutRef.current = null
+    }
+    uiThemeRef.current = baseTheme
     clearStoredUiTheme()
     setUiTheme(baseTheme)
-  }, [baseTheme])
+    sceneRef.current?.updateThemeColors?.({
+      background: baseTheme.background,
+      accentBorder:
+        colors?.accentBorder || lightenHex(baseTheme.accent, 0.28),
+    })
+  }, [baseTheme, colors?.accentBorder])
 
   const {
     rSm,
@@ -278,7 +317,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     contextualBtnStyle,
     ctxMenuItemStyle,
   } = React.useMemo(
-    () => createThemeHelpers(accent, accentBorder, radius, surfaceHex),
+    () =>
+      createThemeHelpers(accent, accentBorder, radius, surfaceHex),
     [accent, accentBorder, radius, surfaceHex]
   )
 
@@ -2816,7 +2856,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       <ViewportCanvas
         sceneRef={sceneRef}
         bgHex={bgHex}
-        accent={accent}
         accentBorder={accentBorder}
         bananaCm={bananaCm}
         gridSizeCm={gridSizeCm}
@@ -3233,7 +3272,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             border: `2px dashed ${isDragOver ? accentBorder : "rgba(255,255,255,0.28)"}`,
             backgroundColor: isDragOver
               ? hexToRgba(accent, 0.24)
-              : hexToRgba(surfaceHex, 0.76),
+              : hexToRgba(surfaceHex, DEFAULT_SURFACE_OPACITY),
             backdropFilter: "blur(6px)",
             textAlign: "center",
             cursor: "pointer",
@@ -3448,7 +3487,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           style={{
             position: "absolute",
             inset: 0,
-            backgroundColor: "rgba(15,23,42,0.78)",
+            backgroundColor: "rgba(26,32,40,0.78)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

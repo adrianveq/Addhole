@@ -67,7 +67,7 @@ export function ContextMenu({
         flexDirection: "column",
         gap: 2,
         zIndex: 35,
-        boxShadow: "0 12px 28px rgba(0,0,0,0.45)",
+        boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
       }}
     >
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>

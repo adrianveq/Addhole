@@ -438,7 +438,7 @@ export function TopToolbar({
             backgroundColor: selected
               ? "rgba(13,148,136,0.26)"
               : isGroup
-                ? "rgba(30, 41, 59, 0.85)"
+                ? "rgba(255, 255, 255, 0.08)"
                 : "rgba(255,255,255,0.04)",
             border: `1px solid ${
               selected
@@ -614,7 +614,7 @@ export function TopToolbar({
                   height: 20,
                   borderRadius: 4,
                   border: `1px solid ${accentBorder}`,
-                  background: "#09101D",
+                  background: "#1A2028",
                   color: "#FFF",
                   fontSize: 12,
                   padding: "0 5px",
@@ -774,7 +774,7 @@ export function TopToolbar({
                   gap: 7,
                   padding: "4.5px 7px",
                   borderRadius: Math.min(4, rSm),
-                  backgroundColor: "rgba(15, 23, 42, 0.55)",
+                  backgroundColor: "rgba(26, 32, 40, 0.55)",
                   border: "1px solid rgba(255,255,255,0.06)",
                   fontSize: 11.5,
                   color: "#CBD5E1",
@@ -851,7 +851,7 @@ export function TopToolbar({
                 flexDirection: "column",
                 gap: 2,
                 zIndex: 40,
-                boxShadow: "0 12px 28px rgba(0,0,0,0.45)",
+                boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
               }}
             >
               {menuItem("New Project", "filePlus", onNewProject)}
@@ -1444,7 +1444,7 @@ export function TopToolbar({
                           backgroundColor: sel
                             ? "rgba(13,148,136,0.26)"
                             : isGroup
-                              ? "rgba(30, 41, 59, 0.85)"
+                              ? "rgba(255, 255, 255, 0.08)"
                               : "rgba(255,255,255,0.04)",
                           border: `1px solid ${
                             sel
@@ -1653,7 +1653,7 @@ export function TopToolbar({
                                 height: 20,
                                 borderRadius: 4,
                                 border: `1px solid ${accentBorder}`,
-                                background: "#09101D",
+                                background: "#1A2028",
                                 color: "#FFF",
                                 fontSize: 12,
                                 padding: "0 5px",
@@ -1805,7 +1805,7 @@ export function TopToolbar({
                                 gap: 7,
                                 padding: "4.5px 7px",
                                 borderRadius: Math.min(4, rSm),
-                                backgroundColor: "rgba(15, 23, 42, 0.55)",
+                                backgroundColor: "rgba(26, 32, 40, 0.55)",
                                 border: "1px solid rgba(255,255,255,0.06)",
                                 fontSize: 11.5,
                                 color: "#CBD5E1",
@@ -1849,7 +1849,7 @@ export function TopToolbar({
                             flexDirection: "column",
                             gap: 10,
                             zIndex: 25,
-                            boxShadow: "0 10px 26px rgba(0,0,0,0.45)",
+                            boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
                           }}
                         >
                           <div

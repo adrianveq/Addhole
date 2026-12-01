@@ -229,7 +229,6 @@ interface DimCalloutView {
 export interface ViewportCanvasProps {
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   bgHex: string
-  accent: string
   accentBorder: string
   bananaCm: number
   gridSizeCm: number
@@ -286,7 +285,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   const {
     sceneRef,
     bgHex,
-    accent,
     accentBorder,
     bananaCm,
     gridSizeCm,
@@ -327,6 +325,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     scaleUnit,
     onSelectionDimensions,
   } = props
+
+  const themeColorsRef = React.useRef({ bgHex, accentBorder })
+  themeColorsRef.current = { bgHex, accentBorder }
 
   const mountRef = React.useRef<HTMLDivElement>(null)
   const placementPreviewRef = React.useRef(placementPreview)
@@ -489,7 +490,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (!container) return
 
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(bgHex)
+    scene.background = new THREE.Color(themeColorsRef.current.bgHex)
 
     const w = Math.max(1, container.clientWidth)
     const h = Math.max(1, container.clientHeight)
@@ -555,13 +556,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     let placementGhost: THREE.Mesh | null = null
     let placementGhostKind: PrimitiveKind | null = null
     const placementGhostMaterial = new THREE.MeshStandardMaterial({
-      color: accentBorder,
+      color: themeColorsRef.current.accentBorder,
       transparent: true,
       opacity: 0.42,
       roughness: 0.65,
       metalness: 0,
       depthWrite: false,
-      emissive: accentBorder,
+      emissive: themeColorsRef.current.accentBorder,
       emissiveIntensity: 0.12,
     })
 
@@ -581,7 +582,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const faceHighlightMesh = new THREE.Mesh(
       new THREE.BufferGeometry(),
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color(accentBorder),
+        color: new THREE.Color(themeColorsRef.current.accentBorder),
         transparent: true,
         opacity: 0.52,
         side: THREE.DoubleSide,
@@ -2396,6 +2397,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
     animate()
 
+    let activeBackground = themeColorsRef.current.bgHex
+    let activeAccentBorder = themeColorsRef.current.accentBorder
     const internalHandle = {
       scene,
       renderer,
@@ -2406,6 +2409,31 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       gizmoCtrl,
       transformRig,
       faceHighlightMesh,
+      updateThemeColors: ({ background, accentBorder }: {
+        background: string
+        accentBorder: string
+      }) => {
+        if (background !== activeBackground) {
+          scene.background = new THREE.Color(background)
+          renderer.setClearColor(new THREE.Color(background), 1)
+          activeBackground = background
+        }
+        if (accentBorder !== activeAccentBorder) {
+          placementGhostMaterial.color.set(accentBorder)
+          placementGhostMaterial.emissive.set(accentBorder)
+          faceHighlightMesh.material.color.set(accentBorder)
+          for (const mesh of meshMap.values()) {
+            const bedContact = mesh.getObjectByName("bed_contact")
+            if (
+              bedContact instanceof THREE.Mesh &&
+              bedContact.material instanceof THREE.MeshBasicMaterial
+            ) {
+              bedContact.material.color.set(accentBorder)
+            }
+          }
+          activeAccentBorder = accentBorder
+        }
+      },
       meshMap,
       objectMap,
       csgPreviewMap,
@@ -2445,7 +2473,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           if (br) br.visible = false
         }
 
-        scene.background = opts.includeBg ? new THREE.Color(bgHex) : null
+        scene.background = opts.includeBg
+          ? new THREE.Color(themeColorsRef.current.bgHex)
+          : null
         renderer.setClearColor(0x000000, opts.includeBg ? 1 : 0)
         plateObj.group.visible = opts.includePlate
         refGroup.visible =
@@ -2460,7 +2490,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         )
 
         scene.background = prevBg
-        renderer.setClearColor(new THREE.Color(bgHex), 1)
+        renderer.setClearColor(new THREE.Color(themeColorsRef.current.bgHex), 1)
         plateObj.group.visible = prevPlateVis
         refGroup.visible = prevRefVis
         gizmoCtrl.root.visible = prevGizmoVis
@@ -2607,7 +2637,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       window.removeEventListener("pointerup", onPointerUp)
       renderer.dispose()
     }
-  }, [bgHex, bananaCm, accentBorder, flushDragCommit])
+  }, [bananaCm, flushDragCommit])
+
+  React.useEffect(() => {
+    sceneRef.current?.updateThemeColors?.({
+      background: bgHex,
+      accentBorder,
+    })
+  }, [bgHex, accentBorder, sceneRef])
 
   // Update build plate grid dimensions
   React.useEffect(() => {
@@ -2923,7 +2960,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           bedContact = new THREE.Mesh(
             buildBottomContactGeometry(obj.geometry),
             new THREE.MeshBasicMaterial({
-              color: new THREE.Color(accentBorder),
+              color: new THREE.Color(themeColorsRef.current.accentBorder),
               transparent: true,
               opacity: 0.42,
               side: THREE.DoubleSide,
@@ -3273,7 +3310,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setTargets([])
       st.transformRig.setVisible(false)
     }
-  }, [objects, selectedIds, currentFolderId, showWireframe, accent, accentBorder, toolMode])
+  }, [objects, selectedIds, currentFolderId, showWireframe, toolMode])
 
   const selectionKey = selectedIds.join("\0")
   React.useEffect(() => {
@@ -4176,7 +4213,7 @@ function TransformAxisValueLabel({
           height: 24,
           borderRadius: 5,
           border: `1px solid ${color}`,
-          backgroundColor: "rgba(15, 23, 42, 0.94)",
+          backgroundColor: "rgba(26, 32, 40, 0.94)",
           color: "#F8FAFC",
           padding: "0 6px",
           fontSize: 12,
@@ -4387,7 +4424,7 @@ function CornerDimensionCallout({
               height: 22,
               borderRadius: 5,
               border: `1px solid ${edge.color}`,
-              backgroundColor: "rgba(15, 23, 42, 0.92)",
+              backgroundColor: "rgba(26, 32, 40, 0.92)",
               color: "#F8FAFC",
               padding: "0 4px",
               fontSize: 12,

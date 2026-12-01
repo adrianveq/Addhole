@@ -163,9 +163,11 @@ export function BottomBar({
               backgroundColor: isTurntable
                 ? "rgba(255,255,255,0.12)"
                 : glass.backgroundColor,
-              borderColor: isTurntable
-                ? "rgba(255,255,255,0.34)"
-                : "rgba(255,255,255,0.16)",
+              border: `1px solid ${
+                isTurntable
+                  ? "rgba(255,255,255,0.22)"
+                  : "rgba(255,255,255,0.12)"
+              }`,
               fontSize: 12,
               fontWeight: 600,
               display: "inline-flex",
@@ -300,9 +302,9 @@ export function BottomBar({
             padding: "0 12px",
             borderRadius: rSm,
             backgroundColor: objects.length ? accent : glass.backgroundColor,
-            borderColor: objects.length
-              ? accentBorder
-              : "rgba(255,255,255,0.16)",
+            border: `1px solid ${
+              objects.length ? accentBorder : "rgba(255,255,255,0.12)"
+            }`,
             fontWeight: 700,
             fontSize: 12.5,
             display: "inline-flex",

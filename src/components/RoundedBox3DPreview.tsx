@@ -106,7 +106,7 @@ export function RoundedBox3DPreview({
         width: 150,
         height: 150,
         borderRadius: 6,
-        backgroundColor: "rgba(2, 6, 23, 0.65)",
+        backgroundColor: "rgba(0, 0, 0, 0.65)",
         border: "1px solid rgba(255,255,255,0.1)",
         overflow: "hidden",
       }}

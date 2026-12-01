@@ -3,7 +3,7 @@ import * as React from "react"
 export const modalBackdrop: React.CSSProperties = {
   position: "absolute",
   inset: 0,
-  backgroundColor: "rgba(2, 6, 23, 0.72)",
+  backgroundColor: "rgba(0, 0, 0, 0.72)",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
@@ -66,9 +66,11 @@ export const inp: React.CSSProperties = {
 
 export const DEFAULT_UI_THEME = {
   accent: "#0D9488",
-  background: "#0F172A",
-  surface: "#0F172A",
+  background: "#1A2028",
+  surface: "#121923",
 }
+
+export const DEFAULT_SURFACE_OPACITY = 0.7
 
 export type UiTheme = {
   accent: string
@@ -87,7 +89,7 @@ function expandHex(hex: string): string | null {
 
 export function hexToRgba(hex: string, alpha: number): string {
   const full = expandHex(hex)
-  if (!full) return `rgba(15, 23, 42, ${alpha})`
+  if (!full) return `rgba(26, 32, 40, ${alpha})`
   const r = parseInt(full.slice(0, 2), 16)
   const g = parseInt(full.slice(2, 4), 16)
   const b = parseInt(full.slice(4, 6), 16)
@@ -144,12 +146,13 @@ export function createThemeHelpers(
   surface = DEFAULT_UI_THEME.surface
 ) {
   const rSm = Math.max(0, radius - 2)
-  const surfaceFill = hexToRgba(surface, 0.88)
+  const surfaceFill = hexToRgba(surface, DEFAULT_SURFACE_OPACITY)
 
   const glass: React.CSSProperties = {
     backgroundColor: surfaceFill,
     backdropFilter: "blur(8px)",
-    border: "1px solid rgba(255,255,255,0.16)",
+    border: "1px solid rgba(255,255,255,0.08)",
+    boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
     color: "#F8FAFC",
   }
 
@@ -159,7 +162,7 @@ export function createThemeHelpers(
     height: 34,
     borderRadius: rSm,
     backgroundColor: active ? accent : glass.backgroundColor,
-    borderColor: active ? accentBorder : "rgba(255,255,255,0.16)",
+    borderColor: active ? accentBorder : "rgba(255,255,255,0.1)",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
@@ -174,7 +177,7 @@ export function createThemeHelpers(
     height: 30,
     borderRadius: rSm,
     backgroundColor: active ? "rgba(255,255,255,0.12)" : glass.backgroundColor,
-    borderColor: active ? "rgba(255,255,255,0.34)" : "rgba(255,255,255,0.16)",
+    borderColor: active ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.1)",
     color: active ? "#FFFFFF" : "#CBD5E1",
     display: "inline-flex",
     alignItems: "center",
@@ -187,7 +190,7 @@ export function createThemeHelpers(
   const contextualBtnStyle = (active = false): React.CSSProperties => ({
     backgroundColor: active ? accent : surfaceFill,
     backdropFilter: "blur(8px)",
-    border: `1px solid ${active ? accentBorder : "rgba(255,255,255,0.14)"}`,
+    border: `1px solid ${active ? accentBorder : "rgba(255,255,255,0.1)"}`,
     color: active ? "#FFFFFF" : "#E2E8F0",
     height: 31,
     padding: "0 11px",

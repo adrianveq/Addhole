@@ -750,7 +750,7 @@ export function InspectorPanel({
               flexDirection: "column",
               gap: 9,
               zIndex: 25,
-              boxShadow: "0 10px 26px rgba(0,0,0,0.45)",
+              boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
             }}
           >
             <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
@@ -1657,7 +1657,7 @@ export function InspectorPanel({
                 style={{
                   padding: 8,
                   borderRadius: Math.min(5, rSm),
-                  backgroundColor: "rgba(2, 6, 23, 0.55)",
+                  backgroundColor: "rgba(0, 0, 0, 0.55)",
                   border: "1px solid rgba(255,255,255,0.1)",
                   display: "flex",
                   flexDirection: "column",

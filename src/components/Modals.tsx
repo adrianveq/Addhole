@@ -319,7 +319,7 @@ export function EditorModals({
               style={{
                 padding: "10px 12px",
                 borderRadius: rSm,
-                backgroundColor: "rgba(2,6,23,0.55)",
+                backgroundColor: "rgba(0,0,0,0.55)",
                 border: "1px solid rgba(255,255,255,0.08)",
                 fontSize: 12.5,
                 display: "flex",
@@ -362,7 +362,7 @@ export function EditorModals({
           style={{
             ...modalBackdrop,
             backgroundColor: draggingPrimitive
-              ? "rgba(2, 6, 23, 0.18)"
+              ? "rgba(0, 0, 0, 0.18)"
               : modalBackdrop.backgroundColor,
           }}
         >

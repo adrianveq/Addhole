@@ -202,6 +202,10 @@ export interface AdiviEditorProps {
 export interface SceneControllerHandle {
   scene: THREE.Scene
   renderer: THREE.WebGLRenderer
+  updateThemeColors?: (colors: {
+    background: string
+    accentBorder: string
+  }) => void
   meshMap: Map<string, THREE.Mesh>
   objectMap: Map<string, THREE.Object3D>
   currentFolderId: string | null

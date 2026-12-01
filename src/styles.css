@@ -8,7 +8,7 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #0F172A;
+  background-color: #1A2028;
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -17,7 +17,7 @@ html, body, #root {
   width: 5px;
 }
 .adivi-objects-scroll::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.35);
+  background: rgba(26, 32, 40, 0.35);
   border-radius: 99px;
 }
 .adivi-objects-scroll::-webkit-scrollbar-thumb {

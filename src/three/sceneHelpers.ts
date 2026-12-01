@@ -201,9 +201,9 @@ export function createBuildPlate(gridSizeCm: number, majorStepCm: number) {
   const plateMesh = new THREE.Mesh(
     planeG,
     new THREE.MeshBasicMaterial({
-      color: 0x09101d,
+      color: 0x111c2e,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.5,
       side: THREE.DoubleSide,
       depthWrite: false,
       polygonOffset: true,
