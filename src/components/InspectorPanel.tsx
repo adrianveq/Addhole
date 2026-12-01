@@ -1706,17 +1706,16 @@ export function InspectorPanel({
 
           <div
             style={{
-              display: "flex",
+              display: "grid",
+              gridTemplateColumns: "auto auto minmax(0, 1fr) auto",
               alignItems: "center",
               gap: 7,
+              width: "100%",
               paddingTop: 8,
               borderTop: "1px solid rgba(255,255,255,0.12)",
-              color: "#CBD5E1",
-              fontSize: 12,
-              fontWeight: 600,
             }}
           >
-            <span>Snapping:</span>
+            <span style={sectionTitle}>Snapping:</span>
             <input
               type="checkbox"
               checked={snapEnabled}
@@ -1740,17 +1739,21 @@ export function InspectorPanel({
               aria-label="Snap interval in millimeters"
               title="Snap interval in millimeters"
               onChange={(event) => {
-                const raw = event.currentTarget.value
-                setSnapStepInput(raw)
+                const raw = limitToTwoDecimals(event.currentTarget.value)
                 const value = Number(raw.replace(",", "."))
+                const formatted = Number.isFinite(value) ? fmt(value) : raw
+                event.currentTarget.value = formatted
+                setSnapStepInput(formatted)
                 if (Number.isFinite(value) && value >= 0.01) {
                   setSnapStepMm(Math.round(value * 100) / 100)
                 }
               }}
-              onBlur={() => {
-                const value = Number(snapStepInput.replace(",", "."))
+              onBlur={(event) => {
+                const value = Number(
+                  event.currentTarget.value.replace(",", ".")
+                )
                 if (!Number.isFinite(value) || value < 0.01) {
-                  setSnapStepInput(snapStepMm.toFixed(2))
+                  setSnapStepInput(fmt(snapStepMm))
                   return
                 }
                 const normalized = Math.max(
@@ -1758,18 +1761,20 @@ export function InspectorPanel({
                   Math.round(value * 100) / 100
                 )
                 setSnapStepMm(normalized)
-                setSnapStepInput(normalized.toFixed(2))
+                setSnapStepInput(fmt(normalized))
               }}
-              style={{
-                width: 58,
-                height: 22,
-                boxSizing: "border-box",
-                padding: "2px 5px",
-                fontSize: 12,
-                fontWeight: 600,
-              }}
+              style={{ ...inp, minWidth: 0 }}
             />
-            <span style={{ fontWeight: 400 }}>mm</span>
+            <span
+              style={{
+                color: "#CBD5E1",
+                fontSize: 12,
+                fontWeight: 400,
+                whiteSpace: "nowrap",
+              }}
+            >
+              mm
+            </span>
           </div>
         </>
       )}
