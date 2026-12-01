@@ -19,7 +19,7 @@ import {
 } from "../utils/dimUnits"
 import {
   createPrimitiveGeometry,
-  evaluateCsgGroup,
+  evaluateAssemblyCsg,
   extractCoplanarPatchGeometry,
   normalizeBottomCenter,
 } from "../three/geometryOps"
@@ -117,56 +117,6 @@ const SCALE_PIN_TO_GIZMO: Record<string, "sx" | "sy" | "sz"> = {
 const isMovePin = (id: string | null | undefined): id is "move-x" | "move-y" | "move-z" =>
   id === "move-x" || id === "move-y" || id === "move-z"
 
-type AssemblyCsgParts = {
-  solids: Array<{ geometry: THREE.BufferGeometry; color: string }>
-  holes: Array<{ geometry: THREE.BufferGeometry }>
-}
-
-function evaluateAssemblyCsgParts(
-  objects: SceneObject[],
-  assembly: SceneObject
-): AssemblyCsgParts {
-  const solids: AssemblyCsgParts["solids"] = []
-  const holes: AssemblyCsgParts["holes"] = []
-
-  for (const child of objects) {
-    if (
-      child.parentId !== assembly.id ||
-      child.isGhostContext ||
-      !child.visible
-    ) {
-      continue
-    }
-
-    if (child.isAssembly) {
-      const nested = evaluateAssemblyCsgParts(objects, child)
-      const matrix = objectLocalMatrix(child)
-      const nestedSolids = nested.solids.map((solid) => ({
-        geometry: solid.geometry.clone().applyMatrix4(matrix),
-        color: solid.color,
-      }))
-      const nestedHoles = nested.holes.map((hole) => ({
-        geometry: hole.geometry.clone().applyMatrix4(matrix),
-      }))
-      if (child.isHole) {
-        for (const solid of nestedSolids) holes.push({ geometry: solid.geometry })
-      } else {
-        solids.push(...nestedSolids)
-        holes.push(...nestedHoles)
-      }
-      continue
-    }
-
-    const geometry = child.geometry
-      .clone()
-      .applyMatrix4(objectLocalMatrix(child))
-    if (child.isHole) holes.push({ geometry })
-    else solids.push({ geometry, color: child.color })
-  }
-
-  return { solids, holes }
-}
-
 function assemblyCsgSignature(objects: SceneObject[], assembly: SceneObject): string {
   const parts: string[] = []
   const walk = (node: SceneObject) => {
@@ -179,6 +129,15 @@ function assemblyCsgSignature(objects: SceneObject[], assembly: SceneObject): st
          node.visible ? 1 : 0,
          node.color,
          node.opacity ?? 1,
+         node.pos.x,
+         node.pos.y,
+         node.pos.z,
+         node.rot.x,
+         node.rot.y,
+         node.rot.z,
+         node.scale.sx,
+         node.scale.sy,
+         node.scale.sz,
        ].join(":")
     )
     if (!node.isAssembly) return
@@ -456,6 +415,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   const [dimDraft, setDimDraft] = React.useState<Partial<Record<DimAxis, string>>>({})
   const dimDraftRef = React.useRef(dimDraft)
   dimDraftRef.current = dimDraft
+  const bracketGeometryCache = React.useRef(new Map<string, THREE.BufferGeometry>())
   const cornerCalloutIdRef = React.useRef<string | null>(null)
   cornerCalloutIdRef.current = cornerCallout?.id ?? null
   const transformLabelInputRef = React.useRef<HTMLInputElement | null>(null)
@@ -720,6 +680,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         "ZYX"
       )
       node.scale.set(updated.scale.sx, updated.scale.sy, updated.scale.sz)
+      node.updateMatrixWorld(true)
       st.latestObjects = nextObjects
       return true
     }
@@ -815,9 +776,34 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (targetObj.isAssembly) {
         e.preventDefault()
         e.stopPropagation()
+        scene.updateMatrixWorld(true)
+        const selectableMeshes = objs.flatMap((obj) => {
+          if (obj.isAssembly || obj.id === targetId) return []
+          let current: SceneObject | undefined = obj
+          const visited = new Set<string>()
+          while (current && current.id !== targetId && !visited.has(current.id)) {
+            visited.add(current.id)
+            if (
+              !current.visible ||
+              current.isGhostContext ||
+              current.isHole
+            ) {
+              return []
+            }
+            current = objs.find((candidate) => candidate.id === current?.parentId)
+          }
+          if (current?.id !== targetId) return []
+          const mesh = meshMap.get(obj.id)
+          return mesh ? [mesh] : []
+        })
+        const memberHits = raycaster.intersectObjects(selectableMeshes, false)
+        const innerId = memberHits
+          .map((hit) => hit.object.userData?.objId as string | undefined)
+          .filter((id): id is string => Boolean(id))
+          .map((id) => selectTargetInFolder(objs, id, targetId))
+          .find((id) => id !== targetId)
         sceneRef.current?.setCurrentFolderId(targetId)
-        const innerId = selectTargetInFolder(objs, hitObjId, targetId)
-        if (innerId && innerId !== targetId) {
+        if (innerId) {
           setSelectedIds([innerId])
         } else {
           const firstChild = objs.find((o) => o.parentId === targetId && !o.isGhostContext)
@@ -828,7 +814,42 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if ((targetObj.groupChildren?.length || 0) <= 1) return
       e.preventDefault()
       e.stopPropagation()
-      sceneRef.current?.enterGroupIsolation(targetId, 0)
+      const groupMesh = meshMap.get(targetId)
+      const origin = targetObj.groupOriginWorld || { cx: 0, cy: 0, minZ: 0 }
+      let initialChildIndex = 0
+      if (groupMesh) {
+        scene.updateMatrixWorld(true)
+        const childToWorld = groupMesh.matrixWorld
+          .clone()
+          .multiply(
+            new THREE.Matrix4().makeTranslation(
+              -origin.cx,
+              -origin.cy,
+              -origin.minZ
+            )
+          )
+        const childMeshes = (targetObj.groupChildren || []).flatMap(
+          (child, index) => {
+            if (child.isHole || child.visible === false) return []
+            const mesh = new THREE.Mesh(child.geometry)
+            mesh.matrixAutoUpdate = false
+            mesh.matrix.copy(childToWorld)
+            mesh.userData.groupChildIndex = index
+            mesh.updateMatrixWorld(true)
+            return [mesh]
+          }
+        )
+        const childHit = raycaster
+          .intersectObjects(childMeshes, false)
+          .find(
+            (hit) =>
+              Number.isInteger(hit.object.userData.groupChildIndex)
+          )
+        if (childHit) {
+          initialChildIndex = childHit.object.userData.groupChildIndex
+        }
+      }
+      sceneRef.current?.enterGroupIsolation(targetId, initialChildIndex)
     }
 
     const onPointerDown = (e: PointerEvent) => {
@@ -2539,13 +2560,45 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       dragPreviewHandlerRef.current = null
       cancelAnimationFrame(raf)
+      controls.dispose()
       controls.removeEventListener("change", publishCornerCallout)
       transformRig.dispose()
+      const disposedGeometries = new Set<THREE.BufferGeometry>()
+      const disposedMaterials = new Set<THREE.Material>()
+      scene.traverse((object) => {
+        const mesh = object as THREE.Mesh
+        if (mesh.geometry && !disposedGeometries.has(mesh.geometry)) {
+          disposedGeometries.add(mesh.geometry)
+          mesh.geometry.dispose()
+        }
+        if (mesh.material) {
+          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          for (const material of materials) {
+            if (!disposedMaterials.has(material)) {
+              disposedMaterials.add(material)
+              material.dispose()
+            }
+          }
+        }
+      })
+      for (const geometry of bracketGeometryCache.current.values()) {
+        if (!disposedGeometries.has(geometry)) {
+          disposedGeometries.add(geometry)
+          geometry.dispose()
+        }
+      }
+      bracketGeometryCache.current.clear()
       if (placementGhost) {
         scene.remove(placementGhost)
-        placementGhost.geometry.dispose()
+        if (!disposedGeometries.has(placementGhost.geometry)) {
+          disposedGeometries.add(placementGhost.geometry)
+          placementGhost.geometry.dispose()
+        }
       }
-      placementGhostMaterial.dispose()
+      if (!disposedMaterials.has(placementGhostMaterial)) {
+        disposedMaterials.add(placementGhostMaterial)
+        placementGhostMaterial.dispose()
+      }
       ro.disconnect()
       dom.removeEventListener("contextmenu", onContextMenu)
       dom.removeEventListener("dblclick", onDoubleClick)
@@ -2769,7 +2822,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           const oldChild = mesh.getObjectByName(childName)
           if (oldChild) {
             mesh.remove(oldChild)
-            ;(oldChild as THREE.Mesh).geometry.dispose()
+            const oldGeometry = (oldChild as THREE.Mesh).geometry
+            if (oldGeometry) oldGeometry.dispose()
+            for (const [key, geometry] of bracketGeometryCache.current.entries()) {
+              if (geometry === oldGeometry) bracketGeometryCache.current.delete(key)
+            }
+            if ((oldChild as THREE.Mesh).material) {
+              const materials = Array.isArray((oldChild as THREE.Mesh).material)
+                ? (oldChild as THREE.Mesh).material as THREE.Material[]
+                : [(oldChild as THREE.Mesh).material as THREE.Material]
+              for (const material of materials) material.dispose()
+            }
           }
         }
       }
@@ -2881,11 +2944,24 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         | THREE.LineSegments
         | undefined
       if (isSel && obj.visible && toolMode !== "transform") {
-        const bracketScaleKey = `${mesh.scale.x}_${mesh.scale.y}_${mesh.scale.z}`
+        const bracketScaleKey = `${obj.geometry.uuid}_${mesh.scale.x}_${mesh.scale.y}_${mesh.scale.z}`
         if (!brackets || brackets.userData.scaleKey !== bracketScaleKey) {
           obj.geometry.computeBoundingBox()
           const bb = obj.geometry.boundingBox!
-          const geometry = buildCornerBracketsGeometry(
+          const bracketKey = [
+            bb.min.x,
+            bb.max.x,
+            bb.min.y,
+            bb.max.y,
+            bb.min.z,
+            bb.max.z,
+            mesh.scale.x,
+            mesh.scale.y,
+            mesh.scale.z,
+          ].join(":")
+          let geometry = bracketGeometryCache.current.get(bracketKey)
+          if (!geometry) {
+            geometry = buildCornerBracketsGeometry(
             bb.min.x,
             bb.max.x,
             bb.min.y,
@@ -2895,9 +2971,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             mesh.scale.x,
             mesh.scale.y,
             mesh.scale.z
-          )
+            )
+            bracketGeometryCache.current.set(bracketKey, geometry)
+          }
           if (brackets) {
-            brackets.geometry.dispose()
+            const oldGeometry = brackets.geometry
+            oldGeometry.dispose()
+            for (const [key, geometry] of bracketGeometryCache.current.entries()) {
+              if (geometry === oldGeometry) bracketGeometryCache.current.delete(key)
+            }
             brackets.geometry = geometry
           } else {
             brackets = new THREE.LineSegments(
@@ -2943,26 +3025,30 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         currentFolderId !== null &&
         (obj.id === currentFolderId ||
           isDescendantOfFolder(objects, currentFolderId, obj.id))
-      const parts = evaluateAssemblyCsgParts(objects, obj)
-      const hasCut = parts.solids.length > 0 && parts.holes.length > 0
-      const isHoleGroup = obj.isHole && parts.solids.length > 0
+      const hasVisibleChild = objects.some(
+        (child) =>
+          child.parentId === obj.id &&
+          !child.isGhostContext &&
+          child.visible
+      )
 
       if (
         obj.visible &&
         !isAncestorOfCurrent &&
-        (hasCut || isHoleGroup)
+        hasVisibleChild
       ) {
         const sig = assemblyCsgSignature(objects, obj)
         let entry = st.csgPreviewMap.get(obj.id)
         if (!entry || entry.sig !== sig) {
           try {
-            const csgGeom = evaluateCsgGroup(parts.solids, parts.holes)
+            const csgGeom = evaluateAssemblyCsg(objects, obj)
+            if (!csgGeom) throw new Error("Assembly has no visible solids.")
             if (!entry) {
               const csgMesh = new THREE.Mesh(
                 csgGeom,
                 new THREE.MeshStandardMaterial({
-                  color: new THREE.Color("#FFFFFF"),
-                  vertexColors: Boolean(csgGeom.attributes?.color),
+                  color: new THREE.Color(obj.color),
+                  vertexColors: false,
                   roughness: 0.52,
                   metalness: 0.04,
                   side: THREE.DoubleSide,
@@ -3087,36 +3173,60 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
         }
         if (!localBox.isEmpty()) {
-          if (brackets) {
+          const bracketKey = [
+            localBox.min.x,
+            localBox.max.x,
+            localBox.min.y,
+            localBox.max.y,
+            localBox.min.z,
+            localBox.max.z,
+            groupNode.scale.x,
+            groupNode.scale.y,
+            groupNode.scale.z,
+          ].join(":")
+          if (brackets && brackets.userData.bracketKey !== bracketKey) {
             groupNode.remove(brackets)
-            brackets.geometry.dispose()
+            const oldGeometry = brackets.geometry
+            oldGeometry.dispose()
+            for (const [key, geometry] of bracketGeometryCache.current.entries()) {
+              if (geometry === oldGeometry) bracketGeometryCache.current.delete(key)
+            }
+            brackets = undefined
           }
-          brackets = new THREE.LineSegments(
-            buildCornerBracketsGeometry(
-              localBox.min.x,
-              localBox.max.x,
-              localBox.min.y,
-              localBox.max.y,
-              localBox.min.z,
-              localBox.max.z,
-              groupNode.scale.x,
-              groupNode.scale.y,
-              groupNode.scale.z
-            ),
-            new THREE.LineBasicMaterial({
-              color: 0xe2e8f0,
-              transparent: false,
-              opacity: 1,
-              depthTest: true,
-              depthWrite: false,
-              polygonOffset: true,
-              polygonOffsetFactor: -2,
-              polygonOffsetUnits: -2,
-            })
-          )
-          brackets.name = "sel_brackets"
-          brackets.renderOrder = 1002
-          groupNode.add(brackets)
+          if (!brackets) {
+            let bracketGeometry = bracketGeometryCache.current.get(bracketKey)
+            if (!bracketGeometry) {
+              bracketGeometry = buildCornerBracketsGeometry(
+                localBox.min.x,
+                localBox.max.x,
+                localBox.min.y,
+                localBox.max.y,
+                localBox.min.z,
+                localBox.max.z,
+                groupNode.scale.x,
+                groupNode.scale.y,
+                groupNode.scale.z
+              )
+              bracketGeometryCache.current.set(bracketKey, bracketGeometry)
+            }
+            brackets = new THREE.LineSegments(
+              bracketGeometry,
+              new THREE.LineBasicMaterial({
+                color: 0xe2e8f0,
+                transparent: false,
+                opacity: 1,
+                depthTest: true,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2,
+              })
+            )
+            brackets.name = "sel_brackets"
+            brackets.renderOrder = 1002
+            brackets.userData.bracketKey = bracketKey
+            groupNode.add(brackets)
+          }
           brackets.visible = true
         } else if (brackets) {
           brackets.visible = false

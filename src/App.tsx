@@ -42,6 +42,7 @@ import {
   selectionBBoxCenterInParent,
   selectionRoots,
   ungroupAssembly,
+  objectLocalMatrix,
   worldMatrixOf,
 } from "./utils/objectGroups"
 import { snapCm, wrapRotationDegrees } from "./utils/transformSnap"
@@ -69,6 +70,7 @@ import {
 import {
   createScaledEdgeGeometry,
   createPrimitiveGeometry,
+  evaluateAssemblyCsg,
   evaluateCsgGroup,
   evaluateCsgUnion,
   findConnectedComponents,
@@ -143,11 +145,11 @@ function cloneSceneObject(o: SceneObject): SceneObject {
           rot: { ...o.transformHome.rot },
         }
       : undefined,
-    geometry: o.geometry.clone(),
+    geometry: o.geometry,
     groupChildren: o.groupChildren
       ? o.groupChildren.map((c) => ({
           ...c,
-          geometry: c.geometry.clone(),
+          geometry: c.geometry,
         }))
       : undefined,
   }
@@ -187,6 +189,24 @@ function isVisibleWithinAssembly(
       : undefined
   }
   return ancestor?.id === assemblyId
+}
+
+function isHoleWithinAssembly(
+  objects: SceneObject[],
+  object: SceneObject,
+  assemblyId: string
+): boolean {
+  let isHole = Boolean(object.isHole)
+  let parentId = object.parentId ?? null
+  const visited = new Set<string>()
+  while (parentId && parentId !== assemblyId && !visited.has(parentId)) {
+    visited.add(parentId)
+    const parent = objects.find((item) => item.id === parentId)
+    if (!parent) break
+    if (parent.isAssembly && parent.isHole) isHole = !isHole
+    parentId = parent.parentId ?? null
+  }
+  return isHole
 }
 
 function makeSnapshot(
@@ -483,64 +503,63 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const commitObjects = React.useCallback(
     (updater: (prev: SceneObject[]) => SceneObject[], recordHistory = true) => {
-      setObjects((prev) => {
-        const updated = updater(prev)
-        if (updated === prev) return prev
-        const previousById = new Map(prev.map((object) => [object.id, object]))
-        const next = updated.map((object) => {
-          const previous = previousById.get(object.id)
-          if (
-            !previous ||
-            (previous.scale.sx === object.scale.sx &&
-              previous.scale.sy === object.scale.sy &&
-              previous.scale.sz === object.scale.sz)
-          ) {
-            return object
-          }
-          const treatment =
-            object.primitiveKind === "box"
-              ? object.boxEdgeTreatment
-              : object.primitiveKind === "cylinder"
-                ? object.cylinderEdgeTreatment
-                : undefined
-          const sizeMm =
-            object.primitiveKind === "box"
-              ? object.boxEdgeSizeMm
-              : object.primitiveKind === "cylinder"
-                ? object.cylinderEdgeSizeMm
-                : undefined
-          if (
-            (object.primitiveKind !== "box" &&
-              object.primitiveKind !== "cylinder") ||
-            (treatment !== "fillet" && treatment !== "chamfer") ||
-            sizeMm === undefined
-          ) {
-            return object
-          }
-          return {
-            ...object,
-            geometry: createScaledEdgeGeometry(
-              object.primitiveKind,
-              object.baseDim,
-              object.scale,
-              sizeMm,
-              treatment
-            ),
-          }
-        })
-        if (recordHistory) {
-          pushPast(
-            makeSnapshot(
-              prev,
-              editingGroupStateRef.current,
-              selectedIdsRef.current,
-              currentFolderIdRef.current
-            )
-          )
+      const prev = objectsRef.current
+      const updated = updater(prev)
+      if (updated === prev) return
+      const previousById = new Map(prev.map((object) => [object.id, object]))
+      const next = updated.map((object) => {
+        const previous = previousById.get(object.id)
+        if (
+          !previous ||
+          (previous.scale.sx === object.scale.sx &&
+            previous.scale.sy === object.scale.sy &&
+            previous.scale.sz === object.scale.sz)
+        ) {
+          return object
         }
-        objectsRef.current = next
-        return next
+        const treatment =
+          object.primitiveKind === "box"
+            ? object.boxEdgeTreatment
+            : object.primitiveKind === "cylinder"
+              ? object.cylinderEdgeTreatment
+              : undefined
+        const sizeMm =
+          object.primitiveKind === "box"
+            ? object.boxEdgeSizeMm
+            : object.primitiveKind === "cylinder"
+              ? object.cylinderEdgeSizeMm
+              : undefined
+        if (
+          (object.primitiveKind !== "box" &&
+            object.primitiveKind !== "cylinder") ||
+          (treatment !== "fillet" && treatment !== "chamfer") ||
+          sizeMm === undefined
+        ) {
+          return object
+        }
+        return {
+          ...object,
+          geometry: createScaledEdgeGeometry(
+            object.primitiveKind,
+            object.baseDim,
+            object.scale,
+            sizeMm,
+            treatment
+          ),
+        }
       })
+      if (recordHistory) {
+        pushPast(
+          makeSnapshot(
+            prev,
+            editingGroupStateRef.current,
+            selectedIdsRef.current,
+            currentFolderIdRef.current
+          )
+        )
+      }
+      objectsRef.current = next
+      setObjects(next)
     },
     [pushPast]
   )
@@ -869,18 +888,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       ) || 0,
     [selectedObj]
   )
-  const selectedAssemblyMeshes = selectedAssemblyDescendants.filter(
-    (child) => !child.isAssembly
-  )
-  const selectedVisibleAssemblyMeshes = selectedAssemblyMeshes.filter(
-    (child) =>
-      selectedObj?.visible &&
-      isVisibleWithinAssembly(objects, child, selectedObj.id)
-  )
-  const selectedAssemblyHasBooleanCut = Boolean(
-    selectedVisibleAssemblyMeshes.some((child) => !child.isHole) &&
-      selectedVisibleAssemblyMeshes.some((child) => child.isHole)
-  )
   const selectedLegacyGroupHasBooleanCut = Boolean(
     selectedObj?.visible &&
       selectedObj.groupChildren?.some(
@@ -893,42 +900,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const selectedBooleanSplitCount = React.useMemo(() => {
     if (!selectedObj) return null
     try {
-      if (selectedObj.isAssembly && selectedAssemblyHasBooleanCut) {
+      if (selectedObj.isAssembly) {
         const childMeshes = descendantsOf(objects, selectedObj.id).filter(
           (child) => !child.isAssembly
         )
-        const visibleMeshes = childMeshes.filter(
-          (child) =>
-            selectedObj.visible &&
-            isVisibleWithinAssembly(objects, child, selectedObj.id)
-        )
-        const solids = visibleMeshes.filter((child) => !child.isHole)
-        const holes = visibleMeshes.filter((child) => child.isHole)
-        const parentInverse = parentWorldMatrix(
-          objects,
-          selectedObj.parentId ?? null
-        ).invert()
-        const bakeMember = (child: SceneObject) =>
-          child.geometry
-            .clone()
-            .applyMatrix4(
-              parentInverse
-                .clone()
-                .multiply(worldMatrixOf(objects, child))
-            )
-        const result = evaluateCsgUnion(
-          solids.map((child) => ({ geometry: bakeMember(child) })),
-          holes.map((child) => ({ geometry: bakeMember(child) }))
-        )
+        const result = evaluateAssemblyCsg(objects, selectedObj)
         const hiddenCount = childMeshes
-          .filter((child) => !visibleMeshes.includes(child))
+          .filter(
+            (child) =>
+              !selectedObj.visible ||
+              !isVisibleWithinAssembly(objects, child, selectedObj.id)
+          )
           .reduce(
             (count, child) =>
               count +
-              Math.max(1, findConnectedComponents(bakeMember(child)).length),
+              Math.max(1, findConnectedComponents(child.geometry).length),
             0
           )
-        return findConnectedComponents(result).length + hiddenCount
+        return (result ? findConnectedComponents(result).length : 0) + hiddenCount
       }
 
       const legacyChildren = selectedObj.groupChildren
@@ -973,28 +962,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }, [
     objects,
     selectedObj,
-    selectedAssemblyHasBooleanCut,
     selectedLegacyGroupHasBooleanCut,
   ])
   const selectedSplitCount =
-    selectedBooleanSplitCount ??
-    (selectedObj
-      ? selectedObj.isAssembly
-        ? selectedAssemblyDescendants
-            .filter((child) => !child.isAssembly)
-            .reduce((count, mesh) => count + Math.max(1, mesh.partCount), 0)
-        : selectedObj.groupChildren?.length
-          ? selectedLegacyGroupSplitCount
-          : selectedObj.partCount || 1
-      : 0)
+    selectedObj?.isAssembly
+      ? selectedBooleanSplitCount ?? 0
+      : selectedBooleanSplitCount ??
+        (selectedObj
+          ? selectedObj.groupChildren?.length
+            ? selectedLegacyGroupSplitCount
+            : selectedObj.partCount || 1
+          : 0)
   const canSplitSelected = Boolean(
     !editingGroupState &&
       selectedIds.length === 1 &&
       selectedSplitCount > 1 &&
       selectedObj &&
       (selectedObj.isAssembly
-        ? selectedAssemblyHasBooleanCut ||
-          selectedAssemblyMeshes.some((child) => child.partCount > 1)
+        ? true
         : selectedObj.groupChildren?.length
           ? selectedLegacyGroupHasBooleanCut ||
             selectedLegacyGroupSplitCount > selectedObj.groupChildren.length
@@ -1983,80 +1968,46 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const childMeshes = descendants.filter((o) => !o.isAssembly)
       const parentId = selectedObj.parentId ?? null
       const parentInverse = parentWorldMatrix(objects, parentId).invert()
-      const visibleMeshes = childMeshes.filter(
-        (source) =>
-          selectedObj.visible &&
-          isVisibleWithinAssembly(objects, source, selectedObj.id)
-      )
-      const solids = visibleMeshes.filter((source) => !source.isHole)
-      const holes = visibleMeshes.filter((source) => source.isHole)
       let newItems: SceneObject[] = []
-
-      const bakeMember = (source: SceneObject) => {
-        const sourceWorld = worldMatrixOf(objects, source)
-        const baked = source.geometry.clone()
-        baked.applyMatrix4(parentInverse.clone().multiply(sourceWorld))
-        return baked
-      }
-
-      if (solids.length && holes.length) {
-        try {
-          const result = evaluateCsgUnion(
-            solids.map((source) => ({ geometry: bakeMember(source) })),
-            holes.map((source) => ({ geometry: bakeMember(source) }))
-          )
-          result.computeBoundingBox()
-          if (!result.boundingBox || result.boundingBox.isEmpty()) {
-            alert("Split produced empty geometry.")
-            return
-          }
-          newItems = makeSplitItems(splitGeometryIntoParts(result), {
-            name: solids[0].name,
-            color: solids[0].color,
-            opacity: solids[0].opacity,
-            isHole: false,
-            visible: true,
+      try {
+        const evaluated = evaluateAssemblyCsg(objects, selectedObj)
+        if (evaluated) {
+          evaluated.applyMatrix4(objectLocalMatrix(selectedObj))
+          newItems = makeSplitItems(splitGeometryIntoParts(evaluated), {
+            name: selectedObj.name,
+            color: selectedObj.color,
+            opacity: selectedObj.opacity,
+            isHole: selectedObj.isHole,
+            visible: selectedObj.visible,
             parentId,
           })
-          childMeshes
-            .filter((source) => !visibleMeshes.includes(source))
-            .forEach((source) => {
-              newItems.push(
-                ...makeSplitItems(splitGeometryIntoParts(bakeMember(source)), {
-                  name: source.name,
-                  color: source.color,
-                  opacity: source.opacity,
-                  isHole: source.isHole,
-                  visible: false,
-                  parentId,
-                })
-              )
-            })
-        } catch (error) {
-          alert(
-            error instanceof Error ? error.message : "Failed to split group."
-          )
-          return
         }
-      } else {
-        childMeshes.forEach((source) => {
-          const visible =
+        for (const source of childMeshes) {
+          if (
             selectedObj.visible &&
             isVisibleWithinAssembly(objects, source, selectedObj.id)
-          newItems.push(
-            ...makeSplitItems(
-              splitGeometryIntoParts(bakeMember(source)),
-              {
-                name: source.name,
-                color: source.color,
-                opacity: source.opacity,
-                isHole: source.isHole,
-                visible,
-                parentId,
-              }
+          ) {
+            continue
+          }
+          const baked = source.geometry
+            .clone()
+            .applyMatrix4(
+              parentInverse.clone().multiply(worldMatrixOf(objects, source))
             )
+          newItems.push(
+            ...makeSplitItems(splitGeometryIntoParts(baked), {
+              name: source.name,
+              color: source.color,
+              opacity: source.opacity,
+              isHole: isHoleWithinAssembly(objects, source, selectedObj.id),
+              visible: false,
+              parentId,
+            })
           )
-        })
+        }
+      } catch (error) {
+        alert(error instanceof Error ? error.message : "Failed to split group.")
+        return
       }
 
       if (!newItems.length) return
@@ -2206,27 +2157,18 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         !o.isAssembly &&
         isVisibleWithinAssembly(objects, o, selectedObj.id)
     )
-    const solids = visibleMembers.filter((o) => !o.isHole)
+    const solids = visibleMembers.filter(
+      (o) => !isHoleWithinAssembly(objects, o, selectedObj.id)
+    )
     if (!solids.length) return
 
     setLoadingText("Unifying group...")
     await new Promise((resolve) => setTimeout(resolve, 20))
     try {
       const parentId = selectedObj.parentId ?? null
-      const parentInverse = parentWorldMatrix(objects, parentId).invert()
-      const bakeMember = (object: SceneObject) => {
-        const geometry = object.geometry.clone()
-        geometry.applyMatrix4(
-          parentInverse.clone().multiply(worldMatrixOf(objects, object))
-        )
-        return geometry
-      }
-      const resultGeom = evaluateCsgUnion(
-        solids.map((solid) => ({ geometry: bakeMember(solid) })),
-        visibleMembers
-          .filter((o) => o.isHole)
-          .map((hole) => ({ geometry: bakeMember(hole) }))
-      )
+      const resultGeom = evaluateAssemblyCsg(objects, selectedObj)
+      if (!resultGeom) throw new Error("Unify produced empty geometry.")
+      resultGeom.applyMatrix4(objectLocalMatrix(selectedObj))
       resultGeom.computeBoundingBox()
       const bounds = resultGeom.boundingBox
       if (!bounds || bounds.isEmpty() || !Number.isFinite(bounds.min.x)) {

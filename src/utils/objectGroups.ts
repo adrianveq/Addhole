@@ -205,9 +205,6 @@ export function objectLocalMatrix(o: SceneObject): THREE.Matrix4 {
   )
 }
 
-/** @deprecated use {@link objectLocalMatrix} */
-export const objectWorldMatrix = objectLocalMatrix
-
 export function worldMatrixOf(objects: SceneObject[], o: SceneObject): THREE.Matrix4 {
   const chain: SceneObject[] = [o]
   let pid = o.parentId ?? null
@@ -644,22 +641,3 @@ export function directChildrenInFolder(
   )
 }
 
-/** Keep local geometry and write the world delta into pos / rot / scale. */
-export function applyWorldDelta(o: SceneObject, delta: THREE.Matrix4): SceneObject {
-  const next = new THREE.Matrix4().multiplyMatrices(delta, objectWorldMatrix(o))
-  const pos = new THREE.Vector3()
-  const quat = new THREE.Quaternion()
-  const scale = new THREE.Vector3()
-  next.decompose(pos, quat, scale)
-  const euler = new THREE.Euler().setFromQuaternion(quat, "ZYX")
-  return {
-    ...o,
-    pos: { x: pos.x / 10, y: pos.y / 10, z: pos.z / 10 },
-    rot: {
-      x: THREE.MathUtils.radToDeg(euler.x),
-      y: THREE.MathUtils.radToDeg(euler.y),
-      z: THREE.MathUtils.radToDeg(euler.z),
-    },
-    scale: { sx: scale.x, sy: scale.y, sz: scale.z },
-  }
-}

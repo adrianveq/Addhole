@@ -11,7 +11,9 @@ import {
   PrimitiveKind,
   RingDimensions,
   Scale3,
+  SceneObject,
 } from "../types/editor"
+import { objectLocalMatrix } from "../utils/objectGroups"
 
 export function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.computeBoundingBox()
@@ -679,4 +681,37 @@ export function evaluateCsgUnion(
     : result.geometry
   geometry.computeVertexNormals()
   return geometry
+}
+
+export function evaluateAssemblyCsg(
+  objects: SceneObject[],
+  assembly: SceneObject
+): THREE.BufferGeometry | null {
+  if (!assembly.visible) return null
+  const solids: THREE.BufferGeometry[] = []
+  const holes: THREE.BufferGeometry[] = []
+
+  for (const child of objects) {
+    if (
+      child.parentId !== assembly.id ||
+      child.isGhostContext ||
+      !child.visible
+    ) {
+      continue
+    }
+
+    const geometry = child.isAssembly
+      ? evaluateAssemblyCsg(objects, child)
+      : child.geometry.clone()
+    if (!geometry) continue
+    geometry.applyMatrix4(objectLocalMatrix(child))
+    ;(child.isHole ? holes : solids).push(geometry)
+  }
+
+  if (!solids.length) return null
+  if (!holes.length && solids.length === 1) return solids[0]
+  return evaluateCsgUnion(
+    solids.map((geometry) => ({ geometry })),
+    holes.map((geometry) => ({ geometry }))
+  )
 }
