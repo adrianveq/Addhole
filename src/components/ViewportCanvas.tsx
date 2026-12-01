@@ -4122,8 +4122,7 @@ function TransformAxisValueLabel({
         value={draft !== undefined ? draft : shown}
         onFocus={(e) => {
           onFocus()
-          const input = e.currentTarget
-          requestAnimationFrame(() => input.select())
+          e.currentTarget.select()
         }}
         onMouseDown={(e) => {
           e.stopPropagation()
@@ -4294,6 +4293,31 @@ function CornerDimensionCallout({
           onPointerMove={blockIdlePointer}
           onPointerUp={blockOverlayEvent}
           onClick={blockOverlayEvent}
+          onKeyDownCapture={(e) => {
+            if (e.key !== "Tab" || callout.edges.length < 2) return
+            e.preventDefault()
+            e.stopPropagation()
+            const currentInput = inputRefs.current[edge.axis]
+            const currentIndex = callout.edges.findIndex(
+              (item) => item.axis === edge.axis
+            )
+            const nextIndex =
+              (currentIndex + (e.shiftKey ? -1 : 1) + callout.edges.length) %
+              callout.edges.length
+            const nextAxis = callout.edges[nextIndex]?.axis
+            if (currentInput) {
+              onCommit(
+                callout.id,
+                edge.axis,
+                currentInput.value,
+                false,
+                false
+              )
+            }
+            if (nextAxis) {
+              requestAnimationFrame(() => inputRefs.current[nextAxis]?.focus())
+            }
+          }}
           onKeyDown={blockOverlayEvent}
           onKeyUp={blockOverlayEvent}
         >
@@ -4312,8 +4336,7 @@ function CornerDimensionCallout({
             }
             onFocus={(e) => {
               onFocusAxis(edge.axis, callout.id)
-              const input = e.currentTarget
-              requestAnimationFrame(() => input.select())
+              e.currentTarget.select()
             }}
             onChange={(e) => {
               if (drafts[edge.axis] === undefined) {

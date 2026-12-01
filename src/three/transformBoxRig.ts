@@ -432,16 +432,17 @@ export function heightEdgeMeasure(
     new THREE.Vector3(x, y, z).applyQuaternion(quaternion).add(center)
   const xEdge = sign.x !== 0 ? sign.x * hx : hx
   const yEdge = sign.y !== 0 ? sign.y * hy : hy
+  const heightOutset = CALLOUT_OUTSET / Math.SQRT2
   const boxStart = toWorld(xEdge, yEdge, -hz)
   const boxEnd = toWorld(xEdge, yEdge, hz)
   const start = toWorld(
-    xEdge + (xEdge === 0 ? 0 : Math.sign(xEdge)) * CALLOUT_OUTSET,
-    yEdge + (yEdge === 0 ? 0 : Math.sign(yEdge)) * CALLOUT_OUTSET,
+    xEdge + (xEdge === 0 ? 0 : Math.sign(xEdge)) * heightOutset,
+    yEdge + (yEdge === 0 ? 0 : Math.sign(yEdge)) * heightOutset,
     -hz
   )
   const end = toWorld(
-    xEdge + (xEdge === 0 ? 0 : Math.sign(xEdge)) * CALLOUT_OUTSET,
-    yEdge + (yEdge === 0 ? 0 : Math.sign(yEdge)) * CALLOUT_OUTSET,
+    xEdge + (xEdge === 0 ? 0 : Math.sign(xEdge)) * heightOutset,
+    yEdge + (yEdge === 0 ? 0 : Math.sign(yEdge)) * heightOutset,
     hz
   )
   const mid = start.clone().lerp(end, 0.5)

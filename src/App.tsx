@@ -3217,7 +3217,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       )}
 
       {/* EMPTY SCENE DROP ZONE */}
-      {objects.length === 0 && !loadingText && (
+      {objects.length === 0 &&
+        !loadingText &&
+        !addMenuOpen &&
+        !placementPreview && (
         <div
           onClick={() => setAddMenuOpen(true)}
           style={{
