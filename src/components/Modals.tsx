@@ -61,6 +61,10 @@ export function EditorModals({
   addMenuOpen,
   setAddMenuOpen,
   handleAddPrimitive,
+  onPrimitiveDragStart,
+  onPrimitiveDragMove,
+  onPrimitiveDragEnd,
+  onPrimitiveDragCancel,
   onTriggerFileInput,
   onTriggerSvgInput,
   roundedBoxModalOpen,
@@ -112,6 +116,10 @@ export function EditorModals({
     label: string,
     position?: { x: number; y: number; z: number }
   ) => void
+  onPrimitiveDragStart: (kind: PrimitiveKind, x: number, y: number) => void
+  onPrimitiveDragMove: (x: number, y: number) => void
+  onPrimitiveDragEnd: (kind: PrimitiveKind, x: number, y: number) => void
+  onPrimitiveDragCancel: () => void
   onTriggerFileInput: () => void
   onTriggerSvgInput: () => void
   roundedBoxModalOpen: boolean
@@ -149,6 +157,88 @@ export function EditorModals({
   confirmSvgImport: () => void
 }) {
   const [draggingPrimitive, setDraggingPrimitive] = React.useState(false)
+  const dragCandidateRef = React.useRef<{
+    kind: PrimitiveKind
+    pointerId: number
+    startX: number
+    startY: number
+    active: boolean
+  } | null>(null)
+  const draggedPrimitiveRef = React.useRef(false)
+  const primitiveDragCallbacksRef = React.useRef({
+    onPrimitiveDragStart,
+    onPrimitiveDragMove,
+    onPrimitiveDragEnd,
+    onPrimitiveDragCancel,
+  })
+  primitiveDragCallbacksRef.current = {
+    onPrimitiveDragStart,
+    onPrimitiveDragMove,
+    onPrimitiveDragEnd,
+    onPrimitiveDragCancel,
+  }
+
+  React.useEffect(() => {
+    const onPointerMove = (event: PointerEvent) => {
+      const candidate = dragCandidateRef.current
+      if (!candidate || candidate.pointerId !== event.pointerId) return
+
+      if (!candidate.active) {
+        const distance = Math.hypot(
+          event.clientX - candidate.startX,
+          event.clientY - candidate.startY
+        )
+        if (distance < 6) return
+        candidate.active = true
+        draggedPrimitiveRef.current = true
+        setDraggingPrimitive(true)
+        primitiveDragCallbacksRef.current.onPrimitiveDragStart(
+          candidate.kind,
+          event.clientX,
+          event.clientY
+        )
+      }
+
+      event.preventDefault()
+      primitiveDragCallbacksRef.current.onPrimitiveDragMove(
+        event.clientX,
+        event.clientY
+      )
+    }
+
+    const finishPointer = (event: PointerEvent, cancelled = false) => {
+      const candidate = dragCandidateRef.current
+      if (!candidate || candidate.pointerId !== event.pointerId) return
+      dragCandidateRef.current = null
+      if (!candidate.active) return
+
+      if (cancelled) {
+        primitiveDragCallbacksRef.current.onPrimitiveDragCancel()
+      } else {
+        primitiveDragCallbacksRef.current.onPrimitiveDragEnd(
+          candidate.kind,
+          event.clientX,
+          event.clientY
+        )
+      }
+      setDraggingPrimitive(false)
+      window.setTimeout(() => {
+        draggedPrimitiveRef.current = false
+      }, 0)
+    }
+
+    const onPointerUp = (event: PointerEvent) => finishPointer(event)
+    const onPointerCancel = (event: PointerEvent) =>
+      finishPointer(event, true)
+    window.addEventListener("pointermove", onPointerMove, { passive: false })
+    window.addEventListener("pointerup", onPointerUp)
+    window.addEventListener("pointercancel", onPointerCancel)
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
+      window.removeEventListener("pointercancel", onPointerCancel)
+    }
+  }, [])
 
   return (
     <>
@@ -266,7 +356,7 @@ export function EditorModals({
       )}
 
       {/* ADD SHAPE & SVG MODAL */}
-      {addMenuOpen && (
+      {(addMenuOpen || draggingPrimitive) && (
         <div
           onClick={() => setAddMenuOpen(false)}
           style={{
@@ -285,6 +375,7 @@ export function EditorModals({
               maxHeight: "calc(100vh - 32px)",
               overflowY: "auto",
               boxSizing: "border-box",
+              opacity: draggingPrimitive ? 0 : 1,
               borderRadius: radius,
               padding: 14,
               display: "flex",
@@ -335,17 +426,20 @@ export function EditorModals({
                 <button
                   key={p.k}
                   type="button"
-                  onClick={() => handleAddPrimitive(p.k, p.l)}
-                  draggable
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData(
-                      "application/x-adivi-primitive",
-                      p.k
-                    )
-                    event.dataTransfer.effectAllowed = "copy"
-                    setDraggingPrimitive(true)
+                  onClick={() => {
+                    if (draggedPrimitiveRef.current) return
+                    handleAddPrimitive(p.k, p.l)
                   }}
-                  onDragEnd={() => setDraggingPrimitive(false)}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return
+                    dragCandidateRef.current = {
+                      kind: p.k,
+                      pointerId: event.pointerId,
+                      startX: event.clientX,
+                      startY: event.clientY,
+                      active: false,
+                    }
+                  }}
                   style={{
                     height: 58,
                     borderRadius: rSm,

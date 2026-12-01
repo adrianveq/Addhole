@@ -7,6 +7,7 @@ import {
   EditorSnapshot,
   SceneControllerHandle,
   LengthUnit,
+  PrimitiveKind,
   ScaleDimUnit,
   SceneObject,
   ToolMode,
@@ -17,8 +18,10 @@ import {
   scaleSizeToDisplay,
 } from "../utils/dimUnits"
 import {
+  createPrimitiveGeometry,
   evaluateCsgGroup,
   extractCoplanarPatchGeometry,
+  normalizeBottomCenter,
 } from "../three/geometryOps"
 import {
   applyLocalMatrix,
@@ -142,10 +145,14 @@ function evaluateAssemblyCsgParts(
         geometry: solid.geometry.clone().applyMatrix4(matrix),
         color: solid.color,
       }))
+      const nestedHoles = nested.holes.map((hole) => ({
+        geometry: hole.geometry.clone().applyMatrix4(matrix),
+      }))
       if (child.isHole) {
         for (const solid of nestedSolids) holes.push({ geometry: solid.geometry })
       } else {
         solids.push(...nestedSolids)
+        holes.push(...nestedHoles)
       }
       continue
     }
@@ -268,6 +275,10 @@ export interface ViewportCanvasProps {
   bananaCm: number
   gridSizeCm: number
   gridStepCm: number
+  placementPreview: {
+    kind: PrimitiveKind
+    position: { x: number; y: number; z: number }
+  } | null
   objects: SceneObject[]
   selectedIds: string[]
   snapEnabled: boolean
@@ -321,6 +332,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     bananaCm,
     gridSizeCm,
     gridStepCm,
+    placementPreview,
     objects,
     selectedIds,
     snapEnabled,
@@ -358,6 +370,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   } = props
 
   const mountRef = React.useRef<HTMLDivElement>(null)
+  const placementPreviewRef = React.useRef(placementPreview)
+  placementPreviewRef.current = placementPreview
   const snapSettingsRef = React.useRef({
     enabled: snapEnabled,
     stepCm: snapStepMm / 10,
@@ -577,6 +591,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const plateObj = createBuildPlate(gridSizeCm, gridStepCm)
     scene.add(plateObj.group)
+
+    let placementGhost: THREE.Mesh | null = null
+    let placementGhostKind: PrimitiveKind | null = null
+    const placementGhostMaterial = new THREE.MeshStandardMaterial({
+      color: accentBorder,
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.65,
+      metalness: 0,
+      depthWrite: false,
+      emissive: accentBorder,
+      emissiveIntensity: 0.12,
+    })
 
     const refGroup = new THREE.Group()
     refGroup.add(createBananaMesh(bananaCm))
@@ -2319,6 +2346,29 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         gizmoCtrl.root.position.copy(frame.center)
         gizmoCtrl.root.quaternion.copy(frame.quaternion)
       }
+      const preview = placementPreviewRef.current
+      if (preview) {
+        if (placementGhostKind !== preview.kind) {
+          if (placementGhost) {
+            scene.remove(placementGhost)
+            placementGhost.geometry.dispose()
+          }
+          const geometry = createPrimitiveGeometry(preview.kind)
+          normalizeBottomCenter(geometry)
+          placementGhost = new THREE.Mesh(geometry, placementGhostMaterial)
+          placementGhost.renderOrder = 20
+          placementGhostKind = preview.kind
+          scene.add(placementGhost)
+        }
+        placementGhost!.position.set(
+          preview.position.x * 10,
+          preview.position.y * 10,
+          preview.position.z * 10
+        )
+      } else if (placementGhost) {
+        placementGhost.visible = false
+      }
+      if (preview && placementGhost) placementGhost.visible = true
       publishCornerCallout()
       gizmoCtrl.updatePerspectiveOrientation(activeCam)
       renderer.render(scene, activeCam)
@@ -2491,6 +2541,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       cancelAnimationFrame(raf)
       controls.removeEventListener("change", publishCornerCallout)
       transformRig.dispose()
+      if (placementGhost) {
+        scene.remove(placementGhost)
+        placementGhost.geometry.dispose()
+      }
+      placementGhostMaterial.dispose()
       ro.disconnect()
       dom.removeEventListener("contextmenu", onContextMenu)
       dom.removeEventListener("dblclick", onDoubleClick)

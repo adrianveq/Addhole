@@ -518,40 +518,58 @@ export function TopToolbar({
               }}
             >
               {isGroup ? (
-                <>
+                object.isHole ? (
                   <span
                     style={{
-                      position: "absolute",
-                      top: 0,
-                      right: 0,
-                      width: 11,
-                      height: 11,
+                      width: 16,
+                      height: 16,
                       borderRadius: 99,
-                      backgroundColor: secondChild
-                        ? secondChild.isHole
-                          ? "#F87171"
-                          : secondChild.color || object.color
-                        : object.color,
-                      border: "1px solid rgba(255,255,255,0.7)",
+                      backgroundColor: "#EF4444",
+                      border: "1px solid #FCA5A5",
+                      color: "#FFFFFF",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
                     }}
-                  />
-                  <span
-                    style={{
-                      position: "absolute",
-                      bottom: 0,
-                      left: 0,
-                      width: 11,
-                      height: 11,
-                      borderRadius: 99,
-                      backgroundColor: firstChild
-                        ? firstChild.isHole
-                          ? "#F87171"
-                          : firstChild.color || object.color
-                        : object.color,
-                      border: "1px solid rgba(255,255,255,0.7)",
-                    }}
-                  />
-                </>
+                  >
+                    <Icon name="holeIcon" size={12} />
+                  </span>
+                ) : (
+                  <>
+                    <span
+                      style={{
+                        position: "absolute",
+                        top: 0,
+                        right: 0,
+                        width: 11,
+                        height: 11,
+                        borderRadius: 99,
+                        backgroundColor: secondChild
+                          ? secondChild.isHole
+                            ? "#F87171"
+                            : secondChild.color || object.color
+                          : object.color,
+                        border: "1px solid rgba(255,255,255,0.7)",
+                      }}
+                    />
+                    <span
+                      style={{
+                        position: "absolute",
+                        bottom: 0,
+                        left: 0,
+                        width: 11,
+                        height: 11,
+                        borderRadius: 99,
+                        backgroundColor: firstChild
+                          ? firstChild.isHole
+                            ? "#F87171"
+                            : firstChild.color || object.color
+                          : object.color,
+                        border: "1px solid rgba(255,255,255,0.7)",
+                      }}
+                    />
+                  </>
+                )
               ) : (
                 <ObjectMiniature
                   isHole={object.isHole}
@@ -1520,40 +1538,58 @@ export function TopToolbar({
                                 color: accentBorder,
                               }}
                             >
-                              <>
+                              {o.isHole ? (
                                 <span
                                   style={{
-                                    position: "absolute",
-                                    top: 0,
-                                    right: 0,
-                                    width: 11,
-                                    height: 11,
+                                    width: 16,
+                                    height: 16,
                                     borderRadius: 99,
-                                    backgroundColor: secondChild
-                                      ? secondChild.isHole
-                                        ? "#F87171"
-                                        : secondChild.color || o.color
-                                      : o.color,
-                                    border: "1px solid rgba(255,255,255,0.7)",
+                                    backgroundColor: "#EF4444",
+                                    border: "1px solid #FCA5A5",
+                                    color: "#FFFFFF",
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    justifyContent: "center",
                                   }}
-                                />
-                                <span
-                                  style={{
-                                    position: "absolute",
-                                    bottom: 0,
-                                    left: 0,
-                                    width: 11,
-                                    height: 11,
-                                    borderRadius: 99,
-                                    backgroundColor: firstChild
-                                      ? firstChild.isHole
-                                        ? "#F87171"
-                                        : firstChild.color || o.color
-                                      : o.color,
-                                    border: "1px solid rgba(255,255,255,0.7)",
-                                  }}
-                                />
-                              </>
+                                >
+                                  <Icon name="holeIcon" size={12} />
+                                </span>
+                              ) : (
+                                <>
+                                  <span
+                                    style={{
+                                      position: "absolute",
+                                      top: 0,
+                                      right: 0,
+                                      width: 11,
+                                      height: 11,
+                                      borderRadius: 99,
+                                      backgroundColor: secondChild
+                                        ? secondChild.isHole
+                                          ? "#F87171"
+                                          : secondChild.color || o.color
+                                        : o.color,
+                                      border: "1px solid rgba(255,255,255,0.7)",
+                                    }}
+                                  />
+                                  <span
+                                    style={{
+                                      position: "absolute",
+                                      bottom: 0,
+                                      left: 0,
+                                      width: 11,
+                                      height: 11,
+                                      borderRadius: 99,
+                                      backgroundColor: firstChild
+                                        ? firstChild.isHole
+                                          ? "#F87171"
+                                          : firstChild.color || o.color
+                                        : o.color,
+                                      border: "1px solid rgba(255,255,255,0.7)",
+                                    }}
+                                  />
+                                </>
+                              )}
                             </button>
                           ) : (
                             <button

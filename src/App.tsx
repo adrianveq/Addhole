@@ -353,6 +353,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     h: number
   }>(null)
   const [isDragOver, setIsDragOver] = React.useState(false)
+  const [placementPreview, setPlacementPreview] = React.useState<{
+    kind: PrimitiveKind
+    position: Vec3
+  } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
   const [svgModal, setSvgModal] = React.useState<SvgModalState | null>(null)
   const [savedBadge, setSavedBadge] = React.useState(false)
@@ -2808,12 +2812,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             "application/x-adivi-primitive"
           )
         ) {
+          const position = sceneRef.current?.platePositionAt(
+            e.clientX,
+            e.clientY
+          )
+          if (position) {
+            setPlacementPreview((preview) =>
+              preview ? { ...preview, position } : preview
+            )
+          }
           return
         }
         if (!isDragOver) setIsDragOver(true)
       }}
       onDragLeave={(e) => {
-        if (e.currentTarget === e.target) setIsDragOver(false)
+        if (e.currentTarget === e.target) {
+          setIsDragOver(false)
+          setPlacementPreview(null)
+        }
       }}
       onDrop={(e) => {
         e.preventDefault()
@@ -2823,6 +2839,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         )
         if (primitiveKind) {
           setAddMenuOpen(false)
+          setPlacementPreview(null)
           if (!isPrimitiveKind(primitiveKind)) return
           const position = sceneRef.current?.platePositionAt(
             e.clientX,
@@ -2837,6 +2854,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           }
           return
         }
+        setPlacementPreview(null)
         if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files)
       }}
       style={{
@@ -2861,6 +2879,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         bananaCm={bananaCm}
         gridSizeCm={gridSizeCm}
         gridStepCm={gridStepCm}
+        placementPreview={placementPreview}
         objects={viewportObjects}
         selectedIds={selectedIds}
         snapEnabled={snapEnabled}
@@ -3139,6 +3158,31 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         addMenuOpen={addMenuOpen}
         setAddMenuOpen={setAddMenuOpen}
         handleAddPrimitive={handleAddPrimitive}
+        onPrimitiveDragStart={(kind, x, y) => {
+          setAddMenuOpen(false)
+          setPlacementPreview({
+            kind,
+            position:
+              sceneRef.current?.platePositionAt(x, y) ??
+              getPlacementPosition(),
+          })
+        }}
+        onPrimitiveDragMove={(x, y) => {
+          const position = sceneRef.current?.platePositionAt(x, y)
+          if (position) {
+            setPlacementPreview((preview) =>
+              preview ? { ...preview, position } : preview
+            )
+          }
+        }}
+        onPrimitiveDragEnd={(kind, x, y) => {
+          const position = sceneRef.current?.platePositionAt(x, y)
+          if (position) {
+            handleAddPrimitive(kind, PRIMITIVE_LABELS[kind], position)
+          }
+          setPlacementPreview(null)
+        }}
+        onPrimitiveDragCancel={() => setPlacementPreview(null)}
         onTriggerFileInput={() => triggerFileInput()}
         onTriggerSvgInput={() => svgInputRef.current?.click()}
         roundedBoxModalOpen={roundedBoxModalOpen}
