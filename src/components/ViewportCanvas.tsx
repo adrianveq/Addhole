@@ -239,6 +239,7 @@ export interface ViewportCanvasProps {
   } | null
   objects: SceneObject[]
   selectedIds: string[]
+  duplicatePulseNonce: number
   snapEnabled: boolean
   snapStepMm: number
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
@@ -292,6 +293,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     placementPreview,
     objects,
     selectedIds,
+    duplicatePulseNonce,
     snapEnabled,
     snapStepMm,
     setSelectedIds,
@@ -328,6 +330,80 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
   const themeColorsRef = React.useRef({ bgHex, accentBorder })
   themeColorsRef.current = { bgHex, accentBorder }
+
+  React.useEffect(() => {
+    if (!duplicatePulseNonce) return
+
+    let frame = 0
+    const waitingSince = performance.now()
+    let startedAt: number | null = null
+    const duration = 250
+    const accent = new THREE.Color(themeColorsRef.current.accentBorder)
+    const materials: Array<{
+      material: THREE.MeshStandardMaterial
+      emissive: THREE.Color
+      intensity: number
+    }> = []
+
+    const cleanup = () => {
+      for (const entry of materials) {
+        entry.material.emissive.copy(entry.emissive)
+        entry.material.emissiveIntensity = entry.intensity
+      }
+    }
+
+    const pulse = () => {
+      if (!materials.length) {
+        for (const id of selectedIds) {
+          const node =
+            sceneRef.current?.meshMap.get(id) ||
+            sceneRef.current?.objectMap.get(id)
+          if (!node) continue
+          node.traverse((child) => {
+            if (!(child instanceof THREE.Mesh)) return
+            const meshMaterials = Array.isArray(child.material)
+              ? child.material
+              : [child.material]
+            for (const material of meshMaterials) {
+              if (!(material instanceof THREE.MeshStandardMaterial)) continue
+              if (materials.some((entry) => entry.material === material)) continue
+              materials.push({
+                material,
+                emissive: material.emissive.clone(),
+                intensity: material.emissiveIntensity,
+              })
+            }
+          })
+        }
+        for (const entry of materials) entry.material.emissive.copy(accent)
+      }
+
+      const now = performance.now()
+      if (materials.length && startedAt === null) startedAt = now
+      if (startedAt === null) {
+        if (now - waitingSince < 1000) frame = requestAnimationFrame(pulse)
+        return
+      }
+
+      const progress = (now - startedAt) / duration
+      if (progress < 1) {
+        const flash = Math.sin(Math.PI * progress)
+        for (const entry of materials) {
+          entry.material.emissiveIntensity =
+            entry.intensity + 1.1 * flash
+        }
+        frame = requestAnimationFrame(pulse)
+      } else {
+        cleanup()
+      }
+    }
+
+    frame = requestAnimationFrame(pulse)
+    return () => {
+      if (frame) cancelAnimationFrame(frame)
+      cleanup()
+    }
+  }, [duplicatePulseNonce, sceneRef])
 
   const mountRef = React.useRef<HTMLDivElement>(null)
   const placementPreviewRef = React.useRef(placementPreview)

@@ -401,6 +401,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const [objects, setObjects] = React.useState<SceneObject[]>([])
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
+  const [duplicatePulseNonce, setDuplicatePulseNonce] = React.useState(0)
   const [toolMode, setToolMode] = React.useState<ToolMode>("transform")
   const [isOrtho, setIsOrtho] = React.useState(false)
   const [colorPopoverId, setColorPopoverId] = React.useState<string | null>(null)
@@ -1357,17 +1358,35 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const duplicateSelected = React.useCallback(() => {
     if (!selectedIds.length) return
+    const revealDuplicate = (ids: string[]) => {
+      setDuplicatePulseNonce((nonce) => nonce + 1)
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const entries = Array.from(
+            document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
+          )
+          const idSet = new Set(ids)
+          for (const entry of entries) {
+            if (idSet.has(entry.dataset.hierarchyId ?? "")) {
+              entry.scrollIntoView({ block: "nearest", inline: "nearest" })
+            }
+          }
+        })
+      })
+    }
     const inGroup = Boolean(editingGroupState)
     if (!inGroup) {
       const { clones, rootCloneIds } = duplicateSelectionTree(
         objects,
         selectedIds,
         currentFolderId,
-        uid
+        uid,
+        { x: 0, y: 0 }
       )
       if (!clones.length) return
       commitObjects((prev) => [...prev, ...clones])
       setSelectedIds(rootCloneIds)
+      revealDuplicate(rootCloneIds)
       return
     }
     const sources = objects.filter(
@@ -1380,7 +1399,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       name: `${o.name} (Copy)`,
       geometry: o.geometry.clone(),
       scale: { ...o.scale },
-      pos: { ...o.pos, x: Number((o.pos.x + 1.5).toFixed(2)) },
+      pos: { ...o.pos },
       rot: { ...o.rot },
       isGroupMember: inGroup ? true : o.isGroupMember,
       isGhostContext: false,
@@ -1388,6 +1407,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }))
     commitObjects((prev) => [...prev, ...clones])
     setSelectedIds(clones.map((c) => c.id))
+    revealDuplicate(clones.map((c) => c.id))
   }, [selectedIds, editingGroupState, currentFolderId, objects, commitObjects])
 
   const handleCenterOnPlate = () => {
@@ -1627,16 +1647,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             clipRoots.map((r) => r.id),
             currentFolderId,
             uid,
-            { x: 1.5, y: -1.5 }
+            { x: 0, y: 0 }
           )
           if (!clones.length) return
-          clipboardRef.current = clip.map((o) =>
-            !o.parentId
-              ? { ...o, pos: { ...o.pos, x: o.pos.x + 1.5, y: o.pos.y - 1.5 } }
-              : o
-          )
           commitObjects((prev) => [...prev, ...clones])
           setSelectedIds(rootCloneIds)
+          setDuplicatePulseNonce((nonce) => nonce + 1)
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const idSet = new Set(rootCloneIds)
+              for (const entry of Array.from(
+                document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
+              )) {
+                if (idSet.has(entry.dataset.hierarchyId ?? "")) {
+                  entry.scrollIntoView({ block: "nearest", inline: "nearest" })
+                }
+              }
+            })
+          })
           return
         }
         const pasted = clipboardRef.current.map((o, i) => ({
@@ -1645,22 +1673,27 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           name: `${o.name.replace(/ \(Copy\)$/, "")} (Copy)`,
           geometry: o.geometry.clone(),
           scale: { ...o.scale },
-          pos: {
-            ...o.pos,
-            x: Number((o.pos.x + 1.5).toFixed(2)),
-            y: Number((o.pos.y - 1.5).toFixed(2)),
-          },
+          pos: { ...o.pos },
           rot: { ...o.rot },
           isGroupMember: true,
           isGhostContext: false,
           groupChildren: undefined,
         }))
-        clipboardRef.current = clipboardRef.current.map((o) => ({
-          ...o,
-          pos: { ...o.pos, x: o.pos.x + 1.5, y: o.pos.y - 1.5 },
-        }))
         commitObjects((prev) => [...prev, ...pasted])
         setSelectedIds(pasted.map((c) => c.id))
+        setDuplicatePulseNonce((nonce) => nonce + 1)
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const idSet = new Set(pasted.map((item) => item.id))
+            for (const entry of Array.from(
+              document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
+            )) {
+              if (idSet.has(entry.dataset.hierarchyId ?? "")) {
+                entry.scrollIntoView({ block: "nearest", inline: "nearest" })
+              }
+            }
+          })
+        })
         return
       }
       if (ctrl && key === "z" && !e.shiftKey) {
@@ -2863,6 +2896,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         placementPreview={placementPreview}
         objects={viewportObjects}
         selectedIds={selectedIds}
+        duplicatePulseNonce={duplicatePulseNonce}
         snapEnabled={snapEnabled}
         snapStepMm={snapStepMm}
         setSelectedIds={setSelectedIds}
