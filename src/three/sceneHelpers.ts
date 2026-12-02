@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { AXIS_COLORS } from "./transformBoxRig"
 
 export function buildCornerBracketsGeometry(
   minX: number,
@@ -233,6 +234,37 @@ export function createBuildPlate(
     })
   )
 
+  const axisGroup = new THREE.Group()
+  const axisLines = [
+    { direction: new THREE.Vector3(1, 0, 0), color: AXIS_COLORS.x },
+    { direction: new THREE.Vector3(0, 1, 0), color: AXIS_COLORS.y },
+    { direction: new THREE.Vector3(0, 0, 1), color: AXIS_COLORS.z },
+  ].map(({ direction, color }) => {
+    const material = new THREE.LineBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    })
+    const line = new THREE.Line(new THREE.BufferGeometry(), material)
+    line.renderOrder = 2
+    axisGroup.add(line)
+    return { line, direction }
+  })
+  const updateAxes = () => {
+    const offset = Math.min(3, currentHalf * 0.025)
+    axisGroup.position.set(-currentHalf - offset, -currentHalf - offset, 0.18)
+    const length = Math.min(9, currentHalf * 0.075)
+    for (const { line, direction } of axisLines) {
+      line.geometry.dispose()
+      line.geometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(),
+        direction.clone().multiplyScalar(length),
+      ])
+    }
+  }
+  updateAxes()
+
   const tabSize = 14
   const gearTab = new THREE.Mesh(
     new THREE.PlaneGeometry(tabSize, tabSize),
@@ -270,7 +302,7 @@ export function createBuildPlate(
     positionName()
   }
   positionName()
-  group.add(minorLines, majorLines, plateMesh, gearTab, nameLabel)
+  group.add(minorLines, majorLines, plateMesh, axisGroup, gearTab, nameLabel)
 
   return {
     group,
@@ -290,6 +322,7 @@ export function createBuildPlate(
         0.05
       )
       currentHalf = next.half
+      updateAxes()
       positionName()
     },
     updateName,
