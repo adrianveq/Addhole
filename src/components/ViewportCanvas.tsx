@@ -1641,7 +1641,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             }
           }
         }
-        const anchorWorld = scaled.anchor.clone().applyQuaternion(quat).add(center)
+        const anchor = scaled.anchor.clone()
+        if (kind === "corner" && sign.z < 0 && e.shiftKey) anchor.z = -hz
+        const anchorWorld = anchor.applyQuaternion(quat).add(center)
         if (cornerUiRef.current.scaleGizmoSession) {
           cornerUiRef.current.scaleGizmoSession.symmetric = symmetric
         }
