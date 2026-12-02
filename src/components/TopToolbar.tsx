@@ -54,6 +54,7 @@ export function TopToolbar({
   handleSplitSelected,
   canUnifySelected,
   handleUnifySelected,
+  handleUnifyGroup,
   selectedObj,
   objectsListHeight,
   setObjectsListHeight,
@@ -118,6 +119,7 @@ export function TopToolbar({
   handleSplitSelected: () => void
   canUnifySelected: boolean
   handleUnifySelected: () => void
+  handleUnifyGroup: (groupId: string) => void
   selectedObj: SceneObject | null
   objectsListHeight: number
   setObjectsListHeight: React.Dispatch<React.SetStateAction<number>>
@@ -718,6 +720,21 @@ export function TopToolbar({
             >
               <Icon name={object.visible ? "eye" : "eye-off"} size={13} />
             </button>
+            {isGroup && (
+              <button
+                type="button"
+                onPointerDown={(event) => event.stopPropagation()}
+                title="Unify group into one mesh"
+                aria-label={`Unify ${object.name} into one mesh`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  handleUnifyGroup(object.id)
+                }}
+                style={iconBtn("#34D399")}
+              >
+                <Icon name="check" size={13} strokeWidth={2.6} />
+              </button>
+            )}
             <button
               type="button"
               title="Delete (Del)"
@@ -1259,6 +1276,7 @@ export function TopToolbar({
                   {canUnifySelected && (
                     <button
                       type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
                       title="Unify group into one mesh"
                       aria-label="Unify group into one mesh"
                       onClick={handleUnifySelected}
@@ -1748,6 +1766,20 @@ export function TopToolbar({
                           >
                             <Icon name={o.visible ? "eye" : "eye-off"} size={13} />
                           </button>
+                          {isGroup && (
+                            <button
+                              type="button"
+                              title="Unify group into one mesh"
+                              aria-label={`Unify ${o.name} into one mesh`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleUnifyGroup(o.id)
+                              }}
+                              style={iconBtn("#34D399")}
+                            >
+                              <Icon name="check" size={13} strokeWidth={2.6} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             title="Delete (Del)"

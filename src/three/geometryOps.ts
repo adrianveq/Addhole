@@ -1,7 +1,12 @@
 import * as THREE from "three"
 import { SimplifyModifier } from "three/examples/jsm/modifiers/SimplifyModifier.js"
-import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
+import {
+  mergeVertices,
+  toCreasedNormals,
+} from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { SUBTRACTION, ADDITION, Brush, Evaluator } from "three-bvh-csg"
+import Module from "manifold-3d"
+import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
 import {
   BevelMode,
   DEFAULT_PIPE_DIMENSIONS,
@@ -654,11 +659,98 @@ export function evaluateCsgGroup(
   return out
 }
 
+let manifoldApi: any = null
+export const manifoldReady: Promise<void> = Module({
+  locateFile: () => manifoldWasmUrl,
+})
+  .then((api: any) => {
+    api.setup()
+    manifoldApi = api
+  })
+  .catch(() => {})
+
+function evaluateManifoldUnion(
+  solids: Array<{ geometry: THREE.BufferGeometry }>,
+  holes: Array<{ geometry: THREE.BufferGeometry }>
+): THREE.BufferGeometry {
+  const { Manifold, Mesh } = manifoldApi
+  const created: any[] = []
+  const track = <T,>(item: T): T => {
+    created.push(item)
+    return item
+  }
+  const toManifold = (source: THREE.BufferGeometry) => {
+    let g = source.index ? source.toNonIndexed() : source.clone()
+    for (const key of Object.keys(g.attributes)) {
+      if (key !== "position") g.deleteAttribute(key)
+    }
+    g = mergeVertices(g, 1e-4)
+    const p = g.getAttribute("position")
+    const ix = Uint32Array.from(g.index!.array as ArrayLike<number>)
+    const va = new THREE.Vector3()
+    const vb = new THREE.Vector3()
+    const vc = new THREE.Vector3()
+    let volume = 0
+    for (let i = 0; i < ix.length; i += 3) {
+      va.fromBufferAttribute(p, ix[i])
+      vb.fromBufferAttribute(p, ix[i + 1])
+      vc.fromBufferAttribute(p, ix[i + 2])
+      volume += va.dot(vb.cross(vc))
+    }
+    if (volume < 0) {
+      for (let i = 0; i < ix.length; i += 3) {
+        const tmp = ix[i + 1]
+        ix[i + 1] = ix[i + 2]
+        ix[i + 2] = tmp
+      }
+    }
+    const result = new Manifold(
+      new Mesh({
+        numProp: 3,
+        vertProperties: Float32Array.from(p.array as ArrayLike<number>),
+        triVerts: ix,
+      })
+    )
+    if (result.status() !== "NoError") throw new Error("Mesh is not a valid solid.")
+    return track(result)
+  }
+  try {
+    let result = Manifold.union(solids.map((item) => toManifold(item.geometry)))
+    track(result)
+    if (holes.length) {
+      result = Manifold.difference(
+        result,
+        Manifold.union(holes.map((item) => toManifold(item.geometry)))
+      )
+      track(result)
+    }
+    const mesh = result.getMesh()
+    const out = new THREE.BufferGeometry()
+    out.setAttribute(
+      "position",
+      new THREE.BufferAttribute(Float32Array.from(mesh.vertProperties), mesh.numProp)
+    )
+    out.setIndex(new THREE.BufferAttribute(Uint32Array.from(mesh.triVerts), 1))
+    const nonIndexed = out.toNonIndexed()
+    nonIndexed.computeVertexNormals()
+    return nonIndexed
+  } finally {
+    for (const item of created) item.delete()
+  }
+}
+
 export function evaluateCsgUnion(
   solids: Array<{ geometry: THREE.BufferGeometry }>,
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
   if (!solids.length) throw new Error("Cannot unify without solid geometry.")
+  if (manifoldApi) {
+    try {
+      return evaluateManifoldUnion(solids, holes)
+    } catch (error) {
+      console.warn("Manifold union failed, using fallback.", error)
+    }
+  }
 
   const evaluator = new Evaluator()
   evaluator.useGroups = false
@@ -722,4 +814,163 @@ export function evaluateAssemblyCsg(
     solids.map((geometry) => ({ geometry })),
     holes.map((geometry) => ({ geometry }))
   )
+}
+
+export function buildCleanSolidGeometry(
+  group: SceneObject,
+  objects: SceneObject[]
+): THREE.BufferGeometry {
+  let geometry: THREE.BufferGeometry | null
+  if (group.isAssembly) {
+    geometry = evaluateAssemblyCsg(objects, group)
+  } else if (group.groupChildren?.length) {
+    const origin = group.groupOriginWorld || { cx: 0, cy: 0, minZ: 0 }
+    const toGroupLocal = new THREE.Matrix4().makeTranslation(
+      -origin.cx,
+      -origin.cy,
+      -origin.minZ
+    )
+    const children = group.groupChildren
+      .filter((child) => group.visible && child.visible !== false)
+      .map((child) => ({
+        ...child,
+        geometry: child.geometry.clone().applyMatrix4(toGroupLocal),
+      }))
+    const solids = children.filter((child) => !child.isHole)
+    const holes = children.filter((child) => child.isHole)
+    geometry = solids.length
+      ? evaluateCsgUnion(
+          solids.map((child) => ({ geometry: child.geometry })),
+          holes.map((child) => ({ geometry: child.geometry }))
+        )
+      : null
+  } else {
+    geometry = null
+  }
+  if (!geometry) throw new Error("Group has no visible solid geometry.")
+
+  const weldedSource = geometry.index ? geometry.toNonIndexed() : geometry.clone()
+  for (const name of Object.keys(weldedSource.attributes)) {
+    if (name !== "position") weldedSource.deleteAttribute(name)
+  }
+  const welded = mergeVertices(weldedSource, 1e-4)
+  const position = welded.getAttribute("position")
+  const weldedIndex = welded.index
+  if (!position || !weldedIndex) {
+    throw new Error("Could not weld group geometry.")
+  }
+
+  const indices: number[] = []
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  const ab = new THREE.Vector3()
+  const ac = new THREE.Vector3()
+  for (let i = 0; i + 2 < weldedIndex.count; i += 3) {
+    const ia = weldedIndex.getX(i)
+    const ib = weldedIndex.getX(i + 1)
+    const ic = weldedIndex.getX(i + 2)
+    a.fromBufferAttribute(position, ia)
+    b.fromBufferAttribute(position, ib)
+    c.fromBufferAttribute(position, ic)
+    if (
+      ia === ib ||
+      ib === ic ||
+      ic === ia ||
+      ab.subVectors(b, a).cross(ac.subVectors(c, a)).lengthSq() <= 1e-20
+    ) {
+      continue
+    }
+    indices.push(ia, ib, ic)
+  }
+  if (!indices.length) throw new Error("Group produced empty geometry.")
+  const buildClean = () => {
+    const oriented = new THREE.BufferGeometry()
+    oriented.setAttribute("position", position.clone())
+    oriented.setIndex(indices)
+    const out = toCreasedNormals(oriented, THREE.MathUtils.degToRad(45))
+    out.computeBoundingBox()
+    out.computeBoundingSphere()
+    return out
+  }
+
+  const edgeFaces = new Map<string, Array<{ face: number; direction: number }>>()
+  const addEdge = (face: number, from: number, to: number) => {
+    const low = Math.min(from, to)
+    const high = Math.max(from, to)
+    const key = `${low}:${high}`
+    const entries = edgeFaces.get(key) || []
+    entries.push({ face, direction: from === low ? 1 : -1 })
+    edgeFaces.set(key, entries)
+  }
+  for (let face = 0; face < indices.length / 3; face++) {
+    const offset = face * 3
+    const ia = indices[offset]
+    const ib = indices[offset + 1]
+    const ic = indices[offset + 2]
+    addEdge(face, ia, ib)
+    addEdge(face, ib, ic)
+    addEdge(face, ic, ia)
+  }
+  if ([...edgeFaces.values()].some((faces) => faces.length !== 2)) {
+    throw new Error("Unify produced a mesh with open edges.")
+  }
+
+  const neighbors: Array<Array<{ face: number; flip: boolean }>> = Array.from(
+    { length: indices.length / 3 },
+    () => []
+  )
+  for (const faces of edgeFaces.values()) {
+    const [first, second] = faces
+    const flip = first.direction === second.direction
+    neighbors[first.face].push({ face: second.face, flip })
+    neighbors[second.face].push({ face: first.face, flip })
+  }
+  const flips = new Int8Array(neighbors.length).fill(-1)
+  for (let start = 0; start < flips.length; start++) {
+    if (flips[start] !== -1) continue
+    flips[start] = 0
+    const queue = [start]
+    const component: number[] = []
+    while (queue.length) {
+      const current = queue.pop()!
+      component.push(current)
+      for (const neighbor of neighbors[current]) {
+        const required = flips[current] ^ Number(neighbor.flip)
+        if (flips[neighbor.face] === -1) {
+          flips[neighbor.face] = required
+          queue.push(neighbor.face)
+        } else if (flips[neighbor.face] !== required) {
+          throw new Error("Unify produced inconsistent face winding.")
+        }
+      }
+    }
+
+    let signedVolume = 0
+    for (const face of component) {
+      const offset = face * 3
+      let ia = indices[offset]
+      let ib = indices[offset + 1]
+      let ic = indices[offset + 2]
+      if (flips[face]) [ib, ic] = [ic, ib]
+      a.fromBufferAttribute(position, ia)
+      b.fromBufferAttribute(position, ib)
+      c.fromBufferAttribute(position, ic)
+      signedVolume += a.dot(ab.copy(b).cross(c))
+      indices[offset] = ia
+      indices[offset + 1] = ib
+      indices[offset + 2] = ic
+    }
+    if (signedVolume < 0) {
+      for (const face of component) {
+        const offset = face * 3
+        ;[indices[offset + 1], indices[offset + 2]] = [
+          indices[offset + 2],
+          indices[offset + 1],
+        ]
+      }
+    }
+  }
+
+  return buildClean()
 }

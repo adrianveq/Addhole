@@ -951,7 +951,7 @@ export function InspectorPanel({
               </div>
               <TransformSectionActions
                 modified={isScaleModified}
-                acceptTitle="Accept scale as default"
+                acceptTitle="Apply scale and reset to 100%"
                 onAccept={onAcceptScale}
                 resetTitle="Reset Scale"
                 onReset={() =>
@@ -1138,7 +1138,7 @@ export function InspectorPanel({
               <span style={sectionTitle}>Position</span>
               <TransformSectionActions
                 modified={isPosModified}
-                acceptTitle="Accept position as default"
+                acceptTitle="Apply position and reset to X=0, Y=0, Z=0"
                 onAccept={onAcceptPos}
                 resetTitle="Reset Position"
                 onReset={() =>
@@ -1226,7 +1226,7 @@ export function InspectorPanel({
               <span style={sectionTitle}>Rotation</span>
               <TransformSectionActions
                 modified={isRotModified}
-                acceptTitle="Accept rotation as default"
+                acceptTitle="Apply rotation and reset to X=0°, Y=0°, Z=0°"
                 onAccept={onAcceptRot}
                 resetTitle="Reset Rotation"
                 onReset={() =>

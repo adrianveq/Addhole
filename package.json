@@ -9,11 +9,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "fflate": "^0.6.11",
+    "manifold-3d": "^3.5.5",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "three": "0.160.0",
-    "three-bvh-csg": "^0.0.16",
-    "fflate": "^0.6.11"
+    "three-bvh-csg": "^0.0.16"
   },
   "devDependencies": {
     "@types/react": "^18.3.12",

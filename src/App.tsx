@@ -25,6 +25,7 @@ import {
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import {
   applyWorldMatrixToObject,
+  applyLocalMatrix,
   canPlaceAtParent,
   canFitAssemblyDepth,
   canGroupSelection,
@@ -74,8 +75,8 @@ import {
 import {
   createScaledEdgeGeometry,
   createPrimitiveGeometry,
+  buildCleanSolidGeometry,
   evaluateAssemblyCsg,
-  evaluateCsgGroup,
   evaluateCsgUnion,
   findConnectedComponents,
   getTriangleCount,
@@ -84,6 +85,11 @@ import {
   simplifyBufferGeometry,
   splitGeometryIntoParts,
 } from "./three/geometryOps"
+import {
+  createGroupCsgTask,
+  packGeometry,
+  packSceneObject,
+} from "./three/groupCsgWorker"
 import {
   clearStoredUiTheme,
   createThemeHelpers,
@@ -110,6 +116,35 @@ function copyDataViewBuffer(view: DataView): ArrayBuffer {
     new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
   )
   return buffer
+}
+
+function flipGeometryWinding(geometry: THREE.BufferGeometry): void {
+  const index = geometry.index
+  if (index) {
+    for (let i = 0; i + 2 < index.count; i += 3) {
+      const second = index.getX(i + 1)
+      index.setX(i + 1, index.getX(i + 2))
+      index.setX(i + 2, second)
+    }
+    index.needsUpdate = true
+    return
+  }
+
+  const position = geometry.getAttribute("position")
+  if (!position) return
+  for (let i = 0; i + 2 < position.count; i += 3) {
+    const secondX = position.getX(i + 1)
+    const secondY = position.getY(i + 1)
+    const secondZ = position.getZ(i + 1)
+    position.setXYZ(
+      i + 1,
+      position.getX(i + 2),
+      position.getY(i + 2),
+      position.getZ(i + 2)
+    )
+    position.setXYZ(i + 2, secondX, secondY, secondZ)
+  }
+  position.needsUpdate = true
 }
 
 const HISTORY_CAP = 40
@@ -169,6 +204,7 @@ function cloneEditingGroup(
     groupName: state.groupName,
     groupIndex: state.groupIndex,
     isHole: state.isHole,
+    originalGroup: cloneSceneObject(state.originalGroup),
     children: state.children.map(cloneSceneObject),
     otherObjects: state.otherObjects.map(cloneSceneObject),
   }
@@ -411,8 +447,26 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     position: Vec3
   } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
+  const [canCancelCsgTask, setCanCancelCsgTask] = React.useState(false)
+  const activeCsgTaskRef = React.useRef<ReturnType<
+    typeof createGroupCsgTask
+  > | null>(null)
   const [svgModal, setSvgModal] = React.useState<SvgModalState | null>(null)
   const [savedBadge, setSavedBadge] = React.useState(false)
+
+  const runCsgTask = async (
+    request: Parameters<typeof createGroupCsgTask>[0]
+  ) => {
+    const task = createGroupCsgTask(request)
+    activeCsgTaskRef.current = task
+    setCanCancelCsgTask(true)
+    try {
+      return await task.promise
+    } finally {
+      if (activeCsgTaskRef.current === task) activeCsgTaskRef.current = null
+      setCanCancelCsgTask(false)
+    }
+  }
 
   const [showGrid, setShowGrid] = React.useState(
     viewerDefaults?.showGrid ?? true
@@ -686,6 +740,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         groupName: grp.name,
         groupIndex: objects.findIndex((o) => o.id === grp.id),
         isHole: Boolean(grp.isHole),
+        originalGroup: cloneSceneObject(grp),
         children: editableChildren,
         otherObjects: others,
       })
@@ -700,6 +755,31 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     },
     [editingGroupState, objects, selectedIds, pushPast]
   )
+
+  const cancelGroupIsolation = React.useCallback(() => {
+    const state = editingGroupStateRef.current
+    if (!state) return
+    activeCsgTaskRef.current?.cancel()
+    const restored = [...state.otherObjects]
+    restored.splice(
+      Math.max(0, Math.min(state.groupIndex, restored.length)),
+      0,
+      state.originalGroup
+    )
+    pushPast(
+      makeSnapshot(
+        objectsRef.current,
+        state,
+        selectedIdsRef.current,
+        currentFolderIdRef.current
+      )
+    )
+    editingGroupStateRef.current = null
+    setEditingGroupState(null)
+    commitObjects(() => restored, false)
+    setSelectedIds([state.originalGroup.id])
+    setLoadingText("")
+  }, [commitObjects, pushPast])
 
   const exitGroupIsolation = React.useCallback(
     async (nextSelectedIdsAfterExit?: string[]) => {
@@ -765,7 +845,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       try {
         const bakedSolids = allBakedChildren.filter((c) => c.visible && !c.isHole)
         const bakedHoles = allBakedChildren.filter((c) => c.visible && c.isHole)
-        const resultGeom = evaluateCsgGroup(bakedSolids, bakedHoles)
+        const { geometry: resultGeom, partCount } = await runCsgTask({
+          type: "update",
+          solids: bakedSolids.map((child) => ({
+            geometry: packGeometry(child.geometry),
+            color: child.color,
+          })),
+          holes: bakedHoles.map((child) => ({
+            geometry: packGeometry(child.geometry),
+          })),
+        })
         resultGeom.computeBoundingBox()
         const bb = resultGeom.boundingBox!
         if (!isFinite(bb.min.x)) throw new Error("Empty boolean result")
@@ -783,7 +872,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           color: bakedSolids[0].color,
           opacity: bakedSolids[0].opacity ?? 1,
           isHole: editingGroupState.isHole,
-          partCount: findConnectedComponents(resultGeom).length,
+          partCount,
           groupChildren: allBakedChildren,
           groupOriginWorld: { cx, cy, minZ },
           visible: true,
@@ -822,10 +911,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         }, false)
         setSelectedIds(nextSelectedIdsAfterExit || [groupId])
       } catch (err) {
-        console.error(err)
-        alert(
-          "Boolean update failed — ensure solid and hole parts overlap properly."
-        )
+        if (!(err instanceof Error && err.name === "AbortError")) {
+          console.error(err)
+          alert(
+            "Boolean update failed — ensure solid and hole parts overlap properly."
+          )
+        }
       } finally {
         setLoadingText("")
       }
@@ -1038,13 +1129,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const canUnifySelected = Boolean(
     !editingGroupState &&
       selectedIds.length === 1 &&
-      selectedObj?.isAssembly &&
-      descendantsOf(objects, selectedObj.id).some(
-        (o) =>
-          !o.isAssembly &&
-          !o.isHole &&
-          isVisibleWithinAssembly(objects, o, selectedObj.id)
-      )
+      selectedObj &&
+      (selectedObj.isAssembly
+        ? descendantsOf(objects, selectedObj.id).some(
+            (o) =>
+              !o.isAssembly &&
+              !o.isHole &&
+              isVisibleWithinAssembly(objects, o, selectedObj.id)
+          )
+        : selectedObj.groupChildren?.some(
+            (child) => !child.isHole && child.visible !== false
+          ))
   )
   const showDropButton = Boolean(
     toolMode === "move" && selectedObj && isAnySelectedOffPlate
@@ -1170,20 +1265,47 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [commitObjects, editingGroupState]
   )
 
+  const acceptTransform = React.useCallback(
+    (accept: (o: SceneObject) => SceneObject) => {
+      if (!selectedObj) return
+      commitObjects((prev) => {
+        const current = prev.find((o) => o.id === selectedObj.id)
+        if (!current) return prev
+        const accepted = accept(current)
+        if (!current.isAssembly) {
+          return prev.map((o) => (o.id === current.id ? accepted : o))
+        }
+
+        const delta = objectLocalMatrix(accepted)
+          .invert()
+          .multiply(objectLocalMatrix(current))
+        return prev.map((o) => {
+          if (o.id === current.id) return accepted
+          if (o.parentId !== current.id) return o
+          return applyLocalMatrix(
+            o,
+            delta.clone().multiply(objectLocalMatrix(o))
+          )
+        })
+      })
+    },
+    [selectedObj, commitObjects]
+  )
+
   const handleAcceptScale = React.useCallback(() => {
     if (!selectedObj) return
-    patchObject(selectedObj.id, acceptScaleAsHome)
-  }, [selectedObj, patchObject])
+    acceptTransform(acceptScaleAsHome)
+  }, [selectedObj, acceptTransform])
 
   const handleAcceptPos = React.useCallback(() => {
     if (!selectedObj) return
-    patchObject(selectedObj.id, acceptPosAsHome)
-  }, [selectedObj, patchObject])
+    acceptTransform(acceptPosAsHome)
+  }, [selectedObj, acceptTransform])
 
   const handleAcceptRot = React.useCallback(() => {
     if (!selectedObj) return
-    patchObject(selectedObj.id, acceptRotAsHome)
-  }, [selectedObj, patchObject])
+    acceptTransform(acceptRotAsHome)
+  }, [selectedObj, acceptTransform])
 
   const patchSelected = React.useCallback(
     (fn: (o: SceneObject) => SceneObject, recordHistory = true) => {
@@ -2271,68 +2393,58 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setSelectedIds(newItems.map((n) => n.id))
   }
 
-  const handleUnifySelected = async () => {
-    if (!selectedObj?.isAssembly) return
-    const descendants = descendantsOf(objects, selectedObj.id)
-    const visibleMembers = descendants.filter(
-      (o) =>
-        !o.isAssembly &&
-        isVisibleWithinAssembly(objects, o, selectedObj.id)
-    )
-    const solids = visibleMembers.filter(
-      (o) => !isHoleWithinAssembly(objects, o, selectedObj.id)
-    )
+  const handleUnifyGroup = async (groupId: string) => {
+    const group = objects.find((object) => object.id === groupId)
+    if (!group || (!group.isAssembly && !group.groupChildren?.length)) return
+    const descendants = group.isAssembly ? descendantsOf(objects, group.id) : []
+    const solids = group.isAssembly
+      ? descendants.filter(
+          (object) =>
+            !object.isAssembly &&
+            !isHoleWithinAssembly(objects, object, group.id) &&
+            isVisibleWithinAssembly(objects, object, group.id)
+        )
+      : (group.groupChildren || []).filter(
+          (child) => !child.isHole && child.visible !== false
+        )
     if (!solids.length) return
 
     setLoadingText("Unifying group...")
     await new Promise((resolve) => setTimeout(resolve, 20))
     try {
-      const parentId = selectedObj.parentId ?? null
-      const resultGeom = evaluateAssemblyCsg(objects, selectedObj)
-      if (!resultGeom) throw new Error("Unify produced empty geometry.")
-      resultGeom.applyMatrix4(objectLocalMatrix(selectedObj))
+      const { geometry: resultGeom, partCount } = await runCsgTask({
+        type: "unify",
+        objects: (group.isAssembly ? objects : [group]).map(packSceneObject),
+        groupId: group.id,
+      })
       resultGeom.computeBoundingBox()
       const bounds = resultGeom.boundingBox
       if (!bounds || bounds.isEmpty() || !Number.isFinite(bounds.min.x)) {
         throw new Error("Unify produced empty geometry.")
       }
 
-      const cx = (bounds.min.x + bounds.max.x) / 2
-      const cy = (bounds.min.y + bounds.max.y) / 2
-      const minZ = bounds.min.z
-      resultGeom.translate(-cx, -cy, -minZ)
-      resultGeom.computeBoundingBox()
-      const finalBounds = resultGeom.boundingBox!
       const unified: SceneObject = {
         id: uid("unify"),
-        name: selectedObj.name,
+        name: group.name,
         color: solids[0].color,
         opacity: solids[0].opacity ?? 1,
-        isHole: selectedObj.isHole,
+        isHole: group.isHole,
         type: "mesh",
-        parentId,
-        partCount: findConnectedComponents(resultGeom).length,
-        visible: selectedObj.visible,
+        parentId: group.parentId ?? null,
+        partCount,
+        visible: group.visible,
         geometry: resultGeom,
-        baseDim: {
-          x: Math.max(0.01, (finalBounds.max.x - finalBounds.min.x) / 10),
-          y: Math.max(0.01, (finalBounds.max.y - finalBounds.min.y) / 10),
-          z: Math.max(0.01, (finalBounds.max.z - finalBounds.min.z) / 10),
-        },
-        scale: { sx: 1, sy: 1, sz: 1 },
-        pos: {
-          x: Number((cx / 10).toFixed(2)),
-          y: Number((cy / 10).toFixed(2)),
-          z: Number((minZ / 10).toFixed(2)),
-        },
-        rot: { x: 0, y: 0, z: 0 },
+        baseDim: { ...group.baseDim },
+        scale: { ...group.scale },
+        pos: { ...group.pos },
+        rot: { ...group.rot },
       }
       commitObjects((prev) => {
-        const groupIndex = prev.findIndex((o) => o.id === selectedObj.id)
+        const groupIndex = prev.findIndex((o) => o.id === group.id)
         if (groupIndex < 0) return prev
         const removedIds = new Set([
-          selectedObj.id,
-          ...descendantsOf(prev, selectedObj.id).map((o) => o.id),
+          group.id,
+          ...descendants.map((object) => object.id),
         ])
         const remaining = prev.filter((o) => !removedIds.has(o.id))
         const insertionIndex = prev
@@ -2346,11 +2458,19 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       })
       setSelectedIds([unified.id])
     } catch (error) {
-      console.error(error)
-      alert("Unify failed — ensure the solid and hole meshes are valid.")
+      if (!(error instanceof Error && error.name === "AbortError")) {
+        console.error(error)
+        alert(
+          `Unify failed — ${error instanceof Error ? error.message : "ensure the solid and hole meshes are valid."}`
+        )
+      }
     } finally {
       setLoadingText("")
     }
+  }
+
+  const handleUnifySelected = () => {
+    if (selectedObj) void handleUnifyGroup(selectedObj.id)
   }
 
   const handleMirrorAxis = (axis: "x" | "y" | "z") => {
@@ -2657,7 +2777,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
   }
 
-  const confirmSvgImport = () => {
+  const confirmSvgImport = async () => {
     if (!svgModal) return
     const active = svgModal.layers.filter((l) => l.included)
     if (!active.length) return
@@ -2702,39 +2822,58 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           zMm
         ),
       }))
-      const resultGeom = evaluateCsgGroup(children, [])
-      resultGeom.computeBoundingBox()
-      const bb = resultGeom.boundingBox!
-      const cx = (bb.min.x + bb.max.x) / 2
-      const cy = (bb.min.y + bb.max.y) / 2
-      const minZ = bb.min.z
-      resultGeom.translate(-cx, -cy, -minZ)
-      resultGeom.computeBoundingBox()
-      const b2 = resultGeom.boundingBox!
+      setLoadingText("Grouping SVG layers...")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      try {
+        const { geometry: resultGeom, partCount } = await runCsgTask({
+          type: "update",
+          solids: children.map((child) => ({
+            geometry: packGeometry(child.geometry),
+            color: child.color,
+          })),
+          holes: [],
+        })
+        resultGeom.computeBoundingBox()
+        const bb = resultGeom.boundingBox!
+        const cx = (bb.min.x + bb.max.x) / 2
+        const cy = (bb.min.y + bb.max.y) / 2
+        const minZ = bb.min.z
+        resultGeom.translate(-cx, -cy, -minZ)
+        resultGeom.computeBoundingBox()
+        const b2 = resultGeom.boundingBox!
 
-      const svgGroupObj: SceneObject = {
-        id: uid("svg"),
-        name: cleanSvgTitle,
-        color: active[0]?.color || defaultModelHex,
-        opacity: 1,
-        isHole: false,
-        isGroupMember: Boolean(editingGroupState),
-        partCount: findConnectedComponents(resultGeom).length,
-        groupChildren: children,
-        groupOriginWorld: { cx, cy, minZ },
-        visible: true,
-        geometry: resultGeom,
-        baseDim: {
-          x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
-          y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
-          z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
-        },
-        scale: { sx: 1, sy: 1, sz: 1 },
-        pos: position,
-        rot: { x: 0, y: 0, z: 0 },
+        const svgGroupObj: SceneObject = {
+          id: uid("svg"),
+          name: cleanSvgTitle,
+          color: active[0]?.color || defaultModelHex,
+          opacity: 1,
+          isHole: false,
+          isGroupMember: Boolean(editingGroupState),
+          partCount,
+          groupChildren: children,
+          groupOriginWorld: { cx, cy, minZ },
+          visible: true,
+          geometry: resultGeom,
+          baseDim: {
+            x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
+            y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
+            z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
+          },
+          scale: { sx: 1, sy: 1, sz: 1 },
+          pos: position,
+          rot: { x: 0, y: 0, z: 0 },
+        }
+        commitObjects((prev) => [...prev, svgGroupObj])
+        setSelectedIds([svgGroupObj.id])
+      } catch (error) {
+        if (!(error instanceof Error && error.name === "AbortError")) {
+          console.error(error)
+          alert("Could not group the SVG layers.")
+        }
+        return
+      } finally {
+        setLoadingText("")
       }
-      commitObjects((prev) => [...prev, svgGroupObj])
-      setSelectedIds([svgGroupObj.id])
     }
     setSvgModal(null)
   }
@@ -2747,42 +2886,65 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       : objects.filter((o) => !o.isHole && o.visible && !o.isGhostContext)
     if (!pool.length) return
 
-    if (pool.length === 1) {
-      const mesh = sceneRef.current.meshMap.get(pool[0].id)
-      if (!mesh) return
-      mesh.updateMatrixWorld(true)
-      const stl = new STLExporter().parse(mesh, { binary: true })
-      downloadBlob(
-        new Blob([copyDataViewBuffer(stl)], {
-          type: "application/octet-stream",
-        }),
-        `${pool[0].name.replace(/\.[^/.]+$/, "")}.stl`
-      )
-    } else {
-      const baked: THREE.BufferGeometry[] = []
-      for (const t of pool) {
-        const m = sceneRef.current.meshMap.get(t.id)
-        if (!m) continue
-        m.updateMatrixWorld(true)
-        const g = t.geometry.clone()
-        g.applyMatrix4(m.matrixWorld)
-        baked.push(g)
+    try {
+      const bakeObjectGeometry = (object: SceneObject) => {
+        const isGroup = object.isAssembly || Boolean(object.groupChildren?.length)
+        const node = isGroup
+          ? sceneRef.current?.objectMap.get(object.id)
+          : sceneRef.current?.meshMap.get(object.id)
+        if (!node) return null
+        node.updateMatrixWorld(true)
+        const geometry = isGroup
+          ? buildCleanSolidGeometry(object, objects)
+          : object.geometry.clone()
+        const determinant = node.matrixWorld.determinant()
+        geometry.applyMatrix4(node.matrixWorld)
+        if (determinant < 0) flipGeometryWinding(geometry)
+        return geometry
       }
-      downloadBlob(
-        new Blob(
-          [
-            copyDataViewBuffer(
-              new STLExporter().parse(
-                new THREE.Mesh(mergeBakedGeometries(baked)),
-                { binary: true }
-              )
-            ),
-          ],
-          { type: "application/octet-stream" }
-        ),
-        hasSel
-          ? `${pool[0].name.replace(/\.[^/.]+$/, "")}_selected.stl`
-          : "adivi_plate_all.stl"
+
+      if (pool.length === 1) {
+        const geometry = bakeObjectGeometry(pool[0])
+        if (!geometry) return
+        const stl = new STLExporter().parse(new THREE.Mesh(geometry), {
+          binary: true,
+        })
+        downloadBlob(
+          new Blob([copyDataViewBuffer(stl)], {
+            type: "application/octet-stream",
+          }),
+          `${pool[0].name.replace(/\.[^/.]+$/, "")}.stl`
+        )
+      } else {
+        const baked: THREE.BufferGeometry[] = []
+        for (const t of pool) {
+          const geometry = bakeObjectGeometry(t)
+          if (geometry) baked.push(geometry)
+        }
+        if (!baked.length) return
+        downloadBlob(
+          new Blob(
+            [
+              copyDataViewBuffer(
+                new STLExporter().parse(
+                  new THREE.Mesh(mergeBakedGeometries(baked)),
+                  { binary: true }
+                )
+              ),
+            ],
+            { type: "application/octet-stream" }
+          ),
+          hasSel
+            ? `${pool[0].name.replace(/\.[^/.]+$/, "")}_selected.stl`
+            : "adivi_plate_all.stl"
+        )
+      }
+    } catch (error) {
+      console.error(error)
+      alert(
+        error instanceof Error
+          ? `STL export failed: ${error.message}`
+          : "STL export failed."
       )
     }
   }
@@ -3172,6 +3334,22 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           </span>
           <button
             type="button"
+            onClick={cancelGroupIsolation}
+            style={{
+              height: 24,
+              padding: "0 10px",
+              borderRadius: 4,
+              border: "1px solid rgba(255,255,255,0.2)",
+              background: "rgba(255,255,255,0.08)",
+              color: "#E2E8F0",
+              fontSize: 12,
+              cursor: "pointer",
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
             onClick={() => exitGroupIsolation()}
             style={{
               height: 24,
@@ -3472,6 +3650,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         handleSplitSelected={handleSplitSelected}
         canUnifySelected={canUnifySelected}
         handleUnifySelected={handleUnifySelected}
+        handleUnifyGroup={(groupId) => void handleUnifyGroup(groupId)}
         selectedObj={selectedObj}
         objectsListHeight={objectsListHeight}
         setObjectsListHeight={setObjectsListHeight}
@@ -3602,9 +3781,28 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             fontWeight: 700,
             fontSize: 14,
             zIndex: 35,
+            flexDirection: "column",
+            gap: 12,
           }}
         >
           {loadingText}
+          {canCancelCsgTask && (
+            <button
+              type="button"
+              onClick={() => activeCsgTaskRef.current?.cancel()}
+              style={{
+                padding: "6px 16px",
+                borderRadius: 5,
+                border: "1px solid rgba(255,255,255,0.3)",
+                background: "rgba(255,255,255,0.12)",
+                color: "#FFF",
+                fontSize: 13,
+                cursor: "pointer",
+              }}
+            >
+              Cancel
+            </button>
+          )}
         </div>
       )}
     </div>

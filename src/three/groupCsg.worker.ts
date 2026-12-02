@@ -1,0 +1,109 @@
+import * as THREE from "three"
+import { GroupCsgRequest, GeometryData, PackedSceneObject } from "./groupCsgWorker"
+import {
+  buildCleanSolidGeometry,
+  evaluateCsgGroup,
+  findConnectedComponents,
+  manifoldReady,
+} from "./geometryOps"
+
+type GroupCsgResponse =
+  | { geometry: GeometryData; partCount: number }
+  | { error: string }
+
+const workerScope = self as unknown as {
+  onmessage: ((event: MessageEvent<GroupCsgRequest>) => void) | null
+  postMessage: (message: GroupCsgResponse, transfer: Transferable[]) => void
+}
+
+function unpackGeometry(data: GeometryData): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute("position", new THREE.BufferAttribute(data.position, 3))
+  if (data.index) geometry.setIndex(new THREE.BufferAttribute(data.index, 1))
+  if (data.normal) geometry.setAttribute("normal", new THREE.BufferAttribute(data.normal, 3))
+  if (data.color) geometry.setAttribute("color", new THREE.BufferAttribute(data.color, 3))
+  if (!data.normal) geometry.computeVertexNormals()
+  return geometry
+}
+
+function unpackSceneObject(object: PackedSceneObject) {
+  return {
+    ...object,
+    geometry: unpackGeometry(object.geometry),
+    groupChildren: object.groupChildren?.map((child) => ({
+      ...child,
+      geometry: unpackGeometry(child.geometry),
+    })),
+  }
+}
+
+function packGeometry(geometry: THREE.BufferGeometry): GeometryData {
+  const position = geometry.getAttribute("position")
+  if (!position) throw new Error("Geometry has no position data.")
+  const index = geometry.index?.array
+  const normal = geometry.getAttribute("normal")
+  const color = geometry.getAttribute("color")
+  return {
+    position: Float32Array.from(position.array as ArrayLike<number>),
+    ...(index
+      ? {
+          index:
+            index instanceof Uint16Array
+              ? index.slice()
+              : Uint32Array.from(index),
+        }
+      : {}),
+    ...(normal
+      ? { normal: Float32Array.from(normal.array as ArrayLike<number>) }
+      : {}),
+    ...(color
+      ? { color: Float32Array.from(color.array as ArrayLike<number>) }
+      : {}),
+  }
+}
+
+function postGeometry(geometry: THREE.BufferGeometry): void {
+  const data = packGeometry(geometry)
+  workerScope.postMessage(
+    { geometry: data, partCount: findConnectedComponents(geometry).length },
+    [
+      data.position.buffer,
+      ...(data.index ? [data.index.buffer] : []),
+      ...(data.normal ? [data.normal.buffer] : []),
+      ...(data.color ? [data.color.buffer] : []),
+    ]
+  )
+}
+
+workerScope.onmessage = async (event) => {
+  try {
+    await manifoldReady
+    const request = event.data
+    if (request.type === "update") {
+      postGeometry(
+        evaluateCsgGroup(
+          request.solids.map((item) => ({
+            ...item,
+            geometry: unpackGeometry(item.geometry),
+          })),
+          request.holes.map((item) => ({
+            geometry: unpackGeometry(item.geometry),
+          }))
+        )
+      )
+      return
+    }
+
+    const objects = request.objects.map(unpackSceneObject)
+    const group = objects.find((object) => object.id === request.groupId)
+    if (!group) throw new Error("Group no longer exists.")
+    postGeometry(buildCleanSolidGeometry(group, objects))
+  } catch (error) {
+    workerScope.postMessage(
+      {
+        error: error instanceof Error ? error.message : "Geometry operation failed.",
+      },
+      []
+    )
+  }
+}

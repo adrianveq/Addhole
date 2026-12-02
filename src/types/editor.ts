@@ -116,6 +116,7 @@ export interface EditingGroupState {
   groupName: string
   groupIndex: number
   isHole: boolean
+  originalGroup: SceneObject
   children: SceneObject[]
   otherObjects: SceneObject[]
 }

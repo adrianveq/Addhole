@@ -1,9 +1,9 @@
 import {
   baseDimCmFromGeometry,
-  cloneGeometryWithScale,
   findConnectedComponents,
 } from "../three/geometryOps"
 import { SceneObject, TransformHome } from "../types/editor"
+import { objectLocalMatrix } from "./objectGroups"
 
 export const IDENTITY_TRANSFORM_HOME: TransformHome = {
   scale: { sx: 1, sy: 1, sz: 1 },
@@ -42,24 +42,25 @@ export function isRotAwayFromHome(o: SceneObject): boolean {
   )
 }
 
-export function acceptScaleAsHome(o: SceneObject): SceneObject {
-  const home = getTransformHome(o)
-  const { sx, sy, sz } = o.scale
-  const geometry = cloneGeometryWithScale(o.geometry, sx, sy, sz)
-  const hasBakedEdges =
-    (o.primitiveKind === "box" &&
-      (o.boxEdgeTreatment === "fillet" ||
-        o.boxEdgeTreatment === "chamfer")) ||
-    (o.primitiveKind === "cylinder" &&
-      (o.cylinderEdgeTreatment === "fillet" ||
-        o.cylinderEdgeTreatment === "chamfer"))
+function bakeAcceptedTransform(
+  o: SceneObject,
+  updated: SceneObject,
+  clearPrimitiveKind: boolean
+): SceneObject {
+  if (o.isAssembly) return updated
+
+  const bake = objectLocalMatrix(updated)
+    .invert()
+    .multiply(objectLocalMatrix(o))
+  const geometry = o.geometry.clone().applyMatrix4(bake)
+  geometry.computeBoundingBox()
+  geometry.computeVertexNormals()
   return {
-    ...o,
+    ...updated,
     geometry,
     baseDim: baseDimCmFromGeometry(geometry),
     partCount: findConnectedComponents(geometry).length,
-    scale: { sx: 1, sy: 1, sz: 1 },
-    ...(hasBakedEdges
+    ...(clearPrimitiveKind
       ? {
           primitiveKind: undefined,
           boxEdgeTreatment: undefined,
@@ -68,31 +69,52 @@ export function acceptScaleAsHome(o: SceneObject): SceneObject {
           cylinderEdgeSizeMm: undefined,
         }
       : {}),
+  }
+}
+
+export function acceptScaleAsHome(o: SceneObject): SceneObject {
+  const home = getTransformHome(o)
+  const updated: SceneObject = {
+    ...o,
+    scale: { sx: 1, sy: 1, sz: 1 },
     transformHome: {
       ...home,
       scale: { sx: 1, sy: 1, sz: 1 },
     },
   }
+  const hasBakedEdges =
+    (o.primitiveKind === "box" &&
+      (o.boxEdgeTreatment === "fillet" ||
+        o.boxEdgeTreatment === "chamfer")) ||
+    (o.primitiveKind === "cylinder" &&
+      (o.cylinderEdgeTreatment === "fillet" ||
+        o.cylinderEdgeTreatment === "chamfer"))
+  return bakeAcceptedTransform(o, updated, hasBakedEdges)
 }
 
 export function acceptPosAsHome(o: SceneObject): SceneObject {
   const home = getTransformHome(o)
-  return {
+  const updated: SceneObject = {
     ...o,
+    pos: { x: 0, y: 0, z: 0 },
     transformHome: {
       ...home,
-      pos: { ...o.pos },
+      pos: { x: 0, y: 0, z: 0 },
     },
   }
+  return bakeAcceptedTransform(o, updated, true)
 }
+
 
 export function acceptRotAsHome(o: SceneObject): SceneObject {
   const home = getTransformHome(o)
-  return {
+  const updated: SceneObject = {
     ...o,
+    rot: { x: 0, y: 0, z: 0 },
     transformHome: {
       ...home,
-      rot: { ...o.rot },
+      rot: { x: 0, y: 0, z: 0 },
     },
   }
+  return bakeAcceptedTransform(o, updated, true)
 }
