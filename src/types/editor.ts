@@ -10,6 +10,12 @@ export type BevelMode = "fillet" | "chamfer"
 export type BoxEdgeTreatment = BevelMode | "none"
 export type SnapAction = "clipboard" | "file"
 
+export interface PlateAxisVisibility {
+  x: boolean
+  y: boolean
+  z: boolean
+}
+
 export const DEFAULT_EDGE_SIZE_MM = 1
 export const DEFAULT_PRISM_WALLS = 6
 

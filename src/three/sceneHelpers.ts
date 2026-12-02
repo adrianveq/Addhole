@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { AXIS_COLORS } from "./transformBoxRig"
+import { PlateAxisVisibility } from "../types/editor"
 
 export function buildCornerBracketsGeometry(
   minX: number,
@@ -174,7 +175,12 @@ function buildPlateGeometries(gridSizeCm: number, majorStepCm: number) {
   const majorG = new THREE.BufferGeometry()
   majorG.setAttribute("position", new THREE.Float32BufferAttribute(majorPts, 3))
 
-  return { minorG, majorG, planeG: new THREE.ShapeGeometry(outline, 8), half }
+  return {
+    minorG,
+    majorG,
+    planeG: new THREE.ShapeGeometry(outline, 8),
+    half,
+  }
 }
 
 function createPlateNameTexture(name: string): THREE.CanvasTexture {
@@ -196,7 +202,8 @@ function createPlateNameTexture(name: string): THREE.CanvasTexture {
 export function createBuildPlate(
   gridSizeCm: number,
   majorStepCm: number,
-  name = "Plate"
+  name = "Plate",
+  axisVisibility: PlateAxisVisibility = { x: true, y: true, z: true }
 ) {
   const group = new THREE.Group()
   const { minorG, majorG, planeG, half } = buildPlateGeometries(gridSizeCm, majorStepCm)
@@ -220,6 +227,72 @@ export function createBuildPlate(
       depthWrite: false,
     })
   )
+  const xAxisGeometry = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-half, 0, 0.12),
+    new THREE.Vector3(half, 0, 0.12),
+  ])
+  const yAxisGeometry = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, -half, 0.12),
+    new THREE.Vector3(0, half, 0.12),
+  ])
+  const xAxisLine = new THREE.Line(
+    xAxisGeometry,
+    new THREE.LineBasicMaterial({
+      color: 0x9f6565,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    })
+  )
+  const yAxisLine = new THREE.Line(
+    yAxisGeometry,
+    new THREE.LineBasicMaterial({
+      color: 0x5b9873,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    })
+  )
+  const zAxisGeometry = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, 0, 0.12),
+    new THREE.Vector3(0, 0, currentHalf * 2),
+  ])
+  const zAxisLine = new THREE.Line(
+    zAxisGeometry,
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        axisColor: { value: new THREE.Color(AXIS_COLORS.z) },
+        startZ: { value: 0.12 },
+        endZ: { value: currentHalf * 2 },
+      },
+      vertexShader: `
+        varying float vFade;
+        uniform float startZ;
+        uniform float endZ;
+        void main() {
+          float distanceFromStart = max(position.z - startZ, 0.0);
+          float axisLength = max(endZ - startZ, 0.0001);
+          vFade = 0.325 * (1.0 - clamp(distanceFromStart / axisLength, 0.0, 1.0));
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vFade;
+        uniform vec3 axisColor;
+        void main() {
+          gl_FragColor = vec4(axisColor, vFade);
+        }
+      `,
+    })
+  )
+  xAxisLine.renderOrder = 3
+  yAxisLine.renderOrder = 3
+  zAxisLine.renderOrder = 3
+  xAxisLine.visible = axisVisibility.x
+  yAxisLine.visible = axisVisibility.y
+  zAxisLine.visible = axisVisibility.z
   const plateMesh = new THREE.Mesh(
     planeG,
     new THREE.MeshBasicMaterial({
@@ -235,6 +308,8 @@ export function createBuildPlate(
   )
 
   const axisGroup = new THREE.Group()
+  const SHOW_CORNER_AXIS = false
+  axisGroup.visible = SHOW_CORNER_AXIS
   const axisLines = [
     { direction: new THREE.Vector3(1, 0, 0), color: AXIS_COLORS.x },
     { direction: new THREE.Vector3(0, 1, 0), color: AXIS_COLORS.y },
@@ -302,7 +377,17 @@ export function createBuildPlate(
     positionName()
   }
   positionName()
-  group.add(minorLines, majorLines, plateMesh, axisGroup, gearTab, nameLabel)
+  group.add(
+    minorLines,
+    majorLines,
+    plateMesh,
+    xAxisLine,
+    yAxisLine,
+    zAxisLine,
+    axisGroup,
+    gearTab,
+    nameLabel
+  )
 
   return {
     group,
@@ -316,6 +401,23 @@ export function createBuildPlate(
       majorLines.geometry = next.majorG
       plateMesh.geometry.dispose()
       plateMesh.geometry = next.planeG
+      xAxisLine.geometry.dispose()
+      xAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-next.half, 0, 0.12),
+        new THREE.Vector3(next.half, 0, 0.12),
+      ])
+      yAxisLine.geometry.dispose()
+      yAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, -next.half, 0.12),
+        new THREE.Vector3(0, next.half, 0.12),
+      ])
+      zAxisLine.geometry.dispose()
+      zAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0.12),
+        new THREE.Vector3(0, 0, newGridCm * 10),
+      ])
+      const zMaterial = zAxisLine.material as THREE.ShaderMaterial
+      zMaterial.uniforms.endZ.value = newGridCm * 10
       gearTab.position.set(
         next.half + tabSize * 0.65,
         next.half - tabSize * 0.5,
@@ -324,6 +426,11 @@ export function createBuildPlate(
       currentHalf = next.half
       updateAxes()
       positionName()
+    },
+    setAxisVisibility: (visibility: PlateAxisVisibility) => {
+      xAxisLine.visible = visibility.x
+      yAxisLine.visible = visibility.y
+      zAxisLine.visible = visibility.z
     },
     updateName,
   }

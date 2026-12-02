@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { IDB_NAME, IDB_STORE } from "../constants/editorConfig"
-import { SceneObject } from "../types/editor"
+import { PlateAxisVisibility, SceneObject } from "../types/editor"
 import { findConnectedComponents } from "../three/geometryOps"
 import { uid } from "./format"
 
@@ -92,13 +92,14 @@ export function serializeProjectPayload(
   objects: SceneObject[],
   gridSizeCm: number,
   gridStepCm: number,
-  plateName = "Plate"
+  plateName = "Plate",
+  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true }
 ) {
   return {
     format: "adivi-3d-project",
     version: 2,
     savedAt: new Date().toISOString(),
-    plate: { name: plateName, gridSizeCm, gridStepCm },
+    plate: { name: plateName, gridSizeCm, gridStepCm, axes: plateAxes },
     objects: objects.map((o) => ({
       id: o.id,
       name: o.name,
@@ -146,6 +147,7 @@ export function deserializeProjectPayload(data: any): {
   gridSizeCm: number
   gridStepCm: number
   plateName: string
+  plateAxes: PlateAxisVisibility
 } {
   if (!data || !Array.isArray(data.objects)) {
     throw new Error("Invalid .adiv project file")
@@ -216,6 +218,11 @@ export function deserializeProjectPayload(data: any): {
     objects: sanitizeObjectTree(objects),
     gridSizeCm: data.plate?.gridSizeCm || 20,
     gridStepCm: data.plate?.gridStepCm || 5,
+    plateAxes: {
+      x: data.plate?.axes?.x !== false,
+      y: data.plate?.axes?.y !== false,
+      z: data.plate?.axes?.z !== false,
+    },
     plateName:
       typeof data.plate?.name === "string" && data.plate.name.trim()
         ? data.plate.name.trim() === "Plate 1"

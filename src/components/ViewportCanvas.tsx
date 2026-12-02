@@ -5,6 +5,7 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import {
   EditingGroupState,
   EditorSnapshot,
+  PlateAxisVisibility,
   SceneControllerHandle,
   LengthUnit,
   PrimitiveKind,
@@ -233,6 +234,7 @@ export interface ViewportCanvasProps {
   bananaCm: number
   gridSizeCm: number
   gridStepCm: number
+  plateAxes: PlateAxisVisibility
   plateName: string
   onRenamePlate: (name: string) => void
   placementPreview: {
@@ -292,6 +294,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     bananaCm,
     gridSizeCm,
     gridStepCm,
+    plateAxes,
     plateName,
     onRenamePlate,
     placementPreview,
@@ -639,7 +642,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     rimLight.position.set(40, 260, -140)
     scene.add(hemi, keyLight, fillLight, rimLight)
 
-    const plateObj = createBuildPlate(gridSizeCm, gridStepCm, plateName)
+    const plateObj = createBuildPlate(
+      gridSizeCm,
+      gridStepCm,
+      plateName,
+      plateAxes
+    )
     scene.add(plateObj.group)
 
     let placementGhost: THREE.Mesh | null = null
@@ -2772,8 +2780,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const st = sceneRef.current as any
     if (!st) return
     st.plateObj?.updateDimensions(gridSizeCm, gridStepCm)
+    st.plateObj?.setAxisVisibility(plateAxes)
     st.refGroup?.position.set(0, (gridSizeCm * 10) / 2 + 26, 0)
-  }, [gridSizeCm, gridStepCm])
+  }, [gridSizeCm, gridStepCm, plateAxes])
 
   React.useEffect(() => {
     const st = sceneRef.current as any

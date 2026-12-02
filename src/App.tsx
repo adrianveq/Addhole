@@ -14,6 +14,7 @@ import {
   EditingGroupState,
   EditorSnapshot,
   PrimitiveKind,
+  PlateAxisVisibility,
   SceneControllerHandle,
   SceneObject,
   SnapAction,
@@ -320,6 +321,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     String(Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20)))
   )
   const [plateStepText, setPlateStepText] = React.useState<string>("5")
+  const [plateAxes, setPlateAxes] = React.useState<PlateAxisVisibility>({
+    x: true,
+    y: true,
+    z: true,
+  })
   const [plateSettingsOpen, setPlateSettingsOpen] = React.useState(false)
 
   // Custom Scale Reference Model
@@ -435,18 +441,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     hydratedRef.current = true
     ;(async () => {
       const saved = await loadAutosaveFromIdb()
-      if (saved?.objects?.length) {
+      if (saved) {
         try {
           const restored = deserializeProjectPayload(saved)
           const restoredGridSizeCm =
             restored.gridSizeCm === 25 ? 20 : restored.gridSizeCm
+          setPlateAxes(restored.plateAxes)
           setGridSizeCm(restoredGridSizeCm)
           setGridStepCm(restored.gridStepCm)
           setPlateSizeText(String(restoredGridSizeCm))
           setPlateStepText(String(restored.gridStepCm))
           setPlateName(restored.plateName)
           setObjects(restored.objects)
-          if (restored.objects[0]) setSelectedIds([restored.objects[0].id])
+          setSelectedIds(
+            restored.objects[0] ? [restored.objects[0].id] : []
+          )
         } catch {
           // Ignore corrupted autosave
         }
@@ -460,12 +469,18 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     const timer = setTimeout(
       () =>
         saveAutosaveToIdb(
-          serializeProjectPayload(objects, gridSizeCm, gridStepCm, plateName)
+          serializeProjectPayload(
+            objects,
+            gridSizeCm,
+            gridStepCm,
+            plateName,
+            plateAxes
+          )
         ),
       650
     )
     return () => clearTimeout(timer)
-  }, [objects, gridSizeCm, gridStepCm, plateName, editingGroupState])
+  }, [objects, gridSizeCm, gridStepCm, plateName, plateAxes, editingGroupState])
 
   // One linear history. Each step is the full editor status, including an open group.
   const historyRef = React.useRef<HistoryStacks>({ past: [], future: [] })
@@ -2429,7 +2444,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const handleSaveProjectFile = () => {
     downloadBlob(
       new Blob(
-        [JSON.stringify(serializeProjectPayload(objects, gridSizeCm, gridStepCm, plateName))],
+        [
+          JSON.stringify(
+            serializeProjectPayload(
+              objects,
+              gridSizeCm,
+              gridStepCm,
+              plateName,
+              plateAxes
+            )
+          ),
+        ],
         { type: "application/json" }
       ),
       `adivi_project_${new Date().toISOString().slice(0, 10)}.adiv`
@@ -2452,8 +2477,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setRenamingId(null)
     syncHistFlags()
     setPlateName("Plate")
-    saveAutosaveToIdb(serializeProjectPayload([], gridSizeCm, gridStepCm, "Plate"))
-  }, [gridSizeCm, gridStepCm, syncHistFlags])
+    saveAutosaveToIdb(
+      serializeProjectPayload([], gridSizeCm, gridStepCm, "Plate", plateAxes)
+    )
+  }, [gridSizeCm, gridStepCm, plateAxes, syncHistFlags])
 
   const requestNewProject = React.useCallback(() => {
     const hasWork =
@@ -2576,6 +2603,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setCurrentFolderId(null)
           setGridSizeCm(restored.gridSizeCm)
           setGridStepCm(restored.gridStepCm)
+          setPlateAxes(restored.plateAxes)
           setPlateSizeText(String(restored.gridSizeCm))
           setPlateStepText(String(restored.gridStepCm))
           setPlateName(restored.plateName)
@@ -2932,6 +2960,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         bananaCm={bananaCm}
         gridSizeCm={gridSizeCm}
         gridStepCm={gridStepCm}
+        plateAxes={plateAxes}
         plateName={plateName}
         onRenamePlate={setPlateName}
         placementPreview={placementPreview}
@@ -3270,6 +3299,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         setPlateSizeText={setPlateSizeText}
         plateStepText={plateStepText}
         setPlateStepText={setPlateStepText}
+        plateAxes={plateAxes}
+        setPlateAxes={setPlateAxes}
         applyPlateSettings={applyPlateSettings}
         confirmDialog={confirmDialog}
         setConfirmDialog={setConfirmDialog}

@@ -4,6 +4,7 @@ import {
   BevelMode,
   ConfirmDialogState,
   LengthUnit,
+  PlateAxisVisibility,
   PrimitiveKind,
   SnapAction,
   SvgModalState,
@@ -94,6 +95,8 @@ export function EditorModals({
   setPlateSizeText,
   plateStepText,
   setPlateStepText,
+  plateAxes,
+  setPlateAxes,
   applyPlateSettings,
   confirmDialog,
   setConfirmDialog,
@@ -149,6 +152,8 @@ export function EditorModals({
   setPlateSizeText: React.Dispatch<React.SetStateAction<string>>
   plateStepText: string
   setPlateStepText: React.Dispatch<React.SetStateAction<string>>
+  plateAxes: PlateAxisVisibility
+  setPlateAxes: React.Dispatch<React.SetStateAction<PlateAxisVisibility>>
   applyPlateSettings: () => void
   confirmDialog: ConfirmDialogState | null
   setConfirmDialog: React.Dispatch<React.SetStateAction<ConfirmDialogState | null>>
@@ -979,6 +984,41 @@ export function EditorModals({
                   style={inp}
                 />
               </label>
+            </div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 14,
+                flexWrap: "wrap",
+              }}
+            >
+              {(["x", "y", "z"] as const).map((axis) => (
+                <label
+                  key={axis}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    color: "#CBD5E1",
+                    fontSize: 12.5,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={plateAxes[axis]}
+                    onChange={(event) =>
+                      setPlateAxes((current) => ({
+                        ...current,
+                        [axis]: event.target.checked,
+                      }))
+                    }
+                    style={{ accentColor: accent }}
+                  />
+                  {axis.toUpperCase()} Axis
+                </label>
+              ))}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
               <button
