@@ -1584,11 +1584,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const snap = gizmoSnapEnabled(e)
       const snapSettings = snapSettingsRef.current
       const posSnap = positionDragSnap(e, snapSettings.enabled, snapSettings.stepCm)
-      const scaleSnap = snap && snapSettings.enabled
 
       if (activeDrag.scaleDrag) {
         if (cornerUiRef.current.editing) return
         const { kind, sign, center, quat, hx, hy, hz, pullLocal } = activeDrag.scaleDrag
+        const scaleSnap =
+          snapSettings.enabled &&
+          (snap || (kind === "corner" && e.shiftKey && e.ctrlKey))
         if (!raycaster.ray.intersectPlane(dragPlane, hitPt)) return
         const localDelta = hitPt.clone().sub(startHit).applyQuaternion(quat.clone().invert())
         const onScaleGizmo =
@@ -1624,7 +1626,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           const base = activeDrag.scaleDrag.baseLengths
           const uniformScale = kind === "center" || (kind === "corner" && e.shiftKey)
           if (uniformScale) {
-            const baseLength = base.x ?? base.y ?? base.z
+            const baseLength = [base.x, base.y, base.z].find(
+              (length) => length !== undefined && length > 0
+            )
             if (baseLength && Math.abs(fx - 1) > 1e-8) {
               fx = fy = fz =
                 snapPositiveCm(baseLength * fx, snapSettings.stepCm) / baseLength
