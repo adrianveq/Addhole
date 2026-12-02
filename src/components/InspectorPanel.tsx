@@ -207,7 +207,7 @@ export function InspectorPanel({
   const [edgeSizeInput, setEdgeSizeInput] = React.useState("")
   const [prismWallsInput, setPrismWallsInput] = React.useState("")
   const [snapStepInput, setSnapStepInput] = React.useState(
-    snapStepMm.toFixed(2)
+    fmt(lengthToDisplay(snapStepMm / 10, lengthUnit))
   )
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
@@ -287,6 +287,10 @@ export function InspectorPanel({
     prismWalls,
     lengthUnit,
   ])
+
+  React.useEffect(() => {
+    setSnapStepInput(fmt(lengthToDisplay(snapStepMm / 10, lengthUnit)))
+  }, [snapStepMm, lengthUnit])
 
   const getScaleEditStart = () => {
     if (scaleEditStartRef.current?.objectId === selectedObj.id) {
@@ -1733,35 +1737,41 @@ export function InspectorPanel({
             <input
               className="adivi-num-input"
               type="number"
-              min="0.5"
-              step="0.5"
+              min={lengthToDisplay(0.001, lengthUnit)}
+              step={lengthToDisplay(0.05, lengthUnit)}
               value={snapStepInput}
-              aria-label="Snap interval in millimeters"
-              title="Snap interval in millimeters"
+              aria-label={`Snap interval in ${lengthUnit}`}
+              title={`Snap interval in ${lengthUnit}`}
               onChange={(event) => {
                 const raw = limitToTwoDecimals(event.currentTarget.value)
                 const value = Number(raw.replace(",", "."))
                 const formatted = Number.isFinite(value) ? fmt(value) : raw
                 event.currentTarget.value = formatted
                 setSnapStepInput(formatted)
-                if (Number.isFinite(value) && value >= 0.01) {
-                  setSnapStepMm(Math.round(value * 100) / 100)
+                const valueMm = lengthFromDisplay(value, lengthUnit) * 10
+                if (Number.isFinite(valueMm) && valueMm >= 0.01) {
+                  setSnapStepMm(Math.round(valueMm * 100) / 100)
                 }
               }}
               onBlur={(event) => {
                 const value = Number(
                   event.currentTarget.value.replace(",", ".")
                 )
-                if (!Number.isFinite(value) || value < 0.01) {
-                  setSnapStepInput(fmt(snapStepMm))
+                const valueMm = lengthFromDisplay(value, lengthUnit) * 10
+                if (!Number.isFinite(valueMm) || valueMm < 0.01) {
+                  setSnapStepInput(
+                    fmt(lengthToDisplay(snapStepMm / 10, lengthUnit))
+                  )
                   return
                 }
-                const normalized = Math.max(
+                const normalizedMm = Math.max(
                   0.01,
-                  Math.round(value * 100) / 100
+                  Math.round(valueMm * 100) / 100
                 )
-                setSnapStepMm(normalized)
-                setSnapStepInput(fmt(normalized))
+                setSnapStepMm(normalizedMm)
+                setSnapStepInput(
+                  fmt(lengthToDisplay(normalizedMm / 10, lengthUnit))
+                )
               }}
               style={{ ...inp, minWidth: 0 }}
             />
@@ -1773,7 +1783,7 @@ export function InspectorPanel({
                 whiteSpace: "nowrap",
               }}
             >
-              mm
+              {lengthUnit}
             </span>
           </div>
         </>

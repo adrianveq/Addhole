@@ -477,7 +477,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [isTurntable, setIsTurntable] = React.useState(
     viewerDefaults?.autoRotate ?? false
   )
-  const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("cm")
+  const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("mm")
   const [scaleUnit, setScaleUnit] = React.useState<DimUnit>("mm")
   const [snapEnabled, setSnapEnabled] = React.useState(true)
   const [snapStepMm, setSnapStepMm] = React.useState(0.5)
@@ -3037,11 +3037,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       ),
     [objects, currentFolderId, plateName]
   )
+  const scaleRefLength = lengthUnit === "mm" ? bananaCm * 10 : bananaCm
   const refTooltip = customRefModel
     ? `Scale Reference: ${customRefModel.name} (Right-click to replace)`
     : scaleRefModel?.file
-      ? `Scale Reference: ${scaleRefModel.name || "Custom"} (${bananaCm} cm)`
-      : `Scale Reference: Banana (${bananaCm} cm) — Right-click to import custom model`
+      ? `Scale Reference: ${scaleRefModel.name || "Custom"} (${fmt(scaleRefLength)} ${lengthUnit})`
+      : `Scale Reference: Banana (${fmt(scaleRefLength)} ${lengthUnit}) — Right-click to import custom model`
 
   return (
     <div

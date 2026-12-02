@@ -949,16 +949,16 @@ export function EditorModals({
               }}
             >
               <label style={lbl}>
-                <span>Plate Size ({lengthUnit})</span>
+                <span>Plate Size (cm)</span>
                 <input
                   className="adivi-num-input"
                   type="number"
-                  min={lengthUnit === "mm" ? 50 : 5}
-                  max={lengthUnit === "mm" ? 1000 : 100}
-                  step={lengthUnit === "mm" ? 10 : 1}
-                  value={displayLengthText(plateSizeText, lengthUnit)}
+                  min={5}
+                  max={100}
+                  step={1}
+                  value={plateSizeText}
                   onChange={(e) =>
-                    setPlateSizeText(storeLengthText(e.target.value, lengthUnit))
+                    setPlateSizeText(e.target.value)
                   }
                   onKeyDown={(e) => {
                     if (e.key === "Enter") applyPlateSettings()
@@ -967,16 +967,16 @@ export function EditorModals({
                 />
               </label>
               <label style={lbl}>
-                <span>Major Grid ({lengthUnit})</span>
+                <span>Major Grid (cm)</span>
                 <input
                   className="adivi-num-input"
                   type="number"
-                  min={lengthUnit === "mm" ? 10 : 1}
-                  max={lengthUnit === "mm" ? 250 : 25}
-                  step={lengthUnit === "mm" ? 10 : 1}
-                  value={displayLengthText(plateStepText, lengthUnit)}
+                  min={1}
+                  max={25}
+                  step={1}
+                  value={plateStepText}
                   onChange={(e) =>
-                    setPlateStepText(storeLengthText(e.target.value, lengthUnit))
+                    setPlateStepText(e.target.value)
                   }
                   onKeyDown={(e) => {
                     if (e.key === "Enter") applyPlateSettings()
