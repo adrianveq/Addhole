@@ -233,6 +233,8 @@ export interface ViewportCanvasProps {
   bananaCm: number
   gridSizeCm: number
   gridStepCm: number
+  plateName: string
+  onRenamePlate: (name: string) => void
   placementPreview: {
     kind: PrimitiveKind
     position: { x: number; y: number; z: number }
@@ -290,6 +292,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     bananaCm,
     gridSizeCm,
     gridStepCm,
+    plateName,
+    onRenamePlate,
     placementPreview,
     objects,
     selectedIds,
@@ -330,6 +334,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
   const themeColorsRef = React.useRef({ bgHex, accentBorder })
   themeColorsRef.current = { bgHex, accentBorder }
+  const plateNameRef = React.useRef(plateName)
+  plateNameRef.current = plateName
+  const [plateNameDraft, setPlateNameDraft] = React.useState(plateName)
+  const [plateNameEditPosition, setPlateNameEditPosition] = React.useState<{
+    x: number
+    y: number
+  } | null>(null)
+  const plateNameInputRef = React.useRef<HTMLInputElement>(null)
+  const cancelPlateNameEditRef = React.useRef(false)
 
   React.useEffect(() => {
     if (!duplicatePulseNonce) return
@@ -626,7 +639,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     rimLight.position.set(40, 260, -140)
     scene.add(hemi, keyLight, fillLight, rimLight)
 
-    const plateObj = createBuildPlate(gridSizeCm, gridStepCm)
+    const plateObj = createBuildPlate(gridSizeCm, gridStepCm, plateName)
     scene.add(plateObj.group)
 
     let placementGhost: THREE.Mesh | null = null
@@ -841,6 +854,24 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const onDoubleClick = (e: MouseEvent) => {
       if (sceneRef.current?.layOnFaceMode || sceneRef.current?.isEditingGroup) return
       updateRay(e as unknown as PointerEvent)
+      if (
+        plateObj.group.visible &&
+        raycaster.intersectObject(plateObj.nameLabel, false).length > 0
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        const bounds = renderer.domElement.getBoundingClientRect()
+        const labelPosition = plateObj.nameLabel
+          .getWorldPosition(new THREE.Vector3())
+          .project(activeCam)
+        plateObj.nameLabel.visible = false
+        setPlateNameDraft(plateNameRef.current)
+        setPlateNameEditPosition({
+          x: bounds.left + ((labelPosition.x + 1) * bounds.width) / 2,
+          y: bounds.top + ((1 - labelPosition.y) * bounds.height) / 2,
+        })
+        return
+      }
       const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
       if (mHits.length === 0) return
       const hitObjId = mHits[0].object.userData?.objId as string
@@ -2730,6 +2761,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     st.refGroup?.position.set(0, (gridSizeCm * 10) / 2 + 26, 0)
   }, [gridSizeCm, gridStepCm])
 
+  React.useEffect(() => {
+    const st = sceneRef.current as any
+    if (!st) return
+    st.plateObj?.updateName(plateName)
+  }, [plateName])
+
   // Sync Lay on Face mode
   React.useEffect(() => {
     const st = sceneRef.current as any
@@ -3878,6 +3915,52 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <div ref={mountRef} style={{ width: "100%", height: "100%" }} />
+      {plateNameEditPosition && (
+        <input
+          ref={plateNameInputRef}
+          autoFocus
+          aria-label="Plate name"
+          value={plateNameDraft}
+          onChange={(event) => setPlateNameDraft(event.target.value)}
+          onBlur={() => {
+            if (!cancelPlateNameEditRef.current) {
+              const name = plateNameDraft.trim()
+              if (name) onRenamePlate(name)
+            }
+            cancelPlateNameEditRef.current = false
+            const plateObj = (sceneRef.current as any)?.plateObj
+            if (plateObj?.nameLabel) plateObj.nameLabel.visible = true
+            setPlateNameEditPosition(null)
+          }}
+          onKeyDown={(event) => {
+            event.stopPropagation()
+            if (event.key === "Enter") {
+              event.preventDefault()
+              plateNameInputRef.current?.blur()
+            } else if (event.key === "Escape") {
+              cancelPlateNameEditRef.current = true
+              plateNameInputRef.current?.blur()
+            }
+          }}
+          style={{
+            position: "fixed",
+            left: plateNameEditPosition.x,
+            top: plateNameEditPosition.y,
+            transform: "translate(-50%, -50%)",
+            width: 154,
+            height: 24,
+            boxSizing: "border-box",
+            padding: "0 6px",
+            border: `1px solid ${accentBorder}`,
+            borderRadius: 3,
+            background: "#1A2028",
+            color: "#F8FAFC",
+            fontSize: 13,
+            outline: "none",
+            zIndex: 50,
+          }}
+        />
+      )}
       {labelCallout ? (
         <TransformAxisValueLabel
           inputRef={transformLabelInputRef}

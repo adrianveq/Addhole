@@ -330,6 +330,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 25))
   )
   const [gridStepCm, setGridStepCm] = React.useState<number>(5)
+  const [plateName, setPlateName] = React.useState("Plate")
   const [plateSizeText, setPlateSizeText] = React.useState<string>(
     String(Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 25)))
   )
@@ -456,6 +457,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setGridStepCm(restored.gridStepCm)
           setPlateSizeText(String(restored.gridSizeCm))
           setPlateStepText(String(restored.gridStepCm))
+          setPlateName(restored.plateName)
           setObjects(restored.objects)
           if (restored.objects[0]) setSelectedIds([restored.objects[0].id])
         } catch {
@@ -471,12 +473,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     const timer = setTimeout(
       () =>
         saveAutosaveToIdb(
-          serializeProjectPayload(objects, gridSizeCm, gridStepCm)
+          serializeProjectPayload(objects, gridSizeCm, gridStepCm, plateName)
         ),
       650
     )
     return () => clearTimeout(timer)
-  }, [objects, gridSizeCm, gridStepCm, editingGroupState])
+  }, [objects, gridSizeCm, gridStepCm, plateName, editingGroupState])
 
   // One linear history. Each step is the full editor status, including an open group.
   const historyRef = React.useRef<HistoryStacks>({ past: [], future: [] })
@@ -2395,7 +2397,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const handleSaveProjectFile = () => {
     downloadBlob(
       new Blob(
-        [JSON.stringify(serializeProjectPayload(objects, gridSizeCm, gridStepCm))],
+        [JSON.stringify(serializeProjectPayload(objects, gridSizeCm, gridStepCm, plateName))],
         { type: "application/json" }
       ),
       `adivi_project_${new Date().toISOString().slice(0, 10)}.adiv`
@@ -2417,7 +2419,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setLayOnFaceMode(false)
     setRenamingId(null)
     syncHistFlags()
-    saveAutosaveToIdb(serializeProjectPayload([], gridSizeCm, gridStepCm))
+    setPlateName("Plate")
+    saveAutosaveToIdb(serializeProjectPayload([], gridSizeCm, gridStepCm, "Plate"))
   }, [gridSizeCm, gridStepCm, syncHistFlags])
 
   const requestNewProject = React.useCallback(() => {
@@ -2543,6 +2546,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setGridStepCm(restored.gridStepCm)
           setPlateSizeText(String(restored.gridSizeCm))
           setPlateStepText(String(restored.gridStepCm))
+          setPlateName(restored.plateName)
           commitObjects(() => restored.objects)
           setSelectedIds(restored.objects[0] ? [restored.objects[0].id] : [])
         } catch (e: any) {
@@ -2805,8 +2809,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [objects, currentFolderId, editingGroupState]
   )
   const breadcrumbs = React.useMemo(
-    () => folderBreadcrumbs(objects, currentFolderId),
-    [objects, currentFolderId]
+    () =>
+      folderBreadcrumbs(objects, currentFolderId).map((crumb) =>
+        crumb.id === null ? { ...crumb, name: plateName } : crumb
+      ),
+    [objects, currentFolderId, plateName]
   )
   const refTooltip = customRefModel
     ? `Scale Reference: ${customRefModel.name} (Right-click to replace)`
@@ -2893,6 +2900,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         bananaCm={bananaCm}
         gridSizeCm={gridSizeCm}
         gridStepCm={gridStepCm}
+        plateName={plateName}
+        onRenamePlate={setPlateName}
         placementPreview={placementPreview}
         objects={viewportObjects}
         selectedIds={selectedIds}
@@ -3009,7 +3018,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           >
             {breadcrumbs.map((crumb, bIdx) => {
               const isLast = bIdx === breadcrumbs.length - 1
-              const label = crumb.id === null ? "Plate" : crumb.name
+              const label = crumb.name
               return (
                 <React.Fragment key={crumb.id ?? "scene"}>
                   {bIdx > 0 && (

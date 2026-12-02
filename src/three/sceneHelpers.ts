@@ -176,9 +176,30 @@ function buildPlateGeometries(gridSizeCm: number, majorStepCm: number) {
   return { minorG, majorG, planeG: new THREE.ShapeGeometry(outline, 8), half }
 }
 
-export function createBuildPlate(gridSizeCm: number, majorStepCm: number) {
+function createPlateNameTexture(name: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas")
+  canvas.width = 512
+  canvas.height = 112
+  const context = canvas.getContext("2d")!
+  context.fillStyle = "rgba(148, 163, 184, 0.72)"
+  context.font = "600 60px Inter, system-ui, sans-serif"
+  context.textAlign = "left"
+  context.textBaseline = "middle"
+  context.fillText(name, 24, canvas.height / 2, canvas.width - 48)
+
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.anisotropy = 4
+  return texture
+}
+
+export function createBuildPlate(
+  gridSizeCm: number,
+  majorStepCm: number,
+  name = "Plate"
+) {
   const group = new THREE.Group()
   const { minorG, majorG, planeG, half } = buildPlateGeometries(gridSizeCm, majorStepCm)
+  let currentHalf = half
 
   const minorLines = new THREE.LineSegments(
     minorG,
@@ -226,11 +247,35 @@ export function createBuildPlate(gridSizeCm: number, majorStepCm: number) {
     })
   )
   gearTab.position.set(half + tabSize * 0.65, half - tabSize * 0.5, 0.05)
-  group.add(minorLines, majorLines, plateMesh, gearTab)
+  const nameMaterial = new THREE.MeshBasicMaterial({
+    map: createPlateNameTexture(name),
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  })
+  const nameLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    nameMaterial
+  )
+  const positionName = () => {
+    const width = Math.min(60, currentHalf * 1.8)
+    nameLabel.scale.set(width, width * (112 / 512), 1)
+    nameLabel.position.set(-currentHalf + width / 2 + 5, currentHalf + 10, 0.12)
+  }
+  const updateName = (nextName: string) => {
+    const texture = createPlateNameTexture(nextName)
+    nameMaterial.map?.dispose()
+    nameMaterial.map = texture
+    nameMaterial.needsUpdate = true
+    positionName()
+  }
+  positionName()
+  group.add(minorLines, majorLines, plateMesh, gearTab, nameLabel)
 
   return {
     group,
     gearTab,
+    nameLabel,
     updateDimensions: (newGridCm: number, newStepCm: number) => {
       const next = buildPlateGeometries(newGridCm, newStepCm)
       minorLines.geometry.dispose()
@@ -244,7 +289,10 @@ export function createBuildPlate(gridSizeCm: number, majorStepCm: number) {
         next.half - tabSize * 0.5,
         0.05
       )
+      currentHalf = next.half
+      positionName()
     },
+    updateName,
   }
 }
 

@@ -38,13 +38,14 @@ function deserializeGeometryWithColors(
 export function serializeProjectPayload(
   objects: SceneObject[],
   gridSizeCm: number,
-  gridStepCm: number
+  gridStepCm: number,
+  plateName = "Plate"
 ) {
   return {
     format: "adivi-3d-project",
     version: 2,
     savedAt: new Date().toISOString(),
-    plate: { gridSizeCm, gridStepCm },
+    plate: { name: plateName, gridSizeCm, gridStepCm },
     objects: objects.map((o) => ({
       id: o.id,
       name: o.name,
@@ -91,6 +92,7 @@ export function deserializeProjectPayload(data: any): {
   objects: SceneObject[]
   gridSizeCm: number
   gridStepCm: number
+  plateName: string
 } {
   if (!data || !Array.isArray(data.objects)) {
     throw new Error("Invalid .adiv project file")
@@ -160,6 +162,12 @@ export function deserializeProjectPayload(data: any): {
     }),
     gridSizeCm: data.plate?.gridSizeCm || 25,
     gridStepCm: data.plate?.gridStepCm || 5,
+    plateName:
+      typeof data.plate?.name === "string" && data.plate.name.trim()
+        ? data.plate.name.trim() === "Plate 1"
+          ? "Plate"
+          : data.plate.name.trim()
+        : "Plate",
   }
 }
 

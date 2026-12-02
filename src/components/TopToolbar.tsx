@@ -168,7 +168,6 @@ export function TopToolbar({
       ? childrenOf(allObjects, selectedObj.id).length
       : selectedObj.groupChildren?.length || 0
     : 0
-
   const resolveDropTarget = (
     clientX: number,
     clientY: number,
@@ -1303,7 +1302,7 @@ export function TopToolbar({
                 >
                   {breadcrumbs.map((crumb, bIdx) => {
                     const isLast = bIdx === breadcrumbs.length - 1
-                    const label = crumb.id === null ? "Plate" : crumb.name
+                    const label = crumb.name
                     return (
                       <React.Fragment key={crumb.id ?? "scene"}>
                         {bIdx > 0 && (
