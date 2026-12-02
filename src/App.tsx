@@ -24,6 +24,8 @@ import {
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import {
   applyWorldMatrixToObject,
+  canPlaceAtParent,
+  canFitAssemblyDepth,
   canGroupSelection,
   childrenOf,
   directChildrenInFolder,
@@ -33,6 +35,7 @@ import {
   groupDepth,
   groupSelectionAtCenter,
   idsForDelete,
+  isHoleWithinAssembly,
   lowestSolidWorldZ,
   maxSubtreeDepth,
   objectsWithFolderGhost,
@@ -190,24 +193,6 @@ function isVisibleWithinAssembly(
       : undefined
   }
   return ancestor?.id === assemblyId
-}
-
-function isHoleWithinAssembly(
-  objects: SceneObject[],
-  object: SceneObject,
-  assemblyId: string
-): boolean {
-  let isHole = Boolean(object.isHole)
-  let parentId = object.parentId ?? null
-  const visited = new Set<string>()
-  while (parentId && parentId !== assemblyId && !visited.has(parentId)) {
-    visited.add(parentId)
-    const parent = objects.find((item) => item.id === parentId)
-    if (!parent) break
-    if (parent.isAssembly && parent.isHole) isHole = !isHole
-    parentId = parent.parentId ?? null
-  }
-  return isHole
 }
 
 function makeSnapshot(
@@ -1249,7 +1234,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         }
         if (
           !editingGroupState &&
-          groupDepth(prev, newParentId) + maxSubtreeDepth(prev, source.id) > 2
+          !canPlaceAtParent(prev, newParentId, source.id)
         ) {
           return prev
         }
@@ -1636,10 +1621,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         if (!inGroup) {
           const clip = clipboardRef.current
           const clipRoots = clip.filter((o) => !o.parentId)
-          const folderDepth = groupDepth(objects, currentFolderId)
           if (
             clipRoots.some(
-              (r) => folderDepth + maxSubtreeDepth(clip, r.id) > 2
+              (r) =>
+                !canFitAssemblyDepth(
+                  groupDepth(objects, currentFolderId),
+                  maxSubtreeDepth(clip, r.id)
+                )
             )
           ) {
             return

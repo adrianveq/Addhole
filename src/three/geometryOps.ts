@@ -13,7 +13,11 @@ import {
   Scale3,
   SceneObject,
 } from "../types/editor"
-import { objectLocalMatrix } from "../utils/objectGroups"
+import {
+  descendantsOf,
+  isHoleWithinAssembly,
+  worldMatrixOf,
+} from "../utils/objectGroups"
 
 export function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.computeBoundingBox()
@@ -690,22 +694,31 @@ export function evaluateAssemblyCsg(
   if (!assembly.visible) return null
   const solids: THREE.BufferGeometry[] = []
   const holes: THREE.BufferGeometry[] = []
+  const assemblyWorldInverse = worldMatrixOf(objects, assembly).invert()
 
-  for (const child of objects) {
-    if (
-      child.parentId !== assembly.id ||
-      child.isGhostContext ||
-      !child.visible
-    ) {
-      continue
+  for (const child of descendantsOf(objects, assembly.id)) {
+    if (child.isAssembly) continue
+
+    let ancestor: SceneObject | undefined = child
+    let visible = true
+    while (ancestor && ancestor.id !== assembly.id) {
+      if (!ancestor.visible) {
+        visible = false
+        break
+      }
+      ancestor = ancestor.parentId
+        ? objects.find((item) => item.id === ancestor!.parentId)
+        : undefined
     }
+    if (!visible || ancestor?.id !== assembly.id) continue
 
-    const geometry = child.isAssembly
-      ? evaluateAssemblyCsg(objects, child)
-      : child.geometry.clone()
-    if (!geometry) continue
-    geometry.applyMatrix4(objectLocalMatrix(child))
-    ;(child.isHole ? holes : solids).push(geometry)
+    const geometry = child.geometry.clone()
+    geometry.applyMatrix4(
+      assemblyWorldInverse.clone().multiply(worldMatrixOf(objects, child))
+    )
+    ;(isHoleWithinAssembly(objects, child, assembly.id) ? holes : solids).push(
+      geometry
+    )
   }
 
   if (!solids.length) return null

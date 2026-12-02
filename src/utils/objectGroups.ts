@@ -3,6 +3,7 @@ import { SceneObject } from "../types/editor"
 
 const GROUP_NUMBERED = /^Group (\d+)$/
 const GROUP_PLAIN = /^Group$/
+export const MAX_ASSEMBLY_DEPTH = 2
 
 export function isMultiPartGroup(o: SceneObject): boolean {
   return (o.groupChildren?.length || 0) > 1
@@ -44,6 +45,24 @@ export function descendantsOf(objects: SceneObject[], rootId: string): SceneObje
   }
   walk(rootId)
   return out
+}
+
+export function isHoleWithinAssembly(
+  objects: SceneObject[],
+  object: SceneObject,
+  assemblyId: string
+): boolean {
+  let isHole = Boolean(object.isHole)
+  let parentId = object.parentId ?? null
+  const visited = new Set<string>()
+  while (parentId && parentId !== assemblyId && !visited.has(parentId)) {
+    visited.add(parentId)
+    const parent = objects.find((item) => item.id === parentId)
+    if (!parent) break
+    if (parent.isAssembly && parent.isHole) isHole = !isHole
+    parentId = parent.parentId ?? null
+  }
+  return isHole
 }
 
 export function descendantMeshIds(objects: SceneObject[], rootId: string): string[] {
@@ -537,7 +556,25 @@ export function canCreateNestedGroup(
   objects: SceneObject[],
   folderId: string | null
 ): boolean {
-  return groupDepth(objects, folderId) < 2
+  return groupDepth(objects, folderId) < MAX_ASSEMBLY_DEPTH
+}
+
+export function canPlaceAtParent(
+  objects: SceneObject[],
+  parentId: string | null,
+  rootId: string
+): boolean {
+  return canFitAssemblyDepth(
+    groupDepth(objects, parentId),
+    maxSubtreeDepth(objects, rootId)
+  )
+}
+
+export function canFitAssemblyDepth(
+  parentDepth: number,
+  subtreeDepth: number
+): boolean {
+  return parentDepth + subtreeDepth <= MAX_ASSEMBLY_DEPTH
 }
 
 export function canGroupSelection(
@@ -552,7 +589,7 @@ export function canGroupSelection(
   )
   if (roots.length < 2) return false
   return roots.every(
-    (r) => folderDepth + 1 + maxSubtreeDepth(objects, r.id) <= 2
+    (r) => canFitAssemblyDepth(folderDepth + 1, maxSubtreeDepth(objects, r.id))
   )
 }
 

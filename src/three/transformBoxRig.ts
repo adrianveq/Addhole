@@ -68,7 +68,11 @@ const UP = new THREE.Vector3(0, 1, 0)
 const RIG_Z = new THREE.Vector3(0, 0, 1)
 const Z_SHAFT = 1.26
 const Z_HEAD = 4.6
+const SCALE_HIT_BOX_SIZE = 3.52
+const SCALE_SIDE_HANDLE_GAP = 1.5
+const MAX_MANIPULATOR_SCALE = 2.2
 const MIN_SCALE = 0.05
+const MIN_FRAME_HALF_EXTENT = 1e-4
 /** Bed convention: X and Y on the plate, Z up. Shared by every gizmo mode. */
 export const AXIS_COLORS = {
   x: 0xeb9090,
@@ -495,9 +499,17 @@ function depthPair(color: number) {
 function manipulatorScale(cam: THREE.Camera, center: THREE.Vector3) {
   const ortho = cam as THREE.OrthographicCamera
   if (ortho.isOrthographicCamera) {
-    return THREE.MathUtils.clamp(1 / Math.max(ortho.zoom, 0.001), 0.55, 2.2)
+    return THREE.MathUtils.clamp(
+      1 / Math.max(ortho.zoom, 0.001),
+      0.55,
+      MAX_MANIPULATOR_SCALE
+    )
   }
-  return THREE.MathUtils.clamp(cam.position.distanceTo(center) / 360, 0.55, 2.2)
+  return THREE.MathUtils.clamp(
+    cam.position.distanceTo(center) / 360,
+    0.55,
+    MAX_MANIPULATOR_SCALE
+  )
 }
 
 function scaleSlots(): ScaleSlot[] {
@@ -640,7 +652,11 @@ export function createTransformBoxRig(): TransformBoxRig {
   root.add(boxLinesBehind, boxLines)
 
   const cubeGeo = new THREE.BoxGeometry(1.76, 1.76, 1.76)
-  const cubeHitGeo = new THREE.BoxGeometry(3.52, 3.52, 3.52)
+  const cubeHitGeo = new THREE.BoxGeometry(
+    SCALE_HIT_BOX_SIZE,
+    SCALE_HIT_BOX_SIZE,
+    SCALE_HIT_BOX_SIZE
+  )
   const invisible = new THREE.MeshBasicMaterial({ visible: false })
   disposables.push(
     cubeGeo,
@@ -796,9 +812,9 @@ export function createTransformBoxRig(): TransformBoxRig {
     }
     box3.getCenter(frameCenter)
     box3.getSize(size)
-    hx = Math.max(size.x * 0.5, 0.4)
-    hy = Math.max(size.y * 0.5, 0.4)
-    hz = Math.max(size.z * 0.5, 0.4)
+    hx = Math.max(size.x * 0.5, MIN_FRAME_HALF_EXTENT)
+    hy = Math.max(size.y * 0.5, MIN_FRAME_HALF_EXTENT)
+    hz = Math.max(size.z * 0.5, MIN_FRAME_HALF_EXTENT)
     worldCenter.copy(frameCenter).applyQuaternion(frameQuat)
     root.position.copy(worldCenter)
     root.quaternion.copy(frameQuat)
@@ -928,7 +944,21 @@ export function createTransformBoxRig(): TransformBoxRig {
       const hs = hsVisible ? manipulatorScale(camera, worldCenter) : 1
       const ext: Extents = { hx, hy, hz }
       if (hsVisible) {
-        for (const handle of scaleHandles) handle.place(ext, handle.group.position)
+        for (const handle of scaleHandles) {
+          handle.place(ext, handle.group.position)
+          const axis =
+            handle.axis === "sx"
+              ? "x"
+              : handle.axis === "sy"
+                ? "y"
+                : null
+          if (handle.kind !== "face" || !axis) continue
+
+          const outset =
+            (SCALE_HIT_BOX_SIZE * MAX_MANIPULATOR_SCALE * handle.size) / 2 +
+            SCALE_SIDE_HANDLE_GAP
+          handle.group.position[axis] += handle.sign[axis] * outset
+        }
       }
 
       const signZ = camLocal.z >= 0 ? 1 : -1

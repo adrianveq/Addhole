@@ -16,6 +16,59 @@ export function deserializeGeometry(coords: number[]): THREE.BufferGeometry {
   return g
 }
 
+function sanitizeObjectTree(objects: SceneObject[]): SceneObject[] {
+  const reservedIds = new Set(
+    objects.map((object) => object.id).filter((id) => typeof id === "string")
+  )
+  const usedIds = new Set<string>()
+  const firstIdBySourceId = new Map<string, string>()
+  const uniqueObjects = objects.map((object) => {
+    const sourceId = typeof object.id === "string" ? object.id : ""
+    let id = sourceId
+    if (!id || usedIds.has(id)) {
+      do {
+        id = uid()
+      } while (reservedIds.has(id) || usedIds.has(id))
+    } else {
+      firstIdBySourceId.set(sourceId, id)
+    }
+    usedIds.add(id)
+    return { ...object, id }
+  })
+
+  const objectsById = new Map(uniqueObjects.map((object) => [object.id, object]))
+  for (const object of uniqueObjects) {
+    const parentId =
+      typeof object.parentId === "string"
+        ? firstIdBySourceId.get(object.parentId)
+        : undefined
+    const parent = parentId ? objectsById.get(parentId) : undefined
+    object.parentId = parent?.isAssembly ? parent.id : null
+  }
+
+  const resolved = new Set<string>()
+  for (const start of uniqueObjects) {
+    if (resolved.has(start.id)) continue
+    const path: SceneObject[] = []
+    const pathIndexes = new Map<string, number>()
+    let current: SceneObject | undefined = start
+    while (current && !resolved.has(current.id)) {
+      if (pathIndexes.has(current.id)) {
+        path[path.length - 1].parentId = null
+        break
+      }
+      pathIndexes.set(current.id, path.length)
+      path.push(current)
+      current = current.parentId
+        ? objectsById.get(current.parentId)
+        : undefined
+    }
+    for (const object of path) resolved.add(object.id)
+  }
+
+  return uniqueObjects
+}
+
 function serializeVertexColors(geom: THREE.BufferGeometry): number[] | undefined {
   const nonIndexed = geom.index ? geom.toNonIndexed() : geom
   const colors = nonIndexed.getAttribute("color")
@@ -97,69 +150,70 @@ export function deserializeProjectPayload(data: any): {
   if (!data || !Array.isArray(data.objects)) {
     throw new Error("Invalid .adiv project file")
   }
+  const objects = data.objects.map((raw: any) => {
+    const geometry = deserializeGeometryWithColors(
+      raw.coords || [],
+      raw.vertexColors
+    )
+    return {
+      id: raw.id || uid(),
+      name: raw.name || "Object",
+      color: raw.color || "#E2E8F0",
+      opacity: raw.opacity ?? 1,
+      isHole: Boolean(raw.isHole),
+      partCount: raw.partCount || findConnectedComponents(geometry).length,
+      visible: raw.visible !== false,
+      geometry,
+      primitiveKind: raw.primitiveKind,
+      pipeDimensions: raw.pipeDimensions
+        ? {
+            outerDiameterMm: raw.pipeDimensions.outerDiameterMm,
+            holeDiameterMm: raw.pipeDimensions.holeDiameterMm,
+          }
+        : undefined,
+      torusDimensions: raw.torusDimensions
+        ? {
+            outerDiameterMm: raw.torusDimensions.outerDiameterMm,
+            holeDiameterMm: raw.torusDimensions.holeDiameterMm,
+          }
+        : undefined,
+      prismWalls: raw.prismWalls,
+      boxEdgeTreatment: raw.boxEdgeTreatment,
+      boxEdgeSizeMm: raw.boxEdgeSizeMm,
+      cylinderEdgeTreatment: raw.cylinderEdgeTreatment,
+      cylinderEdgeSizeMm: raw.cylinderEdgeSizeMm,
+      baseDim: raw.baseDim || { x: 2, y: 2, z: 2 },
+      scale: raw.scale || { sx: 1, sy: 1, sz: 1 },
+      pos: raw.pos || { x: 0, y: 0, z: 0 },
+      rot: raw.rot || { x: 0, y: 0, z: 0 },
+      transformHome: raw.transformHome
+        ? {
+            scale: raw.transformHome.scale || { sx: 1, sy: 1, sz: 1 },
+            pos: raw.transformHome.pos || { x: 0, y: 0, z: 0 },
+            rot: raw.transformHome.rot || { x: 0, y: 0, z: 0 },
+          }
+        : undefined,
+      parentId: typeof raw.parentId === "string" ? raw.parentId : null,
+      isAssembly: Boolean(raw.isAssembly) || undefined,
+      type: raw.type,
+      groupOriginWorld: raw.groupOriginWorld,
+      groupChildren: raw.groupChildren
+        ? raw.groupChildren.map((c: any) => ({
+            name: c.name,
+            color: c.color,
+            opacity: c.opacity ?? 1,
+            isHole: Boolean(c.isHole),
+            visible: c.visible !== false,
+            geometry: deserializeGeometryWithColors(
+              c.coords || [],
+              c.vertexColors
+            ),
+          }))
+        : undefined,
+    }
+  })
   return {
-    objects: data.objects.map((raw: any) => {
-      const geometry = deserializeGeometryWithColors(
-        raw.coords || [],
-        raw.vertexColors
-      )
-      return {
-        id: raw.id || uid(),
-        name: raw.name || "Object",
-        color: raw.color || "#E2E8F0",
-        opacity: raw.opacity ?? 1,
-        isHole: Boolean(raw.isHole),
-        partCount: raw.partCount || findConnectedComponents(geometry).length,
-        visible: raw.visible !== false,
-        geometry,
-        primitiveKind: raw.primitiveKind,
-        pipeDimensions: raw.pipeDimensions
-          ? {
-              outerDiameterMm: raw.pipeDimensions.outerDiameterMm,
-              holeDiameterMm: raw.pipeDimensions.holeDiameterMm,
-            }
-          : undefined,
-        torusDimensions: raw.torusDimensions
-          ? {
-              outerDiameterMm: raw.torusDimensions.outerDiameterMm,
-              holeDiameterMm: raw.torusDimensions.holeDiameterMm,
-            }
-          : undefined,
-        prismWalls: raw.prismWalls,
-        boxEdgeTreatment: raw.boxEdgeTreatment,
-        boxEdgeSizeMm: raw.boxEdgeSizeMm,
-        cylinderEdgeTreatment: raw.cylinderEdgeTreatment,
-        cylinderEdgeSizeMm: raw.cylinderEdgeSizeMm,
-        baseDim: raw.baseDim || { x: 2, y: 2, z: 2 },
-        scale: raw.scale || { sx: 1, sy: 1, sz: 1 },
-        pos: raw.pos || { x: 0, y: 0, z: 0 },
-        rot: raw.rot || { x: 0, y: 0, z: 0 },
-        transformHome: raw.transformHome
-          ? {
-              scale: raw.transformHome.scale || { sx: 1, sy: 1, sz: 1 },
-              pos: raw.transformHome.pos || { x: 0, y: 0, z: 0 },
-              rot: raw.transformHome.rot || { x: 0, y: 0, z: 0 },
-            }
-          : undefined,
-        parentId: raw.parentId ?? null,
-        isAssembly: Boolean(raw.isAssembly) || undefined,
-        type: raw.type,
-        groupOriginWorld: raw.groupOriginWorld,
-        groupChildren: raw.groupChildren
-          ? raw.groupChildren.map((c: any) => ({
-              name: c.name,
-              color: c.color,
-              opacity: c.opacity ?? 1,
-              isHole: Boolean(c.isHole),
-              visible: c.visible !== false,
-              geometry: deserializeGeometryWithColors(
-                c.coords || [],
-                c.vertexColors
-              ),
-            }))
-          : undefined,
-      }
-    }),
+    objects: sanitizeObjectTree(objects),
     gridSizeCm: data.plate?.gridSizeCm || 25,
     gridStepCm: data.plate?.gridStepCm || 5,
     plateName:
