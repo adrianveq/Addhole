@@ -312,12 +312,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const bananaCm = Math.max(4, Number(viewerDefaults?.bananaLengthCm ?? 18))
 
   const [gridSizeCm, setGridSizeCm] = React.useState<number>(
-    Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 25))
+    Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20))
   )
   const [gridStepCm, setGridStepCm] = React.useState<number>(5)
   const [plateName, setPlateName] = React.useState("Plate")
   const [plateSizeText, setPlateSizeText] = React.useState<string>(
-    String(Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 25)))
+    String(Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20)))
   )
   const [plateStepText, setPlateStepText] = React.useState<string>("5")
   const [plateSettingsOpen, setPlateSettingsOpen] = React.useState(false)
@@ -417,7 +417,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [isTurntable, setIsTurntable] = React.useState(
     viewerDefaults?.autoRotate ?? false
   )
-  const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("mm")
+  const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("cm")
   const [scaleUnit, setScaleUnit] = React.useState<DimUnit>("mm")
   const [snapEnabled, setSnapEnabled] = React.useState(true)
   const [snapStepMm, setSnapStepMm] = React.useState(0.5)
@@ -438,9 +438,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       if (saved?.objects?.length) {
         try {
           const restored = deserializeProjectPayload(saved)
-          setGridSizeCm(restored.gridSizeCm)
+          const restoredGridSizeCm =
+            restored.gridSizeCm === 25 ? 20 : restored.gridSizeCm
+          setGridSizeCm(restoredGridSizeCm)
           setGridStepCm(restored.gridStepCm)
-          setPlateSizeText(String(restored.gridSizeCm))
+          setPlateSizeText(String(restoredGridSizeCm))
           setPlateStepText(String(restored.gridStepCm))
           setPlateName(restored.plateName)
           setObjects(restored.objects)
@@ -1397,6 +1399,52 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     revealDuplicate(clones.map((c) => c.id))
   }, [selectedIds, editingGroupState, currentFolderId, objects, commitObjects])
 
+  const copySelected = React.useCallback(() => {
+    if (!selectedIds.length) return
+    const copyIds = new Set(idsForDelete(objects, selectedIds))
+    const rootSet = new Set(
+      selectionRoots(objects, selectedIds)
+        .filter((root) => !root.isGhostContext)
+        .map((root) => root.id)
+    )
+    clipboardRef.current = objects
+      .filter((object) => copyIds.has(object.id) && !object.isGhostContext)
+      .map((object) => ({
+        ...cloneSceneObject(object),
+        parentId: rootSet.has(object.id) ? null : (object.parentId ?? null),
+      }))
+  }, [objects, selectedIds])
+
+  const cutSelected = React.useCallback(() => {
+    if (!selectedIds.length) return
+    copySelected()
+    if (!clipboardRef.current.length) return
+
+    const delSet = new Set(idsForDelete(objects, selectedIds))
+    commitObjects((prev) => prev.filter((object) => !delSet.has(object.id)))
+
+    if (editingGroupState) {
+      setEditingGroupState((current) =>
+        current
+          ? {
+              ...current,
+              children: current.children.filter(
+                (object) => !delSet.has(object.id)
+              ),
+            }
+          : current
+      )
+    }
+    setSelectedIds([])
+  }, [
+    objects,
+    selectedIds,
+    editingGroupState,
+    currentFolderId,
+    copySelected,
+    commitObjects,
+  ])
+
   const handleCenterOnPlate = () => {
     if (!selectedIds.length || !sceneRef.current) return
     const box = new THREE.Box3()
@@ -1601,18 +1649,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       if (ctrl && key === "c" && selectedIds.length > 0) {
         e.preventDefault()
-        const copyIds = new Set(idsForDelete(objects, selectedIds))
-        const rootSet = new Set(
-          selectionRoots(objects, selectedIds)
-            .filter((r) => !r.isGhostContext)
-            .map((r) => r.id)
-        )
-        clipboardRef.current = objects
-          .filter((o) => copyIds.has(o.id) && !o.isGhostContext)
-          .map((o) => ({
-            ...cloneSceneObject(o),
-            parentId: rootSet.has(o.id) ? null : (o.parentId ?? null),
-          }))
+        copySelected()
+        return
+      }
+      if (ctrl && key === "x" && selectedIds.length > 0) {
+        e.preventDefault()
+        cutSelected()
         return
       }
       if (ctrl && key === "v" && clipboardRef.current.length > 0) {
@@ -1796,6 +1838,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     handleRedo,
     commitObjects,
     patchSelected,
+    copySelected,
+    cutSelected,
     requestDeleteObjects,
     duplicateSelected,
     handleDropToPlate,
@@ -2768,7 +2812,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const applyPlateSettings = () => {
     const s = Math.max(
       5,
-      Math.min(100, Math.round(parseFloat(plateSizeText) || 25))
+      Math.min(100, Math.round(parseFloat(plateSizeText) || 20))
     )
     const step = Math.max(
       1,
@@ -2948,6 +2992,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           handleUngroupSelected={handleUngroupSelected}
           handleSplitSelected={handleSplitSelected}
           duplicateSelected={duplicateSelected}
+          copySelected={copySelected}
+          cutSelected={cutSelected}
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
           patchSelected={patchSelected}

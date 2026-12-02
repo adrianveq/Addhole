@@ -214,7 +214,7 @@ export function deserializeProjectPayload(data: any): {
   })
   return {
     objects: sanitizeObjectTree(objects),
-    gridSizeCm: data.plate?.gridSizeCm || 25,
+    gridSizeCm: data.plate?.gridSizeCm || 20,
     gridStepCm: data.plate?.gridStepCm || 5,
     plateName:
       typeof data.plate?.name === "string" && data.plate.name.trim()

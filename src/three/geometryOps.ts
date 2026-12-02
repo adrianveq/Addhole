@@ -14,7 +14,6 @@ import {
   SceneObject,
 } from "../types/editor"
 import {
-  descendantsOf,
   isHoleWithinAssembly,
   worldMatrixOf,
 } from "../utils/objectGroups"
@@ -696,23 +695,19 @@ export function evaluateAssemblyCsg(
   const holes: THREE.BufferGeometry[] = []
   const assemblyWorldInverse = worldMatrixOf(objects, assembly).invert()
 
-  for (const child of descendantsOf(objects, assembly.id)) {
-    if (child.isAssembly) continue
-
-    let ancestor: SceneObject | undefined = child
-    let visible = true
-    while (ancestor && ancestor.id !== assembly.id) {
-      if (!ancestor.visible) {
-        visible = false
-        break
-      }
-      ancestor = ancestor.parentId
-        ? objects.find((item) => item.id === ancestor!.parentId)
-        : undefined
+  for (const child of objects) {
+    if (
+      child.parentId !== assembly.id ||
+      child.isGhostContext ||
+      !child.visible
+    ) {
+      continue
     }
-    if (!visible || ancestor?.id !== assembly.id) continue
 
-    const geometry = child.geometry.clone()
+    const geometry = child.isAssembly
+      ? evaluateAssemblyCsg(objects, child)
+      : child.geometry.clone()
+    if (!geometry) continue
     geometry.applyMatrix4(
       assemblyWorldInverse.clone().multiply(worldMatrixOf(objects, child))
     )

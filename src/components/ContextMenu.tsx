@@ -20,6 +20,8 @@ export function ContextMenu({
   handleUngroupSelected,
   handleSplitSelected,
   duplicateSelected,
+  copySelected,
+  cutSelected,
   handleDropToPlate,
   handleCenterOnPlate,
   patchSelected,
@@ -44,6 +46,8 @@ export function ContextMenu({
   handleUngroupSelected: () => void
   handleSplitSelected: () => void
   duplicateSelected: () => void
+  copySelected: () => void
+  cutSelected: () => void
   handleDropToPlate: () => void
   handleCenterOnPlate: () => void
   patchSelected: (fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
@@ -157,6 +161,30 @@ export function ContextMenu({
       )}
       {selectedIds.length > 0 && (
         <>
+          <button
+            type="button"
+            className="adivi-ctx-btn"
+            onClick={() => {
+              setContextMenu(null)
+              cutSelected()
+            }}
+            style={ctxMenuItemStyle}
+          >
+            <span>Cut</span>
+            <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+X</span>
+          </button>
+          <button
+            type="button"
+            className="adivi-ctx-btn"
+            onClick={() => {
+              setContextMenu(null)
+              copySelected()
+            }}
+            style={ctxMenuItemStyle}
+          >
+            <span>Copy</span>
+            <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+C</span>
+          </button>
           <button
             type="button"
             className="adivi-ctx-btn"
