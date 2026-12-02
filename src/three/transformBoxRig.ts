@@ -951,7 +951,9 @@ export function createTransformBoxRig(): TransformBoxRig {
               ? "x"
               : handle.axis === "sy"
                 ? "y"
-                : null
+                : handle.axis === "sz"
+                  ? "z"
+                  : null
           if (handle.kind !== "face" || !axis) continue
 
           const outset =
@@ -962,7 +964,7 @@ export function createTransformBoxRig(): TransformBoxRig {
       }
 
       const signZ = camLocal.z >= 0 ? 1 : -1
-      const gap = Math.max(hs * 5.2, 6.5)
+      const gap = Math.max(hs * 5.2, 6.5) + SCALE_SIDE_HANDLE_GAP
       arrow.position.set(0, 0, signZ * (hz + gap))
       arrow.rotation.set(signZ > 0 ? Math.PI / 2 : -Math.PI / 2, 0, 0)
 

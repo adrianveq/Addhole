@@ -919,7 +919,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
         return
       }
-      if ((targetObj.groupChildren?.length || 0) <= 1) return
+      if ((targetObj.groupChildren?.length || 0) <= 1) {
+        if ((sceneRef.current?.selectedIds.length || 0) > 1) {
+          e.preventDefault()
+          e.stopPropagation()
+          setSelectedIds([targetId])
+        }
+        return
+      }
       e.preventDefault()
       e.stopPropagation()
       const groupMesh = meshMap.get(targetId)
@@ -1393,6 +1400,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         setSelectedIds(nextSel)
 
         if (nextSel.includes(clickedId)) {
+          const dragIds = [...nextSel]
           setIsTurntable(false)
           dragPlane.setFromNormalAndCoplanarPoint(
             new THREE.Vector3(0, 0, 1),
@@ -1401,13 +1409,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           if (raycaster.ray.intersectPlane(dragPlane, hitPt)) {
             activeDrag = {
               axis: "mxy_direct",
-              ids: nextSel,
+              ids: dragIds,
               snapshot: captureDragSnapshot(),
               pivotWorld: gizmoCtrl.root.position.clone(),
               startHit: hitPt.clone(),
               startScreenX: e.clientX,
               startScreenY: e.clientY,
-              startTransforms: captureStartTransforms(nextSel),
+              startTransforms: captureStartTransforms(dragIds),
               startAngle: 0,
               lastRotateAngle: 0,
               accumulatedRotateAngle: 0,
