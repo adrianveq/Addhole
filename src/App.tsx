@@ -86,6 +86,7 @@ import {
   splitGeometryIntoParts,
 } from "./three/geometryOps"
 import {
+  createGroupCsgExportTask,
   createGroupCsgTask,
   packGeometry,
   packSceneObject,
@@ -448,9 +449,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
   const [canCancelCsgTask, setCanCancelCsgTask] = React.useState(false)
-  const activeCsgTaskRef = React.useRef<ReturnType<
-    typeof createGroupCsgTask
-  > | null>(null)
+  const activeCsgTaskRef = React.useRef<
+    | ReturnType<typeof createGroupCsgTask>
+    | ReturnType<typeof createGroupCsgExportTask>
+    | null
+  >(null)
   const [svgModal, setSvgModal] = React.useState<SvgModalState | null>(null)
   const [savedBadge, setSavedBadge] = React.useState(false)
 
@@ -458,6 +461,20 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     request: Parameters<typeof createGroupCsgTask>[0]
   ) => {
     const task = createGroupCsgTask(request)
+    activeCsgTaskRef.current = task
+    setCanCancelCsgTask(true)
+    try {
+      return await task.promise
+    } finally {
+      if (activeCsgTaskRef.current === task) activeCsgTaskRef.current = null
+      setCanCancelCsgTask(false)
+    }
+  }
+
+  const runCsgExportTask = async (
+    request: Parameters<typeof createGroupCsgExportTask>[0]
+  ) => {
+    const task = createGroupCsgExportTask(request)
     activeCsgTaskRef.current = task
     setCanCancelCsgTask(true)
     try {
@@ -1142,7 +1159,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           ))
   )
   const showDropButton = Boolean(
-    toolMode === "move" && selectedObj && isAnySelectedOffPlate
+    (toolMode === "transform" || toolMode === "move") &&
+      selectedObj &&
+      isAnySelectedOffPlate
   )
 
   const [dimInputs, setDimInputs] = React.useState({ x: "0", y: "0", z: "0" })
@@ -2878,96 +2897,98 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setSvgModal(null)
   }
 
-  const handleExportStl = () => {
-    if (!sceneRef.current) return
+  const getExportRoots = (hasSelection: boolean) => {
+    if (hasSelection) {
+      return selectionRoots(objects, selectedIds).filter(
+        (object) => object.visible && !object.isHole && !object.isGhostContext
+      )
+    }
+    return objects.filter((object) => {
+      if (!object.visible || object.isHole || object.isGhostContext) return false
+      const parent = object.parentId
+        ? objects.find((item) => item.id === object.parentId)
+        : undefined
+      return !parent?.isAssembly
+    })
+  }
+
+  const prepareExportParts = async (roots: SceneObject[]) => {
+    setLoadingText("Preparing export...")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return runCsgExportTask({
+      type: "export",
+      objects: objects.map(packSceneObject),
+      objectIds: roots.map((object) => object.id),
+    })
+  }
+
+  const handleExportStl = async () => {
     const hasSel = selectedIds.length > 0
-    const pool = hasSel
-      ? objects.filter((o) => selectedIds.includes(o.id) && !o.isHole)
-      : objects.filter((o) => !o.isHole && o.visible && !o.isGhostContext)
-    if (!pool.length) return
+    const roots = getExportRoots(hasSel)
+    if (!roots.length) return
 
     try {
-      const bakeObjectGeometry = (object: SceneObject) => {
-        const isGroup = object.isAssembly || Boolean(object.groupChildren?.length)
-        const node = isGroup
-          ? sceneRef.current?.objectMap.get(object.id)
-          : sceneRef.current?.meshMap.get(object.id)
-        if (!node) return null
-        node.updateMatrixWorld(true)
-        const geometry = isGroup
-          ? buildCleanSolidGeometry(object, objects)
-          : object.geometry.clone()
-        const determinant = node.matrixWorld.determinant()
-        geometry.applyMatrix4(node.matrixWorld)
-        if (determinant < 0) flipGeometryWinding(geometry)
-        return geometry
-      }
-
-      if (pool.length === 1) {
-        const geometry = bakeObjectGeometry(pool[0])
-        if (!geometry) return
-        const stl = new STLExporter().parse(new THREE.Mesh(geometry), {
-          binary: true,
-        })
-        downloadBlob(
-          new Blob([copyDataViewBuffer(stl)], {
-            type: "application/octet-stream",
-          }),
-          `${pool[0].name.replace(/\.[^/.]+$/, "")}.stl`
-        )
-      } else {
-        const baked: THREE.BufferGeometry[] = []
-        for (const t of pool) {
-          const geometry = bakeObjectGeometry(t)
-          if (geometry) baked.push(geometry)
-        }
-        if (!baked.length) return
-        downloadBlob(
-          new Blob(
-            [
-              copyDataViewBuffer(
-                new STLExporter().parse(
-                  new THREE.Mesh(mergeBakedGeometries(baked)),
-                  { binary: true }
-                )
-              ),
-            ],
-            { type: "application/octet-stream" }
-          ),
-          hasSel
-            ? `${pool[0].name.replace(/\.[^/.]+$/, "")}_selected.stl`
-            : "adivi_plate_all.stl"
-        )
-      }
+      const parts = await prepareExportParts(roots)
+      if (!parts.length) throw new Error("No visible geometry to export.")
+      const geometry = mergeBakedGeometries(parts.map((part) => part.geometry))
+      const stl = new STLExporter().parse(new THREE.Mesh(geometry), {
+        binary: true,
+      })
+      downloadBlob(
+        new Blob([copyDataViewBuffer(stl)], {
+          type: "application/octet-stream",
+        }),
+        hasSel
+          ? roots.length === 1
+            ? `${roots[0].name.replace(/\.[^/.]+$/, "")}.stl`
+            : `${roots[0].name.replace(/\.[^/.]+$/, "")}_selected.stl`
+          : "adivi_plate_all.stl"
+      )
     } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return
       console.error(error)
       alert(
         error instanceof Error
           ? `STL export failed: ${error.message}`
           : "STL export failed."
       )
+    } finally {
+      setLoadingText("")
     }
   }
 
-  const handleExport3mf = () => {
-    if (!sceneRef.current) return
+  const handleExport3mf = async () => {
     const hasSel = selectedIds.length > 0
-    const pool = hasSel
-      ? objects.filter((o) => selectedIds.includes(o.id) && !o.isHole)
-      : objects.filter((o) => !o.isHole && o.visible && !o.isGhostContext)
-    const meshes = pool.flatMap((object) => {
-      const mesh = sceneRef.current?.meshMap.get(object.id)
-      return mesh ? [{ mesh, name: object.name }] : []
-    })
-    if (!meshes.length) return
-
-    const filename =
-      hasSel && pool.length === 1
-        ? `${pool[0].name.replace(/\.[^/.]+$/, "")}.3mf`
-        : hasSel
-          ? `${pool[0].name.replace(/\.[^/.]+$/, "")}_selected.3mf`
-          : "adivi_plate_all.3mf"
-    downloadBlob(export3mf(meshes), filename)
+    const roots = getExportRoots(hasSel)
+    if (!roots.length) return
+    try {
+      const parts = await prepareExportParts(roots)
+      if (!parts.length) throw new Error("No visible geometry to export.")
+      const meshes = parts.map((part) => ({
+        mesh: new THREE.Mesh(
+          part.geometry,
+          new THREE.MeshStandardMaterial({ color: part.color })
+        ),
+        name: part.name,
+      }))
+      const filename =
+        hasSel && roots.length === 1
+          ? `${roots[0].name.replace(/\.[^/.]+$/, "")}.3mf`
+          : hasSel
+            ? `${roots[0].name.replace(/\.[^/.]+$/, "")}_selected.3mf`
+            : "adivi_plate_all.3mf"
+      downloadBlob(export3mf(meshes), filename)
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return
+      console.error(error)
+      alert(
+        error instanceof Error
+          ? `3MF export failed: ${error.message}`
+          : "3MF export failed."
+      )
+    } finally {
+      setLoadingText("")
+    }
   }
 
   const executeSnapshot = async () => {

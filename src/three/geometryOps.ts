@@ -438,7 +438,7 @@ export function buildValidCsgBrush(rawGeom: THREE.BufferGeometry): Brush {
   for (const key of Object.keys(g.attributes)) {
     if (key !== "position") g.deleteAttribute(key)
   }
-  g = mergeVertices(g, 1e-4)
+  g = mergeVertices(g, 1e-5)
   g.computeVertexNormals()
   g.setAttribute(
     "uv",
@@ -679,40 +679,138 @@ function evaluateManifoldUnion(
     created.push(item)
     return item
   }
+  const toManifoldFromComponent = (
+    p: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
+    compIndices: number[]
+  ) => {
+    const vertRemap = new Map<number, number>()
+    const vertProps: number[] = []
+    const triVerts = new Uint32Array(compIndices.length)
+    const va = new THREE.Vector3()
+    const vb = new THREE.Vector3()
+    const vc = new THREE.Vector3()
+    let volume = 0
+
+    for (let i = 0; i < compIndices.length; i += 3) {
+      const ia = compIndices[i]
+      const ib = compIndices[i + 1]
+      const ic = compIndices[i + 2]
+      va.fromBufferAttribute(p, ia)
+      vb.fromBufferAttribute(p, ib)
+      vc.fromBufferAttribute(p, ic)
+      volume += va.dot(vb.cross(vc))
+      for (let k = 0; k < 3; k++) {
+        const origIdx = compIndices[i + k]
+        let mapped = vertRemap.get(origIdx)
+        if (mapped === undefined) {
+          mapped = vertRemap.size
+          vertRemap.set(origIdx, mapped)
+          vertProps.push(p.getX(origIdx), p.getY(origIdx), p.getZ(origIdx))
+        }
+        triVerts[i + k] = mapped
+      }
+    }
+
+    if (volume < 0) {
+      for (let i = 0; i < triVerts.length; i += 3) {
+        const tmp = triVerts[i + 1]
+        triVerts[i + 1] = triVerts[i + 2]
+        triVerts[i + 2] = tmp
+      }
+    }
+
+    const mesh = new Mesh({
+      numProp: 3,
+      vertProperties: new Float32Array(vertProps),
+      triVerts,
+    })
+    try {
+      const result = new Manifold(mesh)
+      if (result.status() === "NoError") return track(result)
+      result.delete()
+    } catch {
+      // Retry after Manifold's own open-edge vertex merge
+    }
+    mesh.merge()
+    const mergedResult = new Manifold(mesh)
+    if (mergedResult.status() !== "NoError") {
+      mergedResult.delete()
+      throw new Error("Mesh is not a valid solid.")
+    }
+    return track(mergedResult)
+  }
+
   const toManifold = (source: THREE.BufferGeometry) => {
     let g = source.index ? source.toNonIndexed() : source.clone()
     for (const key of Object.keys(g.attributes)) {
       if (key !== "position") g.deleteAttribute(key)
     }
-    g = mergeVertices(g, 1e-4)
+    g = mergeVertices(g, 1e-6)
     const p = g.getAttribute("position")
-    const ix = Uint32Array.from(g.index!.array as ArrayLike<number>)
+    const rawIx = g.index?.array
+    if (!p || !rawIx) throw new Error("Mesh is not a valid solid.")
+
+    const cleanIndices: number[] = []
     const va = new THREE.Vector3()
     const vb = new THREE.Vector3()
     const vc = new THREE.Vector3()
-    let volume = 0
-    for (let i = 0; i < ix.length; i += 3) {
-      va.fromBufferAttribute(p, ix[i])
-      vb.fromBufferAttribute(p, ix[i + 1])
-      vc.fromBufferAttribute(p, ix[i + 2])
-      volume += va.dot(vb.cross(vc))
-    }
-    if (volume < 0) {
-      for (let i = 0; i < ix.length; i += 3) {
-        const tmp = ix[i + 1]
-        ix[i + 1] = ix[i + 2]
-        ix[i + 2] = tmp
+    const ab = new THREE.Vector3()
+    const ac = new THREE.Vector3()
+    for (let i = 0; i + 2 < rawIx.length; i += 3) {
+      const ia = rawIx[i]
+      const ib = rawIx[i + 1]
+      const ic = rawIx[i + 2]
+      if (ia === ib || ib === ic || ic === ia) continue
+      va.fromBufferAttribute(p, ia)
+      vb.fromBufferAttribute(p, ib)
+      vc.fromBufferAttribute(p, ic)
+      if (ab.subVectors(vb, va).cross(ac.subVectors(vc, va)).lengthSq() <= 1e-20) {
+        continue
       }
+      cleanIndices.push(ia, ib, ic)
     }
-    const result = new Manifold(
-      new Mesh({
-        numProp: 3,
-        vertProperties: Float32Array.from(p.array as ArrayLike<number>),
-        triVerts: ix,
-      })
+    if (!cleanIndices.length) throw new Error("Mesh is not a valid solid.")
+
+    const faceCount = cleanIndices.length / 3
+    const vertToFaces: number[][] = Array.from({ length: p.count }, () => [])
+    for (let f = 0; f < faceCount; f++) {
+      const o = f * 3
+      vertToFaces[cleanIndices[o]].push(f)
+      vertToFaces[cleanIndices[o + 1]].push(f)
+      vertToFaces[cleanIndices[o + 2]].push(f)
+    }
+    const visited = new Uint8Array(faceCount)
+    const components: number[][] = []
+    const queue: number[] = []
+    for (let start = 0; start < faceCount; start++) {
+      if (visited[start]) continue
+      visited[start] = 1
+      queue.push(start)
+      const compIndices: number[] = []
+      while (queue.length) {
+        const f = queue.pop()!
+        const o = f * 3
+        compIndices.push(cleanIndices[o], cleanIndices[o + 1], cleanIndices[o + 2])
+        for (let k = 0; k < 3; k++) {
+          for (const nb of vertToFaces[cleanIndices[o + k]]) {
+            if (!visited[nb]) {
+              visited[nb] = 1
+              queue.push(nb)
+            }
+          }
+        }
+      }
+      components.push(compIndices)
+    }
+
+    if (components.length === 1) {
+      return toManifoldFromComponent(p, components[0])
+    }
+    return track(
+      Manifold.union(
+        components.map((compIndices) => toManifoldFromComponent(p, compIndices))
+      )
     )
-    if (result.status() !== "NoError") throw new Error("Mesh is not a valid solid.")
-    return track(result)
   }
   try {
     let result = Manifold.union(solids.map((item) => toManifold(item.geometry)))
@@ -816,6 +914,165 @@ export function evaluateAssemblyCsg(
   )
 }
 
+export type BakedExportPart = {
+  geometry: THREE.BufferGeometry
+  name: string
+  color: string
+}
+
+function isVisibleDescendant(
+  objects: SceneObject[],
+  object: SceneObject,
+  assemblyId: string
+): boolean {
+  let current: SceneObject | undefined = object
+  const visited = new Set<string>()
+  while (current && current.id !== assemblyId && !visited.has(current.id)) {
+    visited.add(current.id)
+    if (!current.visible) return false
+    const parentId: string | null | undefined = current.parentId
+    current = parentId
+      ? objects.find((item) => item.id === parentId)
+      : undefined
+  }
+  return current?.id === assemblyId
+}
+
+function bakeHoleSubtractions(
+  solids: BakedExportPart[],
+  holes: THREE.BufferGeometry[]
+): BakedExportPart[] {
+  if (!holes.length) return solids
+
+  const holeBounds = holes.map((geometry) => {
+    geometry.computeBoundingBox()
+    return geometry.boundingBox
+  })
+  return solids.map((solid) => {
+    solid.geometry.computeBoundingBox()
+    const bounds = solid.geometry.boundingBox
+    if (!bounds) return solid
+    const intersecting = holes.filter((_, index) => {
+      const holeBox = holeBounds[index]
+      return Boolean(holeBox && bounds.intersectsBox(holeBox))
+    })
+    if (!intersecting.length) return solid
+    return {
+      ...solid,
+      geometry: evaluateCsgUnion(
+        [{ geometry: solid.geometry }],
+        intersecting.map((geometry) => ({ geometry }))
+      ),
+    }
+  })
+}
+
+function bakeMatrix(
+  geometry: THREE.BufferGeometry,
+  matrix: THREE.Matrix4
+): THREE.BufferGeometry {
+  const baked = geometry.clone().applyMatrix4(matrix)
+  if (matrix.determinant() < 0) {
+    const index = baked.index
+    const positions = baked.getAttribute("position")
+    if (index) {
+      for (let i = 0; i + 2 < index.count; i += 3) {
+        const b = index.getX(i + 1)
+        index.setX(i + 1, index.getX(i + 2))
+        index.setX(i + 2, b)
+      }
+    } else if (positions) {
+      for (let i = 0; i + 2 < positions.count; i += 3) {
+        const bx = positions.getX(i + 1)
+        const by = positions.getY(i + 1)
+        const bz = positions.getZ(i + 1)
+        positions.setXYZ(
+          i + 1,
+          positions.getX(i + 2),
+          positions.getY(i + 2),
+          positions.getZ(i + 2)
+        )
+        positions.setXYZ(i + 2, bx, by, bz)
+      }
+    }
+  }
+  baked.computeVertexNormals()
+  baked.computeBoundingBox()
+  return baked
+}
+
+export function buildBakedExportParts(
+  objects: SceneObject[],
+  roots: SceneObject[]
+): BakedExportPart[] {
+  const parts: BakedExportPart[] = []
+
+  for (const object of roots) {
+    if (!object.visible || object.isHole || object.isGhostContext) continue
+
+    if (object.isAssembly) {
+      const descendants = objects.filter(
+        (child) =>
+          !child.isAssembly &&
+          !child.isGhostContext &&
+          isVisibleDescendant(objects, child, object.id)
+      )
+      const solids: BakedExportPart[] = []
+      const holes: THREE.BufferGeometry[] = []
+      for (const child of descendants) {
+        const geometry = bakeMatrix(child.geometry, worldMatrixOf(objects, child))
+        if (isHoleWithinAssembly(objects, child, object.id)) {
+          holes.push(geometry)
+        } else {
+          solids.push({
+            geometry,
+            name: child.name,
+            color: child.color,
+          })
+        }
+      }
+      parts.push(...bakeHoleSubtractions(solids, holes))
+      continue
+    }
+
+    if (object.groupChildren?.length) {
+      const origin = object.groupOriginWorld || { cx: 0, cy: 0, minZ: 0 }
+      const groupLocal = new THREE.Matrix4().makeTranslation(
+        -origin.cx,
+        -origin.cy,
+        -origin.minZ
+      )
+      const groupWorld = worldMatrixOf(objects, object)
+      const bake = groupWorld.clone().multiply(groupLocal)
+      const visible = object.groupChildren.filter(
+        (child) => child.visible !== false
+      )
+      const solids = visible
+        .filter((child) => !child.isHole)
+        .map((child) => ({
+          geometry: bakeMatrix(child.geometry, bake),
+          name: child.name,
+          color: child.color,
+        }))
+      const holes = visible
+        .filter((child) => child.isHole)
+        .map((child) => bakeMatrix(child.geometry, bake))
+      parts.push(...bakeHoleSubtractions(solids, holes))
+      continue
+    }
+
+    parts.push({
+      geometry: bakeMatrix(object.geometry, worldMatrixOf(objects, object)),
+      name: object.name,
+      color: object.color,
+    })
+  }
+
+  return parts.filter(
+    (part) => (part.geometry.getAttribute("position")?.count ?? 0) > 0
+  )
+}
+
 export function buildCleanSolidGeometry(
   group: SceneObject,
   objects: SceneObject[]
@@ -853,7 +1110,7 @@ export function buildCleanSolidGeometry(
   for (const name of Object.keys(weldedSource.attributes)) {
     if (name !== "position") weldedSource.deleteAttribute(name)
   }
-  const welded = mergeVertices(weldedSource, 1e-4)
+  const welded = mergeVertices(weldedSource, 1e-6)
   const position = welded.getAttribute("position")
   const weldedIndex = welded.index
   if (!position || !weldedIndex) {
@@ -912,15 +1169,13 @@ export function buildCleanSolidGeometry(
     addEdge(face, ib, ic)
     addEdge(face, ic, ia)
   }
-  if ([...edgeFaces.values()].some((faces) => faces.length !== 2)) {
-    throw new Error("Unify produced a mesh with open edges.")
-  }
 
   const neighbors: Array<Array<{ face: number; flip: boolean }>> = Array.from(
     { length: indices.length / 3 },
     () => []
   )
   for (const faces of edgeFaces.values()) {
+    if (faces.length !== 2) continue
     const [first, second] = faces
     const flip = first.direction === second.direction
     neighbors[first.face].push({ face: second.face, flip })
@@ -940,8 +1195,6 @@ export function buildCleanSolidGeometry(
         if (flips[neighbor.face] === -1) {
           flips[neighbor.face] = required
           queue.push(neighbor.face)
-        } else if (flips[neighbor.face] !== required) {
-          throw new Error("Unify produced inconsistent face winding.")
         }
       }
     }

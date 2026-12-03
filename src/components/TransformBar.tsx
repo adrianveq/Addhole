@@ -93,7 +93,7 @@ export function TransformBar({
         })}
       </div>
 
-      {toolMode === "move" && (
+      {(toolMode === "transform" || toolMode === "move") && (
         <div style={{ display: "flex", gap: 5 }}>
           {showDropButton && (
             <button

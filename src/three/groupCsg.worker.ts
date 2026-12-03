@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { GroupCsgRequest, GeometryData, PackedSceneObject } from "./groupCsgWorker"
 import {
+  buildBakedExportParts,
   buildCleanSolidGeometry,
   evaluateCsgGroup,
   findConnectedComponents,
@@ -9,6 +10,13 @@ import {
 
 type GroupCsgResponse =
   | { geometry: GeometryData; partCount: number }
+  | {
+      parts: Array<{
+        geometry: GeometryData
+        name: string
+        color: string
+      }>
+    }
   | { error: string }
 
 const workerScope = self as unknown as {
@@ -95,6 +103,26 @@ workerScope.onmessage = async (event) => {
     }
 
     const objects = request.objects.map(unpackSceneObject)
+    if (request.type === "export") {
+      const roots = request.objectIds
+        .map((id) => objects.find((object) => object.id === id))
+        .filter((object): object is NonNullable<typeof object> => Boolean(object))
+      const parts = buildBakedExportParts(objects, roots).map((part) => ({
+        ...part,
+        geometry: packGeometry(part.geometry),
+      }))
+      workerScope.postMessage(
+        { parts },
+        parts.flatMap((part) => [
+          part.geometry.position.buffer,
+          ...(part.geometry.index ? [part.geometry.index.buffer] : []),
+          ...(part.geometry.normal ? [part.geometry.normal.buffer] : []),
+          ...(part.geometry.color ? [part.geometry.color.buffer] : []),
+        ])
+      )
+      return
+    }
+
     const group = objects.find((object) => object.id === request.groupId)
     if (!group) throw new Error("Group no longer exists.")
     postGeometry(buildCleanSolidGeometry(group, objects))
