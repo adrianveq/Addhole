@@ -1252,6 +1252,38 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             ) {
               return
             }
+          } else if (axis === "mx") {
+            const frame = transformRig.getFrame()
+            transformRig.root.updateMatrixWorld(true)
+            const camLocal = transformRig.root.worldToLocal(activeCam.position.clone())
+            const signX = camLocal.x >= 0 ? 1 : -1
+            const moveAxis = new THREE.Vector3(signX, 0, 0)
+              .applyQuaternion(frame.quaternion)
+              .normalize()
+            if (
+              startAxisDrag(axis, frame.center, primaryId, {
+                planeNormal: planeAlong(frame.center, moveAxis),
+                moveAxis,
+              })
+            ) {
+              return
+            }
+          } else if (axis === "my") {
+            const frame = transformRig.getFrame()
+            transformRig.root.updateMatrixWorld(true)
+            const camLocal = transformRig.root.worldToLocal(activeCam.position.clone())
+            const signY = camLocal.y >= 0 ? 1 : -1
+            const moveAxis = new THREE.Vector3(0, signY, 0)
+              .applyQuaternion(frame.quaternion)
+              .normalize()
+            if (
+              startAxisDrag(axis, frame.center, primaryId, {
+                planeNormal: planeAlong(frame.center, moveAxis),
+                moveAxis,
+              })
+            ) {
+              return
+            }
           } else if (axis === "mz") {
             const frame = transformRig.getFrame()
             transformRig.root.updateMatrixWorld(true)
@@ -1535,7 +1567,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           hov = hitUd?.handleId || null
           if (
             hov &&
-            (hov === "move-z" || showsDimensionCallout(hitUd)) // rig move-z handle
+            (hov === "move-x" || hov === "move-y" || hov === "move-z" || showsDimensionCallout(hitUd))
           ) {
             cornerUiRef.current.hoverId = hov
           } else if (!hov && nearCallout(e.clientX, e.clientY)) {
@@ -2121,13 +2153,30 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           return
         }
         const tipWorld =
-          activeId === "move-z" &&
+          (activeId === "move-x" &&
+          sceneRef.current?.toolMode === "transform" &&
+          transformRig.root.visible
+            ? transformRig.getMoveXTipWorld() ??
+              gizmoCtrl.getMoveAxisTipWorld("mx")
+            : activeId === "move-y" &&
+          sceneRef.current?.toolMode === "transform" &&
+          transformRig.root.visible
+            ? transformRig.getMoveYTipWorld() ??
+              gizmoCtrl.getMoveAxisTipWorld("my")
+            : activeId === "move-z" &&
           sceneRef.current?.toolMode === "transform" &&
           transformRig.root.visible
             ? transformRig.getMoveZTipWorld() ??
               gizmoCtrl.getMoveAxisTipWorld("mz")
-            : gizmoCtrl.getMoveAxisTipWorld(gizmoAxis) ??
-              (activeId === "move-z" ? transformRig.getMoveZTipWorld() : null)
+            : null) ??
+          gizmoCtrl.getMoveAxisTipWorld(gizmoAxis) ??
+          (activeId === "move-x"
+            ? transformRig.getMoveXTipWorld()
+            : activeId === "move-y"
+              ? transformRig.getMoveYTipWorld()
+              : activeId === "move-z"
+                ? transformRig.getMoveZTipWorld()
+                : null)
         if (!tipWorld) {
           hide()
           return

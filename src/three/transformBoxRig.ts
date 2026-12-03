@@ -40,7 +40,9 @@ export interface TransformBoxRig {
   getHeightCallout: (handleId: string) => HeightCallout | null
   /** Single X or Y span on the base plane for a side face handle. */
   getPlanarFaceCallout: (handleId: string) => PlanarFaceCallout | null
-  /** World-space tip of the blue vertical move arrow (for on-screen label). */
+  /** World-space tip of the move arrow (for on-screen label). */
+  getMoveXTipWorld: () => THREE.Vector3 | null
+  getMoveYTipWorld: () => THREE.Vector3 | null
   getMoveZTipWorld: () => THREE.Vector3 | null
   /** World-space point on a rotation arc (for on-screen label). */
   getRotateAxisTipWorld: (axis: "rx" | "ry" | "rz") => THREE.Vector3 | null
@@ -693,32 +695,42 @@ export function createTransformBoxRig(): TransformBoxRig {
     return { ...slot, group, front, back }
   })
 
-  const arrowMats = depthPair(AXIS_COLORS.z)
-  const arrow = new THREE.Group()
-  arrow.name = "move-z"
-  const shaftGeo = new THREE.CylinderGeometry(0.42, 0.42, Z_SHAFT, 10)
-  const headGeo = new THREE.ConeGeometry(1.65, Z_HEAD, 14)
-  const arrowHitGeo = new THREE.CylinderGeometry(2.5, 2.5, Z_SHAFT + Z_HEAD, 8)
-  const shaft = new THREE.Mesh(shaftGeo, arrowMats.front)
-  const shaftGhost = new THREE.Mesh(shaftGeo, arrowMats.back)
-  shaft.position.y = Z_SHAFT / 2
-  shaftGhost.position.y = Z_SHAFT / 2
-  shaft.renderOrder = 1002
-  shaftGhost.renderOrder = 1001
-  const head = new THREE.Mesh(headGeo, arrowMats.front)
-  const headGhost = new THREE.Mesh(headGeo, arrowMats.back)
-  head.position.y = Z_SHAFT + Z_HEAD / 2
-  headGhost.position.y = Z_SHAFT + Z_HEAD / 2
-  head.renderOrder = 1002
-  headGhost.renderOrder = 1001
-  const arrowHit = new THREE.Mesh(arrowHitGeo, invisible)
-  arrowHit.position.y = (Z_SHAFT + Z_HEAD) / 2
-  arrowHit.userData = { gizmoAxis: "mz" satisfies TransformHandleAxis, handleId: "move-z" }
-  for (const mesh of [shaft, shaftGhost, head, headGhost, arrowHit]) mesh.frustumCulled = false
-  arrow.add(shaftGhost, shaft, headGhost, head, arrowHit)
-  root.add(arrow)
-  hitTargets.push(arrowHit)
-  disposables.push(arrowMats.front, arrowMats.back, shaftGeo, headGeo, arrowHitGeo)
+  const createMoveArrow = (axis: "x" | "y" | "z", color: number) => {
+    const mats = depthPair(color)
+    const arrow = new THREE.Group()
+    arrow.name = `move-${axis}`
+    const shaftGeo = new THREE.CylinderGeometry(0.42, 0.42, Z_SHAFT, 10)
+    const headGeo = new THREE.ConeGeometry(1.65, Z_HEAD, 14)
+    const arrowHitGeo = new THREE.CylinderGeometry(2.5, 2.5, Z_SHAFT + Z_HEAD, 8)
+    const shaft = new THREE.Mesh(shaftGeo, mats.front)
+    const shaftGhost = new THREE.Mesh(shaftGeo, mats.back)
+    shaft.position.y = Z_SHAFT / 2
+    shaftGhost.position.y = Z_SHAFT / 2
+    shaft.renderOrder = 1002
+    shaftGhost.renderOrder = 1001
+    const head = new THREE.Mesh(headGeo, mats.front)
+    const headGhost = new THREE.Mesh(headGeo, mats.back)
+    head.position.y = Z_SHAFT + Z_HEAD / 2
+    headGhost.position.y = Z_SHAFT + Z_HEAD / 2
+    head.renderOrder = 1002
+    headGhost.renderOrder = 1001
+    const arrowHit = new THREE.Mesh(arrowHitGeo, invisible)
+    arrowHit.position.y = (Z_SHAFT + Z_HEAD) / 2
+    const gizmoAxis = (axis === "x" ? "mx" : axis === "y" ? "my" : "mz") as TransformHandleAxis
+    arrowHit.userData = { gizmoAxis, handleId: `move-${axis}` }
+    for (const mesh of [shaft, shaftGhost, head, headGhost, arrowHit]) mesh.frustumCulled = false
+    arrow.add(shaftGhost, shaft, headGhost, head, arrowHit)
+    
+    root.add(arrow)
+    hitTargets.push(arrowHit)
+    disposables.push(mats.front, mats.back, shaftGeo, headGeo, arrowHitGeo)
+    
+    return { arrow, mats }
+  }
+
+  const { arrow: arrowX, mats: arrowXMats } = createMoveArrow("x", AXIS_COLORS.x)
+  const { arrow: arrowY, mats: arrowYMats } = createMoveArrow("y", AXIS_COLORS.y)
+  const { arrow: arrowZ, mats: arrowZMats } = createMoveArrow("z", AXIS_COLORS.z)
 
   const arcX = createRotationArc(AXIS_COLORS.x, "rx", invisible)
   const arcY = createRotationArc(AXIS_COLORS.y, "ry", invisible)
@@ -753,11 +765,16 @@ export function createTransformBoxRig(): TransformBoxRig {
       handle.front.color.set(color)
       handle.back.color.set(color)
     }
-    const arrowHot = hoveredId === "move-z"
-    arrow.scale.setScalar(hs * (arrowHot ? 1.16 : 1))
-    const arrowColor = arrowHot ? 0xadc8fa : AXIS_COLORS.z
-    arrowMats.front.color.set(arrowColor)
-    arrowMats.back.color.set(arrowColor)
+    const updateArrow = (arrow: THREE.Group, mats: ReturnType<typeof depthPair>, arrowAxis: string, axisColor: number) => {
+      const hot = hoveredId === `move-${arrowAxis}`
+      arrow.scale.setScalar(hs * (hot ? 1.16 : 1))
+      const color = hot ? 0xadc8fa : axisColor
+      mats.front.color.set(color)
+      mats.back.color.set(color)
+    }
+    updateArrow(arrowX, arrowXMats, "x", AXIS_COLORS.x)
+    updateArrow(arrowY, arrowYMats, "y", AXIS_COLORS.y)
+    updateArrow(arrowZ, arrowZMats, "z", AXIS_COLORS.z)
     for (const arc of arcs) {
       const hot = hoveredId === `rot-${arc.axis}`
       const color = hot ? 0xffffff : AXIS_COLORS[arc.letter]
@@ -912,11 +929,25 @@ export function createTransformBoxRig(): TransformBoxRig {
         edge: planarFaceEdgeMeasure(frame, axis, handle.sign),
       }
     },
+    getMoveXTipWorld: () => {
+      if (targets.length === 0) return null
+      arrowX.updateMatrixWorld(true)
+      const tip = new THREE.Vector3(0, Z_SHAFT + Z_HEAD * 0.95, 0)
+      arrowX.localToWorld(tip)
+      return tip
+    },
+    getMoveYTipWorld: () => {
+      if (targets.length === 0) return null
+      arrowY.updateMatrixWorld(true)
+      const tip = new THREE.Vector3(0, Z_SHAFT + Z_HEAD * 0.95, 0)
+      arrowY.localToWorld(tip)
+      return tip
+    },
     getMoveZTipWorld: () => {
       if (targets.length === 0) return null
-      arrow.updateMatrixWorld(true)
+      arrowZ.updateMatrixWorld(true)
       const tip = new THREE.Vector3(0, Z_SHAFT + Z_HEAD * 0.95, 0)
-      arrow.localToWorld(tip)
+      arrowZ.localToWorld(tip)
       return tip
     },
     getRotateAxisTipWorld: (axis) => {
@@ -964,9 +995,15 @@ export function createTransformBoxRig(): TransformBoxRig {
       }
 
       const signZ = camLocal.z >= 0 ? 1 : -1
+      const signX = camLocal.x >= 0 ? 1 : -1
+      const signY = camLocal.y >= 0 ? 1 : -1
       const gap = Math.max(hs * 5.2, 6.5) + SCALE_SIDE_HANDLE_GAP
-      arrow.position.set(0, 0, signZ * (hz + gap))
-      arrow.rotation.set(signZ > 0 ? Math.PI / 2 : -Math.PI / 2, 0, 0)
+      arrowX.position.set(signX * (hx + gap), 0, 0)
+      arrowX.rotation.set(0, 0, signX > 0 ? -Math.PI / 2 : Math.PI / 2)
+      arrowY.position.set(0, signY * (hy + gap), 0)
+      arrowY.rotation.set(signY > 0 ? 0 : Math.PI, 0, 0)
+      arrowZ.position.set(0, 0, signZ * (hz + gap))
+      arrowZ.rotation.set(signZ > 0 ? Math.PI / 2 : -Math.PI / 2, 0, 0)
 
       if (!hsVisible) return
 
