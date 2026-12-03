@@ -813,36 +813,12 @@ function evaluateManifoldUnion(
     )
   }
   try {
-    if (solids.length === 1 && holes.length === 0) {
-      const single = solids[0].geometry.index
-        ? solids[0].geometry.toNonIndexed()
-        : solids[0].geometry.clone()
-      if (!single.getAttribute("normal")) single.computeVertexNormals()
-      return single
-    }
-    const solidsBox = new THREE.Box3()
-    for (const item of solids) {
-      item.geometry.computeBoundingBox()
-      if (item.geometry.boundingBox) solidsBox.union(item.geometry.boundingBox)
-    }
-    const intersectingHoles = holes.filter((item) => {
-      if (solidsBox.isEmpty()) return true
-      item.geometry.computeBoundingBox()
-      return !item.geometry.boundingBox || solidsBox.intersectsBox(item.geometry.boundingBox)
-    })
-    if (solids.length === 1 && intersectingHoles.length === 0) {
-      const single = solids[0].geometry.index
-        ? solids[0].geometry.toNonIndexed()
-        : solids[0].geometry.clone()
-      if (!single.getAttribute("normal")) single.computeVertexNormals()
-      return single
-    }
     let result = Manifold.union(solids.map((item) => toManifold(item.geometry)))
     track(result)
-    if (intersectingHoles.length) {
+    if (holes.length) {
       result = Manifold.difference(
         result,
-        Manifold.union(intersectingHoles.map((item) => toManifold(item.geometry)))
+        Manifold.union(holes.map((item) => toManifold(item.geometry)))
       )
       track(result)
     }

@@ -853,11 +853,14 @@ export function TopToolbar({
           flexWrap: "nowrap",
           width: "max-content",
           maxWidth: "100%",
-          overflowX: "auto",
-          scrollbarWidth: "none",
+          overflow: "visible",
         }}
       >
-        <div ref={mainMenuRef} style={{ position: "relative", flexShrink: 0 }}>
+        <div
+          ref={mainMenuRef}
+          onPointerDown={(event) => event.stopPropagation()}
+          style={{ position: "relative", flexShrink: 0 }}
+        >
           <button
             type="button"
             title="Menu"
@@ -885,7 +888,7 @@ export function TopToolbar({
               }}
             >
               {menuItem("New Project", "filePlus", onNewProject)}
-              {menuItem("Import 3D", "upload", onTriggerFileInput)}
+              {menuItem("Open / Import", "upload", onTriggerFileInput)}
               <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
                 {menuItem("Snapshot", "camera", onSnapshot, false, { flex: 1, width: "auto" })}
                 <button

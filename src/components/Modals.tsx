@@ -498,7 +498,7 @@ export function EditorModals({
                 }}
               >
                 <Icon name="upload" size={16} />
-                <span>Import 3D</span>
+                <span>Open / Import</span>
               </button>
               <button
                 type="button"

@@ -2337,40 +2337,68 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const parentInverse = parentWorldMatrix(objects, parentId).invert()
       let newItems: SceneObject[] = []
       try {
-        const evaluated = evaluateAssemblyCsg(objects, selectedObj)
-        if (evaluated) {
-          evaluated.applyMatrix4(objectLocalMatrix(selectedObj))
-          newItems = makeSplitItems(splitGeometryIntoParts(evaluated), {
-            name: selectedObj.name,
-            color: selectedObj.color,
-            opacity: selectedObj.opacity,
-            isHole: selectedObj.isHole,
-            visible: selectedObj.visible,
-            parentId,
-          })
-        }
-        for (const source of childMeshes) {
-          if (
-            selectedObj.visible &&
-            isVisibleWithinAssembly(objects, source, selectedObj.id)
-          ) {
-            continue
-          }
-          const baked = source.geometry
-            .clone()
-            .applyMatrix4(
-              parentInverse.clone().multiply(worldMatrixOf(objects, source))
+        if (!assemblyHasVisibleHole(objects, selectedObj.id)) {
+          for (const source of childMeshes) {
+            const visible = Boolean(
+              selectedObj.visible &&
+                isVisibleWithinAssembly(objects, source, selectedObj.id) &&
+                !isHoleWithinAssembly(objects, source, selectedObj.id)
             )
-          newItems.push(
-            ...makeSplitItems(splitGeometryIntoParts(baked), {
-              name: source.name,
-              color: source.color,
-              opacity: source.opacity,
-              isHole: isHoleWithinAssembly(objects, source, selectedObj.id),
-              visible: false,
+            if (!visible && isHoleWithinAssembly(objects, source, selectedObj.id)) {
+              continue
+            }
+            const baked = source.geometry
+              .clone()
+              .applyMatrix4(
+                parentInverse.clone().multiply(worldMatrixOf(objects, source))
+              )
+            newItems.push(
+              ...makeSplitItems(splitGeometryIntoParts(baked), {
+                name: source.name,
+                color: source.color,
+                opacity: source.opacity,
+                isHole: isHoleWithinAssembly(objects, source, selectedObj.id),
+                visible,
+                parentId,
+              })
+            )
+          }
+        } else {
+          const evaluated = evaluateAssemblyCsg(objects, selectedObj)
+          if (evaluated) {
+            evaluated.applyMatrix4(objectLocalMatrix(selectedObj))
+            newItems = makeSplitItems(splitGeometryIntoParts(evaluated), {
+              name: selectedObj.name,
+              color: selectedObj.color,
+              opacity: selectedObj.opacity,
+              isHole: selectedObj.isHole,
+              visible: selectedObj.visible,
               parentId,
             })
-          )
+          }
+          for (const source of childMeshes) {
+            if (
+              selectedObj.visible &&
+              isVisibleWithinAssembly(objects, source, selectedObj.id)
+            ) {
+              continue
+            }
+            const baked = source.geometry
+              .clone()
+              .applyMatrix4(
+                parentInverse.clone().multiply(worldMatrixOf(objects, source))
+              )
+            newItems.push(
+              ...makeSplitItems(splitGeometryIntoParts(baked), {
+                name: source.name,
+                color: source.color,
+                opacity: source.opacity,
+                isHole: isHoleWithinAssembly(objects, source, selectedObj.id),
+                visible: false,
+                parentId,
+              })
+            )
+          }
         }
       } catch (error) {
         alert(error instanceof Error ? error.message : "Failed to split group.")

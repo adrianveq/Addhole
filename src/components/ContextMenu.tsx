@@ -104,7 +104,7 @@ export function ContextMenu({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Icon name="upload" size={13} />
-            <span>Import 3D...</span>
+            <span>Open / Import...</span>
           </span>
         </button>
       </div>
