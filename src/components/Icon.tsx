@@ -266,6 +266,16 @@ export function Icon({
         <line x1="7.5" y1="11" x2="16.5" y2="11" />
       </>
     ),
+    inflate: (
+      <>
+        <circle cx="12" cy="12" r="4" />
+        <circle cx="12" cy="12" r="8.5" strokeDasharray="3 2.5" />
+        <line x1="12" y1="1.5" x2="12" y2="4" />
+        <line x1="12" y1="20" x2="12" y2="22.5" />
+        <line x1="1.5" y1="12" x2="4" y2="12" />
+        <line x1="20" y1="12" x2="22.5" y2="12" />
+      </>
+    ),
     wireframe: (
       <>
         <path d="M12 2l8 4.5v11L12 22l-8-4.5v-11L12 2z" />

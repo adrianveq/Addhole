@@ -9,8 +9,11 @@ import {
   PipeDimensions,
   ScaleDimUnit,
   SceneObject,
+  ToolMode,
 } from "../types/editor"
 import {
+  applyInflateModifier,
+  bakeInflateModifier,
   createPrimitiveGeometry,
   createScaledEdgeGeometry,
 } from "../three/geometryOps"
@@ -117,6 +120,7 @@ export function InspectorPanel({
   rSm,
   accent,
   accentBorder,
+  toolMode,
   selectedObj,
   snapEnabled,
   setSnapEnabled,
@@ -161,6 +165,7 @@ export function InspectorPanel({
   rSm: number
   accent: string
   accentBorder: string
+  toolMode: ToolMode
   selectedObj: SceneObject
   snapEnabled: boolean
   setSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
@@ -209,11 +214,15 @@ export function InspectorPanel({
   const [snapStepInput, setSnapStepInput] = React.useState(
     fmt(lengthToDisplay(snapStepMm / 10, lengthUnit))
   )
+  const [inflateInput, setInflateInput] = React.useState(
+    (selectedObj.inflateMm ?? 0).toFixed(2)
+  )
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
   const ringEditSessionRef = React.useRef<string | null>(null)
   const edgeEditSessionRef = React.useRef<string | null>(null)
   const prismEditSessionRef = React.useRef<string | null>(null)
+  const inflateEditSessionRef = React.useRef<string | null>(null)
   const scaleEditStartRef = React.useRef<{
     objectId: string
     scale: SceneObject["scale"]
@@ -291,6 +300,11 @@ export function InspectorPanel({
   React.useEffect(() => {
     setSnapStepInput(fmt(lengthToDisplay(snapStepMm / 10, lengthUnit)))
   }, [snapStepMm, lengthUnit])
+
+  React.useEffect(() => {
+    if (inflateEditSessionRef.current === selectedObj.id) return
+    setInflateInput((selectedObj.inflateMm ?? 0).toFixed(2))
+  }, [selectedObj.id, selectedObj.inflateMm])
 
   const getScaleEditStart = () => {
     if (scaleEditStartRef.current?.objectId === selectedObj.id) {
@@ -659,7 +673,7 @@ export function InspectorPanel({
             cursor: "pointer",
           }}
         >
-          <Icon name="mesh" size={16} />
+          <Icon name={toolMode === "inflate" ? "inflate" : "mesh"} size={16} />
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
             size={13}
@@ -667,7 +681,191 @@ export function InspectorPanel({
         </button>
       </div>
 
-      {!inspectorCollapsed && (
+      {!inspectorCollapsed && toolMode === "inflate" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={sectionHead}>
+            <span style={sectionTitle}>Inflate (mm)</span>
+            <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+              <button
+                type="button"
+                title="Apply inflate and reset to 0.00"
+                aria-label="Apply inflate"
+                disabled={
+                  selectedObj.isAssembly ||
+                  Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
+                }
+                onClick={() => {
+                  inflateEditSessionRef.current = null
+                  patchObject(selectedObj.id, (o) => bakeInflateModifier(o), true)
+                }}
+                style={{
+                  ...miniChip(false),
+                  color: ACCEPT_GREEN,
+                  opacity:
+                    selectedObj.isAssembly ||
+                    Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
+                      ? 0.4
+                      : 1,
+                  cursor:
+                    selectedObj.isAssembly ||
+                    Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
+                      ? "default"
+                      : "pointer",
+                }}
+              >
+                <Icon name="check" size={10} />
+              </button>
+              <button
+                type="button"
+                title="Reset Inflate to 0.00"
+                aria-label="Reset inflate"
+                disabled={
+                  selectedObj.isAssembly ||
+                  Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
+                }
+                onClick={() => {
+                  inflateEditSessionRef.current = null
+                  setInflateInput("0.00")
+                  patchObject(
+                    selectedObj.id,
+                    (o) => applyInflateModifier(o, 0),
+                    true
+                  )
+                }}
+                style={{
+                  ...miniChip(false),
+                  color: RESET_ORANGE,
+                  opacity:
+                    selectedObj.isAssembly ||
+                    Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
+                      ? 0.4
+                      : 1,
+                  cursor:
+                    selectedObj.isAssembly ||
+                    Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
+                      ? "default"
+                      : "pointer",
+                }}
+              >
+                <Icon name="reset" size={10} />
+              </button>
+            </div>
+          </div>
+
+          {selectedObj.isAssembly ? (
+            <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
+              Select a mesh object to inflate.
+            </div>
+          ) : (
+            <>
+              <input
+                className="adivi-num-input"
+                type="number"
+                aria-label="Inflate (mm)"
+                step={0.05}
+                value={inflateInput}
+                onFocus={() => {
+                  inflateEditSessionRef.current = selectedObj.id
+                }}
+                onChange={(event) => {
+                  const raw = event.currentTarget.value
+                  setInflateInput(raw)
+                  const parsed = parseFloat(raw.replace(",", "."))
+                  if (!Number.isFinite(parsed)) return
+                  const firstInSession =
+                    inflateEditSessionRef.current !== `${selectedObj.id}:active`
+                  if (firstInSession) {
+                    inflateEditSessionRef.current = `${selectedObj.id}:active`
+                  }
+                  patchObject(
+                    selectedObj.id,
+                    (o) => applyInflateModifier(o, parsed),
+                    firstInSession
+                  )
+                }}
+                onBlur={(event) => {
+                  const parsed = parseFloat(
+                    event.currentTarget.value.replace(",", ".")
+                  )
+                  const val = Number.isFinite(parsed)
+                    ? Math.round(parsed * 100) / 100
+                    : selectedObj.inflateMm ?? 0
+                  const firstInSession =
+                    inflateEditSessionRef.current !== `${selectedObj.id}:active`
+                  inflateEditSessionRef.current = null
+                  setInflateInput(val.toFixed(2))
+                  if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
+                    patchObject(
+                      selectedObj.id,
+                      (o) => applyInflateModifier(o, val),
+                      firstInSession
+                    )
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    event.currentTarget.blur()
+                  }
+                }}
+                style={inp}
+              />
+              <input
+                type="range"
+                aria-label="Inflate (mm) slider"
+                min={-5}
+                max={5}
+                step={0.05}
+                value={Math.max(-5, Math.min(5, selectedObj.inflateMm ?? 0))}
+                onPointerDown={() => {
+                  inflateEditSessionRef.current = selectedObj.id
+                }}
+                onPointerUp={() => {
+                  inflateEditSessionRef.current = null
+                }}
+                onBlur={() => {
+                  inflateEditSessionRef.current = null
+                }}
+                onInput={(event: React.FormEvent<HTMLInputElement>) => {
+                  const val = Number(event.currentTarget.value)
+                  setInflateInput(val.toFixed(2))
+                  const firstInSession =
+                    inflateEditSessionRef.current !== `${selectedObj.id}:active`
+                  if (firstInSession) {
+                    inflateEditSessionRef.current = `${selectedObj.id}:active`
+                  }
+                  patchObject(
+                    selectedObj.id,
+                    (o) => applyInflateModifier(o, val),
+                    firstInSession
+                  )
+                }}
+                onChange={() => {}}
+                style={{
+                  width: "100%",
+                  accentColor: accent,
+                  cursor: "pointer",
+                  margin: 0,
+                }}
+              />
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: 10.5,
+                  color: "#64748B",
+                }}
+              >
+                <span>-5.00 mm</span>
+                <span>0.00</span>
+                <span>+5.00 mm</span>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {!inspectorCollapsed && toolMode !== "inflate" && (
         <>
           {selectedIds.length >= 2 && (
             <div

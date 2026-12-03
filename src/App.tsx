@@ -83,6 +83,7 @@ import {
   evaluateCsgUnion,
   findConnectedComponents,
   getTriangleCount,
+  inflateGeometry,
   mergeBakedGeometries,
   normalizeBottomCenter,
   simplifyBufferGeometry,
@@ -190,6 +191,8 @@ function cloneSceneObject(o: SceneObject): SceneObject {
         }
       : undefined,
     geometry: o.geometry,
+    inflateMm: o.inflateMm,
+    inflateBaseGeometry: o.inflateBaseGeometry,
     groupChildren: o.groupChildren
       ? o.groupChildren.map((c) => ({
           ...c,
@@ -685,15 +688,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ) {
           return object
         }
+        const edgeGeom = createScaledEdgeGeometry(
+          object.primitiveKind,
+          object.baseDim,
+          object.scale,
+          sizeMm,
+          treatment
+        )
         return {
           ...object,
-          geometry: createScaledEdgeGeometry(
-            object.primitiveKind,
-            object.baseDim,
-            object.scale,
-            sizeMm,
-            treatment
-          ),
+          ...(object.inflateMm
+            ? {
+                inflateBaseGeometry: edgeGeom,
+                geometry: inflateGeometry(edgeGeom, object.inflateMm),
+              }
+            : { geometry: edgeGeom }),
         }
       })
       if (recordHistory) {
@@ -1966,6 +1975,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       if (!ctrl && key === "s" && selectedIds.length > 0) {
         setToolMode("scale")
+        return
+      }
+      if (!ctrl && key === "i" && selectedIds.length > 0) {
+        setToolMode("inflate")
         return
       }
       if (ctrl && key === "d" && selectedIds.length > 0) {
@@ -3844,6 +3857,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           rSm={rSm}
           accent={accent}
           accentBorder={accentBorder}
+          toolMode={toolMode}
           selectedObj={selectedObj}
           snapEnabled={snapEnabled}
           setSnapEnabled={setSnapEnabled}

@@ -843,6 +843,7 @@ export function TopToolbar({
         flexDirection: "column",
         gap: 7,
         zIndex: 15,
+        pointerEvents: "none",
       }}
     >
       <div
@@ -854,6 +855,7 @@ export function TopToolbar({
           width: "max-content",
           maxWidth: "100%",
           overflow: "visible",
+          pointerEvents: "auto",
         }}
       >
         <div
@@ -1147,6 +1149,7 @@ export function TopToolbar({
             display: "flex",
             flexDirection: "column",
             gap: objectsCollapsed ? 0 : 6,
+            pointerEvents: "auto",
           }}
         >
           <div

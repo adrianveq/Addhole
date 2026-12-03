@@ -1227,3 +1227,287 @@ export function buildCleanSolidGeometry(
 
   return buildClean()
 }
+
+function solveSymmetric3x3Pseudoinverse(
+  a00: number,
+  a01: number,
+  a02: number,
+  a11: number,
+  a12: number,
+  a22: number,
+  bx: number,
+  by: number,
+  bz: number
+): [number, number, number] {
+  const d = [
+    [a00, a01, a02],
+    [a01, a11, a12],
+    [a02, a12, a22],
+  ]
+  const v = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ]
+
+  for (let iter = 0; iter < 15; iter++) {
+    let p = 0
+    let q = 1
+    let maxOff = Math.abs(d[0][1])
+    if (Math.abs(d[0][2]) > maxOff) {
+      maxOff = Math.abs(d[0][2])
+      p = 0
+      q = 2
+    }
+    if (Math.abs(d[1][2]) > maxOff) {
+      maxOff = Math.abs(d[1][2])
+      p = 1
+      q = 2
+    }
+    if (maxOff < 1e-10) break
+
+    const app = d[p][p]
+    const aqq = d[q][q]
+    const apq = d[p][q]
+    const tau = (aqq - app) / (2 * apq)
+    const t =
+      tau >= 0
+        ? 1 / (tau + Math.sqrt(1 + tau * tau))
+        : -1 / (-tau + Math.sqrt(1 + tau * tau))
+    const c = 1 / Math.sqrt(1 + t * t)
+    const s = t * c
+
+    d[p][p] = app - t * apq
+    d[q][q] = aqq + t * apq
+    d[p][q] = 0
+    d[q][p] = 0
+
+    const r = 3 - p - q
+    const drp = d[r][p]
+    const drq = d[r][q]
+    d[r][p] = c * drp - s * drq
+    d[p][r] = d[r][p]
+    d[r][q] = s * drp + c * drq
+    d[q][r] = d[r][q]
+
+    for (let k = 0; k < 3; k++) {
+      const vkp = v[k][p]
+      const vkq = v[k][q]
+      v[k][p] = c * vkp - s * vkq
+      v[k][q] = s * vkp + c * vkq
+    }
+  }
+
+  const maxEig = Math.max(d[0][0], d[1][1], d[2][2])
+  if (maxEig <= 1e-10) return [0, 0, 0]
+  const tol = maxEig * 1e-4
+
+  let rx = 0
+  let ry = 0
+  let rz = 0
+  for (let j = 0; j < 3; j++) {
+    const eig = d[j][j]
+    if (eig <= tol) continue
+    const ex = v[0][j]
+    const ey = v[1][j]
+    const ez = v[2][j]
+    const scale = (ex * bx + ey * by + ez * bz) / eig
+    rx += scale * ex
+    ry += scale * ey
+    rz += scale * ez
+  }
+  return [rx, ry, rz]
+}
+
+export function inflateGeometry(
+  baseGeometry: THREE.BufferGeometry,
+  offsetMm: number
+): THREE.BufferGeometry {
+  const src = baseGeometry.index ? baseGeometry.toNonIndexed() : baseGeometry
+  const pos = src.getAttribute("position")
+  if (!pos || pos.count < 3 || Math.abs(offsetMm) < 1e-6) {
+    const out = src === baseGeometry ? baseGeometry.clone() : src
+    out.computeBoundingBox()
+    out.computeBoundingSphere()
+    return out
+  }
+
+  const vertMap = new Map<string, number>()
+  const weldedCoords: number[] = []
+  const vertToWelded = new Int32Array(pos.count)
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    const key = `${Math.round(x * 1e4)}_${Math.round(y * 1e4)}_${Math.round(z * 1e4)}`
+    let wid = vertMap.get(key)
+    if (wid === undefined) {
+      wid = vertMap.size
+      vertMap.set(key, wid)
+      weldedCoords.push(x, y, z)
+    }
+    vertToWelded[i] = wid
+  }
+
+  const weldedCount = vertMap.size
+  // Collect unique plane normals per welded vertex so flat faces stay flat
+  const weldedPlanes: number[][] = Array.from({ length: weldedCount }, () => [])
+  const pA = new THREE.Vector3()
+  const pB = new THREE.Vector3()
+  const pC = new THREE.Vector3()
+  const ab = new THREE.Vector3()
+  const ac = new THREE.Vector3()
+  const fn = new THREE.Vector3()
+
+  const addPlaneNormal = (wid: number, nx: number, ny: number, nz: number) => {
+    const planes = weldedPlanes[wid]
+    for (let i = 0; i < planes.length; i += 3) {
+      if (planes[i] * nx + planes[i + 1] * ny + planes[i + 2] * nz > 0.9999) {
+        return
+      }
+    }
+    planes.push(nx, ny, nz)
+  }
+
+  for (let i = 0; i + 2 < pos.count; i += 3) {
+    pA.fromBufferAttribute(pos, i)
+    pB.fromBufferAttribute(pos, i + 1)
+    pC.fromBufferAttribute(pos, i + 2)
+    ab.subVectors(pB, pA)
+    ac.subVectors(pC, pA)
+    fn.crossVectors(ab, ac)
+    const lenSq = fn.lengthSq()
+    if (lenSq <= 1e-20) continue
+    fn.divideScalar(Math.sqrt(lenSq))
+
+    addPlaneNormal(vertToWelded[i], fn.x, fn.y, fn.z)
+    addPlaneNormal(vertToWelded[i + 1], fn.x, fn.y, fn.z)
+    addPlaneNormal(vertToWelded[i + 2], fn.x, fn.y, fn.z)
+  }
+
+  const maxDisp = Math.abs(offsetMm) * 3
+  const displaced = new Float32Array(weldedCount * 3)
+  for (let w = 0; w < weldedCount; w++) {
+    const o = w * 3
+    const planes = weldedPlanes[w]
+    if (planes.length === 0) {
+      displaced[o] = weldedCoords[o]
+      displaced[o + 1] = weldedCoords[o + 1]
+      displaced[o + 2] = weldedCoords[o + 2]
+      continue
+    }
+
+    let a00 = 0
+    let a01 = 0
+    let a02 = 0
+    let a11 = 0
+    let a12 = 0
+    let a22 = 0
+    let bx = 0
+    let by = 0
+    let bz = 0
+    for (let i = 0; i < planes.length; i += 3) {
+      const nx = planes[i]
+      const ny = planes[i + 1]
+      const nz = planes[i + 2]
+      a00 += nx * nx
+      a01 += nx * ny
+      a02 += nx * nz
+      a11 += ny * ny
+      a12 += ny * nz
+      a22 += nz * nz
+      bx += nx * offsetMm
+      by += ny * offsetMm
+      bz += nz * offsetMm
+    }
+
+    let [dx, dy, dz] = solveSymmetric3x3Pseudoinverse(
+      a00,
+      a01,
+      a02,
+      a11,
+      a12,
+      a22,
+      bx,
+      by,
+      bz
+    )
+    const dispLen = Math.hypot(dx, dy, dz)
+    if (dispLen > maxDisp && dispLen > 1e-12) {
+      const clampScale = maxDisp / dispLen
+      dx *= clampScale
+      dy *= clampScale
+      dz *= clampScale
+    }
+
+    displaced[o] = weldedCoords[o] + dx
+    displaced[o + 1] = weldedCoords[o + 1] + dy
+    displaced[o + 2] = weldedCoords[o + 2] + dz
+  }
+
+  const outPos = new Float32Array(pos.count * 3)
+  for (let i = 0; i < pos.count; i++) {
+    const o = i * 3
+    const wo = vertToWelded[i] * 3
+    outPos[o] = displaced[wo]
+    outPos[o + 1] = displaced[wo + 1]
+    outPos[o + 2] = displaced[wo + 2]
+  }
+
+  const out = new THREE.BufferGeometry()
+  out.setAttribute("position", new THREE.BufferAttribute(outPos, 3))
+  const colorAttr = src.getAttribute("color")
+  if (colorAttr) {
+    out.setAttribute("color", colorAttr.clone())
+  }
+  out.computeVertexNormals()
+  out.computeBoundingBox()
+  out.computeBoundingSphere()
+  if (src !== baseGeometry) src.dispose()
+  return out
+}
+
+export function applyInflateModifier(
+  obj: SceneObject,
+  inflateMm: number
+): SceneObject {
+  if (obj.isAssembly) return obj
+  const rounded = Math.round(inflateMm * 100) / 100
+  const base = obj.inflateBaseGeometry ?? obj.geometry
+  if (Math.abs(rounded) < 1e-6) {
+    const restored = base.clone()
+    restored.computeBoundingBox()
+    restored.computeBoundingSphere()
+    return {
+      ...obj,
+      geometry: restored,
+      inflateBaseGeometry: undefined,
+      inflateMm: undefined,
+      baseDim: baseDimCmFromGeometry(restored),
+    }
+  }
+  const inflated = inflateGeometry(base, rounded)
+  return {
+    ...obj,
+    geometry: inflated,
+    inflateBaseGeometry: base,
+    inflateMm: rounded,
+    baseDim: baseDimCmFromGeometry(inflated),
+  }
+}
+
+export function bakeInflateModifier(obj: SceneObject): SceneObject {
+  if (obj.isAssembly || !obj.inflateMm) return obj
+  return {
+    ...obj,
+    inflateBaseGeometry: undefined,
+    inflateMm: undefined,
+    baseDim: baseDimCmFromGeometry(obj.geometry),
+    primitiveKind: undefined,
+    boxEdgeTreatment: undefined,
+    boxEdgeSizeMm: undefined,
+    cylinderEdgeTreatment: undefined,
+    cylinderEdgeSizeMm: undefined,
+  }
+}
+

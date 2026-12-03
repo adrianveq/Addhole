@@ -55,9 +55,17 @@ function bakeAcceptedTransform(
   const geometry = o.geometry.clone().applyMatrix4(bake)
   geometry.computeBoundingBox()
   geometry.computeVertexNormals()
+  const inflateBaseGeometry = o.inflateBaseGeometry
+    ? o.inflateBaseGeometry.clone().applyMatrix4(bake)
+    : undefined
+  if (inflateBaseGeometry) {
+    inflateBaseGeometry.computeBoundingBox()
+    inflateBaseGeometry.computeVertexNormals()
+  }
   return {
     ...updated,
     geometry,
+    ...(inflateBaseGeometry ? { inflateBaseGeometry } : {}),
     baseDim: baseDimCmFromGeometry(geometry),
     partCount: findConnectedComponents(geometry).length,
     ...(clearPrimitiveKind

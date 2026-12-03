@@ -121,6 +121,13 @@ export function serializeProjectPayload(
       boxEdgeSizeMm: o.boxEdgeSizeMm,
       cylinderEdgeTreatment: o.cylinderEdgeTreatment,
       cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
+      inflateMm: o.inflateMm,
+      inflateBaseCoords: o.inflateBaseGeometry
+        ? serializeGeometry(o.inflateBaseGeometry)
+        : undefined,
+      inflateBaseVertexColors: o.inflateBaseGeometry
+        ? serializeVertexColors(o.inflateBaseGeometry)
+        : undefined,
       parentId: o.parentId ?? null,
       isAssembly: o.isAssembly || undefined,
       type: o.type,
@@ -184,6 +191,16 @@ export function deserializeProjectPayload(data: any): {
       boxEdgeSizeMm: raw.boxEdgeSizeMm,
       cylinderEdgeTreatment: raw.cylinderEdgeTreatment,
       cylinderEdgeSizeMm: raw.cylinderEdgeSizeMm,
+      inflateMm:
+        typeof raw.inflateMm === "number" && Math.abs(raw.inflateMm) >= 1e-6
+          ? raw.inflateMm
+          : undefined,
+      inflateBaseGeometry: Array.isArray(raw.inflateBaseCoords)
+        ? deserializeGeometryWithColors(
+            raw.inflateBaseCoords,
+            raw.inflateBaseVertexColors
+          )
+        : undefined,
       baseDim: raw.baseDim || { x: 2, y: 2, z: 2 },
       scale: raw.scale || { sx: 1, sy: 1, sz: 1 },
       pos: raw.pos || { x: 0, y: 0, z: 0 },

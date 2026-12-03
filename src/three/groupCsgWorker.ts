@@ -90,6 +90,7 @@ export function unpackGeometry(data: GeometryData): THREE.BufferGeometry {
 export function packSceneObject(object: SceneObject): PackedSceneObject {
   return {
     ...object,
+    inflateBaseGeometry: undefined,
     geometry: packGeometry(object.geometry),
     groupChildren: object.groupChildren?.map((child) => ({
       ...child,
