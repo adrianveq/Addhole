@@ -1,4 +1,4 @@
-export const APP_VERSION = "v2.7.1"
+export const APP_VERSION = "v0.1.0"
 export const OCCT_CDN = "https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist"
 
 export const PALETTE = [

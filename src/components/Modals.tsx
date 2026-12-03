@@ -287,7 +287,7 @@ export function EditorModals({
                 </div>
                 <div>
                   <div style={{ fontSize: 15.5, fontWeight: 800 }}>
-                    ADIVI 3D Studio
+                    Addhole
                   </div>
                   <div
                     style={{
@@ -334,7 +334,7 @@ export function EditorModals({
             >
               <div style={{ color: "#94A3B8", fontSize: 11.5 }}>Created by</div>
               <div style={{ fontWeight: 700, color: "#F8FAFC" }}>
-                Adrian Fałkowski — ADIVI Studio
+                Adrian Fałkowski — Addhole
               </div>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>

@@ -1040,7 +1040,7 @@ export function TopToolbar({
                   fontWeight: 600,
                 }}
               >
-                ADIVI 3D Studio {APP_VERSION}
+                Addhole {APP_VERSION}
               </div>
             </div>
           )}

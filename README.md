@@ -1,4 +1,4 @@
-# ADIVI 3D Studio (Standalone Web App)
+# Addhole v0.1.0
 
 Lightweight browser CAD & 3D print preparation studio with boolean CSG operations, multi-color SVG extrusion, STEP/3MF/STL import, and STL/3MF export.
 
