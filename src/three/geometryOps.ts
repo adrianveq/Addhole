@@ -1300,7 +1300,7 @@ function solveSymmetric3x3Pseudoinverse(
 
   const maxEig = Math.max(d[0][0], d[1][1], d[2][2])
   if (maxEig <= 1e-10) return [0, 0, 0]
-  const tol = maxEig * 1e-4
+  const tol = maxEig * 0.01
 
   let rx = 0
   let ry = 0
@@ -1332,26 +1332,56 @@ export function inflateGeometry(
     return out
   }
 
-  const vertMap = new Map<string, number>()
+  const weldEps = 1e-3
+  const weldEpsSq = weldEps * weldEps
+  const invCell = 1 / weldEps
+  const cellMap = new Map<string, number[]>()
   const weldedCoords: number[] = []
   const vertToWelded = new Int32Array(pos.count)
+  let weldedCount = 0
+
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i)
     const y = pos.getY(i)
     const z = pos.getZ(i)
-    const key = `${Math.round(x * 1e4)}_${Math.round(y * 1e4)}_${Math.round(z * 1e4)}`
-    let wid = vertMap.get(key)
-    if (wid === undefined) {
-      wid = vertMap.size
-      vertMap.set(key, wid)
-      weldedCoords.push(x, y, z)
-    }
-    vertToWelded[i] = wid
-  }
+    const cx = Math.floor(x * invCell)
+    const cy = Math.floor(y * invCell)
+    const cz = Math.floor(z * invCell)
 
-  const weldedCount = vertMap.size
-  // Collect unique plane normals per welded vertex so flat faces stay flat
+    let found = -1
+    for (let dx = -1; dx <= 1 && found < 0; dx++) {
+      for (let dy = -1; dy <= 1 && found < 0; dy++) {
+        for (let dz = -1; dz <= 1 && found < 0; dz++) {
+          const bucket = cellMap.get(`${cx + dx}_${cy + dy}_${cz + dz}`)
+          if (!bucket) continue
+          for (let b = 0; b < bucket.length; b++) {
+            const wid = bucket[b]
+            const wo = wid * 3
+            const ddx = weldedCoords[wo] - x
+            const ddy = weldedCoords[wo + 1] - y
+            const ddz = weldedCoords[wo + 2] - z
+            if (ddx * ddx + ddy * ddy + ddz * ddz <= weldEpsSq) {
+              found = wid
+              break
+            }
+          }
+        }
+      }
+    }
+
+    if (found < 0) {
+      found = weldedCount++
+      weldedCoords.push(x, y, z)
+      const key = `${cx}_${cy}_${cz}`
+      const bucket = cellMap.get(key)
+      if (bucket) bucket.push(found)
+      else cellMap.set(key, [found])
+    }
+    vertToWelded[i] = found
+  }
+  // Collect unique plane normals + total triangle area per welded vertex
   const weldedPlanes: number[][] = Array.from({ length: weldedCount }, () => [])
+  const weldedAreas: number[][] = Array.from({ length: weldedCount }, () => [])
   const pA = new THREE.Vector3()
   const pB = new THREE.Vector3()
   const pC = new THREE.Vector3()
@@ -1359,14 +1389,24 @@ export function inflateGeometry(
   const ac = new THREE.Vector3()
   const fn = new THREE.Vector3()
 
-  const addPlaneNormal = (wid: number, nx: number, ny: number, nz: number) => {
+  const addPlaneNormal = (
+    wid: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    area: number
+  ) => {
     const planes = weldedPlanes[wid]
-    for (let i = 0; i < planes.length; i += 3) {
-      if (planes[i] * nx + planes[i + 1] * ny + planes[i + 2] * nz > 0.9999) {
+    const areas = weldedAreas[wid]
+    for (let i = 0; i < areas.length; i++) {
+      const pi = i * 3
+      if (planes[pi] * nx + planes[pi + 1] * ny + planes[pi + 2] * nz > 0.999) {
+        areas[i] += area
         return
       }
     }
     planes.push(nx, ny, nz)
+    areas.push(area)
   }
 
   for (let i = 0; i + 2 < pos.count; i += 3) {
@@ -1377,20 +1417,24 @@ export function inflateGeometry(
     ac.subVectors(pC, pA)
     fn.crossVectors(ab, ac)
     const lenSq = fn.lengthSq()
-    if (lenSq <= 1e-20) continue
-    fn.divideScalar(Math.sqrt(lenSq))
+    const abLenSq = ab.lengthSq()
+    const acLenSq = ac.lengthSq()
+    if (lenSq <= 1e-12 || lenSq <= 1e-8 * abLenSq * acLenSq) continue
+    const len = Math.sqrt(lenSq)
+    fn.divideScalar(len)
 
-    addPlaneNormal(vertToWelded[i], fn.x, fn.y, fn.z)
-    addPlaneNormal(vertToWelded[i + 1], fn.x, fn.y, fn.z)
-    addPlaneNormal(vertToWelded[i + 2], fn.x, fn.y, fn.z)
+    addPlaneNormal(vertToWelded[i], fn.x, fn.y, fn.z, len)
+    addPlaneNormal(vertToWelded[i + 1], fn.x, fn.y, fn.z, len)
+    addPlaneNormal(vertToWelded[i + 2], fn.x, fn.y, fn.z, len)
   }
 
-  const maxDisp = Math.abs(offsetMm) * 3
+  const maxDisp = Math.abs(offsetMm) * 2
   const displaced = new Float32Array(weldedCount * 3)
   for (let w = 0; w < weldedCount; w++) {
     const o = w * 3
     const planes = weldedPlanes[w]
-    if (planes.length === 0) {
+    const areas = weldedAreas[w]
+    if (areas.length === 0) {
       displaced[o] = weldedCoords[o]
       displaced[o + 1] = weldedCoords[o + 1]
       displaced[o + 2] = weldedCoords[o + 2]
@@ -1406,10 +1450,24 @@ export function inflateGeometry(
     let bx = 0
     let by = 0
     let bz = 0
-    for (let i = 0; i < planes.length; i += 3) {
-      const nx = planes[i]
-      const ny = planes[i + 1]
-      const nz = planes[i + 2]
+    for (let i = 0; i < areas.length; i++) {
+      const pi = i * 3
+      const nx = planes[pi]
+      const ny = planes[pi + 1]
+      const nz = planes[pi + 2]
+      // Drop folded/inverted CSG sliver normals that oppose a larger-area face at this vertex
+      let dominatedByOpposite = false
+      for (let j = 0; j < areas.length; j++) {
+        if (i === j) continue
+        const pj = j * 3
+        const dot = nx * planes[pj] + ny * planes[pj + 1] + nz * planes[pj + 2]
+        if (dot < -0.99 && areas[j] > areas[i]) {
+          dominatedByOpposite = true
+          break
+        }
+      }
+      if (dominatedByOpposite) continue
+
       a00 += nx * nx
       a01 += nx * ny
       a02 += nx * nz
@@ -1445,6 +1503,80 @@ export function inflateGeometry(
     displaced[o + 2] = weldedCoords[o + 2] + dz
   }
 
+  if (offsetMm < 0) {
+    // Keep large flat faces flat: clusters of coplanar triangles define planes;
+    // vertices adjacent to such a plane must not end up outside its offset plane.
+    type PlaneCluster = {
+      n: THREE.Vector3
+      d: number
+      area: number
+      verts: Set<number>
+      neighbors: Set<number>
+    }
+    const clusters: PlaneCluster[] = []
+    let totalArea = 0
+    for (let i = 0; i + 2 < pos.count; i += 3) {
+      pA.fromBufferAttribute(pos, i)
+      pB.fromBufferAttribute(pos, i + 1)
+      pC.fromBufferAttribute(pos, i + 2)
+      ab.subVectors(pB, pA)
+      ac.subVectors(pC, pA)
+      fn.crossVectors(ab, ac)
+      const len = fn.length()
+      if (len <= 1e-9) continue
+      fn.divideScalar(len)
+      const d = fn.dot(pA)
+      totalArea += len
+      let cl = clusters.find(
+        (c) => c.n.dot(fn) > 0.9999 && Math.abs(c.d - d) < 2e-3
+      )
+      if (!cl) {
+        cl = {
+          n: fn.clone(),
+          d,
+          area: 0,
+          verts: new Set(),
+          neighbors: new Set(),
+        }
+        clusters.push(cl)
+      }
+      cl.area += len
+      cl.verts.add(vertToWelded[i])
+      cl.verts.add(vertToWelded[i + 1])
+      cl.verts.add(vertToWelded[i + 2])
+    }
+    const big = clusters.filter((c) => c.area >= totalArea * 0.02)
+    if (big.length > 0) {
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        const t = [vertToWelded[i], vertToWelded[i + 1], vertToWelded[i + 2]]
+        for (const c of big) {
+          for (let k = 0; k < 3; k++) {
+            if (!c.verts.has(t[k])) continue
+            for (let m = 0; m < 3; m++) {
+              if (!c.verts.has(t[m])) c.neighbors.add(t[m])
+            }
+          }
+        }
+      }
+      for (const c of big) {
+        const limit = c.d + offsetMm
+        c.neighbors.forEach((w) => {
+          const o = w * 3
+          const s =
+            c.n.x * displaced[o] +
+            c.n.y * displaced[o + 1] +
+            c.n.z * displaced[o + 2] -
+            limit
+          if (s > 0) {
+            displaced[o] -= s * c.n.x
+            displaced[o + 1] -= s * c.n.y
+            displaced[o + 2] -= s * c.n.z
+          }
+        })
+      }
+    }
+  }
+
   const outPos = new Float32Array(pos.count * 3)
   for (let i = 0; i < pos.count; i++) {
     const o = i * 3
@@ -1467,6 +1599,213 @@ export function inflateGeometry(
   return out
 }
 
+function pointTriangleDistSq(
+  px: number, py: number, pz: number,
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+  cx: number, cy: number, cz: number
+): number {
+  const abx = bx - ax, aby = by - ay, abz = bz - az
+  const acx = cx - ax, acy = cy - ay, acz = cz - az
+  const apx = px - ax, apy = py - ay, apz = pz - az
+  const d1 = abx * apx + aby * apy + abz * apz
+  const d2 = acx * apx + acy * apy + acz * apz
+  let qx: number, qy: number, qz: number
+  const fin = (x: number, y: number, z: number) => {
+    const dx = px - x, dy = py - y, dz = pz - z
+    return dx * dx + dy * dy + dz * dz
+  }
+  if (d1 <= 0 && d2 <= 0) return fin(ax, ay, az)
+  const bpx = px - bx, bpy = py - by, bpz = pz - bz
+  const d3 = abx * bpx + aby * bpy + abz * bpz
+  const d4 = acx * bpx + acy * bpy + acz * bpz
+  if (d3 >= 0 && d4 <= d3) return fin(bx, by, bz)
+  const vc = d1 * d4 - d3 * d2
+  if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+    const v = d1 / (d1 - d3)
+    return fin(ax + v * abx, ay + v * aby, az + v * abz)
+  }
+  const cpx = px - cx, cpy = py - cy, cpz = pz - cz
+  const d5 = abx * cpx + aby * cpy + abz * cpz
+  const d6 = acx * cpx + acy * cpy + acz * cpz
+  if (d6 >= 0 && d5 <= d6) return fin(cx, cy, cz)
+  const vb = d5 * d2 - d1 * d6
+  if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+    const w = d2 / (d2 - d6)
+    return fin(ax + w * acx, ay + w * acy, az + w * acz)
+  }
+  const va = d3 * d6 - d5 * d4
+  if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+    const w = (d4 - d3) / (d4 - d3 + (d5 - d6))
+    return fin(
+      bx + w * (cx - bx),
+      by + w * (cy - by),
+      bz + w * (cz - bz)
+    )
+  }
+  const denom = 1 / (va + vb + vc)
+  const v = vb * denom
+  const w = vc * denom
+  qx = ax + abx * v + acx * w
+  qy = ay + aby * v + acy * w
+  qz = az + abz * v + acz * w
+  return fin(qx, qy, qz)
+}
+
+// Rebuilds the surface from a signed distance field shifted by offsetMm.
+// Thin walls and curved-to-flat transitions cannot cross, at the cost of
+// rounding edges to roughly the resolution.
+export function remeshOffsetGeometry(
+  baseGeometry: THREE.BufferGeometry,
+  offsetMm: number,
+  resolutionMm: number
+): THREE.BufferGeometry {
+  if (!manifoldApi) return inflateGeometry(baseGeometry, offsetMm)
+  const src = baseGeometry.index ? baseGeometry.toNonIndexed() : baseGeometry
+  const pos = src.getAttribute("position")
+  if (!pos || pos.count < 3) return baseGeometry.clone()
+  src.computeBoundingBox()
+  const bb = src.boundingBox!
+  const triCount = Math.floor(pos.count / 3)
+
+  let res = Math.max(0.02, resolutionMm)
+  const pad = Math.max(0, offsetMm) + 2 * res
+  const sizeX = bb.max.x - bb.min.x + 2 * pad
+  const sizeY = bb.max.y - bb.min.y + 2 * pad
+  const sizeZ = bb.max.z - bb.min.z + 2 * pad
+  const maxNodes = 2.5e6
+  const nodesAt = (r: number) =>
+    (Math.ceil(sizeX / r) + 1) * (Math.ceil(sizeY / r) + 1) * (Math.ceil(sizeZ / r) + 1)
+  while (nodesAt(res) > maxNodes) res *= 1.1
+  const nx = Math.ceil(sizeX / res) + 1
+  const ny = Math.ceil(sizeY / res) + 1
+  const nz = Math.ceil(sizeZ / res) + 1
+  // Shift the grid so nodes never sit exactly on axis-aligned faces (sign noise)
+  const ox = bb.min.x - pad - res * 0.5137
+  const oy = bb.min.y - pad - res * 0.3719
+  const oz = bb.min.z - pad - res * 0.6281
+  const band = Math.abs(offsetMm) + 2.5 * res
+  const bandSq = band * band
+  const field = new Float32Array(nx * ny * nz).fill(band)
+  const at = (i: number, j: number, k: number) => (k * ny + j) * nx + i
+
+  const columns: number[][] = new Array(ny * nz)
+  const jx = 0.000731 * res
+  const jy = 0.000419 * res
+
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 9
+    const a = pos.array as ArrayLike<number>
+    const ax = a[o], ay = a[o + 1], az = a[o + 2]
+    const bx = a[o + 3], by = a[o + 4], bz = a[o + 5]
+    const cx = a[o + 6], cy = a[o + 7], cz = a[o + 8]
+
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - band - ox) / res))
+    const i1 = Math.min(nx - 1, Math.ceil((Math.max(ax, bx, cx) + band - ox) / res))
+    const j0 = Math.max(0, Math.floor((Math.min(ay, by, cy) - band - oy) / res))
+    const j1 = Math.min(ny - 1, Math.ceil((Math.max(ay, by, cy) + band - oy) / res))
+    const k0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - band - oz) / res))
+    const k1 = Math.min(nz - 1, Math.ceil((Math.max(az, bz, cz) + band - oz) / res))
+    for (let k = k0; k <= k1; k++) {
+      const pz = oz + k * res
+      for (let j = j0; j <= j1; j++) {
+        const py = oy + j * res
+        for (let i = i0; i <= i1; i++) {
+          const d2 = pointTriangleDistSq(
+            ox + i * res, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz
+          )
+          if (d2 >= bandSq) continue
+          const idx = at(i, j, k)
+          const d = Math.sqrt(d2)
+          if (d < field[idx]) field[idx] = d
+        }
+      }
+    }
+
+    // Ray parity along +x for inside/outside sign
+    const det = (by - ay) * (cz - az) - (bz - az) * (cy - ay)
+    if (Math.abs(det) < 1e-14) continue
+    const jA = Math.max(0, Math.ceil((Math.min(ay, by, cy) - oy - jy) / res))
+    const jB = Math.min(ny - 1, Math.floor((Math.max(ay, by, cy) - oy - jy) / res))
+    const kA = Math.max(0, Math.ceil((Math.min(az, bz, cz) - oz - jx) / res))
+    const kB = Math.min(nz - 1, Math.floor((Math.max(az, bz, cz) - oz - jx) / res))
+    for (let k = kA; k <= kB; k++) {
+      const qz = oz + k * res + jx - az
+      for (let j = jA; j <= jB; j++) {
+        const qy = oy + j * res + jy - ay
+        const u = (qy * (cz - az) - qz * (cy - ay)) / det
+        const v = ((by - ay) * qz - (bz - az) * qy) / det
+        if (u < 0 || v < 0 || u + v >= 1) continue
+        const x = ax + u * (bx - ax) + v * (cx - ax)
+        const ci = k * ny + j
+        if (columns[ci]) columns[ci].push(x)
+        else columns[ci] = [x]
+      }
+    }
+  }
+
+  for (let k = 0; k < nz; k++) {
+    for (let j = 0; j < ny; j++) {
+      const xs = columns[k * ny + j]
+      if (xs) xs.sort((p, q) => p - q)
+      let crossed = 0
+      let ptr = 0
+      for (let i = 0; i < nx; i++) {
+        const x = ox + i * res
+        while (xs && ptr < xs.length && xs[ptr] < x) {
+          ptr++
+          crossed++
+        }
+        if (crossed & 1) field[at(i, j, k)] *= -1
+      }
+    }
+  }
+
+  const sample = (x: number, y: number, z: number): number => {
+    const fx = Math.min(nx - 1.001, Math.max(0, (x - ox) / res))
+    const fy = Math.min(ny - 1.001, Math.max(0, (y - oy) / res))
+    const fz = Math.min(nz - 1.001, Math.max(0, (z - oz) / res))
+    const i = Math.floor(fx), j = Math.floor(fy), k = Math.floor(fz)
+    const tx = fx - i, ty = fy - j, tz = fz - k
+    const f = (a: number, b: number, c: number) => field[at(i + a, j + b, k + c)]
+    const c00 = f(0, 0, 0) * (1 - tx) + f(1, 0, 0) * tx
+    const c10 = f(0, 1, 0) * (1 - tx) + f(1, 1, 0) * tx
+    const c01 = f(0, 0, 1) * (1 - tx) + f(1, 0, 1) * tx
+    const c11 = f(0, 1, 1) * (1 - tx) + f(1, 1, 1) * tx
+    const c0 = c00 * (1 - ty) + c10 * ty
+    const c1 = c01 * (1 - ty) + c11 * ty
+    return c0 * (1 - tz) + c1 * tz
+  }
+
+  const { Manifold } = manifoldApi
+  let result: any = null
+  try {
+    result = Manifold.levelSet(
+      (p: number[]) => offsetMm - sample(p[0], p[1], p[2]),
+      {
+        min: [ox, oy, oz],
+        max: [ox + (nx - 1) * res, oy + (ny - 1) * res, oz + (nz - 1) * res],
+      },
+      res
+    )
+    const mesh = result.getMesh()
+    const out = new THREE.BufferGeometry()
+    out.setAttribute(
+      "position",
+      new THREE.BufferAttribute(Float32Array.from(mesh.vertProperties), mesh.numProp)
+    )
+    out.setIndex(new THREE.BufferAttribute(Uint32Array.from(mesh.triVerts), 1))
+    out.computeVertexNormals()
+    const flat = out.toNonIndexed()
+    flat.computeBoundingBox()
+    flat.computeBoundingSphere()
+    return flat
+  } finally {
+    if (result) result.delete()
+    if (src !== baseGeometry) src.dispose()
+  }
+}
+
 export function applyInflateModifier(
   obj: SceneObject,
   inflateMm: number
@@ -1486,13 +1825,61 @@ export function applyInflateModifier(
       baseDim: baseDimCmFromGeometry(restored),
     }
   }
-  const inflated = inflateGeometry(base, rounded)
+  const { sx, sy, sz } = obj.scale
+  const hasScale =
+    Math.abs(sx - 1) > 1e-6 ||
+    Math.abs(sy - 1) > 1e-6 ||
+    Math.abs(sz - 1) > 1e-6
+  let inflated: THREE.BufferGeometry
+  if (
+    hasScale &&
+    Math.abs(sx) > 1e-6 &&
+    Math.abs(sy) > 1e-6 &&
+    Math.abs(sz) > 1e-6
+  ) {
+    const scaledBase = base.clone()
+    scaledBase.scale(sx, sy, sz)
+    inflated = inflateGeometry(scaledBase, rounded)
+    scaledBase.dispose()
+    inflated.scale(1 / sx, 1 / sy, 1 / sz)
+    inflated.computeVertexNormals()
+    inflated.computeBoundingBox()
+    inflated.computeBoundingSphere()
+  } else {
+    inflated = inflateGeometry(base, rounded)
+  }
   return {
     ...obj,
     geometry: inflated,
     inflateBaseGeometry: base,
     inflateMm: rounded,
     baseDim: baseDimCmFromGeometry(inflated),
+  }
+}
+
+export function remeshObject(obj: SceneObject, resolutionMm: number): SceneObject {
+  if (obj.isAssembly || !(resolutionMm > 0)) return obj
+  const { sx, sy, sz } = obj.scale
+  const ok = Math.abs(sx) > 1e-6 && Math.abs(sy) > 1e-6 && Math.abs(sz) > 1e-6
+  const scaled = obj.geometry.clone()
+  if (ok) scaled.scale(sx, sy, sz)
+  const remeshed = remeshOffsetGeometry(scaled, 0, resolutionMm)
+  scaled.dispose()
+  if (ok) remeshed.scale(1 / sx, 1 / sy, 1 / sz)
+  remeshed.computeVertexNormals()
+  remeshed.computeBoundingBox()
+  remeshed.computeBoundingSphere()
+  return {
+    ...obj,
+    geometry: remeshed,
+    inflateBaseGeometry: undefined,
+    inflateMm: undefined,
+    baseDim: baseDimCmFromGeometry(remeshed),
+    primitiveKind: undefined,
+    boxEdgeTreatment: undefined,
+    boxEdgeSizeMm: undefined,
+    cylinderEdgeTreatment: undefined,
+    cylinderEdgeSizeMm: undefined,
   }
 }
 
