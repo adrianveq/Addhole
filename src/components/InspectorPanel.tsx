@@ -665,200 +665,6 @@ export function InspectorPanel({
             size={13}
           />
         </button>
-        {!inspectorCollapsed && (
-          <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <button
-              type="button"
-              title={selectedObj.isHole ? "Set as solid" : "Set as solid and edit appearance"}
-              aria-label="Solid"
-              onClick={() => {
-                patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
-                setAppearanceOpen((open) => !open || selectedObj.isHole)
-              }}
-              style={{
-                width: 22,
-                height: 22,
-                padding: 2,
-                borderRadius: "50%",
-                border: `1px solid ${!selectedObj.isHole ? accentBorder : "rgba(255,255,255,0.2)"}`,
-                background: "rgba(255,255,255,0.06)",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: "pointer",
-              }}
-            >
-              <span
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: "50%",
-                  backgroundColor: selectedObj.color || "#E2E8F0",
-                  border: "1px solid rgba(255,255,255,0.75)",
-                }}
-              />
-            </button>
-            <button
-              type="button"
-              title="Set as hole"
-              aria-label="Hole"
-              onClick={() => {
-                patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
-                setAppearanceOpen(false)
-              }}
-              style={{
-                width: 22,
-                height: 22,
-                padding: 2,
-                borderRadius: "50%",
-                border: `1px solid ${selectedObj.isHole ? "#FCA5A5" : "rgba(255,255,255,0.2)"}`,
-                background: "rgba(255,255,255,0.06)",
-                color: "#F87171",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: "pointer",
-              }}
-            >
-              <span
-                style={{
-                  width: 14,
-                  height: 14,
-                  borderRadius: "50%",
-                  background:
-                    "repeating-linear-gradient(135deg, #EF4444 0 2px, #7F1D1D 2px 4px)",
-                  border: "1px solid #FCA5A5",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Icon name="holeIcon" size={11} />
-              </span>
-            </button>
-          </div>
-        )}
-
-        {!inspectorCollapsed && appearanceOpen && (
-          <div
-            onClick={(event) => event.stopPropagation()}
-            style={{
-              ...glass,
-              position: "absolute",
-              top: 29,
-              right: 0,
-              width: 224,
-              padding: 10,
-              borderRadius: rSm,
-              display: "flex",
-              flexDirection: "column",
-              gap: 9,
-              zIndex: 25,
-              boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
-            }}
-          >
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-              {PALETTE.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  title={`Set color ${hex}`}
-                  aria-label={`Set color ${hex}`}
-                  onClick={() =>
-                    patchObject(selectedObj.id, (o) => ({
-                      ...o,
-                      color: hex,
-                      isHole: false,
-                    }))
-                  }
-                  style={{
-                    width: 20,
-                    height: 20,
-                    borderRadius: "50%",
-                    backgroundColor: hex,
-                    border:
-                      selectedObj.color === hex
-                        ? `2px solid ${accentBorder}`
-                        : "1.5px solid rgba(255,255,255,0.5)",
-                    padding: 0,
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                />
-              ))}
-              <label
-                title="Custom color"
-                style={{
-                  position: "relative",
-                  width: 20,
-                  height: 20,
-                  borderRadius: "50%",
-                  background:
-                    "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
-                  border: "1.5px solid rgba(255,255,255,0.7)",
-                  cursor: "pointer",
-                  overflow: "hidden",
-                  flexShrink: 0,
-                }}
-              >
-                <input
-                  type="color"
-                  value={selectedObj.color}
-                  aria-label="Custom object color"
-                  onPointerDown={startColorEdit}
-                  onFocus={startColorEdit}
-                  onBlur={() => {
-                    colorEditSessionRef.current = null
-                  }}
-                  onChange={(event) =>
-                    patchObject(selectedObj.id, (o) => ({
-                      ...o,
-                      color: event.target.value,
-                      isHole: false,
-                    }), false)
-                  }
-                  style={{
-                    position: "absolute",
-                    inset: -6,
-                    width: 32,
-                    height: 32,
-                    opacity: 0,
-                    cursor: "pointer",
-                  }}
-                />
-              </label>
-            </div>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  fontSize: 11.5,
-                  color: "#CBD5E1",
-                }}
-              >
-                <span>Opacity</span>
-                <strong style={{ color: accentBorder }}>
-                  {Math.round((selectedObj.opacity ?? 1) * 100)}%
-                </strong>
-              </span>
-              <input
-                type="range"
-                min={15}
-                max={100}
-                step={5}
-                value={Math.round((selectedObj.opacity ?? 1) * 100)}
-                onChange={(event) =>
-                  patchObject(selectedObj.id, (o) => ({
-                    ...o,
-                    opacity: Number(event.target.value) / 100,
-                  }))
-                }
-                style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
-              />
-            </label>
-          </div>
-        )}
       </div>
 
       {!inspectorCollapsed && (
@@ -924,6 +730,227 @@ export function InspectorPanel({
                   ))}
                 </div>
               ))}
+            </div>
+          )}
+
+          {!inspectorCollapsed && (
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "center",
+                alignItems: "flex-start",
+                gap: 8,
+              }}
+            >
+              {[
+                { kind: "solid", label: "Add" },
+                { kind: "hole", label: "Hole" },
+              ].map((option) => {
+                const active =
+                  option.kind === "solid"
+                    ? !selectedObj.isHole
+                    : selectedObj.isHole
+                return (
+                  <button
+                    key={option.kind}
+                    type="button"
+                    title={option.kind === "solid" ? "Set as solid" : "Set as hole"}
+                    aria-label={option.label}
+                    onClick={() => {
+                      if (option.kind === "solid") {
+                        patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
+                        setAppearanceOpen((open) => !open || selectedObj.isHole)
+                      } else {
+                        patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
+                        setAppearanceOpen(false)
+                      }
+                    }}
+                    style={{
+                      width: 48,
+                      minHeight: 44,
+                      padding: "1px 4px",
+                      border: "none",
+                      borderRadius: rSm,
+                      background: "transparent",
+                      color: "#CBD5E1",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 5,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 26,
+                        height: 26,
+                        borderRadius: "50%",
+                        border: active
+                          ? option.kind === "hole"
+                            ? "2px solid #FCA5A5"
+                            : `2px solid ${accentBorder}`
+                          : "2px solid transparent",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        color:
+                          option.kind === "hole"
+                            ? "#F87171"
+                            : selectedObj.color || "#E2E8F0",
+                      }}
+                    >
+                      <Icon
+                        name={option.kind === "solid" ? "solidIcon" : "holeIcon"}
+                        size={24}
+                      />
+                    </span>
+                    <span
+                      style={{
+                        color: active ? "#FFFFFF" : "#CBD5E1",
+                        fontSize: 11,
+                        fontWeight: 700,
+                        lineHeight: 1,
+                      }}
+                    >
+                      {option.label}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          {!inspectorCollapsed && appearanceOpen && (
+            <div
+              onClick={(event) => event.stopPropagation()}
+              style={{
+                ...glass,
+                position: "absolute",
+                top: 94,
+                right: 23,
+                width: 244,
+                maxWidth: "calc(100vw - 28px)",
+                padding: 11,
+                borderRadius: rSm,
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                zIndex: 25,
+                boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  gap: 6,
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                {PALETTE.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    title={`Set color ${hex}`}
+                    aria-label={`Set color ${hex}`}
+                    onClick={() => {
+                      patchObject(selectedObj.id, (o) => ({
+                        ...o,
+                        color: hex,
+                        isHole: false,
+                      }))
+                      setAppearanceOpen(false)
+                    }}
+                    style={{
+                      width: 20,
+                      height: 20,
+                      borderRadius: 99,
+                      backgroundColor: hex,
+                      border:
+                        selectedObj.color === hex
+                          ? `2px solid ${accentBorder}`
+                          : "1.5px solid rgba(255,255,255,0.5)",
+                      padding: 0,
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  />
+                ))}
+                <label
+                  title="Custom color"
+                  style={{
+                    position: "relative",
+                    width: 20,
+                    height: 20,
+                    borderRadius: 99,
+                    background:
+                      "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
+                    border: "1.5px solid rgba(255,255,255,0.7)",
+                    cursor: "pointer",
+                    overflow: "hidden",
+                    flexShrink: 0,
+                  }}
+                >
+                  <input
+                    type="color"
+                    value={selectedObj.color}
+                    aria-label="Custom object color"
+                    onPointerDown={startColorEdit}
+                    onFocus={startColorEdit}
+                    onBlur={() => {
+                      colorEditSessionRef.current = null
+                    }}
+                    onChange={(event) => {
+                      patchObject(selectedObj.id, (o) => ({
+                        ...o,
+                        color: event.target.value,
+                        isHole: false,
+                      }), false)
+                      setAppearanceOpen(false)
+                    }}
+                    style={{
+                      position: "absolute",
+                      inset: -6,
+                      width: 32,
+                      height: 32,
+                      opacity: 0,
+                      cursor: "pointer",
+                    }}
+                  />
+                </label>
+              </div>
+              {!selectedObj.isHole && (
+                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: 11.5,
+                      color: "#CBD5E1",
+                    }}
+                  >
+                    <span>Opacity</span>
+                    <strong style={{ color: accentBorder }}>
+                      {Math.round((selectedObj.opacity ?? 1) * 100)}%
+                    </strong>
+                  </span>
+                  <input
+                    type="range"
+                    min={15}
+                    max={100}
+                    step={5}
+                    value={Math.round((selectedObj.opacity ?? 1) * 100)}
+                    onInput={(event: React.FormEvent<HTMLInputElement>) =>
+                      patchObject(selectedObj.id, (o) => ({
+                        ...o,
+                        opacity: Number(event.currentTarget.value) / 100,
+                      }), false)
+                    }
+                    style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
+                  />
+                </label>
+              )}
             </div>
           )}
 

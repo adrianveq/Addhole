@@ -3008,7 +3008,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
 
       const isSel = !obj.isGhostContext && selSet.has(obj.id)
-      const userOpacity = THREE.MathUtils.clamp(obj.opacity ?? 1, 0.1, 1)
+      let userOpacity = obj.opacity ?? 1
+      let opacityParentId = obj.parentId
+      const visitedOpacityParents = new Set<string>()
+      while (opacityParentId && !visitedOpacityParents.has(opacityParentId)) {
+        visitedOpacityParents.add(opacityParentId)
+        const opacityParent = objects.find((candidate) => candidate.id === opacityParentId)
+        if (!opacityParent) break
+        if (opacityParent.isAssembly) {
+          userOpacity = opacityParent.opacity ?? 1
+          break
+        }
+        opacityParentId = opacityParent.parentId
+      }
+      userOpacity = THREE.MathUtils.clamp(userOpacity, 0.1, 1)
 
       if (obj.isGhostContext) {
         mat.color.set("#64748B")
@@ -3244,11 +3257,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             csgMat.emissiveIntensity = 0.12
           } else {
             const hasVC = Boolean(entry.mesh.geometry.attributes?.color)
+            const userOpacity = THREE.MathUtils.clamp(obj.opacity ?? 1, 0.1, 1)
             csgMat.color.set(hasVC ? "#FFFFFF" : obj.color)
             csgMat.vertexColors = hasVC
-            csgMat.transparent = false
-            csgMat.opacity = 1
-            csgMat.depthWrite = true
+            csgMat.transparent = userOpacity < 0.99
+            csgMat.opacity = userOpacity
+            csgMat.depthWrite = userOpacity >= 0.99
+            entry.mesh.renderOrder = userOpacity < 0.99 ? 2 : 0
             csgMat.emissive.set("#000000")
             csgMat.emissiveIntensity = 0
           }

@@ -2046,11 +2046,11 @@ export function TopToolbar({
                                 max={100}
                                 step={5}
                                 value={Math.round((o.opacity ?? 1) * 100)}
-                                onChange={(e) =>
+                                onInput={(e: React.FormEvent<HTMLInputElement>) =>
                                   patchObject(o.id, (it) => ({
                                     ...it,
-                                    opacity: Number(e.target.value) / 100,
-                                  }))
+                                    opacity: Number(e.currentTarget.value) / 100,
+                                  }), false)
                                 }
                                 style={{
                                   width: "100%",

@@ -6,7 +6,7 @@ export const PALETTE = [
   "#38BDF8",
   "#F59E0B",
   "#10B981",
-  "#F43F5E",
+  "#D946EF",
   "#A78BFA",
   "#1E293B",
 ]
