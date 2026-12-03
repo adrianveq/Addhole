@@ -905,7 +905,15 @@ export function InspectorPanel({
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {!selectedObj.isAssembly && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                paddingBottom: 10,
+                borderBottom: "1px solid rgba(255,255,255,0.12)",
+              }}
+            >
               <div style={sectionHead}>
                 <span style={sectionTitle}>Remesh resolution (mm)</span>
               </div>
