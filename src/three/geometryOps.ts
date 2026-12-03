@@ -1795,8 +1795,42 @@ export function remeshOffsetGeometry(
       new THREE.BufferAttribute(Float32Array.from(mesh.vertProperties), mesh.numProp)
     )
     out.setIndex(new THREE.BufferAttribute(Uint32Array.from(mesh.triVerts), 1))
-    out.computeVertexNormals()
+
+    // Taubin smoothing (shrink + inflate passes) removes voxel stair-stepping without shrinking the volume
+    const pos = out.getAttribute("position") as THREE.BufferAttribute
+    const tri = mesh.triVerts as Uint32Array
+    const nv = pos.count
+    const nbrs: Set<number>[] = Array.from({ length: nv }, () => new Set<number>())
+    for (let t = 0; t < tri.length; t += 3) {
+      for (let e = 0; e < 3; e++) {
+        const a = tri[t + e], b = tri[t + (e + 1) % 3]
+        nbrs[a].add(b)
+        nbrs[b].add(a)
+      }
+    }
+    const arr = pos.array as Float32Array
+    const tmp = new Float32Array(arr.length)
+    const pass = (k: number) => {
+      for (let v = 0; v < nv; v++) {
+        const n = nbrs[v]
+        if (n.size === 0) continue
+        let cx = 0, cy = 0, cz = 0
+        n.forEach(u => { cx += arr[u * 3]; cy += arr[u * 3 + 1]; cz += arr[u * 3 + 2] })
+        const inv = 1 / n.size
+        tmp[v * 3] = arr[v * 3] + k * (cx * inv - arr[v * 3])
+        tmp[v * 3 + 1] = arr[v * 3 + 1] + k * (cy * inv - arr[v * 3 + 1])
+        tmp[v * 3 + 2] = arr[v * 3 + 2] + k * (cz * inv - arr[v * 3 + 2])
+      }
+      arr.set(tmp)
+    }
+    for (let i = 0; i < 6; i++) {
+      pass(0.5)
+      pass(-0.53)
+    }
+    pos.needsUpdate = true
+
     const flat = out.toNonIndexed()
+    flat.computeVertexNormals()
     flat.computeBoundingBox()
     flat.computeBoundingSphere()
     return flat

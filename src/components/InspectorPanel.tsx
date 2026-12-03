@@ -218,7 +218,8 @@ export function InspectorPanel({
   const [inflateInput, setInflateInput] = React.useState(
     (selectedObj.inflateMm ?? 0).toFixed(2)
   )
-  const [remeshInput, setRemeshInput] = React.useState("1")
+  const [remeshInput, setRemeshInput] = React.useState("1.00")
+  const canRemesh = parseFloat(remeshInput.replace(",", ".")) > 0
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
   const ringEditSessionRef = React.useRef<string | null>(null)
@@ -908,21 +909,38 @@ export function InspectorPanel({
               <div style={sectionHead}>
                 <span style={sectionTitle}>Remesh resolution (mm)</span>
               </div>
-              <div style={{ display: "flex", gap: 6, alignItems: "stretch" }}>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <input
                   className="adivi-num-input"
                   type="number"
                   aria-label="Remesh resolution (mm)"
-                  min={0.05}
+                  min={0}
                   step={0.1}
                   value={remeshInput}
-                  onChange={(event) => setRemeshInput(event.currentTarget.value)}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value
+                    const parsed = Number(value)
+                    const isTyping =
+                      event.nativeEvent instanceof InputEvent &&
+                      event.nativeEvent.inputType !== ""
+                    setRemeshInput(
+                      !isTyping && value !== "" && Number.isFinite(parsed)
+                        ? parsed.toFixed(2)
+                        : value
+                    )
+                  }}
+                  onBlur={() => {
+                    const parsed = Number(remeshInput)
+                    if (remeshInput !== "" && Number.isFinite(parsed)) {
+                      setRemeshInput(parsed.toFixed(2))
+                    }
+                  }}
                   style={{ ...inp, flex: 1, minWidth: 0 }}
                 />
                 <button
                   type="button"
                   title="Rebuild the mesh at this resolution"
-                  disabled={!(parseFloat(remeshInput.replace(",", ".")) > 0)}
+                  disabled={!canRemesh}
                   onClick={() => {
                     const val = Math.max(
                       0.05,
@@ -933,21 +951,27 @@ export function InspectorPanel({
                     patchObject(selectedObj.id, (o) => remeshObject(o, val), true)
                   }}
                   style={{
-                    padding: "0 16px",
-                    borderRadius: 8,
-                    border: "none",
-                    background: accent,
-                    color: "#fff",
+                    ...glass,
+                    height: 32,
+                    padding: "0 12px",
+                    borderRadius: rSm,
+                    backgroundColor: canRemesh ? accent : glass.backgroundColor,
+                    border: `1px solid ${
+                      canRemesh ? accentBorder : "rgba(255,255,255,0.12)"
+                    }`,
                     fontWeight: 700,
                     fontSize: 12.5,
-                    cursor: "pointer",
-                    opacity: parseFloat(remeshInput.replace(",", ".")) > 0 ? 1 : 0.4,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    cursor: canRemesh ? "pointer" : "not-allowed",
+                    opacity: canRemesh ? 1 : 0.45,
                   }}
                 >
                   Remesh
                 </button>
               </div>              <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-                Rebuild the mesh before offsetting. High numbers can freeze the app
+                Rebuild the mesh. Lower values can freeze the app. Leave it high as possible.
               </div>
             </div>
           )}
@@ -2066,7 +2090,10 @@ export function InspectorPanel({
             </div>
           )}
 
-          {/* WIREFRAME & SIMPLIFY MESH TOOLS */}
+        </>
+      )}
+
+      {!inspectorCollapsed && toolMode === "inflate" && (
           <div
             style={{
               display: "flex",
@@ -2210,7 +2237,10 @@ export function InspectorPanel({
               </div>
             )}
           </div>
+      )}
 
+      {!inspectorCollapsed && toolMode !== "inflate" && (
+        <>
           <div
             style={{
               display: "grid",

@@ -123,7 +123,7 @@ export function TransformBar({
               cursor: "pointer",
             }}
           >
-            <Icon name="inflate" size={16} />
+            <Icon name="inflate" size={18} />
           </button>
         </div>
       </div>

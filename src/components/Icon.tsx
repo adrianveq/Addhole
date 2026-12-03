@@ -268,12 +268,8 @@ export function Icon({
     ),
     inflate: (
       <>
-        <circle cx="12" cy="12" r="4" />
-        <circle cx="12" cy="12" r="8.5" strokeDasharray="3 2.5" />
-        <line x1="12" y1="1.5" x2="12" y2="4" />
-        <line x1="12" y1="20" x2="12" y2="22.5" />
-        <line x1="1.5" y1="12" x2="4" y2="12" />
-        <line x1="20" y1="12" x2="22.5" y2="12" />
+        <circle cx="12" cy="12" r="5" />
+        <circle cx="12" cy="12" r="10.5" strokeDasharray="3 5" />
       </>
     ),
     wireframe: (
