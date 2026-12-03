@@ -369,15 +369,15 @@ export function extractCoplanarPatchGeometry(
   )
   if (seedN.lengthSq() < 0.5) return new THREE.BufferGeometry()
 
-  const vertMap = new Map<number, number>()
+  const vertMap = new Map<string, number>()
   const triVerts = new Int32Array(triCount * 3)
   for (let t = 0; t < triCount; t++) {
     for (let k = 0; k < 3; k++) {
       const idx = t * 3 + k
-      const ix = Math.round(pos.getX(idx) * 1000) + 1048576
-      const iy = Math.round(pos.getY(idx) * 1000) + 1048576
-      const iz = Math.round(pos.getZ(idx) * 1000) + 1048576
-      const key = (ix * 2097152 + iy) * 2097152 + iz
+      const ix = Math.round(pos.getX(idx) * 1000)
+      const iy = Math.round(pos.getY(idx) * 1000)
+      const iz = Math.round(pos.getZ(idx) * 1000)
+      const key = `${ix},${iy},${iz}`
       let vid = vertMap.get(key)
       if (vid === undefined) {
         vid = vertMap.size
@@ -813,12 +813,36 @@ function evaluateManifoldUnion(
     )
   }
   try {
+    if (solids.length === 1 && holes.length === 0) {
+      const single = solids[0].geometry.index
+        ? solids[0].geometry.toNonIndexed()
+        : solids[0].geometry.clone()
+      if (!single.getAttribute("normal")) single.computeVertexNormals()
+      return single
+    }
+    const solidsBox = new THREE.Box3()
+    for (const item of solids) {
+      item.geometry.computeBoundingBox()
+      if (item.geometry.boundingBox) solidsBox.union(item.geometry.boundingBox)
+    }
+    const intersectingHoles = holes.filter((item) => {
+      if (solidsBox.isEmpty()) return true
+      item.geometry.computeBoundingBox()
+      return !item.geometry.boundingBox || solidsBox.intersectsBox(item.geometry.boundingBox)
+    })
+    if (solids.length === 1 && intersectingHoles.length === 0) {
+      const single = solids[0].geometry.index
+        ? solids[0].geometry.toNonIndexed()
+        : solids[0].geometry.clone()
+      if (!single.getAttribute("normal")) single.computeVertexNormals()
+      return single
+    }
     let result = Manifold.union(solids.map((item) => toManifold(item.geometry)))
     track(result)
-    if (holes.length) {
+    if (intersectingHoles.length) {
       result = Manifold.difference(
         result,
-        Manifold.union(holes.map((item) => toManifold(item.geometry)))
+        Manifold.union(intersectingHoles.map((item) => toManifold(item.geometry)))
       )
       track(result)
     }

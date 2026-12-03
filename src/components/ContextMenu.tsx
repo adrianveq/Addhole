@@ -22,6 +22,8 @@ export function ContextMenu({
   duplicateSelected,
   copySelected,
   cutSelected,
+  pasteSelected,
+  hasClipboard,
   handleDropToPlate,
   handleCenterOnPlate,
   patchSelected,
@@ -48,6 +50,8 @@ export function ContextMenu({
   duplicateSelected: () => void
   copySelected: () => void
   cutSelected: () => void
+  pasteSelected: () => void
+  hasClipboard: boolean
   handleDropToPlate: () => void
   handleCenterOnPlate: () => void
   patchSelected: (fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
@@ -154,7 +158,7 @@ export function ContextMenu({
           style={ctxMenuItemStyle}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-            <Icon name="scissors" size={13} />
+            <Icon name="split" size={13} />
             <span>Split ({splitCount})</span>
           </span>
         </button>
@@ -164,47 +168,76 @@ export function ContextMenu({
           <button
             type="button"
             className="adivi-ctx-btn"
-            onClick={() => {
-              setContextMenu(null)
-              cutSelected()
-            }}
-            style={ctxMenuItemStyle}
-          >
-            <span>Cut</span>
-            <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+X</span>
-          </button>
-          <button
-            type="button"
-            className="adivi-ctx-btn"
+            disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
               copySelected()
             }}
-            style={ctxMenuItemStyle}
+            style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
-            <span>Copy</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <Icon name="copy" size={13} />
+              <span>Copy</span>
+            </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+C</span>
           </button>
           <button
             type="button"
             className="adivi-ctx-btn"
+            disabled={!hasClipboard}
+            onClick={() => {
+              setContextMenu(null)
+              pasteSelected()
+            }}
+            style={{ ...ctxMenuItemStyle, opacity: hasClipboard ? 1 : 0.35, cursor: hasClipboard ? "pointer" : "default" }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <Icon name="paste" size={13} />
+              <span>Paste</span>
+            </span>
+            <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+V</span>
+          </button>
+          <button
+            type="button"
+            className="adivi-ctx-btn"
+            disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
               duplicateSelected()
             }}
-            style={ctxMenuItemStyle}
+            style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
-            <span>Duplicate</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <Icon name="duplicate" size={13} />
+              <span>Duplicate</span>
+            </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+D</span>
           </button>
           <button
             type="button"
             className="adivi-ctx-btn"
+            disabled={selectedIds.length === 0}
+            onClick={() => {
+              setContextMenu(null)
+              cutSelected()
+            }}
+            style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <Icon name="cut" size={13} />
+              <span>Cut</span>
+            </span>
+            <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+X</span>
+          </button>
+          <button
+            type="button"
+            className="adivi-ctx-btn"
+            disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
               handleDropToPlate()
             }}
-            style={ctxMenuItemStyle}
+            style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
             <span>Drop to Plate</span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>D</span>
@@ -212,22 +245,24 @@ export function ContextMenu({
           <button
             type="button"
             className="adivi-ctx-btn"
+            disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
               handleCenterOnPlate()
             }}
-            style={ctxMenuItemStyle}
+            style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
             <span>Center on Plate</span>
           </button>
           <button
             type="button"
             className="adivi-ctx-btn"
+            disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
               patchSelected((o) => ({ ...o, isHole: !o.isHole }))
             }}
-            style={ctxMenuItemStyle}
+            style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
             <span>
               {selectedObj?.isHole
@@ -245,11 +280,12 @@ export function ContextMenu({
           <button
             type="button"
             className="adivi-ctx-btn"
+            disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
               requestDeleteObjects(selectedIds)
             }}
-            style={{ ...ctxMenuItemStyle, color: "#FCA5A5" }}
+            style={{ ...ctxMenuItemStyle, color: "#FCA5A5", opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
             <span>Delete</span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Del</span>

@@ -47,6 +47,75 @@ export function descendantsOf(objects: SceneObject[], rootId: string): SceneObje
   return out
 }
 
+export function isVisibleWithinAssembly(
+  objects: SceneObject[],
+  object: SceneObject,
+  assemblyId: string
+): boolean {
+  let ancestor: SceneObject | undefined = object
+  const visited = new Set<string>()
+  while (
+    ancestor &&
+    ancestor.id !== assemblyId &&
+    !visited.has(ancestor.id)
+  ) {
+    visited.add(ancestor.id)
+    if (!ancestor.visible) return false
+    const parentId: string | null | undefined = ancestor.parentId
+    ancestor = parentId
+      ? objects.find((item) => item.id === parentId)
+      : undefined
+  }
+  return ancestor?.id === assemblyId
+}
+
+export function assemblyHasVisibleHole(
+  objects: SceneObject[],
+  assemblyId: string
+): boolean {
+  const assembly = objects.find((o) => o.id === assemblyId)
+  if (!assembly || !assembly.visible) return false
+  for (const child of descendantsOf(objects, assemblyId)) {
+    if (child.isAssembly || child.isGhostContext) continue
+    if (!isVisibleWithinAssembly(objects, child, assemblyId)) continue
+    if (isHoleWithinAssembly(objects, child, assemblyId)) return true
+  }
+  return false
+}
+
+export function assemblyCsgSignature(
+  objects: SceneObject[],
+  assembly: SceneObject
+): string {
+  const parts: string[] = []
+  const walk = (node: SceneObject) => {
+    parts.push(
+      [
+        node.id,
+        node.geometry.uuid,
+        node.isAssembly ? 1 : 0,
+        node.isHole ? 1 : 0,
+        node.visible ? 1 : 0,
+        node.pos.x,
+        node.pos.y,
+        node.pos.z,
+        node.rot.x,
+        node.rot.y,
+        node.rot.z,
+        node.scale.sx,
+        node.scale.sy,
+        node.scale.sz,
+      ].join(":")
+    )
+    if (!node.isAssembly) return
+    for (const child of objects) {
+      if (child.parentId === node.id && !child.isGhostContext) walk(child)
+    }
+  }
+  walk(assembly)
+  return parts.join("|")
+}
+
 export function isHoleWithinAssembly(
   objects: SceneObject[],
   object: SceneObject,
@@ -367,7 +436,9 @@ export function measureAssemblyDimensions(
 
   const groupWorldInverse = worldMatrixOf(objects, group).invert()
   const bounds = new THREE.Box3()
-  for (const child of descendantsOf(objects, groupId)) {
+  const descendants = descendantsOf(objects, groupId)
+  
+  for (const child of descendants) {
     if (child.isAssembly) continue
 
     let ancestor: SceneObject | undefined = child

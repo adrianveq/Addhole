@@ -3,6 +3,7 @@ import { GroupCsgRequest, GeometryData, PackedSceneObject } from "./groupCsgWork
 import {
   buildBakedExportParts,
   buildCleanSolidGeometry,
+  evaluateAssemblyCsg,
   evaluateCsgGroup,
   findConnectedComponents,
   manifoldReady,
@@ -125,6 +126,12 @@ workerScope.onmessage = async (event) => {
 
     const group = objects.find((object) => object.id === request.groupId)
     if (!group) throw new Error("Group no longer exists.")
+    if (request.type === "assembly") {
+      const result = evaluateAssemblyCsg(objects, group)
+      if (!result) throw new Error("Assembly has no visible solids.")
+      postGeometry(result)
+      return
+    }
     postGeometry(buildCleanSolidGeometry(group, objects))
   } catch (error) {
     workerScope.postMessage(

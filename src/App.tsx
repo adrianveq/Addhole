@@ -26,6 +26,8 @@ import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import {
   applyWorldMatrixToObject,
   applyLocalMatrix,
+  assemblyCsgSignature,
+  assemblyHasVisibleHole,
   canPlaceAtParent,
   canFitAssemblyDepth,
   canGroupSelection,
@@ -38,6 +40,7 @@ import {
   groupSelectionAtCenter,
   idsForDelete,
   isHoleWithinAssembly,
+  isVisibleWithinAssembly,
   lowestSolidWorldZ,
   maxSubtreeDepth,
   objectsWithFolderGhost,
@@ -209,28 +212,6 @@ function cloneEditingGroup(
     children: state.children.map(cloneSceneObject),
     otherObjects: state.otherObjects.map(cloneSceneObject),
   }
-}
-
-function isVisibleWithinAssembly(
-  objects: SceneObject[],
-  object: SceneObject,
-  assemblyId: string
-): boolean {
-  let ancestor: SceneObject | undefined = object
-  const visited = new Set<string>()
-  while (
-    ancestor &&
-    ancestor.id !== assemblyId &&
-    !visited.has(ancestor.id)
-  ) {
-    visited.add(ancestor.id)
-    if (!ancestor.visible) return false
-    const parentId: string | null | undefined = ancestor.parentId
-    ancestor = parentId
-      ? objects.find((item) => item.id === parentId)
-      : undefined
-  }
-  return ancestor?.id === assemblyId
 }
 
 function makeSnapshot(
@@ -430,6 +411,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const [objects, setObjects] = React.useState<SceneObject[]>([])
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
+  const [hasClipboard, setHasClipboard] = React.useState(false)
   const [duplicatePulseNonce, setDuplicatePulseNonce] = React.useState(0)
   const [toolMode, setToolMode] = React.useState<ToolMode>("transform")
   const [isOrtho, setIsOrtho] = React.useState(false)
@@ -454,6 +436,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     | ReturnType<typeof createGroupCsgExportTask>
     | null
   >(null)
+  const assemblyCsgCacheRef = React.useRef<
+    Map<
+      string,
+      { sig: string; geometry: THREE.BufferGeometry; partCount: number }
+    >
+  >(new Map())
+  const pendingAssemblyCsgRef = React.useRef<Map<string, string>>(new Map())
+  const cancelledAssemblyCsgRef = React.useRef<Map<string, string>>(new Map())
+  const [assemblyCsgVersion, setAssemblyCsgVersion] = React.useState(0)
   const [svgModal, setSvgModal] = React.useState<SvgModalState | null>(null)
   const [savedBadge, setSavedBadge] = React.useState(false)
 
@@ -484,6 +475,47 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setCanCancelCsgTask(false)
     }
   }
+
+  const requestAssemblyCsg = React.useCallback(
+    async (groupId: string) => {
+      const currentObjects = objectsRef.current
+      const group = currentObjects.find((o) => o.id === groupId && o.isAssembly)
+      if (!group || !assemblyHasVisibleHole(currentObjects, groupId)) return
+      const sig = assemblyCsgSignature(currentObjects, group)
+      const cached = assemblyCsgCacheRef.current.get(groupId)
+      if (cached && cached.sig === sig) return
+      if (pendingAssemblyCsgRef.current.get(groupId) === sig) return
+      if (cancelledAssemblyCsgRef.current.get(groupId) === sig) return
+      if (activeCsgTaskRef.current) return
+
+      pendingAssemblyCsgRef.current.set(groupId, sig)
+      setLoadingText("Updating group...")
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      try {
+        const subset = [group, ...descendantsOf(currentObjects, groupId)]
+        const { geometry, partCount } = await runCsgTask({
+          type: "assembly",
+          objects: subset.map(packSceneObject),
+          groupId,
+        })
+        assemblyCsgCacheRef.current.set(groupId, { sig, geometry, partCount })
+        cancelledAssemblyCsgRef.current.delete(groupId)
+        setAssemblyCsgVersion((v) => v + 1)
+      } catch (error) {
+        if (error instanceof Error && error.name === "AbortError") {
+          cancelledAssemblyCsgRef.current.set(groupId, sig)
+        } else {
+          console.error(error)
+        }
+      } finally {
+        if (pendingAssemblyCsgRef.current.get(groupId) === sig) {
+          pendingAssemblyCsgRef.current.delete(groupId)
+        }
+        setLoadingText("")
+      }
+    },
+    []
+  )
 
   const [showGrid, setShowGrid] = React.useState(
     viewerDefaults?.showGrid ?? true
@@ -1057,7 +1089,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         const childMeshes = descendantsOf(objects, selectedObj.id).filter(
           (child) => !child.isAssembly
         )
-        const result = evaluateAssemblyCsg(objects, selectedObj)
         const hiddenCount = childMeshes
           .filter(
             (child) =>
@@ -1065,12 +1096,27 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               !isVisibleWithinAssembly(objects, child, selectedObj.id)
           )
           .reduce(
-            (count, child) =>
-              count +
-              Math.max(1, findConnectedComponents(child.geometry).length),
+            (count, child) => count + Math.max(1, child.partCount || 1),
             0
           )
-        return (result ? findConnectedComponents(result).length : 0) + hiddenCount
+        if (!assemblyHasVisibleHole(objects, selectedObj.id)) {
+          const visibleSolidCount = childMeshes
+            .filter(
+              (child) =>
+                selectedObj.visible &&
+                isVisibleWithinAssembly(objects, child, selectedObj.id) &&
+                !isHoleWithinAssembly(objects, child, selectedObj.id)
+            )
+            .reduce(
+              (count, child) => count + Math.max(1, child.partCount || 1),
+              0
+            )
+          return visibleSolidCount + hiddenCount
+        }
+        const sig = assemblyCsgSignature(objects, selectedObj)
+        const cached = assemblyCsgCacheRef.current.get(selectedObj.id)
+        if (!cached || cached.sig !== sig) return null
+        return cached.partCount + hiddenCount
       }
 
       const legacyChildren = selectedObj.groupChildren
@@ -1116,6 +1162,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     objects,
     selectedObj,
     selectedLegacyGroupHasBooleanCut,
+    assemblyCsgVersion,
   ])
   const selectedSplitCount =
     selectedObj?.isAssembly
@@ -1569,6 +1616,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ...cloneSceneObject(object),
         parentId: rootSet.has(object.id) ? null : (object.parentId ?? null),
       }))
+    setHasClipboard(clipboardRef.current.length > 0)
   }, [objects, selectedIds])
 
   const cutSelected = React.useCallback(() => {
@@ -1598,6 +1646,82 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     editingGroupState,
     currentFolderId,
     copySelected,
+    commitObjects,
+  ])
+
+  const pasteSelected = React.useCallback(() => {
+    if (!clipboardRef.current.length) return
+    const inGroup = Boolean(editingGroupState)
+    if (!inGroup) {
+      const clip = clipboardRef.current
+      const clipRoots = clip.filter((o) => !o.parentId)
+      if (
+        clipRoots.some(
+          (r) =>
+            !canFitAssemblyDepth(
+              groupDepth(objects, currentFolderId),
+              maxSubtreeDepth(clip, r.id)
+            )
+        )
+      ) {
+        return
+      }
+      const { clones, rootCloneIds } = duplicateSelectionTree(
+        clip,
+        clipRoots.map((r) => r.id),
+        currentFolderId,
+        uid,
+        { x: 0, y: 0 }
+      )
+      if (!clones.length) return
+      commitObjects((prev) => [...prev, ...clones])
+      setSelectedIds(rootCloneIds)
+      setDuplicatePulseNonce((nonce) => nonce + 1)
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const idSet = new Set(rootCloneIds)
+          for (const entry of Array.from(
+            document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
+          )) {
+            if (idSet.has(entry.dataset.hierarchyId ?? "")) {
+              entry.scrollIntoView({ block: "nearest", inline: "nearest" })
+            }
+          }
+        })
+      })
+      return
+    }
+    const pasted = clipboardRef.current.map((o, i) => ({
+      ...o,
+      id: uid(`paste_${i}`),
+      name: `${o.name.replace(/ \(Copy\)$/, "")} (Copy)`,
+      geometry: o.geometry.clone(),
+      scale: { ...o.scale },
+      pos: { ...o.pos },
+      rot: { ...o.rot },
+      isGroupMember: true,
+      isGhostContext: false,
+      groupChildren: undefined,
+    }))
+    commitObjects((prev) => [...prev, ...pasted])
+    setSelectedIds(pasted.map((c) => c.id))
+    setDuplicatePulseNonce((nonce) => nonce + 1)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const idSet = new Set(pasted.map((item) => item.id))
+        for (const entry of Array.from(
+          document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
+        )) {
+          if (idSet.has(entry.dataset.hierarchyId ?? "")) {
+            entry.scrollIntoView({ block: "nearest", inline: "nearest" })
+          }
+        }
+      })
+    })
+  }, [
+    editingGroupState,
+    objects,
+    currentFolderId,
     commitObjects,
   ])
 
@@ -1815,73 +1939,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       if (ctrl && key === "v" && clipboardRef.current.length > 0) {
         e.preventDefault()
-        const inGroup = Boolean(editingGroupState)
-        if (!inGroup) {
-          const clip = clipboardRef.current
-          const clipRoots = clip.filter((o) => !o.parentId)
-          if (
-            clipRoots.some(
-              (r) =>
-                !canFitAssemblyDepth(
-                  groupDepth(objects, currentFolderId),
-                  maxSubtreeDepth(clip, r.id)
-                )
-            )
-          ) {
-            return
-          }
-          const { clones, rootCloneIds } = duplicateSelectionTree(
-            clip,
-            clipRoots.map((r) => r.id),
-            currentFolderId,
-            uid,
-            { x: 0, y: 0 }
-          )
-          if (!clones.length) return
-          commitObjects((prev) => [...prev, ...clones])
-          setSelectedIds(rootCloneIds)
-          setDuplicatePulseNonce((nonce) => nonce + 1)
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              const idSet = new Set(rootCloneIds)
-              for (const entry of Array.from(
-                document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
-              )) {
-                if (idSet.has(entry.dataset.hierarchyId ?? "")) {
-                  entry.scrollIntoView({ block: "nearest", inline: "nearest" })
-                }
-              }
-            })
-          })
-          return
-        }
-        const pasted = clipboardRef.current.map((o, i) => ({
-          ...o,
-          id: uid(`paste_${i}`),
-          name: `${o.name.replace(/ \(Copy\)$/, "")} (Copy)`,
-          geometry: o.geometry.clone(),
-          scale: { ...o.scale },
-          pos: { ...o.pos },
-          rot: { ...o.rot },
-          isGroupMember: true,
-          isGhostContext: false,
-          groupChildren: undefined,
-        }))
-        commitObjects((prev) => [...prev, ...pasted])
-        setSelectedIds(pasted.map((c) => c.id))
-        setDuplicatePulseNonce((nonce) => nonce + 1)
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            const idSet = new Set(pasted.map((item) => item.id))
-            for (const entry of Array.from(
-              document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
-            )) {
-              if (idSet.has(entry.dataset.hierarchyId ?? "")) {
-                entry.scrollIntoView({ block: "nearest", inline: "nearest" })
-              }
-            }
-          })
-        })
+        pasteSelected()
         return
       }
       if (ctrl && key === "z" && !e.shiftKey) {
@@ -1996,6 +2054,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     patchSelected,
     copySelected,
     cutSelected,
+    pasteSelected,
     requestDeleteObjects,
     duplicateSelected,
     handleDropToPlate,
@@ -2091,18 +2150,63 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     if (roots.length < 2) return
     const rootIds = roots.map((r) => r.id)
     const groupId = uid("grp")
+    const groupName = nextGroupName(objects)
     const centerMm = selectionBBoxCenterInParent(
       objects,
       rootIds,
       currentFolderId
     )
+    const nextObjects = groupSelectionAtCenter(
+      objects,
+      rootIds,
+      currentFolderId,
+      groupId,
+      groupName,
+      centerMm
+    )
+    const newGroup = nextObjects.find((o) => o.id === groupId)
+    if (newGroup && assemblyHasVisibleHole(nextObjects, groupId)) {
+      const hasVisibleSolids = descendantsOf(nextObjects, groupId).some(
+        (child) =>
+          !child.isAssembly &&
+          !child.isGhostContext &&
+          isVisibleWithinAssembly(nextObjects, child, groupId) &&
+          !isHoleWithinAssembly(nextObjects, child, groupId)
+      )
+      if (hasVisibleSolids) {
+        setLoadingText("Grouping...")
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        try {
+          const sig = assemblyCsgSignature(nextObjects, newGroup)
+          const subset = [newGroup, ...descendantsOf(nextObjects, groupId)]
+          const { geometry, partCount } = await runCsgTask({
+            type: "assembly",
+            objects: subset.map(packSceneObject),
+            groupId,
+          })
+          assemblyCsgCacheRef.current.set(groupId, {
+            sig,
+            geometry,
+            partCount,
+          })
+          cancelledAssemblyCsgRef.current.delete(groupId)
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") {
+            return
+          }
+          console.error(error)
+        } finally {
+          setLoadingText("")
+        }
+      }
+    }
     commitObjects((prev) =>
       groupSelectionAtCenter(
         prev,
         rootIds,
         currentFolderId,
         groupId,
-        nextGroupName(prev),
+        groupName,
         centerMm
       )
     )
@@ -2609,6 +2713,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     editingGroupStateRef.current = null
     setObjects([])
     setSelectedIds([])
+    clipboardRef.current = []
+    setHasClipboard(false)
     setEditingGroupState(null)
     setColorPopoverId(null)
     setContextMenu(null)
@@ -3183,6 +3289,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         lengthUnit={lengthUnit}
         scaleUnit={scaleUnit}
         onSelectionDimensions={handleSelectionDimensions}
+        assemblyCsgCacheRef={assemblyCsgCacheRef}
+        assemblyCsgVersion={assemblyCsgVersion}
+        onRequestAssemblyCsg={requestAssemblyCsg}
       />
 
       {/* RIGHT-CLICK (PPM) CONTEXT MENU */}
@@ -3207,6 +3316,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           duplicateSelected={duplicateSelected}
           copySelected={copySelected}
           cutSelected={cutSelected}
+          pasteSelected={pasteSelected}
+          hasClipboard={hasClipboard}
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
           patchSelected={patchSelected}
@@ -3659,6 +3770,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         histFlags={histFlags}
         handleUndo={handleUndo}
         handleRedo={handleRedo}
+        copySelected={copySelected}
+        cutSelected={cutSelected}
+        pasteSelected={pasteSelected}
+        duplicateSelected={duplicateSelected}
+        hasClipboard={hasClipboard}
         visibleListObjects={visibleListObjects}
         objectsCollapsed={objectsCollapsed}
         setObjectsCollapsed={setObjectsCollapsed}

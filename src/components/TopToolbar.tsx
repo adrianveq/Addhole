@@ -41,6 +41,11 @@ export function TopToolbar({
   histFlags,
   handleUndo,
   handleRedo,
+  copySelected,
+  cutSelected,
+  pasteSelected,
+  duplicateSelected,
+  hasClipboard,
   visibleListObjects,
   objectsCollapsed,
   setObjectsCollapsed,
@@ -106,6 +111,11 @@ export function TopToolbar({
   histFlags: { canUndo: boolean; canRedo: boolean }
   handleUndo: () => void
   handleRedo: () => void
+  copySelected: () => void
+  cutSelected: () => void
+  pasteSelected: () => void
+  duplicateSelected: () => void
+  hasClipboard: boolean
   visibleListObjects: SceneObject[]
   objectsCollapsed: boolean
   setObjectsCollapsed: React.Dispatch<React.SetStateAction<boolean>>
@@ -827,7 +837,7 @@ export function TopToolbar({
         position: "absolute",
         top: topOffset,
         left: 14,
-        width: 320,
+        width: 520,
         maxWidth: "calc(100vw - 28px)",
         display: "flex",
         flexDirection: "column",
@@ -840,7 +850,11 @@ export function TopToolbar({
           display: "flex",
           alignItems: "center",
           gap: 5,
-          flexWrap: "wrap",
+          flexWrap: "nowrap",
+          width: "max-content",
+          maxWidth: "100%",
+          overflowX: "auto",
+          scrollbarWidth: "none",
         }}
       >
         <div ref={mainMenuRef} style={{ position: "relative", flexShrink: 0 }}>
@@ -1075,6 +1089,46 @@ export function TopToolbar({
         >
           <Icon name="redo" size={14} />
         </button>
+        <button
+          type="button"
+          title="Copy (Ctrl+C)"
+          aria-label="Copy"
+          disabled={selectedIds.length === 0}
+          onClick={copySelected}
+          style={{ ...sqToolBtn(false), opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
+        >
+          <Icon name="copy" size={14} />
+        </button>
+        <button
+          type="button"
+          title="Paste (Ctrl+V)"
+          aria-label="Paste"
+          disabled={!hasClipboard}
+          onClick={pasteSelected}
+          style={{ ...sqToolBtn(false), opacity: hasClipboard ? 1 : 0.35, cursor: hasClipboard ? "pointer" : "default" }}
+        >
+          <Icon name="paste" size={14} />
+        </button>
+        <button
+          type="button"
+          title="Duplicate (Ctrl+D)"
+          aria-label="Duplicate"
+          disabled={selectedIds.length === 0}
+          onClick={duplicateSelected}
+          style={{ ...sqToolBtn(false), opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
+        >
+          <Icon name="duplicate" size={14} />
+        </button>
+        <button
+          type="button"
+          title="Cut (Ctrl+X)"
+          aria-label="Cut"
+          disabled={selectedIds.length === 0}
+          onClick={cutSelected}
+          style={{ ...sqToolBtn(false), opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
+        >
+          <Icon name="cut" size={14} />
+        </button>
       </div>
 
       {/* OBJECTS TREE PANEL */}
@@ -1083,6 +1137,8 @@ export function TopToolbar({
           className={`adivi-objects-panel${objectsCollapsed ? " adivi-objects-panel-collapsed" : ""}`}
           style={{
             ...glass,
+            width: objectsCollapsed ? undefined : 320,
+            maxWidth: "calc(100vw - 28px)",
             borderRadius: radius,
             padding: "8px 8px 4px 8px",
             display: "flex",
@@ -1269,7 +1325,7 @@ export function TopToolbar({
                         cursor: "pointer",
                       }}
                     >
-                      <Icon name="scissors" size={14} />
+                      <Icon name="split" size={14} />
                       <span style={{ fontSize: 11.5 }}>({splitCount})</span>
                     </button>
                   )}

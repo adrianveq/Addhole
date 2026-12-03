@@ -174,6 +174,31 @@ export function Icon({
         <path d="M4 20v-7a4 4 0 0 1 4-4h12" />
       </>
     ),
+    cut: (
+      <>
+        <rect x="8" y="8" width="11" height="11" rx="2" />
+        <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" strokeDasharray="2.5 2" />
+      </>
+    ),
+    copy: (
+      <>
+        <rect x="8" y="8" width="11" height="11" rx="2" />
+        <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+      </>
+    ),
+    paste: (
+      <>
+        <path d="M9 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
+        <path d="M9 3h6v4H9z" />
+        <rect x="13" y="8" width="8" height="8" rx="1.5" />
+      </>
+    ),
+    duplicate: (
+      <>
+        <rect x="4" y="4" width="12" height="12" rx="2" />
+        <rect x="8" y="8" width="12" height="12" rx="2" />
+      </>
+    ),
     drop: (
       <>
         <path d="M12 3v14" />
@@ -221,9 +246,10 @@ export function Icon({
     ),
     split: (
       <>
-        <line x1="12" y1="3" x2="12" y2="21" strokeDasharray="3 2" />
-        <polyline points="8 8 4 12 8 16" />
-        <polyline points="16 8 20 12 16 16" />
+        <circle cx="6" cy="7" r="2" />
+        <circle cx="6" cy="17" r="2" />
+        <line x1="8" y1="8" x2="19" y2="19" />
+        <line x1="8" y1="16" x2="19" y2="5" />
       </>
     ),
     scissors: (

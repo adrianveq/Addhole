@@ -29,6 +29,11 @@ export type GroupCsgRequest =
       groupId: string
     }
   | {
+      type: "assembly"
+      objects: PackedSceneObject[]
+      groupId: string
+    }
+  | {
       type: "export"
       objects: PackedSceneObject[]
       objectIds: string[]

@@ -26,6 +26,8 @@ import {
 } from "../three/geometryOps"
 import {
   applyLocalMatrix,
+  assemblyCsgSignature,
+  assemblyHasVisibleHole,
   descendantMeshIds,
   isDescendantOfFolder,
   objectLocalMatrix,
@@ -117,38 +119,6 @@ const SCALE_PIN_TO_GIZMO: Record<string, "sx" | "sy" | "sz"> = {
 
 const isMovePin = (id: string | null | undefined): id is "move-x" | "move-y" | "move-z" =>
   id === "move-x" || id === "move-y" || id === "move-z"
-
-function assemblyCsgSignature(objects: SceneObject[], assembly: SceneObject): string {
-  const parts: string[] = []
-  const walk = (node: SceneObject) => {
-    parts.push(
-      [
-         node.id,
-         node.geometry.uuid,
-         node.isAssembly ? 1 : 0,
-         node.isHole ? 1 : 0,
-         node.visible ? 1 : 0,
-         node.color,
-         node.opacity ?? 1,
-         node.pos.x,
-         node.pos.y,
-         node.pos.z,
-         node.rot.x,
-         node.rot.y,
-         node.rot.z,
-         node.scale.sx,
-         node.scale.sy,
-         node.scale.sz,
-       ].join(":")
-    )
-    if (!node.isAssembly) return
-    for (const child of objects) {
-      if (child.parentId === node.id && !child.isGhostContext) walk(child)
-    }
-  }
-  walk(assembly)
-  return parts.join("|")
-}
 
 function hasAncestorInSet(
   objects: SceneObject[],
@@ -284,6 +254,14 @@ export interface ViewportCanvasProps {
       scale: SceneObject["scale"]
     } | null
   ) => void
+  assemblyCsgCacheRef: React.MutableRefObject<
+    Map<
+      string,
+      { sig: string; geometry: THREE.BufferGeometry; partCount: number }
+    >
+  >
+  assemblyCsgVersion: number
+  onRequestAssemblyCsg: (groupId: string) => void
 }
 
 export function ViewportCanvas(props: ViewportCanvasProps) {
@@ -313,6 +291,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     showWireframe,
     layOnFaceMode,
     setLayOnFaceMode,
+    assemblyCsgCacheRef,
+    assemblyCsgVersion,
+    onRequestAssemblyCsg,
     marqueeSelectMode,
     currentFolderId,
     setCurrentFolderId,

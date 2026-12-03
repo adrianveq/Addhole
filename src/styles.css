@@ -46,6 +46,14 @@ html, body, #root {
   background: rgba(255, 255, 255, 0.1) !important;
 }
 
+.adivi-top-toolbar > div:first-child {
+  scrollbar-width: none;
+}
+
+.adivi-top-toolbar > div:first-child::-webkit-scrollbar {
+  display: none;
+}
+
 @media (max-width: 1024px) {
   .adivi-bottom-actions {
     display: none !important;
