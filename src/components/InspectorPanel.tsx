@@ -47,6 +47,25 @@ function limitToTwoDecimals(value: string): string {
   return decimalIndex < 0 ? value : value.slice(0, decimalIndex + 3)
 }
 
+const REMESH_PRESETS = [1, 2, 3, 4, 5] as const
+
+function getNextRemeshPreset(current: number, direction: "up" | "down"): number {
+  const idx = REMESH_PRESETS.indexOf(current as typeof REMESH_PRESETS[number])
+  if (idx >= 0) {
+    // Current value is a preset; cycle to next/prev preset
+    const nextIdx = direction === "up" ? Math.min(idx + 1, REMESH_PRESETS.length - 1) : Math.max(idx - 1, 0)
+    return REMESH_PRESETS[nextIdx]
+  }
+  // Current value is custom; find nearest preset and step from there
+  if (current < REMESH_PRESETS[0]) return REMESH_PRESETS[0]
+  for (let i = 0; i < REMESH_PRESETS.length - 1; i++) {
+    if (current > REMESH_PRESETS[i] && current < REMESH_PRESETS[i + 1]) {
+      return direction === "up" ? REMESH_PRESETS[i + 1] : REMESH_PRESETS[i]
+    }
+  }
+  return REMESH_PRESETS[REMESH_PRESETS.length - 1]
+}
+
 const sectionHead: React.CSSProperties = {
   display: "flex",
   justifyContent: "space-between",
@@ -218,8 +237,10 @@ export function InspectorPanel({
   const [inflateInput, setInflateInput] = React.useState(
     (selectedObj.inflateMm ?? 0).toFixed(2)
   )
-  const [remeshInput, setRemeshInput] = React.useState("1.00")
-  const canRemesh = parseFloat(remeshInput.replace(",", ".")) > 0
+  const [remeshInput, setRemeshInput] = React.useState("1")
+  const remeshValue = Math.max(1, Math.min(5, parseInt(remeshInput) || 1))
+  const canRemesh = remeshValue >= 1 && remeshValue <= 5
+  const showRemeshWarning = false
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
   const ringEditSessionRef = React.useRef<string | null>(null)
@@ -915,48 +936,102 @@ export function InspectorPanel({
               }}
             >
               <div style={sectionHead}>
-                <span style={sectionTitle}>Remesh resolution (mm)</span>
+                <span style={sectionTitle}>Remesh resolution</span>
               </div>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <input
-                  className="adivi-num-input"
-                  type="number"
-                  aria-label="Remesh resolution (mm)"
-                  min={0}
-                  step={0.1}
-                  value={remeshInput}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value
-                    const parsed = Number(value)
-                    const isTyping =
-                      event.nativeEvent instanceof InputEvent &&
-                      event.nativeEvent.inputType !== ""
-                    setRemeshInput(
-                      !isTyping && value !== "" && Number.isFinite(parsed)
-                        ? parsed.toFixed(2)
-                        : value
-                    )
-                  }}
-                  onBlur={() => {
-                    const parsed = Number(remeshInput)
-                    if (remeshInput !== "" && Number.isFinite(parsed)) {
-                      setRemeshInput(parsed.toFixed(2))
-                    }
-                  }}
-                  style={{ ...inp, flex: 1, minWidth: 0 }}
-                />
+                <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
+                  <button
+                    type="button"
+                    title="Decrease resolution (more triangles)"
+                    onClick={() => {
+                      const next = getNextRemeshPreset(remeshValue, "down")
+                      setRemeshInput(String(next))
+                    }}
+                    style={{
+                      ...inp,
+                      width: 32,
+                      height: 28,
+                      padding: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      cursor: "pointer",
+                      fontSize: 16,
+                      fontWeight: 400,
+                      border: "1px solid rgba(255,255,255,0.16)",
+                      borderRadius: 5,
+                      backgroundColor: "rgba(255,255,255,0.07)",
+                      color: "#F8FAFC",
+                    }}
+                  >
+                    −
+                  </button>
+                  <input
+                    className="adivi-num-input"
+                    type="number"
+                    aria-label="Remesh resolution"
+                    min={1}
+                    max={5}
+                    value={remeshInput}
+                    onChange={(event) => {
+                      const value = event.currentTarget.value
+                      if (value === "" || value === "-") {
+                        setRemeshInput(value)
+                      } else {
+                        const parsed = parseInt(value, 10)
+                        if (Number.isFinite(parsed)) {
+                          const clamped = Math.max(1, Math.min(5, parsed))
+                          setRemeshInput(String(clamped))
+                        }
+                      }
+                    }}
+                    onBlur={() => {
+                      const parsed = parseInt(remeshInput, 10)
+                      if (!Number.isFinite(parsed) || remeshInput === "" || remeshInput === "-") {
+                        setRemeshInput("1")
+                      } else {
+                        const clamped = Math.max(1, Math.min(5, parsed))
+                        setRemeshInput(String(clamped))
+                      }
+                    }}
+                    style={{ ...inp, flex: 1, minWidth: 0, textAlign: "center", margin: "0 4px" }}
+                  />
+                  <button
+                    type="button"
+                    title="Increase resolution (fewer triangles)"
+                    onClick={() => {
+                      const next = getNextRemeshPreset(remeshValue, "up")
+                      setRemeshInput(String(next))
+                    }}
+                    style={{
+                      ...inp,
+                      width: 32,
+                      height: 28,
+                      padding: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      cursor: "pointer",
+                      fontSize: 16,
+                      fontWeight: 400,
+                      border: "1px solid rgba(255,255,255,0.16)",
+                      borderRadius: 5,
+                      backgroundColor: "rgba(255,255,255,0.07)",
+                      color: "#F8FAFC",
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
                 <button
                   type="button"
                   title="Rebuild the mesh at this resolution"
                   disabled={!canRemesh}
                   onClick={() => {
-                    const val = Math.max(
-                      0.05,
-                      parseFloat(remeshInput.replace(",", "."))
-                    )
-                    if (!Number.isFinite(val)) return
                     inflateEditSessionRef.current = null
-                    patchObject(selectedObj.id, (o) => remeshObject(o, val), true)
+                    patchObject(selectedObj.id, (o) => remeshObject(o, remeshValue), true)
                   }}
                   style={{
                     ...glass,
@@ -974,12 +1049,14 @@ export function InspectorPanel({
                     gap: 5,
                     cursor: canRemesh ? "pointer" : "not-allowed",
                     opacity: canRemesh ? 1 : 0.45,
+                    flexShrink: 0,
                   }}
                 >
                   Remesh
                 </button>
-              </div>              <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-                Rebuild the mesh. Lower values can freeze the app. Leave it high as possible.
+              </div>
+              <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
+                Levels 1–5 increase remesh detail progressively.
               </div>
             </div>
           )}

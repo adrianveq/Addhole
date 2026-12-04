@@ -23,6 +23,7 @@ import {
   worldMatrixOf,
 } from "../utils/objectGroups"
 
+
 export function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
   g.computeBoundingBox()
   const bb = g.boundingBox!
@@ -1891,13 +1892,79 @@ export function applyInflateModifier(
   }
 }
 
-export function remeshObject(obj: SceneObject, resolutionMm: number): SceneObject {
-  if (obj.isAssembly || !(resolutionMm > 0)) return obj
+/**
+ * Calculate voxel size from target triangle count and mesh surface area.
+ * Voxel size is derived so that the resulting remesh produces approximately
+ * across small and large models.
+ */
+function remeshLevelTriangleCount(level: number): number {
+  const clampedLevel = Math.max(1, Math.min(5, Math.round(level)))
+  const triangleCounts = [4_000, 8_000, 16_000, 32_000, 64_000]
+  return triangleCounts[clampedLevel - 1]
+}
+
+export function calculateVoxelSizeFromTargetTriangles(
+  geometry: THREE.BufferGeometry,
+  targetTriangleLevel: number
+): number {
+  const targetTriCount = remeshLevelTriangleCount(targetTriangleLevel)
+  if (targetTriCount < 100) return 10 // Safety floor
+  
+  geometry.computeBoundingBox()
+  const bb = geometry.boundingBox
+  if (!bb || bb.isEmpty()) return 10
+  
+  // Marching-cubes meshes have roughly 2 surface triangles per voxel square.
+  // This estimate is independent of model scale because it uses the model's
+  // bounding-box surface area in world units.
+  const sx = bb.max.x - bb.min.x
+  const sy = bb.max.y - bb.min.y
+  const sz = bb.max.z - bb.min.z
+  const surfaceArea = 2 * (sx * sy + sy * sz + sz * sx)
+
+  const voxelSize = Math.max(0.02, Math.sqrt((2 * surfaceArea) / targetTriCount))
+
+  return voxelSize
+}
+
+/**
+ * Calculate maximum safe voxel size to prevent excessive memory usage.
+ * Limits the voxel grid to ~2.5M nodes to avoid browser freeze/crash on wide or sparse bounding boxes.
+ */
+export function calculateSafeMaxVoxelSize(
+  geometry: THREE.BufferGeometry,
+  initialVoxelSize: number
+): number {
+  geometry.computeBoundingBox()
+  const bb = geometry.boundingBox
+  if (!bb || bb.isEmpty()) return initialVoxelSize
+  
+  const pad = 2 * initialVoxelSize
+  const sizeX = bb.max.x - bb.min.x + 2 * pad
+  const sizeY = bb.max.y - bb.min.y + 2 * pad
+  const sizeZ = bb.max.z - bb.min.z + 2 * pad
+  const maxNodes = 2.5e6
+  
+  let safeSize = initialVoxelSize
+  while ((Math.ceil(sizeX / safeSize) + 1) * (Math.ceil(sizeY / safeSize) + 1) * (Math.ceil(sizeZ / safeSize) + 1) > maxNodes) {
+    safeSize *= 1.05
+  }
+  
+  return safeSize
+}
+
+export function remeshObject(obj: SceneObject, targetTriangleLevel: number): SceneObject {
+  if (obj.isAssembly || !(targetTriangleLevel >= 1)) return obj
   const { sx, sy, sz } = obj.scale
   const ok = Math.abs(sx) > 1e-6 && Math.abs(sy) > 1e-6 && Math.abs(sz) > 1e-6
   const scaled = obj.geometry.clone()
   if (ok) scaled.scale(sx, sy, sz)
-  const remeshed = remeshOffsetGeometry(scaled, 0, resolutionMm)
+  
+  // Derive voxel size from target triangle count and mesh surface area
+  let voxelSize = calculateVoxelSizeFromTargetTriangles(scaled, targetTriangleLevel)
+  voxelSize = calculateSafeMaxVoxelSize(scaled, voxelSize)
+  
+  const remeshed = remeshOffsetGeometry(scaled, 0, voxelSize)
   scaled.dispose()
   if (ok) remeshed.scale(1 / sx, 1 / sy, 1 / sz)
   remeshed.computeVertexNormals()
