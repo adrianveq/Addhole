@@ -105,8 +105,8 @@ export function TransformBar({
         >
           <button
             type="button"
-            title="Inflate (I)"
-            aria-label="Inflate"
+            title="Inflate and Remesh (I)"
+            aria-label="Inflate and Remesh"
             aria-pressed={toolMode === "inflate"}
             onClick={() => setToolMode("inflate")}
             style={{

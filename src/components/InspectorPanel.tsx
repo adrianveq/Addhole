@@ -47,6 +47,56 @@ function limitToTwoDecimals(value: string): string {
   return decimalIndex < 0 ? value : value.slice(0, decimalIndex + 3)
 }
 
+function StepperNumberInput({
+  stepBy,
+  style,
+  className,
+  ...props
+}: React.InputHTMLAttributes<HTMLInputElement> & { stepBy?: number }) {
+  const inputRef = React.useRef<HTMLInputElement>(null)
+
+  const step = (direction: -1 | 1) => {
+    const input = inputRef.current
+    if (!input) return
+    const current = parseFloat(input.value)
+    const amount = stepBy ?? (
+      typeof props.step === "number" ? props.step : parseFloat(String(props.step)) || 1
+    )
+    const base = Number.isFinite(current) ? current : 0
+    const next = base + amount * direction
+    const min = typeof props.min === "number" ? props.min : parseFloat(String(props.min))
+    const max = typeof props.max === "number" ? props.max : parseFloat(String(props.max))
+    const clamped = Math.max(
+      Number.isFinite(min) ? min : -Infinity,
+      Math.min(Number.isFinite(max) ? max : Infinity, next)
+    )
+    const decimals = amount >= 1 ? 0 : Math.max(0, (String(amount).split(".")[1]?.length ?? 0))
+    const nextValue = decimals > 0 ? clamped.toFixed(decimals) : String(clamped)
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+    setter?.call(input, nextValue)
+    const syntheticEvent = {
+      currentTarget: input,
+      target: input,
+    } as unknown as React.ChangeEvent<HTMLInputElement>
+    props.onChange?.(syntheticEvent)
+    props.onInput?.(syntheticEvent as unknown as React.FormEvent<HTMLInputElement>)
+  }
+
+  return (
+    <div className="adivi-stepper-input">
+      <button type="button" aria-label="Decrease" onClick={() => step(-1)}>−</button>
+      <input
+        {...props}
+        ref={inputRef}
+        className={`adivi-num-input${className ? ` ${className}` : ""}`}
+        type="number"
+        style={style}
+      />
+      <button type="button" aria-label="Increase" onClick={() => step(1)}>+</button>
+    </div>
+  )
+}
+
 const REMESH_PRESETS = [1, 2, 3, 4, 5] as const
 
 function getNextRemeshPreset(current: number, direction: "up" | "down"): number {
@@ -238,8 +288,10 @@ export function InspectorPanel({
     (selectedObj.inflateMm ?? 0).toFixed(2)
   )
   const [remeshInput, setRemeshInput] = React.useState("1")
+  const [preserveHardEdges, setPreserveHardEdges] = React.useState(false)
   const remeshValue = Math.max(1, Math.min(5, parseInt(remeshInput) || 1))
   const canRemesh = remeshValue >= 1 && remeshValue <= 5
+  const isSingleMeshSelected = selectedIds.length === 1 && !selectedObj.isAssembly
   const showRemeshWarning = false
   const panelRef = React.useRef<HTMLDivElement>(null)
   const colorEditSessionRef = React.useRef<string | null>(null)
@@ -645,7 +697,7 @@ export function InspectorPanel({
         position: "absolute",
         top: topOffset,
         right: 14,
-        width: 256,
+        width: 280,
         maxWidth: "calc(100vw - 28px)",
         borderRadius: radius,
         padding: 11,
@@ -925,141 +977,6 @@ export function InspectorPanel({
             </div>
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {!selectedObj.isAssembly && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                paddingBottom: 10,
-                borderBottom: "1px solid rgba(255,255,255,0.12)",
-              }}
-            >
-              <div style={sectionHead}>
-                <span style={sectionTitle}>Remesh resolution</span>
-              </div>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
-                  <button
-                    type="button"
-                    title="Decrease resolution (more triangles)"
-                    onClick={() => {
-                      const next = getNextRemeshPreset(remeshValue, "down")
-                      setRemeshInput(String(next))
-                    }}
-                    style={{
-                      ...inp,
-                      width: 32,
-                      height: 28,
-                      padding: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                      cursor: "pointer",
-                      fontSize: 16,
-                      fontWeight: 400,
-                      border: "1px solid rgba(255,255,255,0.16)",
-                      borderRadius: 5,
-                      backgroundColor: "rgba(255,255,255,0.07)",
-                      color: "#F8FAFC",
-                    }}
-                  >
-                    −
-                  </button>
-                  <input
-                    className="adivi-num-input"
-                    type="number"
-                    aria-label="Remesh resolution"
-                    min={1}
-                    max={5}
-                    value={remeshInput}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value
-                      if (value === "" || value === "-") {
-                        setRemeshInput(value)
-                      } else {
-                        const parsed = parseInt(value, 10)
-                        if (Number.isFinite(parsed)) {
-                          const clamped = Math.max(1, Math.min(5, parsed))
-                          setRemeshInput(String(clamped))
-                        }
-                      }
-                    }}
-                    onBlur={() => {
-                      const parsed = parseInt(remeshInput, 10)
-                      if (!Number.isFinite(parsed) || remeshInput === "" || remeshInput === "-") {
-                        setRemeshInput("1")
-                      } else {
-                        const clamped = Math.max(1, Math.min(5, parsed))
-                        setRemeshInput(String(clamped))
-                      }
-                    }}
-                    style={{ ...inp, flex: 1, minWidth: 0, textAlign: "center", margin: "0 4px" }}
-                  />
-                  <button
-                    type="button"
-                    title="Increase resolution (fewer triangles)"
-                    onClick={() => {
-                      const next = getNextRemeshPreset(remeshValue, "up")
-                      setRemeshInput(String(next))
-                    }}
-                    style={{
-                      ...inp,
-                      width: 32,
-                      height: 28,
-                      padding: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                      cursor: "pointer",
-                      fontSize: 16,
-                      fontWeight: 400,
-                      border: "1px solid rgba(255,255,255,0.16)",
-                      borderRadius: 5,
-                      backgroundColor: "rgba(255,255,255,0.07)",
-                      color: "#F8FAFC",
-                    }}
-                  >
-                    +
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  title="Rebuild the mesh at this resolution"
-                  disabled={!canRemesh}
-                  onClick={() => {
-                    inflateEditSessionRef.current = null
-                    patchObject(selectedObj.id, (o) => remeshObject(o, remeshValue), true)
-                  }}
-                  style={{
-                    ...glass,
-                    height: 32,
-                    padding: "0 12px",
-                    borderRadius: rSm,
-                    backgroundColor: canRemesh ? accent : glass.backgroundColor,
-                    border: `1px solid ${
-                      canRemesh ? accentBorder : "rgba(255,255,255,0.12)"
-                    }`,
-                    fontWeight: 700,
-                    fontSize: 12.5,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 5,
-                    cursor: canRemesh ? "pointer" : "not-allowed",
-                    opacity: canRemesh ? 1 : 0.45,
-                    flexShrink: 0,
-                  }}
-                >
-                  Remesh
-                </button>
-              </div>
-              <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-                Levels 1–5 increase remesh detail progressively.
-              </div>
-            </div>
-          )}
           <div style={sectionHead}>
             <span style={sectionTitle}>Inflate (mm)</span>
             <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
@@ -1068,6 +985,7 @@ export function InspectorPanel({
                 title="Apply inflate and reset to 0.00"
                 aria-label="Apply inflate"
                 disabled={
+                  !isSingleMeshSelected ||
                   selectedObj.isAssembly ||
                   Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
                 }
@@ -1079,11 +997,13 @@ export function InspectorPanel({
                   ...miniChip(false),
                   color: ACCEPT_GREEN,
                   opacity:
+                    !isSingleMeshSelected ||
                     selectedObj.isAssembly ||
                     Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
                       ? 0.4
                       : 1,
                   cursor:
+                    !isSingleMeshSelected ||
                     selectedObj.isAssembly ||
                     Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
                       ? "default"
@@ -1097,6 +1017,7 @@ export function InspectorPanel({
                 title="Reset Inflate to 0.00"
                 aria-label="Reset inflate"
                 disabled={
+                  !isSingleMeshSelected ||
                   selectedObj.isAssembly ||
                   Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
                 }
@@ -1113,11 +1034,13 @@ export function InspectorPanel({
                   ...miniChip(false),
                   color: RESET_ORANGE,
                   opacity:
+                    !isSingleMeshSelected ||
                     selectedObj.isAssembly ||
                     Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
                       ? 0.4
                       : 1,
                   cursor:
+                    !isSingleMeshSelected ||
                     selectedObj.isAssembly ||
                     Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
                       ? "default"
@@ -1129,9 +1052,9 @@ export function InspectorPanel({
             </div>
           </div>
 
-          {selectedObj.isAssembly ? (
+          {!isSingleMeshSelected ? (
             <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
-              Select a mesh object to inflate.
+              Select a single object to Inflate or Remesh.
             </div>
           ) : (
             <>
@@ -1618,11 +1541,18 @@ export function InspectorPanel({
                       </button>
                     </span>
                   </span>
-                  <input
+                  <StepperNumberInput
                     className="adivi-num-input"
                     type="number"
                     data-transform-kind="scale"
                     data-transform-axis={ax}
+                    stepBy={
+                      scaleUnit === "%"
+                        ? scaleBaseDim[ax] > 0
+                          ? (0.05 / scaleBaseDim[ax]) * 100
+                          : 1
+                        : lengthToDisplay(0.05, scaleUnit)
+                    }
                     step={
                       scaleUnit === "%"
                         ? scaleBaseDim[ax] > 0
@@ -1778,11 +1708,12 @@ export function InspectorPanel({
                     <span style={{ color: axisInk(ax) }}>{ax.toUpperCase()}</span> (
                     {lengthUnit})
                   </span>
-                  <input
+                  <StepperNumberInput
                     className="adivi-num-input"
                     type="number"
                     data-transform-kind="position"
                     data-transform-axis={ax}
+                    stepBy={lengthToDisplay(0.05, lengthUnit)}
                     step={lengthToDisplay(0.05, lengthUnit)}
                     value={posInputs[ax]}
                     onChange={(e) => {
@@ -1865,11 +1796,12 @@ export function InspectorPanel({
                   <span>
                     <span style={{ color: axisInk(ax) }}>{ax.toUpperCase()}</span> (°)
                   </span>
-                  <input
+                  <StepperNumberInput
                     className="adivi-num-input"
                     type="number"
                     data-transform-kind="rotation"
                     data-transform-axis={ax}
+                    stepBy={SNAP_ROTATION_DEG_STEP}
                     step={SNAP_ROTATION_DEG_STEP}
                     value={rotInputs[ax]}
                     onChange={(e) => {
@@ -2188,6 +2120,137 @@ export function InspectorPanel({
               borderTop: "1px solid rgba(255,255,255,0.12)",
             }}
           >
+            {isSingleMeshSelected && (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  paddingBottom: 10,
+                  borderBottom: "1px solid rgba(255,255,255,0.12)",
+                }}
+              >
+                <div style={sectionHead}>
+                  <span style={sectionTitle}>Remesh resolution</span>
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
+                    <button
+                      type="button"
+                      title="Decrease remesh level"
+                      onClick={() => setRemeshInput(String(getNextRemeshPreset(remeshValue, "down")))}
+                      style={{
+                        ...inp,
+                        width: 32,
+                        height: 28,
+                        padding: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                        cursor: "pointer",
+                        fontSize: 16,
+                        fontWeight: 400,
+                      }}
+                    >
+                      −
+                    </button>
+                    <input
+                      className="adivi-num-input"
+                      type="number"
+                      aria-label="Remesh resolution"
+                      min={1}
+                      max={5}
+                      value={remeshInput}
+                      onChange={(event) => {
+                        const parsed = parseInt(event.currentTarget.value, 10)
+                        if (Number.isFinite(parsed)) {
+                          setRemeshInput(String(Math.max(1, Math.min(5, parsed))))
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = parseInt(remeshInput, 10)
+                        setRemeshInput(
+                          Number.isFinite(parsed)
+                            ? String(Math.max(1, Math.min(5, parsed)))
+                            : "1"
+                        )
+                      }}
+                      style={{ ...inp, flex: 1, minWidth: 0, textAlign: "center", margin: "0 4px" }}
+                    />
+                    <button
+                      type="button"
+                      title="Increase remesh level"
+                      onClick={() => setRemeshInput(String(getNextRemeshPreset(remeshValue, "up")))}
+                      style={{
+                        ...inp,
+                        width: 32,
+                        height: 28,
+                        padding: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                        cursor: "pointer",
+                        fontSize: 16,
+                        fontWeight: 400,
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    title="Rebuild the mesh at this level"
+                    disabled={!canRemesh}
+                    onClick={() => {
+                      inflateEditSessionRef.current = null
+                      patchObject(
+                        selectedObj.id,
+                        (o) => remeshObject(o, remeshValue, preserveHardEdges),
+                        true
+                      )
+                    }}
+                    style={{
+                      ...glass,
+                      height: 32,
+                      padding: "0 12px",
+                      borderRadius: rSm,
+                      backgroundColor: canRemesh ? accent : glass.backgroundColor,
+                      border: `1px solid ${canRemesh ? accentBorder : "rgba(255,255,255,0.12)"}`,
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      cursor: canRemesh ? "pointer" : "not-allowed",
+                      opacity: canRemesh ? 1 : 0.45,
+                      flexShrink: 0,
+                    }}
+                  >
+                    Remesh
+                  </button>
+                </div>
+                <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
+                  Remesh the model. Try to keep it as low as possible.
+                </div>
+                <label
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 7,
+                    fontSize: 11.5,
+                    color: "#CBD5E1",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={preserveHardEdges}
+                    onChange={(event) => setPreserveHardEdges(event.currentTarget.checked)}
+                    style={{ accentColor: accent, margin: 0 }}
+                  />
+                  <span>Preserve hard edges</span>
+                </label>
+              </div>
+            )}
             <div
               style={{
                 display: "grid",

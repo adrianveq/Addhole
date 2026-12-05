@@ -31,15 +31,48 @@ html, body, #root {
 .adivi-num-input {
   color-scheme: dark;
   -moz-appearance: textfield;
+  appearance: textfield;
 }
 .adivi-num-input::-webkit-inner-spin-button,
 .adivi-num-input::-webkit-outer-spin-button {
-  opacity: 0.45;
+  display: none;
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.adivi-stepper-input {
+  position: relative;
+  width: 100%;
+}
+
+.adivi-stepper-input > .adivi-num-input {
+  width: 100%;
+  padding-left: 18px;
+  padding-right: 18px;
+}
+
+.adivi-stepper-input > button {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  width: 16px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #CBD5E1;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
   cursor: pointer;
 }
-.adivi-num-input:hover::-webkit-inner-spin-button,
-.adivi-num-input:focus::-webkit-inner-spin-button {
-  opacity: 0.9;
+
+.adivi-stepper-input > button:first-of-type {
+  left: 1px;
+}
+
+.adivi-stepper-input > button:last-of-type {
+  right: 1px;
 }
 
 .adivi-ctx-btn:hover {
