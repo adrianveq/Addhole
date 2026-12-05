@@ -65,7 +65,7 @@ export const inp: React.CSSProperties = {
 }
 
 export const DEFAULT_UI_THEME = {
-  accent: "#0D9488",
+  accent: "#10727F",
   background: "#1A2028",
   surface: "#121923",
 }
@@ -98,7 +98,7 @@ export function hexToRgba(hex: string, alpha: number): string {
 
 export function lightenHex(hex: string, amount: number): string {
   const full = expandHex(hex)
-  if (!full) return "#14B8A6"
+  if (!full) return DEFAULT_UI_THEME.accent
   const mix = (channel: number) =>
     Math.round(channel + (255 - channel) * amount)
       .toString(16)

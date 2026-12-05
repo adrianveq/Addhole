@@ -1818,6 +1818,324 @@ export function remeshObject(
   }
 }
 
+function spatialKey(x: number, y: number, z: number): string {
+  const q = (value: number) => Math.round(value * 1e5).toString()
+  return `${q(x)}_${q(y)}_${q(z)}`
+}
+
+function signedVolumeAndCentroid(
+  position: THREE.BufferAttribute,
+  index: THREE.BufferAttribute | null
+): { volume: number; centroid: THREE.Vector3 } {
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  let signedSixVolume = 0
+  let cx = 0
+  let cy = 0
+  let cz = 0
+  const count = index ? index.count : position.count
+
+  for (let i = 0; i + 2 < count; i += 3) {
+    const ia = index ? index.getX(i) : i
+    const ib = index ? index.getX(i + 1) : i + 1
+    const ic = index ? index.getX(i + 2) : i + 2
+    a.fromBufferAttribute(position, ia)
+    b.fromBufferAttribute(position, ib)
+    c.fromBufferAttribute(position, ic)
+
+    const tetra = a.dot(b.clone().cross(c))
+    signedSixVolume += tetra
+    cx += (a.x + b.x + c.x) * tetra
+    cy += (a.y + b.y + c.y) * tetra
+    cz += (a.z + b.z + c.z) * tetra
+  }
+
+  if (Math.abs(signedSixVolume) < 1e-12) {
+    return {
+      volume: 0,
+      centroid: new THREE.Vector3(),
+    }
+  }
+
+  const inv = 1 / (4 * signedSixVolume)
+  return {
+    volume: signedSixVolume / 6,
+    centroid: new THREE.Vector3(cx * inv, cy * inv, cz * inv),
+  }
+}
+
+export function clayPolishGeometry(
+  baseGeometry: THREE.BufferGeometry,
+  level: number
+): THREE.BufferGeometry {
+  const clampedLevel = Math.max(1, Math.min(5, Math.round(level)))
+  const passCounts = [1, 2, 4, 7, 10]
+  const taubinPassCount = passCounts[clampedLevel - 1]
+  const source = baseGeometry.index ? baseGeometry.toNonIndexed() : baseGeometry.clone()
+  const sourcePosition = source.getAttribute("position") as THREE.BufferAttribute
+  if (!sourcePosition || sourcePosition.count < 3) {
+    source.dispose()
+    return baseGeometry.clone()
+  }
+
+  const vertexMap = new Map<string, number>()
+  const weldedPositions: number[] = []
+  const remap = new Uint32Array(sourcePosition.count)
+
+  for (let i = 0; i < sourcePosition.count; i++) {
+    const x = sourcePosition.getX(i)
+    const y = sourcePosition.getY(i)
+    const z = sourcePosition.getZ(i)
+    const key = spatialKey(x, y, z)
+    let weldedIndex = vertexMap.get(key)
+    if (weldedIndex === undefined) {
+      weldedIndex = weldedPositions.length / 3
+      vertexMap.set(key, weldedIndex)
+      weldedPositions.push(x, y, z)
+    }
+    remap[i] = weldedIndex
+  }
+
+  const triangles: number[] = []
+  const triangleKeys = new Set<string>()
+  for (let i = 0; i + 2 < sourcePosition.count; i += 3) {
+    const ia = remap[i]
+    const ib = remap[i + 1]
+    const ic = remap[i + 2]
+    if (ia === ib || ib === ic || ic === ia) continue
+
+    const ax = weldedPositions[ia * 3]
+    const ay = weldedPositions[ia * 3 + 1]
+    const az = weldedPositions[ia * 3 + 2]
+    const bx = weldedPositions[ib * 3]
+    const by = weldedPositions[ib * 3 + 1]
+    const bz = weldedPositions[ib * 3 + 2]
+    const cx = weldedPositions[ic * 3]
+    const cy = weldedPositions[ic * 3 + 1]
+    const cz = weldedPositions[ic * 3 + 2]
+    const abx = bx - ax
+    const aby = by - ay
+    const abz = bz - az
+    const acx = cx - ax
+    const acy = cy - ay
+    const acz = cz - az
+    const crossX = aby * acz - abz * acy
+    const crossY = abz * acx - abx * acz
+    const crossZ = abx * acy - aby * acx
+    if (crossX * crossX + crossY * crossY + crossZ * crossZ < 1e-18) continue
+
+    const sorted = [ia, ib, ic].sort((a, b) => a - b)
+    const triangleKey = `${sorted[0]}_${sorted[1]}_${sorted[2]}`
+    if (triangleKeys.has(triangleKey)) continue
+    triangleKeys.add(triangleKey)
+    triangles.push(ia, ib, ic)
+  }
+
+  if (triangles.length < 3) {
+    source.dispose()
+    return baseGeometry.clone()
+  }
+
+  if (source !== baseGeometry) source.dispose()
+
+  const index = new THREE.BufferAttribute(Uint32Array.from(triangles), 1)
+  const position = new THREE.Float32BufferAttribute(weldedPositions, 3)
+  const welded = new THREE.BufferGeometry()
+  welded.setAttribute("position", position)
+  welded.setIndex(index)
+  welded.computeBoundingBox()
+  welded.computeBoundingSphere()
+
+  const vertexCount = weldedPositions.length / 3
+  const triangleCount = triangles.length / 3
+  const vertexNormals = new Float64Array(vertexCount * 3)
+  const neighbors = Array.from({ length: vertexCount }, () => new Set<number>())
+
+  const ax = new THREE.Vector3()
+  const bx = new THREE.Vector3()
+  const cx = new THREE.Vector3()
+  for (let tri = 0; tri < triangleCount; tri++) {
+    const ia = triangles[tri * 3]
+    const ib = triangles[tri * 3 + 1]
+    const ic = triangles[tri * 3 + 2]
+    ax.set(weldedPositions[ia * 3], weldedPositions[ia * 3 + 1], weldedPositions[ia * 3 + 2])
+    bx.set(weldedPositions[ib * 3], weldedPositions[ib * 3 + 1], weldedPositions[ib * 3 + 2])
+    cx.set(weldedPositions[ic * 3], weldedPositions[ic * 3 + 1], weldedPositions[ic * 3 + 2])
+
+    const normal = bx.clone().sub(ax).cross(cx.clone().sub(ax))
+    const area2 = normal.length()
+    const area = area2 * 0.5
+    let nx = 0
+    let ny = 0
+    let nz = 0
+    if (area2 > 1e-12) {
+      nx = normal.x / area2
+      ny = normal.y / area2
+      nz = normal.z / area2
+    } else {
+      nz = 1
+    }
+
+    for (const vertex of [ia, ib, ic]) {
+      const offset = vertex * 3
+      vertexNormals[offset] += nx * area
+      vertexNormals[offset + 1] += ny * area
+      vertexNormals[offset + 2] += nz * area
+    }
+
+    neighbors[ia].add(ib)
+    neighbors[ia].add(ic)
+    neighbors[ib].add(ia)
+    neighbors[ib].add(ic)
+    neighbors[ic].add(ia)
+    neighbors[ic].add(ib)
+  }
+
+  for (let i = 0; i < vertexCount; i++) {
+    const offset = i * 3
+    let nx = vertexNormals[offset]
+    let ny = vertexNormals[offset + 1]
+    let nz = vertexNormals[offset + 2]
+    const length = Math.sqrt(nx * nx + ny * ny + nz * nz)
+    if (length > 1e-12) {
+      nx /= length
+      ny /= length
+      nz /= length
+    } else {
+      nx = 0
+      ny = 0
+      nz = 1
+    }
+    vertexNormals[offset] = nx
+    vertexNormals[offset + 1] = ny
+    vertexNormals[offset + 2] = nz
+  }
+
+  const weights = neighbors.map((set, i) => {
+    const result = new Map<number, number>()
+    const ia = i * 3
+    for (const j of set) {
+      const ja = j * 3
+      const dot = Math.max(
+        0,
+        vertexNormals[ia] * vertexNormals[ja] +
+          vertexNormals[ia + 1] * vertexNormals[ja + 1] +
+          vertexNormals[ia + 2] * vertexNormals[ja + 2]
+      )
+      result.set(j, Math.pow(dot, 6))
+    }
+    return result
+  })
+
+  const beforeVolume = signedVolumeAndCentroid(position, index)
+  let current = new Float64Array(weldedPositions)
+  let next = new Float64Array(current.length)
+
+  const laplacianPass = (coefficient: number) => {
+    for (let i = 0; i < vertexCount; i++) {
+      const offset = i * 3
+      let sx = 0
+      let sy = 0
+      let sz = 0
+      let weightSum = 0
+      for (const [j, weight] of weights[i]) {
+        if (weight <= 1e-12) continue
+        const jo = j * 3
+        sx += weight * (current[jo] - current[offset])
+        sy += weight * (current[jo + 1] - current[offset + 1])
+        sz += weight * (current[jo + 2] - current[offset + 2])
+        weightSum += weight
+      }
+      if (weightSum > 1e-12) {
+        sx /= weightSum
+        sy /= weightSum
+        sz /= weightSum
+      }
+      next[offset] = current[offset] + coefficient * sx
+      next[offset + 1] = current[offset + 1] + coefficient * sy
+      next[offset + 2] = current[offset + 2] + coefficient * sz
+    }
+    const previous = current
+    current = next
+    next = previous
+  }
+
+  for (let pass = 0; pass < taubinPassCount; pass++) {
+    laplacianPass(0.5)
+    laplacianPass(-0.52)
+  }
+
+  for (let i = 0; i < weldedPositions.length; i++) {
+    weldedPositions[i] = current[i]
+  }
+  position.array.set(weldedPositions)
+  position.needsUpdate = true
+
+  const afterVolume = signedVolumeAndCentroid(position, index)
+  if (
+    beforeVolume.volume !== 0 &&
+    afterVolume.volume !== 0 &&
+    Math.abs(afterVolume.volume) > 1e-12
+  ) {
+    const volumeRatio = beforeVolume.volume / afterVolume.volume
+    if (Number.isFinite(volumeRatio) && volumeRatio > 0) {
+      const scale = Math.pow(volumeRatio, 1 / 3)
+      for (let i = 0; i < vertexCount; i++) {
+        const offset = i * 3
+        weldedPositions[offset] =
+          beforeVolume.centroid.x +
+          (weldedPositions[offset] - afterVolume.centroid.x) * scale
+        weldedPositions[offset + 1] =
+          beforeVolume.centroid.y +
+          (weldedPositions[offset + 1] - afterVolume.centroid.y) * scale
+        weldedPositions[offset + 2] =
+          beforeVolume.centroid.z +
+          (weldedPositions[offset + 2] - afterVolume.centroid.z) * scale
+      }
+      position.array.set(weldedPositions)
+      position.needsUpdate = true
+    }
+  }
+
+  welded.computeVertexNormals()
+  welded.computeBoundingBox()
+  welded.computeBoundingSphere()
+  return welded
+}
+
+export function clayPolishObject(obj: SceneObject, level: number): SceneObject {
+  if (obj.isAssembly) return obj
+  const { sx, sy, sz } = obj.scale
+  const ok = Math.abs(sx) > 1e-6 && Math.abs(sy) > 1e-6 && Math.abs(sz) > 1e-6
+  const scaled = obj.geometry.clone()
+  if (ok) scaled.scale(sx, sy, sz)
+
+  const polished = clayPolishGeometry(scaled, level)
+  scaled.dispose()
+  if (ok) polished.scale(1 / sx, 1 / sy, 1 / sz)
+  polished.computeBoundingBox()
+  polished.computeBoundingSphere()
+
+  return {
+    ...obj,
+    geometry: polished,
+    partCount: 1,
+    isAssembly: false,
+    type: "mesh",
+    groupChildren: undefined,
+    groupOriginWorld: undefined,
+    inflateBaseGeometry: undefined,
+    inflateMm: undefined,
+    baseDim: baseDimCmFromGeometry(polished),
+    primitiveKind: undefined,
+    boxEdgeTreatment: undefined,
+    boxEdgeSizeMm: undefined,
+    cylinderEdgeTreatment: undefined,
+    cylinderEdgeSizeMm: undefined,
+  }
+}
+
 export function bakeInflateModifier(obj: SceneObject): SceneObject {
   if (obj.isAssembly || !obj.inflateMm) return obj
   return {

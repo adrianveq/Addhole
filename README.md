@@ -19,7 +19,7 @@ Upload the generated `dist/` folder to Vercel, Netlify, Cloudflare Pages, or any
 
 ### Optional URL Query Parameters
 - `?model=https://example.com/part.stl&name=Part` — auto-load an initial STL/3MF/STEP/SVG file
-- `?bg=#0F172A&accent=#0D9488` — customize theme colors via URL
+- `?bg=#0F172A&accent=#10727F` — customize theme colors via URL
 
 ## Folder Structure
 - `src/types/editor.ts` — Shared TypeScript interfaces (`SceneObject`, `EditorProps`, etc.)

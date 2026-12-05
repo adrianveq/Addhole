@@ -14,6 +14,7 @@ import {
 import {
   applyInflateModifier,
   remeshObject,
+  clayPolishObject,
   bakeInflateModifier,
   createPrimitiveGeometry,
   createScaledEdgeGeometry,
@@ -98,6 +99,7 @@ function StepperNumberInput({
 }
 
 const REMESH_PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
+const POLISH_PRESETS = [1, 2, 3, 4, 5] as const
 
 function getNextRemeshPreset(current: number, direction: "up" | "down"): number {
   const idx = REMESH_PRESETS.indexOf(current as typeof REMESH_PRESETS[number])
@@ -114,6 +116,23 @@ function getNextRemeshPreset(current: number, direction: "up" | "down"): number 
     }
   }
   return REMESH_PRESETS[REMESH_PRESETS.length - 1]
+}
+
+function getNextPolishPreset(current: number, direction: "up" | "down"): number {
+  const idx = POLISH_PRESETS.indexOf(current as typeof POLISH_PRESETS[number])
+  if (idx >= 0) {
+    const nextIdx = direction === "up"
+      ? Math.min(idx + 1, POLISH_PRESETS.length - 1)
+      : Math.max(idx - 1, 0)
+    return POLISH_PRESETS[nextIdx]
+  }
+  if (current < POLISH_PRESETS[0]) return POLISH_PRESETS[0]
+  for (let i = 0; i < POLISH_PRESETS.length - 1; i++) {
+    if (current > POLISH_PRESETS[i] && current < POLISH_PRESETS[i + 1]) {
+      return direction === "up" ? POLISH_PRESETS[i + 1] : POLISH_PRESETS[i]
+    }
+  }
+  return POLISH_PRESETS[POLISH_PRESETS.length - 1]
 }
 
 const sectionHead: React.CSSProperties = {
@@ -294,6 +313,9 @@ export function InspectorPanel({
   const [remeshInput, setRemeshInput] = React.useState("5")
   const remeshValue = Math.max(1, Math.min(10, parseInt(remeshInput) || 1))
   const canRemesh = remeshValue >= 1 && remeshValue <= 10
+  const [polishInput, setPolishInput] = React.useState("3")
+  const polishValue = Math.max(1, Math.min(5, parseInt(polishInput) || 1))
+  const canPolish = polishValue >= 1 && polishValue <= 5
   const isSingleMeshSelected = selectedIds.length === 1 && !selectedObj.isAssembly
   const showRemeshWarning = false
   const panelRef = React.useRef<HTMLDivElement>(null)
@@ -2220,7 +2242,8 @@ export function InspectorPanel({
                     style={{
                       ...glass,
                       height: 32,
-                      padding: "0 12px",
+                      width: 74,
+                      padding: 0,
                       borderRadius: rSm,
                       backgroundColor: canRemesh ? accent : glass.backgroundColor,
                       border: `1px solid ${canRemesh ? accentBorder : "rgba(255,255,255,0.12)"}`,
@@ -2254,10 +2277,124 @@ export function InspectorPanel({
                 )}
               </div>
             )}
+            {isSingleMeshSelected && (
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  paddingBottom: 10,
+                  borderBottom: "1px solid rgba(255,255,255,0.12)",
+                }}
+              >
+                <div style={sectionHead}>
+                  <span style={sectionTitle}>Clay Polish</span>
+                </div>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
+                    <button
+                      type="button"
+                      title="Decrease clay polish level"
+                      onClick={() => setPolishInput(String(getNextPolishPreset(polishValue, "down")))}
+                      style={{
+                        ...inp,
+                        width: 32,
+                        height: 28,
+                        padding: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                        cursor: "pointer",
+                        fontSize: 16,
+                        fontWeight: 400,
+                      }}
+                    >
+                      −
+                    </button>
+                    <input
+                      className="adivi-num-input"
+                      type="number"
+                      aria-label="Clay Polish level"
+                      min={1}
+                      max={5}
+                      value={polishInput}
+                      onChange={(event) => {
+                        const parsed = parseInt(event.currentTarget.value, 10)
+                        if (Number.isFinite(parsed)) {
+                          setPolishInput(String(Math.max(1, Math.min(5, parsed))))
+                        }
+                      }}
+                      onBlur={() => {
+                        const parsed = parseInt(polishInput, 10)
+                        setPolishInput(
+                          Number.isFinite(parsed)
+                            ? String(Math.max(1, Math.min(5, parsed)))
+                            : "1"
+                        )
+                      }}
+                      style={{ ...inp, flex: 1, minWidth: 0, textAlign: "center", margin: "0 4px" }}
+                    />
+                    <button
+                      type="button"
+                      title="Increase clay polish level"
+                      onClick={() => setPolishInput(String(getNextPolishPreset(polishValue, "up")))}
+                      style={{
+                        ...inp,
+                        width: 32,
+                        height: 28,
+                        padding: 0,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        flexShrink: 0,
+                        cursor: "pointer",
+                        fontSize: 16,
+                        fontWeight: 400,
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    title="Polish the selected mesh"
+                    disabled={!canPolish}
+                    onClick={() => {
+                      inflateEditSessionRef.current = null
+                      patchObject(
+                        selectedObj.id,
+                        (o) => clayPolishObject(o, polishValue),
+                        true
+                      )
+                    }}
+                    style={{
+                      ...glass,
+                      height: 32,
+                      width: 74,
+                      padding: 0,
+                      borderRadius: rSm,
+                      backgroundColor: canPolish ? accent : glass.backgroundColor,
+                      border: `1px solid ${canPolish ? accentBorder : "rgba(255,255,255,0.12)"}`,
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      cursor: canPolish ? "pointer" : "not-allowed",
+                      opacity: canPolish ? 1 : 0.45,
+                      flexShrink: 0,
+                    }}
+                  >
+                    Polish
+                  </button>
+                </div>
+                <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
+                  Smooth voxel bumps while preserving edges and volume.
+                </div>
+              </div>
+            )}
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "74px 26px 1fr",
+                gridTemplateColumns: "88px 26px 1fr",
                 gap: 6,
                 alignItems: "stretch",
               }}

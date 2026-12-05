@@ -5,7 +5,7 @@ export function Icon({
   name,
   size = 14,
   strokeWidth = 2,
-  accent = "#14B8A6",
+  accent = "#10727F",
 }: {
   name: string
   size?: number
