@@ -48,6 +48,7 @@ export function RoundedBox3DPreview({
         color: 0x14b8a6,
         roughness: 0.42,
         metalness: 0.08,
+        flatShading: true,
       })
     )
     const edges = new THREE.LineSegments(

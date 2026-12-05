@@ -1651,12 +1651,9 @@ export function remeshOffsetGeometry(
     const cleaned = cleanRemeshGeometry(out)
     out.dispose()
     if (preserveHardEdges) unshrinkWeldedVertices(cleaned, res)
-    const withPreservedEdges = toCreasedNormals(
-      cleaned,
-      preserveHardEdges
-        ? THREE.MathUtils.degToRad(20)
-        : THREE.MathUtils.degToRad(45)
-    )
+    const withPreservedEdges = cleaned.toNonIndexed()
+    withPreservedEdges.deleteAttribute("normal")
+    withPreservedEdges.computeVertexNormals()
     cleaned.dispose()
     withPreservedEdges.computeBoundingBox()
     withPreservedEdges.computeBoundingSphere()

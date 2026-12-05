@@ -724,6 +724,7 @@ function MeshMiniature({
         roughness: 0.72,
         metalness: 0.02,
         side: THREE.DoubleSide,
+        flatShading: true,
       })
       emptyThumbnailGeometry = new THREE.BufferGeometry()
       thumbnailMesh = new THREE.Mesh(emptyThumbnailGeometry, thumbnailMaterial)

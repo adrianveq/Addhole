@@ -2906,7 +2906,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.refGroup.add(
         new THREE.Mesh(
           customRefModel.geometry,
-          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48 })
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48, flatShading: true })
         )
       )
       return
@@ -2940,7 +2940,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         ;(sceneRef.current as any).refGroup.add(
           new THREE.Mesh(
             geom,
-            new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48 })
+            new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48, flatShading: true })
           )
         )
       } catch {
@@ -3074,6 +3074,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             roughness: 0.52,
             metalness: 0.04,
             side: THREE.DoubleSide,
+            flatShading: true,
           })
         )
         mesh.userData = { objId: obj.id, lastTransformSig: "" }
@@ -3346,6 +3347,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   roughness: 0.52,
                   metalness: 0.04,
                   side: THREE.DoubleSide,
+                  flatShading: true,
                 })
               )
               csgMesh.userData = { objId: obj.id, isCsgPreview: true }

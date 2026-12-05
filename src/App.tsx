@@ -3115,7 +3115,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const meshes = parts.map((part) => ({
         mesh: new THREE.Mesh(
           part.geometry,
-          new THREE.MeshStandardMaterial({ color: part.color })
+          new THREE.MeshStandardMaterial({ color: part.color, flatShading: true })
         ),
         name: part.name,
       }))
