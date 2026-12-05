@@ -3,6 +3,14 @@ import { createRoot } from "react-dom/client"
 import { Adivi3DModelViewer } from "./App"
 import "./styles.css"
 
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // The app remains usable when service-worker registration is unavailable.
+    })
+  })
+}
+
 const params = new URLSearchParams(window.location.search)
 const modelUrl = params.get("model") || undefined
 const modelName = params.get("name") || undefined

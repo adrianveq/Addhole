@@ -391,6 +391,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [simplifyOpen, setSimplifyOpen] = React.useState(false)
   const [simplifyPercent, setSimplifyPercent] = React.useState<number>(40)
   const [showWireframe, setShowWireframe] = React.useState(false)
+  const [showQuads, setShowQuads] = React.useState(false)
 
   // Snapshot settings
   const [snapshotModalOpen, setSnapshotModalOpen] = React.useState(false)
@@ -1180,7 +1181,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         (selectedObj
           ? selectedObj.groupChildren?.length
             ? selectedLegacyGroupSplitCount
-            : selectedObj.partCount || 1
+            : findConnectedComponents(selectedObj.geometry).length
           : 0)
   const canSplitSelected = Boolean(
     !editingGroupState &&
@@ -1192,7 +1193,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         : selectedObj.groupChildren?.length
           ? selectedLegacyGroupHasBooleanCut ||
             selectedLegacyGroupSplitCount > selectedObj.groupChildren.length
-          : selectedObj.partCount > 1)
+          : findConnectedComponents(selectedObj.geometry).length > 1)
   )
   const canUngroupSelected = Boolean(
     !editingGroupState &&
@@ -3308,6 +3309,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         showGrid={showGrid}
         showScaleRef={showScaleRef}
         showWireframe={showWireframe}
+        showQuads={showQuads}
         layOnFaceMode={layOnFaceMode}
         setLayOnFaceMode={setLayOnFaceMode}
         marqueeSelectMode={marqueeSelectMode}
@@ -3910,6 +3912,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           patchObject={patchObject}
           showWireframe={showWireframe}
           setShowWireframe={setShowWireframe}
+          showQuads={showQuads}
+          setShowQuads={setShowQuads}
           simplifyOpen={simplifyOpen}
           setSimplifyOpen={setSimplifyOpen}
           simplifyPercent={simplifyPercent}

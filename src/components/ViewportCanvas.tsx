@@ -224,6 +224,7 @@ export interface ViewportCanvasProps {
   showGrid: boolean
   showScaleRef: boolean
   showWireframe: boolean
+  showQuads: boolean
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
   marqueeSelectMode: boolean
@@ -264,6 +265,70 @@ export interface ViewportCanvasProps {
   onRequestAssemblyCsg: (groupId: string) => void
 }
 
+function buildQuadWireframeGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const source = geometry.index ? geometry.toNonIndexed() : geometry
+  const position = source.getAttribute("position")
+  if (!position) return new THREE.BufferGeometry()
+
+  const triCount = position.count / 3
+  const normals: THREE.Vector3[] = []
+  const d: number[] = []
+  const edges = new Map<
+    string,
+    Array<{ a: number; b: number; face: number }>
+  >()
+
+  for (let t = 0; t < triCount; t++) {
+    const ia = t * 3
+    const a = new THREE.Vector3().fromBufferAttribute(position, ia)
+    const b = new THREE.Vector3().fromBufferAttribute(position, ia + 1)
+    const c = new THREE.Vector3().fromBufferAttribute(position, ia + 2)
+    const ab = b.clone().sub(a)
+    const ac = c.clone().sub(a)
+    const normal = ab.cross(ac)
+    const area = normal.length()
+    if (area > 1e-10) normal.divideScalar(area)
+    else normal.set(0, 0, 0)
+    normals.push(normal)
+    d.push(normal.dot(a))
+
+    for (let e = 0; e < 3; e++) {
+      const va = ia + e
+      const vb = ia + ((e + 1) % 3)
+      const aPos = new THREE.Vector3().fromBufferAttribute(position, va)
+      const bPos = new THREE.Vector3().fromBufferAttribute(position, vb)
+      const ca = `${Math.round(aPos.x * 1e4)}_${Math.round(aPos.y * 1e4)}_${Math.round(aPos.z * 1e4)}`
+      const cb = `${Math.round(bPos.x * 1e4)}_${Math.round(bPos.y * 1e4)}_${Math.round(bPos.z * 1e4)}`
+      const key = ca < cb ? `${ca}|${cb}` : `${cb}|${ca}`
+      const list = edges.get(key) ?? []
+      list.push({ a: va, b: vb, face: t })
+      edges.set(key, list)
+    }
+  }
+
+  const points: number[] = []
+  for (const list of edges.values()) {
+    let coplanarPair = false
+    if (list.length === 2) {
+      const faceA = list[0].face
+      const faceB = list[1].face
+      coplanarPair =
+        normals[faceA].dot(normals[faceB]) > 0.999 &&
+        Math.abs(d[faceA] - d[faceB]) < 1e-3
+    }
+    if (coplanarPair) continue
+    points.push(
+      position.getX(list[0].a), position.getY(list[0].a), position.getZ(list[0].a),
+      position.getX(list[0].b), position.getY(list[0].b), position.getZ(list[0].b)
+    )
+  }
+
+  const out = new THREE.BufferGeometry()
+  out.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
+  if (source !== geometry) source.dispose()
+  return out
+}
+
 export function ViewportCanvas(props: ViewportCanvasProps) {
   const {
     sceneRef,
@@ -289,6 +354,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     showGrid,
     showScaleRef,
     showWireframe,
+    showQuads,
     layOnFaceMode,
     setLayOnFaceMode,
     assemblyCsgCacheRef,
@@ -3105,10 +3171,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       let wireOverlay = mesh.getObjectByName("wireframe_overlay") as
         | THREE.LineSegments
         | undefined
-      if (showWireframe && obj.visible && !obj.isGhostContext) {
+      const topologyMode = showWireframe ? "tri" : showQuads ? "quad" : null
+      if (topologyMode && obj.visible && !obj.isGhostContext) {
         if (!wireOverlay) {
           wireOverlay = new THREE.LineSegments(
-            new THREE.WireframeGeometry(obj.geometry),
+            topologyMode === "tri"
+              ? new THREE.WireframeGeometry(obj.geometry)
+              : buildQuadWireframeGeometry(obj.geometry),
             new THREE.LineBasicMaterial({
               color: isSel ? 0x5eead4 : 0x94a3b8,
               transparent: true,
@@ -3116,7 +3185,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             })
           )
           wireOverlay.name = "wireframe_overlay"
+          wireOverlay.userData.topologyMode = topologyMode
           mesh.add(wireOverlay)
+        } else if (wireOverlay.userData.topologyMode !== topologyMode || wireOverlay.userData.geometryVersion !== obj.geometry.uuid) {
+          wireOverlay.geometry.dispose()
+          wireOverlay.geometry =
+            topologyMode === "tri"
+              ? new THREE.WireframeGeometry(obj.geometry)
+              : buildQuadWireframeGeometry(obj.geometry)
+          wireOverlay.userData.topologyMode = topologyMode
+          wireOverlay.userData.geometryVersion = obj.geometry.uuid
         }
         wireOverlay.visible = true
       } else if (wireOverlay) {
@@ -3491,7 +3569,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setTargets([])
       st.transformRig.setVisible(false)
     }
-  }, [objects, selectedIds, currentFolderId, showWireframe, toolMode])
+  }, [objects, selectedIds, currentFolderId, showWireframe, showQuads, toolMode])
 
   const selectionKey = selectedIds.join("\0")
   React.useEffect(() => {

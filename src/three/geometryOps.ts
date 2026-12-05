@@ -7,6 +7,7 @@ import {
 import { SUBTRACTION, ADDITION, Brush, Evaluator } from "three-bvh-csg"
 import Module from "manifold-3d"
 import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
+import { unshrinkWeldedVertices } from "./hardEdgeUnshrink"
 import {
   BevelMode,
   DEFAULT_PIPE_DIMENSIONS,
@@ -851,30 +852,39 @@ export function evaluateCsgUnion(
     }
   }
 
-  const evaluator = new Evaluator()
-  evaluator.useGroups = false
-  let result = buildValidCsgBrush(solids[0].geometry)
-
-  for (let i = 1; i < solids.length; i++) {
-    result = evaluator.evaluate(
-      result,
-      buildValidCsgBrush(solids[i].geometry),
-      ADDITION
-    )
-  }
-  for (const hole of holes) {
-    result = evaluator.evaluate(
-      result,
-      buildValidCsgBrush(hole.geometry),
-      SUBTRACTION
-    )
+  if (!holes.length) {
+    return mergeBakedGeometries(solids.map((solid) => solid.geometry))
   }
 
-  const geometry = result.geometry.index
-    ? result.geometry.toNonIndexed()
-    : result.geometry
-  geometry.computeVertexNormals()
-  return geometry
+  try {
+    const evaluator = new Evaluator()
+    evaluator.useGroups = false
+    let result = buildValidCsgBrush(solids[0].geometry)
+
+    for (let i = 1; i < solids.length; i++) {
+      result = evaluator.evaluate(
+        result,
+        buildValidCsgBrush(solids[i].geometry),
+        ADDITION
+      )
+    }
+    for (const hole of holes) {
+      result = evaluator.evaluate(
+        result,
+        buildValidCsgBrush(hole.geometry),
+        SUBTRACTION
+      )
+    }
+
+    const geometry = result.geometry.index
+      ? result.geometry.toNonIndexed()
+      : result.geometry
+    geometry.computeVertexNormals()
+    return geometry
+  } catch (error) {
+    console.warn("CSG fallback failed, preserving merged solids.", error)
+    return mergeBakedGeometries(solids.map((solid) => solid.geometry))
+  }
 }
 
 export function evaluateAssemblyCsg(
@@ -908,7 +918,7 @@ export function evaluateAssemblyCsg(
   }
 
   if (!solids.length) return null
-  if (!holes.length && solids.length === 1) return solids[0]
+  if (!holes.length) return mergeBakedGeometries(solids)
   return evaluateCsgUnion(
     solids.map((geometry) => ({ geometry })),
     holes.map((geometry) => ({ geometry }))
@@ -1096,16 +1106,30 @@ export function buildCleanSolidGeometry(
       }))
     const solids = children.filter((child) => !child.isHole)
     const holes = children.filter((child) => child.isHole)
-    geometry = solids.length
-      ? evaluateCsgUnion(
-          solids.map((child) => ({ geometry: child.geometry })),
-          holes.map((child) => ({ geometry: child.geometry }))
-        )
-      : null
+    if (!solids.length) {
+      geometry = null
+    } else if (!holes.length) {
+      geometry = mergeBakedGeometries(solids.map((child) => child.geometry))
+    } else {
+      geometry = evaluateCsgUnion(
+        solids.map((child) => ({ geometry: child.geometry })),
+        holes.map((child) => ({ geometry: child.geometry }))
+      )
+    }
   } else {
     geometry = null
   }
   if (!geometry) throw new Error("Group has no visible solid geometry.")
+
+  if (group.isAssembly || !group.groupChildren?.some((child) => child.isHole && child.visible !== false)) {
+    for (const name of Object.keys(geometry.attributes)) {
+      if (name !== "position") geometry.deleteAttribute(name)
+    }
+    geometry.computeVertexNormals()
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+    return geometry
+  }
 
   const weldedSource = geometry.index ? geometry.toNonIndexed() : geometry.clone()
   for (const name of Object.keys(weldedSource.attributes)) {
@@ -1624,54 +1648,19 @@ export function remeshOffsetGeometry(
     const remeshIndices = Uint32Array.from(mesh.triVerts)
     out.setIndex(new THREE.BufferAttribute(remeshIndices, 1))
 
-    // Taubin smoothing (shrink + inflate passes) removes voxel stair-stepping without shrinking the volume
-    const pos = out.getAttribute("position") as THREE.BufferAttribute
-    const tri = remeshIndices
-    const nv = pos.count
-    const nbrs: Set<number>[] = Array.from({ length: nv }, () => new Set<number>())
-    for (let t = 0; t < tri.length; t += 3) {
-      for (let e = 0; e < 3; e++) {
-        const a = tri[t + e], b = tri[t + (e + 1) % 3]
-        nbrs[a].add(b)
-        nbrs[b].add(a)
-      }
-    }
-    const arr = pos.array as Float32Array
-    const tmp = new Float32Array(arr.length)
-    if (!preserveHardEdges) {
-      const pass = (k: number) => {
-        for (let v = 0; v < nv; v++) {
-          const n = nbrs[v]
-          if (n.size === 0) continue
-          let cx = 0, cy = 0, cz = 0
-          n.forEach(u => { cx += arr[u * 3]; cy += arr[u * 3 + 1]; cz += arr[u * 3 + 2] })
-          const inv = 1 / n.size
-          tmp[v * 3] = arr[v * 3] + k * (cx * inv - arr[v * 3])
-          tmp[v * 3 + 1] = arr[v * 3 + 1] + k * (cy * inv - arr[v * 3 + 1])
-          tmp[v * 3 + 2] = arr[v * 3 + 2] + k * (cz * inv - arr[v * 3 + 2])
-        }
-        arr.set(tmp)
-      }
-      for (let i = 0; i < 6; i++) {
-        pass(0.5)
-        pass(-0.53)
-      }
-    }
-    pos.needsUpdate = true
-
     const cleaned = cleanRemeshGeometry(out)
     out.dispose()
-    let resultGeometry: THREE.BufferGeometry
-    if (preserveHardEdges) {
-      resultGeometry = toCreasedNormals(cleaned, THREE.MathUtils.degToRad(35))
-    } else {
-      cleaned.computeVertexNormals()
-      resultGeometry = cleaned
-    }
-    if (resultGeometry !== cleaned) cleaned.dispose()
-    resultGeometry.computeBoundingBox()
-    resultGeometry.computeBoundingSphere()
-    return resultGeometry
+    if (preserveHardEdges) unshrinkWeldedVertices(cleaned, res)
+    const withPreservedEdges = toCreasedNormals(
+      cleaned,
+      preserveHardEdges
+        ? THREE.MathUtils.degToRad(20)
+        : THREE.MathUtils.degToRad(45)
+    )
+    cleaned.dispose()
+    withPreservedEdges.computeBoundingBox()
+    withPreservedEdges.computeBoundingSphere()
+    return withPreservedEdges
   } finally {
     if (result) result.delete()
     if (src !== baseGeometry) src.dispose()
@@ -1746,9 +1735,9 @@ export function calculateVoxelSizeFromTargetTriangles(
   const sy = bb.max.y - bb.min.y
   const sz = bb.max.z - bb.min.z
   const surfaceArea = 2 * (sx * sy + sy * sz + sz * sx)
-  const level = Math.max(1, Math.min(5, Math.round(targetTriangleLevel)))
-  const resolutionFactors = [1.35, 1.0, 0.75, 0.55, 0.4]
-  return Math.max(0.02, Math.sqrt(surfaceArea) * resolutionFactors[level - 1] * 0.04)
+  const level = Math.max(1, Math.min(10, Math.round(targetTriangleLevel)))
+  const targetTriMultiplier = 5 * Math.pow(10, (level - 5) / 5)
+  return Math.max(0.02, Math.sqrt(surfaceArea) / Math.sqrt(targetTriMultiplier) * 0.04)
 }
 
 /**
@@ -1792,15 +1781,35 @@ export function remeshObject(
   let voxelSize = calculateVoxelSizeFromTargetTriangles(scaled, targetTriangleLevel)
   voxelSize = calculateSafeMaxVoxelSize(scaled, voxelSize)
   
-  const remeshed = remeshOffsetGeometry(scaled, 0, voxelSize, preserveHardEdges)
+  const parts = splitGeometryIntoParts(scaled)
+  const unionSource = parts.length === 1
+    ? parts[0]
+    : evaluateCsgUnion(
+        parts.map((geometry) => ({ geometry })),
+        []
+      )
+  const remeshed = remeshOffsetGeometry(
+    unionSource,
+    0,
+    voxelSize,
+    preserveHardEdges
+  )
+  for (const part of parts) {
+    if (part !== scaled) part.dispose()
+  }
+  if (unionSource !== scaled && parts.length > 1) unionSource.dispose()
   scaled.dispose()
   if (ok) remeshed.scale(1 / sx, 1 / sy, 1 / sz)
-  if (!preserveHardEdges) remeshed.computeVertexNormals()
   remeshed.computeBoundingBox()
   remeshed.computeBoundingSphere()
   return {
     ...obj,
     geometry: remeshed,
+    partCount: 1,
+    isAssembly: false,
+    type: "mesh",
+    groupChildren: undefined,
+    groupOriginWorld: undefined,
     inflateBaseGeometry: undefined,
     inflateMm: undefined,
     baseDim: baseDimCmFromGeometry(remeshed),

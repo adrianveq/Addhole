@@ -869,7 +869,20 @@ export function TopToolbar({
             onClick={() => setMainMenuOpen((open) => !open)}
             style={sqToolBtn(mainMenuOpen)}
           >
-            <Icon name="brand" size={17} accent={mainMenuOpen ? "#FFFFFF" : accentBorder} />
+            <img
+              src="/addhole-logo-64.png"
+              alt=""
+              width={26}
+              height={26}
+              style={{
+                display: "block",
+                borderRadius: 3,
+                objectFit: "cover",
+                filter: mainMenuOpen
+                  ? "brightness(0.18) saturate(0.55)"
+                  : "none",
+              }}
+            />
           </button>
           {mainMenuOpen && (
             <div

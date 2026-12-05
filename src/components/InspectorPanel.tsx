@@ -97,7 +97,7 @@ function StepperNumberInput({
   )
 }
 
-const REMESH_PRESETS = [1, 2, 3, 4, 5] as const
+const REMESH_PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
 
 function getNextRemeshPreset(current: number, direction: "up" | "down"): number {
   const idx = REMESH_PRESETS.indexOf(current as typeof REMESH_PRESETS[number])
@@ -223,6 +223,8 @@ export function InspectorPanel({
   patchObject,
   showWireframe,
   setShowWireframe,
+  showQuads,
+  setShowQuads,
   simplifyOpen,
   setSimplifyOpen,
   simplifyPercent,
@@ -268,6 +270,8 @@ export function InspectorPanel({
   patchObject: (id: string, fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
   showWireframe: boolean
   setShowWireframe: React.Dispatch<React.SetStateAction<boolean>>
+  showQuads: boolean
+  setShowQuads: React.Dispatch<React.SetStateAction<boolean>>
   simplifyOpen: boolean
   setSimplifyOpen: React.Dispatch<React.SetStateAction<boolean>>
   simplifyPercent: number
@@ -287,13 +291,15 @@ export function InspectorPanel({
   const [inflateInput, setInflateInput] = React.useState(
     (selectedObj.inflateMm ?? 0).toFixed(2)
   )
-  const [remeshInput, setRemeshInput] = React.useState("1")
-  const [preserveHardEdges, setPreserveHardEdges] = React.useState(false)
-  const remeshValue = Math.max(1, Math.min(5, parseInt(remeshInput) || 1))
-  const canRemesh = remeshValue >= 1 && remeshValue <= 5
+  const [remeshInput, setRemeshInput] = React.useState("5")
+  const remeshValue = Math.max(1, Math.min(10, parseInt(remeshInput) || 1))
+  const canRemesh = remeshValue >= 1 && remeshValue <= 10
   const isSingleMeshSelected = selectedIds.length === 1 && !selectedObj.isAssembly
   const showRemeshWarning = false
   const panelRef = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    setShowQuads(false)
+  }, [setShowQuads])
   const colorEditSessionRef = React.useRef<string | null>(null)
   const ringEditSessionRef = React.useRef<string | null>(null)
   const edgeEditSessionRef = React.useRef<string | null>(null)
@@ -1114,7 +1120,7 @@ export function InspectorPanel({
                 type="range"
                 aria-label="Inflate (mm) slider"
                 min={-5}
-                max={5}
+                max={10}
                 step={0.05}
                 value={Math.max(-5, Math.min(5, selectedObj.inflateMm ?? 0))}
                 onPointerDown={() => {
@@ -2160,19 +2166,19 @@ export function InspectorPanel({
                       type="number"
                       aria-label="Remesh resolution"
                       min={1}
-                      max={5}
+                      max={10}
                       value={remeshInput}
                       onChange={(event) => {
                         const parsed = parseInt(event.currentTarget.value, 10)
                         if (Number.isFinite(parsed)) {
-                          setRemeshInput(String(Math.max(1, Math.min(5, parsed))))
+                          setRemeshInput(String(Math.max(1, Math.min(10, parsed))))
                         }
                       }}
                       onBlur={() => {
                         const parsed = parseInt(remeshInput, 10)
                         setRemeshInput(
                           Number.isFinite(parsed)
-                            ? String(Math.max(1, Math.min(5, parsed)))
+                            ? String(Math.max(1, Math.min(10, parsed)))
                             : "1"
                         )
                       }}
@@ -2207,7 +2213,7 @@ export function InspectorPanel({
                       inflateEditSessionRef.current = null
                       patchObject(
                         selectedObj.id,
-                        (o) => remeshObject(o, remeshValue, preserveHardEdges),
+                        (o) => remeshObject(o, remeshValue, false),
                         true
                       )
                     }}
@@ -2231,56 +2237,85 @@ export function InspectorPanel({
                 <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
                   Remesh the model. Try to keep it as low as possible.
                 </div>
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 7,
-                    fontSize: 11.5,
-                    color: "#CBD5E1",
-                    cursor: "pointer",
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={preserveHardEdges}
-                    onChange={(event) => setPreserveHardEdges(event.currentTarget.checked)}
-                    style={{ accentColor: accent, margin: 0 }}
-                  />
-                  <span>Preserve hard edges</span>
-                </label>
+                {remeshValue >= 8 && (
+                  <div
+                    style={{
+                      fontSize: 10.5,
+                      lineHeight: 1.35,
+                      color: "#FDBA74",
+                      borderRadius: 4,
+                      border: "1px solid rgba(251,146,60,0.35)",
+                      backgroundColor: "rgba(251,146,60,0.08)",
+                      padding: "6px 7px",
+                    }}
+                  >
+                    High resolution may use a lot of memory and could freeze or crash the app/device.
+                  </div>
+                )}
               </div>
             )}
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "26px 1fr 1fr",
+                gridTemplateColumns: "74px 26px 1fr",
                 gap: 6,
                 alignItems: "stretch",
               }}
             >
-              <button
-                type="button"
-                title="Show mesh wireframe overlay on the selected object"
-                onClick={() => setShowWireframe((v) => !v)}
+              <span
+                title={`${selectedTriCount.toLocaleString()} triangles`}
                 style={{
-                  width: 26,
                   height: 26,
+                  minWidth: 0,
                   borderRadius: Math.min(5, rSm),
-                  border: `1px solid ${showWireframe ? accentBorder : "rgba(255,255,255,0.14)"}`,
-                  backgroundColor: showWireframe
-                    ? accent
-                    : "rgba(255,255,255,0.06)",
-                  color: "#FFF",
-                  display: "inline-flex",
+                  border: "1px solid rgba(255,255,255,0.14)",
+                  backgroundColor: "rgba(255,255,255,0.04)",
+                  display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  padding: 0,
-                  cursor: "pointer",
+                  padding: "0 4px",
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  fontVariantNumeric: "tabular-nums",
+                  color: accentBorder,
+                  whiteSpace: "nowrap",
+                  cursor: "help",
                 }}
               >
-                <Icon name="wireframe" size={12} />
-              </button>
+                {selectedTriCount.toLocaleString()}
+              </span>
+              <div
+                style={{
+                  height: 26,
+                  display: "grid",
+                  gridTemplateColumns: "1fr",
+                }}
+              >
+                <button
+                  type="button"
+                  title="Show triangle wireframe"
+                  aria-label="Show triangle wireframe"
+                  onClick={() => {
+                    setShowQuads(false)
+                    setShowWireframe((value) => !value)
+                  }}
+                  style={{
+                    height: 26,
+                    minWidth: 0,
+                    padding: 0,
+                    borderRadius: Math.min(5, rSm),
+                    border: `1px solid ${showWireframe ? accentBorder : "rgba(255,255,255,0.14)"}`,
+                    backgroundColor: showWireframe ? accent : "rgba(255,255,255,0.06)",
+                    color: "#FFF",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                  }}
+                >
+                  <Icon name="tris" size={12} />
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setSimplifyOpen((v) => !v)}
@@ -2307,31 +2342,6 @@ export function InspectorPanel({
                 <Icon name="simplify" size={13} />
                 <span>Simplify</span>
               </button>
-              <span
-                title={`${selectedTriCount.toLocaleString()} triangles — finer detail and larger files when this count is higher`}
-                style={{
-                  height: 26,
-                  minWidth: 0,
-                  boxSizing: "border-box",
-                  borderRadius: Math.min(5, rSm),
-                  border: "1px solid rgba(255,255,255,0.14)",
-                  backgroundColor: "rgba(255,255,255,0.04)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: "0 4px",
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  fontVariantNumeric: "tabular-nums",
-                  color: accentBorder,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  cursor: "help",
-                }}
-              >
-                {selectedTriCount.toLocaleString()}
-              </span>
             </div>
 
             {simplifyOpen && (

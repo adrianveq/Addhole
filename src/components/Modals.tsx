@@ -273,17 +273,24 @@ export function EditorModals({
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <div
                   style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: rSm,
-                    backgroundColor: "rgba(13,148,136,0.2)",
-                    border: `1px solid ${accentBorder}`,
+                    width: 44,
+                    height: 44,
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "center",
                   }}
                 >
-                  <Icon name="brand" size={20} accent={accentBorder} />
+                  <img
+                    src="/addhole-logo-128.png"
+                    alt=""
+                    width={44}
+                    height={44}
+                    style={{
+                      display: "block",
+                      borderRadius: 6,
+                      objectFit: "cover",
+                    }}
+                  />
                 </div>
                 <div>
                   <div style={{ fontSize: 15.5, fontWeight: 800 }}>
@@ -334,7 +341,7 @@ export function EditorModals({
             >
               <div style={{ color: "#94A3B8", fontSize: 11.5 }}>Created by</div>
               <div style={{ fontWeight: 700, color: "#F8FAFC" }}>
-                Adrian Fałkowski — Addhole
+                Adrian Fałkowski - Adivi Studio
               </div>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>

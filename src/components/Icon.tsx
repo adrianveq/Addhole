@@ -280,6 +280,12 @@ export function Icon({
         <line x1="12" y1="11" x2="4" y2="6.5" />
       </>
     ),
+    tris: (
+      <path d="M3 20V5l18 15H3z" />
+    ),
+    quads: (
+      <path d="M3 5L20 3L21 19L5 21Z" />
+    ),
     "mirror-x": (
       <>
         <line x1="12" y1="2.5" x2="12" y2="21.5" stroke={accent} strokeWidth={2.4} strokeDasharray="3 2.5" />
