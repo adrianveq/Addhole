@@ -1350,9 +1350,9 @@ export function InspectorPanel({
               <input
                 type="range"
                 aria-label="Inflate (mm) slider"
-                min={-5}
-                max={10}
-                step={0.05}
+                 min={-5}
+                 max={5}
+                 step={0.05}
                 value={Math.max(-5, Math.min(5, selectedObj.inflateMm ?? 0))}
                 onPointerDown={() => {
                   inflateEditSessionRef.current = selectedObj.id
@@ -2920,13 +2920,14 @@ export function InspectorPanel({
         <div
           className="adivi-panel-width-resize-handle"
           title="Drag horizontally to resize Mesh panel"
+          style={{ left: -5, right: "auto" }}
           onPointerDown={(event) => {
             event.stopPropagation()
             const startX = event.clientX
             const startWidth = inspectorPanelWidth
             const onMove = (moveEvent: PointerEvent) => {
               setInspectorPanelWidth(
-                Math.max(220, Math.min(520, startWidth + (moveEvent.clientX - startX)))
+                 Math.max(220, Math.min(520, startWidth - (moveEvent.clientX - startX)))
               )
             }
             const onUp = () => {
