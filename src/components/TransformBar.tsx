@@ -129,6 +129,28 @@ export function TransformBar({
           >
             <Icon name="inflate" size={18} />
           </button>
+          <button
+            type="button"
+            title="Hollow"
+            aria-label="Hollow"
+            aria-pressed={toolMode === "hollow"}
+            onClick={() => setToolMode("hollow")}
+            style={{
+              height: 30,
+              width: 32,
+              padding: 0,
+              borderRadius: Math.max(2, rSm - 2),
+              border: "none",
+              backgroundColor: toolMode === "hollow" ? accent : "transparent",
+              color: toolMode === "hollow" ? "#FFFFFF" : "#CBD5E1",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <Icon name="hollow" size={18} />
+          </button>
         </div>
       </div>
 

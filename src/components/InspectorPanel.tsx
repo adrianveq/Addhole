@@ -1,4 +1,5 @@
 import * as React from "react"
+import * as THREE from "three"
 import {
   BoxEdgeTreatment,
   DEFAULT_EDGE_SIZE_MM,
@@ -13,9 +14,11 @@ import {
 } from "../types/editor"
 import {
   applyInflateModifier,
+  applyHollowModifier,
   remeshObject,
   clayPolishObject,
   bakeInflateModifier,
+  bakeHollowModifier,
   createPrimitiveGeometry,
   createVectorShapeGeometry,
   createScaledEdgeGeometry,
@@ -100,6 +103,8 @@ function StepperNumberInput({
   )
 }
 
+const DEFAULT_HOLLOW_WALL_MM = 1.2
+
 const REMESH_PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
 const POLISH_PRESETS = [1, 2, 3, 4, 5] as const
 
@@ -118,6 +123,89 @@ function getNextRemeshPreset(current: number, direction: "up" | "down"): number 
     }
   }
   return REMESH_PRESETS[REMESH_PRESETS.length - 1]
+}
+
+type MeshOpRestore = {
+  objectId: string
+  geometry: THREE.BufferGeometry
+  baseDim: SceneObject["baseDim"]
+  partCount: number
+  primitiveKind?: SceneObject["primitiveKind"]
+  boxEdgeTreatment?: SceneObject["boxEdgeTreatment"]
+  boxEdgeSizeMm?: number
+  cylinderEdgeTreatment?: SceneObject["cylinderEdgeTreatment"]
+  cylinderEdgeSizeMm?: number
+  isAssembly?: boolean
+  type?: SceneObject["type"]
+  groupChildren?: SceneObject["groupChildren"]
+  groupOriginWorld?: SceneObject["groupOriginWorld"]
+  inflateBaseGeometry?: THREE.BufferGeometry
+  inflateMm?: number
+  hollowBaseGeometry?: THREE.BufferGeometry
+  hollowMm?: number
+  hollowOpenTop?: boolean
+  hollowOpenBottom?: boolean
+}
+
+function captureMeshOpRestore(o: SceneObject): MeshOpRestore {
+  return {
+    objectId: o.id,
+    geometry: o.geometry.clone(),
+    baseDim: { ...o.baseDim },
+    partCount: o.partCount,
+    primitiveKind: o.primitiveKind,
+    boxEdgeTreatment: o.boxEdgeTreatment,
+    boxEdgeSizeMm: o.boxEdgeSizeMm,
+    cylinderEdgeTreatment: o.cylinderEdgeTreatment,
+    cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
+    isAssembly: o.isAssembly,
+    type: o.type,
+    groupChildren: o.groupChildren,
+    groupOriginWorld: o.groupOriginWorld
+      ? { ...o.groupOriginWorld }
+      : undefined,
+    inflateBaseGeometry: o.inflateBaseGeometry?.clone(),
+    inflateMm: o.inflateMm,
+    hollowBaseGeometry: o.hollowBaseGeometry?.clone(),
+    hollowMm: o.hollowMm,
+    hollowOpenTop: o.hollowOpenTop,
+    hollowOpenBottom: o.hollowOpenBottom,
+  }
+}
+
+function disposeMeshOpRestore(snap: MeshOpRestore) {
+  snap.geometry.dispose()
+  snap.inflateBaseGeometry?.dispose()
+  snap.hollowBaseGeometry?.dispose()
+}
+
+function restoreFromMeshOp(o: SceneObject, snap: MeshOpRestore): SceneObject {
+  o.geometry.dispose()
+  o.inflateBaseGeometry?.dispose()
+  o.hollowBaseGeometry?.dispose()
+  return {
+    ...o,
+    geometry: snap.geometry.clone(),
+    baseDim: { ...snap.baseDim },
+    partCount: snap.partCount,
+    primitiveKind: snap.primitiveKind,
+    boxEdgeTreatment: snap.boxEdgeTreatment,
+    boxEdgeSizeMm: snap.boxEdgeSizeMm,
+    cylinderEdgeTreatment: snap.cylinderEdgeTreatment,
+    cylinderEdgeSizeMm: snap.cylinderEdgeSizeMm,
+    isAssembly: snap.isAssembly,
+    type: snap.type,
+    groupChildren: snap.groupChildren,
+    groupOriginWorld: snap.groupOriginWorld
+      ? { ...snap.groupOriginWorld }
+      : undefined,
+    inflateBaseGeometry: snap.inflateBaseGeometry?.clone(),
+    inflateMm: snap.inflateMm,
+    hollowBaseGeometry: snap.hollowBaseGeometry?.clone(),
+    hollowMm: snap.hollowMm,
+    hollowOpenTop: snap.hollowOpenTop,
+    hollowOpenBottom: snap.hollowOpenBottom,
+  }
 }
 
 function getNextPolishPreset(current: number, direction: "up" | "down"): number {
@@ -329,6 +417,33 @@ export function InspectorPanel({
   const [inflateInput, setInflateInput] = React.useState(
     (selectedObj.inflateMm ?? 0).toFixed(2)
   )
+  const [wallInput, setWallInput] = React.useState(DEFAULT_HOLLOW_WALL_MM.toFixed(2))
+  const [openTop, setOpenTop] = React.useState(true)
+  const [openBottom, setOpenBottom] = React.useState(false)
+  const [hollowMessage, setHollowMessage] = React.useState<{
+    text: string
+    error: boolean
+  } | null>(null)
+  const hollowEditSessionRef = React.useRef<string | null>(null)
+  const hollowJobRef = React.useRef<{
+    id: string
+    thickness: number
+    openTop: boolean
+    openBottom: boolean
+  } | null>(null)
+  const hollowFrameRef = React.useRef<number | null>(null)
+  const hollowAutoStartRef = React.useRef<string | null>(null)
+  const hollowPendingRestoreRef = React.useRef<Map<string, MeshOpRestore>>(
+    new Map()
+  )
+  const hollowSuppressedRef = React.useRef<Set<string>>(new Set())
+  const prevToolModeRef = React.useRef(toolMode)
+  const wallThickness = (() => {
+    const parsed = parseFloat(wallInput.replace(",", "."))
+    if (!Number.isFinite(parsed)) return DEFAULT_HOLLOW_WALL_MM
+    return Math.min(20, Math.max(0.1, Math.round(parsed * 100) / 100))
+  })()
+  const hollowActive = Math.abs(selectedObj.hollowMm ?? 0) > 1e-6
   const [remeshInput, setRemeshInput] = React.useState("5")
   const remeshValue = Math.max(1, Math.min(10, parseInt(remeshInput) || 1))
   const canRemesh = remeshValue >= 1 && remeshValue <= 10
@@ -336,6 +451,7 @@ export function InspectorPanel({
   const polishValue = Math.max(1, Math.min(5, parseInt(polishInput) || 1))
   const canPolish = polishValue >= 1 && polishValue <= 5
   const isSingleMeshSelected = selectedIds.length === 1 && !selectedObj.isAssembly
+  const canResetHollow = isSingleMeshSelected && hollowActive
   const showRemeshWarning = false
   const panelRef = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
@@ -346,6 +462,10 @@ export function InspectorPanel({
   const edgeEditSessionRef = React.useRef<string | null>(null)
   const prismEditSessionRef = React.useRef<string | null>(null)
   const inflateEditSessionRef = React.useRef<string | null>(null)
+  const remeshRestoreRef = React.useRef<MeshOpRestore | null>(null)
+  const polishRestoreRef = React.useRef<MeshOpRestore | null>(null)
+  const [showRemeshReset, setShowRemeshReset] = React.useState(false)
+  const [showPolishReset, setShowPolishReset] = React.useState(false)
   const scaleEditStartRef = React.useRef<{
     objectId: string
     scale: SceneObject["scale"]
@@ -428,6 +548,178 @@ export function InspectorPanel({
     if (inflateEditSessionRef.current === selectedObj.id) return
     setInflateInput((selectedObj.inflateMm ?? 0).toFixed(2))
   }, [selectedObj.id, selectedObj.inflateMm])
+
+  React.useEffect(() => {
+    if (hollowEditSessionRef.current === `${selectedObj.id}:active`) return
+    setWallInput((selectedObj.hollowMm ?? DEFAULT_HOLLOW_WALL_MM).toFixed(2))
+    setOpenTop(selectedObj.hollowOpenTop ?? true)
+    setOpenBottom(selectedObj.hollowOpenBottom ?? false)
+  }, [
+    selectedObj.id,
+    selectedObj.hollowMm,
+    selectedObj.hollowOpenTop,
+    selectedObj.hollowOpenBottom,
+  ])
+
+  React.useEffect(() => {
+    setShowRemeshReset(remeshRestoreRef.current?.objectId === selectedObj.id)
+    setShowPolishReset(polishRestoreRef.current?.objectId === selectedObj.id)
+  }, [selectedObj.id])
+
+  React.useEffect(() => {
+    return () => {
+      if (hollowFrameRef.current != null) {
+        window.cancelAnimationFrame(hollowFrameRef.current)
+      }
+    }
+  }, [])
+
+  const cancelHollowPreview = () => {
+    if (hollowFrameRef.current != null) {
+      window.cancelAnimationFrame(hollowFrameRef.current)
+      hollowFrameRef.current = null
+    }
+    hollowJobRef.current = null
+  }
+
+  const revertPendingHollow = React.useCallback(
+    (id: string) => {
+      const map = hollowPendingRestoreRef.current
+      const snap = map.get(id)
+      if (!snap) return
+      patchObject(id, (object) => restoreFromMeshOp(object, snap), false)
+      disposeMeshOpRestore(snap)
+      map.delete(id)
+      if (hollowAutoStartRef.current === id) {
+        hollowAutoStartRef.current = null
+      }
+    },
+    [patchObject]
+  )
+
+  const revertAllPendingHollows = React.useCallback(() => {
+    for (const id of [...hollowPendingRestoreRef.current.keys()]) {
+      revertPendingHollow(id)
+    }
+  }, [revertPendingHollow])
+
+  const runHollowPreview = (
+    id: string,
+    thickness: number,
+    cutTop: boolean,
+    cutBottom: boolean
+  ) => {
+    let message: { text: string; error: boolean } | null = null
+    patchObject(
+      id,
+      (object) => {
+        if (thickness >= 0.05) {
+          const pending = hollowPendingRestoreRef.current
+          if (!pending.has(id)) {
+            pending.set(id, captureMeshOpRestore(object))
+          }
+        }
+        const result = applyHollowModifier(object, thickness, cutTop, cutBottom)
+        if (result.error) {
+          message = { text: result.error, error: true }
+        } else if (
+          result.wallThicknessMm > 0 &&
+          result.wallThicknessMm < thickness - 0.049
+        ) {
+          message = {
+            text: `Thickness reduced to ${result.wallThicknessMm.toFixed(2)} mm so the cavity stays open.`,
+            error: false,
+          }
+        }
+        return result.object
+      },
+      false
+    )
+    setHollowMessage(message)
+  }
+
+  const queueHollowPreview = (
+    id: string,
+    thickness: number,
+    cutTop: boolean,
+    cutBottom: boolean
+  ) => {
+    const pending = hollowJobRef.current
+    hollowJobRef.current = {
+      id,
+      thickness,
+      openTop: cutTop,
+      openBottom: cutBottom,
+    }
+    if (hollowFrameRef.current != null) return
+    hollowFrameRef.current = window.requestAnimationFrame(() => {
+      hollowFrameRef.current = null
+      const job = hollowJobRef.current
+      hollowJobRef.current = null
+      if (!job) return
+      runHollowPreview(job.id, job.thickness, job.openTop, job.openBottom)
+    })
+  }
+
+  const beginHollowEdit = (id: string) => {
+    hollowSuppressedRef.current.delete(id)
+    const first = hollowEditSessionRef.current !== `${id}:active`
+    if (first) hollowEditSessionRef.current = `${id}:active`
+    return first
+  }
+
+  React.useEffect(() => {
+    if (toolMode !== "hollow") {
+      hollowAutoStartRef.current = null
+      return
+    }
+    if (!isSingleMeshSelected) return
+
+    const id = selectedObj.id
+    if (hollowSuppressedRef.current.has(id)) {
+      hollowAutoStartRef.current = id
+      return
+    }
+    if (hollowActive) {
+      hollowAutoStartRef.current = id
+      return
+    }
+    if (hollowAutoStartRef.current === id) return
+
+    hollowAutoStartRef.current = id
+    const cutTop = selectedObj.hollowOpenTop ?? true
+    const cutBottom = selectedObj.hollowOpenBottom ?? false
+    setWallInput(DEFAULT_HOLLOW_WALL_MM.toFixed(2))
+    beginHollowEdit(id)
+    runHollowPreview(id, DEFAULT_HOLLOW_WALL_MM, cutTop, cutBottom)
+  }, [
+    toolMode,
+    selectedObj.id,
+    selectedObj.hollowOpenTop,
+    selectedObj.hollowOpenBottom,
+    isSingleMeshSelected,
+    hollowActive,
+  ])
+
+  React.useEffect(() => {
+    const prev = prevToolModeRef.current
+    prevToolModeRef.current = toolMode
+    if (prev === "hollow" && toolMode !== "hollow") {
+      cancelHollowPreview()
+      revertAllPendingHollows()
+      hollowEditSessionRef.current = null
+      hollowAutoStartRef.current = null
+      hollowSuppressedRef.current.clear()
+    }
+  }, [toolMode, revertAllPendingHollows])
+
+  React.useEffect(() => {
+    if (toolMode !== "hollow") return
+    const keep = new Set(selectedIds)
+    for (const id of [...hollowPendingRestoreRef.current.keys()]) {
+      if (!keep.has(id)) revertPendingHollow(id)
+    }
+  }, [selectedIds, toolMode, revertPendingHollow])
 
   const getScaleEditStart = () => {
     if (scaleEditStartRef.current?.objectId === selectedObj.id) {
@@ -802,9 +1094,13 @@ export function InspectorPanel({
             cursor: "pointer",
           }}
         >
-          <Icon name={toolMode === "inflate" ? "inflate" : "mesh"} size={16} />
-          <span>
-            {toolMode === "inflate" ? "Inflate & Remesh" : "Transform"}
+           <Icon name={toolMode === "inflate" ? "inflate" : toolMode === "hollow" ? "hollow" : "mesh"} size={16} />
+           <span>
+             {toolMode === "inflate"
+               ? "Inflate & Remesh"
+               : toolMode === "hollow"
+                 ? "Hollow"
+                 : "Transform"}
           </span>
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
@@ -1412,7 +1708,362 @@ export function InspectorPanel({
         </>
       )}
 
-      {!inspectorCollapsed && toolMode !== "inflate" && (
+      {!inspectorCollapsed && toolMode === "hollow" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={sectionHead}>
+            <span style={sectionTitle}>Wall Thickness (mm)</span>
+            <button
+              type="button"
+              title="Reset hollow"
+              aria-label="Reset hollow"
+              disabled={!canResetHollow}
+              onClick={() => {
+                if (!canResetHollow) return
+                cancelHollowPreview()
+                hollowEditSessionRef.current = null
+                hollowSuppressedRef.current.add(selectedObj.id)
+                hollowAutoStartRef.current = selectedObj.id
+                setWallInput(DEFAULT_HOLLOW_WALL_MM.toFixed(2))
+                setOpenTop(true)
+                setOpenBottom(false)
+                setHollowMessage(null)
+                revertPendingHollow(selectedObj.id)
+              }}
+              style={{
+                ...miniChip(false),
+                color: canResetHollow ? RESET_ORANGE : "#64748B",
+                opacity: canResetHollow ? 1 : 0.45,
+                cursor: canResetHollow ? "pointer" : "default",
+              }}
+            >
+              <Icon name="reset" size={10} />
+            </button>
+          </div>
+          {!isSingleMeshSelected ? (
+            <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
+              Select a single object to Hollow.
+            </div>
+          ) : (
+            <>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
+                <button
+                  type="button"
+                  title="Decrease wall thickness"
+                  aria-label="Decrease wall thickness"
+                  onClick={() => {
+                    const next = Math.max(
+                      0.1,
+                      Math.round((wallThickness - 0.1) * 100) / 100
+                    )
+                    setWallInput(next.toFixed(2))
+                    beginHollowEdit(selectedObj.id)
+                    queueHollowPreview(
+                      selectedObj.id,
+                      next,
+                      openTop,
+                      openBottom
+                    )
+                  }}
+                  style={{
+                    ...inp,
+                    width: 32,
+                    height: 28,
+                    padding: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                    cursor: "pointer",
+                    fontSize: 16,
+                    fontWeight: 400,
+                  }}
+                >
+                  −
+                </button>
+                <input
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label="Wall Thickness (mm)"
+                  min={0.1}
+                  max={20}
+                  step={0.1}
+                  value={wallInput}
+                  onFocus={() => {
+                    hollowEditSessionRef.current = selectedObj.id
+                  }}
+                  onChange={(event) => {
+                    const raw = limitToTwoDecimals(event.currentTarget.value)
+                    setWallInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed)) return
+                    const thickness = Math.min(
+                      20,
+                      Math.max(0.1, Math.round(parsed * 100) / 100)
+                    )
+                    beginHollowEdit(selectedObj.id)
+                    queueHollowPreview(
+                      selectedObj.id,
+                      thickness,
+                      openTop,
+                      openBottom
+                    )
+                  }}
+                  onBlur={() => {
+                    hollowEditSessionRef.current = null
+                    setWallInput(wallThickness.toFixed(2))
+                  }}
+                  style={{
+                    ...inp,
+                    flex: 1,
+                    minWidth: 0,
+                    textAlign: "center",
+                    margin: "0 4px",
+                  }}
+                />
+                <button
+                  type="button"
+                  title="Increase wall thickness"
+                  aria-label="Increase wall thickness"
+                  onClick={() => {
+                    const next = Math.min(
+                      20,
+                      Math.round((wallThickness + 0.1) * 100) / 100
+                    )
+                    setWallInput(next.toFixed(2))
+                    beginHollowEdit(selectedObj.id)
+                    queueHollowPreview(
+                      selectedObj.id,
+                      next,
+                      openTop,
+                      openBottom
+                    )
+                  }}
+                  style={{
+                    ...inp,
+                    width: 32,
+                    height: 28,
+                    padding: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                    cursor: "pointer",
+                    fontSize: 16,
+                    fontWeight: 400,
+                  }}
+                >
+                  +
+                </button>
+                </div>
+                <button
+                  type="button"
+                  title="Apply hollow and keep this shell"
+                  aria-label="Apply hollow"
+                  disabled={
+                    !isSingleMeshSelected ||
+                    selectedObj.isAssembly ||
+                    !hollowActive
+                  }
+                  onClick={() => {
+                    cancelHollowPreview()
+                    hollowEditSessionRef.current = null
+                    const snap = hollowPendingRestoreRef.current.get(
+                      selectedObj.id
+                    )
+                    if (snap) {
+                      disposeMeshOpRestore(snap)
+                      hollowPendingRestoreRef.current.delete(selectedObj.id)
+                    }
+                    hollowSuppressedRef.current.delete(selectedObj.id)
+                    patchObject(
+                      selectedObj.id,
+                      (object) => bakeHollowModifier(object),
+                      true
+                    )
+                    hollowAutoStartRef.current = selectedObj.id
+                  }}
+                  style={{
+                    ...glass,
+                    height: 32,
+                    width: 74,
+                    padding: 0,
+                    borderRadius: rSm,
+                    backgroundColor:
+                      isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
+                        ? accent
+                        : glass.backgroundColor,
+                    border: `1px solid ${
+                      isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
+                        ? accentBorder
+                        : "rgba(255,255,255,0.12)"
+                    }`,
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    color: "#FFFFFF",
+                    cursor:
+                      isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
+                        ? "pointer"
+                        : "not-allowed",
+                    opacity:
+                      isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
+                        ? 1
+                        : 0.45,
+                    flexShrink: 0,
+                  }}
+                >
+                  Hollow
+                </button>
+              </div>
+              <input
+                type="range"
+                aria-label="Wall Thickness (mm) slider"
+                min={0.1}
+                max={5}
+                step={0.1}
+                value={Math.max(0.1, Math.min(5, wallThickness))}
+                onPointerDown={() => {
+                  hollowEditSessionRef.current = selectedObj.id
+                }}
+                onPointerUp={() => {
+                  hollowEditSessionRef.current = null
+                }}
+                onBlur={() => {
+                  hollowEditSessionRef.current = null
+                }}
+                onInput={(event: React.FormEvent<HTMLInputElement>) => {
+                  const thickness = Number(event.currentTarget.value)
+                  setWallInput(thickness.toFixed(2))
+                  beginHollowEdit(selectedObj.id)
+                  queueHollowPreview(
+                    selectedObj.id,
+                    thickness,
+                    openTop,
+                    openBottom
+                  )
+                }}
+                onChange={() => {}}
+                style={{
+                  width: "100%",
+                  accentColor: accent,
+                  cursor: "pointer",
+                  margin: 0,
+                }}
+              />
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  fontSize: 10.5,
+                  color: "#64748B",
+                }}
+              >
+                <span>0.10 mm</span>
+                <span>5.00 mm</span>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <span style={sectionTitle}>Open Top</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={openTop}
+                  title="Cut through the top face for open boxes and trays"
+                  onClick={() => {
+                    const next = !openTop
+                    setOpenTop(next)
+                    cancelHollowPreview()
+                    hollowEditSessionRef.current = null
+                    beginHollowEdit(selectedObj.id)
+                    runHollowPreview(
+                      selectedObj.id,
+                      wallThickness,
+                      next,
+                      openBottom
+                    )
+                  }}
+                  style={{
+                    height: 28,
+                    minWidth: 52,
+                    padding: "0 10px",
+                    borderRadius: rSm,
+                    border: `1px solid ${openTop ? accentBorder : "rgba(255,255,255,0.16)"}`,
+                    background: openTop ? accent : "rgba(255,255,255,0.06)",
+                    color: openTop ? "#FFFFFF" : "#CBD5E1",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {openTop ? "On" : "Off"}
+                </button>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <span style={sectionTitle}>Open Bottom</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={openBottom}
+                  title="Cut through the bottom face (build-plate side)"
+                  onClick={() => {
+                    const next = !openBottom
+                    setOpenBottom(next)
+                    cancelHollowPreview()
+                    hollowEditSessionRef.current = null
+                    beginHollowEdit(selectedObj.id)
+                    runHollowPreview(
+                      selectedObj.id,
+                      wallThickness,
+                      openTop,
+                      next
+                    )
+                  }}
+                  style={{
+                    height: 28,
+                    minWidth: 52,
+                    padding: "0 10px",
+                    borderRadius: rSm,
+                    border: `1px solid ${openBottom ? accentBorder : "rgba(255,255,255,0.16)"}`,
+                    background: openBottom ? accent : "rgba(255,255,255,0.06)",
+                    color: openBottom ? "#FFFFFF" : "#CBD5E1",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {openBottom ? "On" : "Off"}
+                </button>
+              </div>
+              {hollowMessage && (
+                <div
+                  style={{
+                    fontSize: 10.5,
+                    lineHeight: 1.35,
+                    color: hollowMessage.error ? "#FDBA74" : "#94A3B8",
+                  }}
+                >
+                  {hollowMessage.text}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {!inspectorCollapsed && toolMode !== "inflate" && toolMode !== "hollow" && (
         <>
           {selectedIds.length >= 2 && (
             <div
@@ -2418,6 +3069,32 @@ export function InspectorPanel({
               >
                 <div style={sectionHead}>
                   <span style={sectionTitle}>Remesh resolution</span>
+                  {showRemeshReset && (
+                    <button
+                      type="button"
+                      title="Revert last Remesh on this object"
+                      aria-label="Reset remesh"
+                      onClick={() => {
+                        const snap = remeshRestoreRef.current
+                        if (!snap || snap.objectId !== selectedObj.id) return
+                        inflateEditSessionRef.current = null
+                        patchObject(
+                          selectedObj.id,
+                          (object) => restoreFromMeshOp(object, snap),
+                          true
+                        )
+                        disposeMeshOpRestore(snap)
+                        remeshRestoreRef.current = null
+                        setShowRemeshReset(false)
+                      }}
+                      style={{
+                        ...miniChip(false),
+                        color: RESET_ORANGE,
+                      }}
+                    >
+                      <Icon name="reset" size={10} />
+                    </button>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
@@ -2491,6 +3168,11 @@ export function InspectorPanel({
                     disabled={!canRemesh}
                     onClick={() => {
                       inflateEditSessionRef.current = null
+                      if (remeshRestoreRef.current) {
+                        disposeMeshOpRestore(remeshRestoreRef.current)
+                      }
+                      remeshRestoreRef.current = captureMeshOpRestore(selectedObj)
+                      setShowRemeshReset(true)
                       patchObject(
                         selectedObj.id,
                         (o) => remeshObject(o, remeshValue, false),
@@ -2547,6 +3229,32 @@ export function InspectorPanel({
               >
                 <div style={sectionHead}>
                   <span style={sectionTitle}>Clay Polish</span>
+                  {showPolishReset && (
+                    <button
+                      type="button"
+                      title="Revert last Clay Polish on this object"
+                      aria-label="Reset polish"
+                      onClick={() => {
+                        const snap = polishRestoreRef.current
+                        if (!snap || snap.objectId !== selectedObj.id) return
+                        inflateEditSessionRef.current = null
+                        patchObject(
+                          selectedObj.id,
+                          (object) => restoreFromMeshOp(object, snap),
+                          true
+                        )
+                        disposeMeshOpRestore(snap)
+                        polishRestoreRef.current = null
+                        setShowPolishReset(false)
+                      }}
+                      style={{
+                        ...miniChip(false),
+                        color: RESET_ORANGE,
+                      }}
+                    >
+                      <Icon name="reset" size={10} />
+                    </button>
+                  )}
                 </div>
                 <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                   <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
@@ -2620,6 +3328,11 @@ export function InspectorPanel({
                     disabled={!canPolish}
                     onClick={() => {
                       inflateEditSessionRef.current = null
+                      if (polishRestoreRef.current) {
+                        disposeMeshOpRestore(polishRestoreRef.current)
+                      }
+                      polishRestoreRef.current = captureMeshOpRestore(selectedObj)
+                      setShowPolishReset(true)
                       patchObject(
                         selectedObj.id,
                         (o) => clayPolishObject(o, polishValue),
@@ -2792,7 +3505,7 @@ export function InspectorPanel({
           </div>
       )}
 
-      {!inspectorCollapsed && toolMode !== "inflate" && (
+      {!inspectorCollapsed && toolMode !== "inflate" && toolMode !== "hollow" && (
         <>
           <div
             style={{

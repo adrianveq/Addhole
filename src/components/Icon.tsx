@@ -272,6 +272,12 @@ export function Icon({
         <circle cx="12" cy="12" r="10.5" strokeDasharray="3 5" />
       </>
     ),
+    hollow: (
+      <>
+        <path d="M4.5 4V18.5H19.5V4" strokeLinecap="butt" strokeLinejoin="miter" />
+        <path d="M8.5 4V14H15.5V4" strokeLinecap="butt" strokeLinejoin="miter" />
+      </>
+    ),
     wireframe: (
       <>
         <path d="M12 2l8 4.5v11L12 22l-8-4.5v-11L12 2z" />

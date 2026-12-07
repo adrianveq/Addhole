@@ -62,10 +62,18 @@ function bakeAcceptedTransform(
     inflateBaseGeometry.computeBoundingBox()
     inflateBaseGeometry.computeVertexNormals()
   }
+  const hollowBaseGeometry = o.hollowBaseGeometry
+    ? o.hollowBaseGeometry.clone().applyMatrix4(bake)
+    : undefined
+  if (hollowBaseGeometry) {
+    hollowBaseGeometry.computeBoundingBox()
+    hollowBaseGeometry.computeVertexNormals()
+  }
   return {
     ...updated,
     geometry,
     ...(inflateBaseGeometry ? { inflateBaseGeometry } : {}),
+    ...(hollowBaseGeometry ? { hollowBaseGeometry } : {}),
     baseDim: baseDimCmFromGeometry(geometry),
     partCount: findConnectedComponents(geometry).length,
     ...(clearPrimitiveKind

@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import * as React from "react"
 
-export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "pen"
+export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "pen"
 export type LengthUnit = "cm" | "mm"
 export type ScaleDimUnit = LengthUnit | "%"
 /** Scale can use %; position and mesh size use {@link LengthUnit}. */
@@ -113,6 +113,11 @@ export interface SceneObject {
   cylinderEdgeSizeMm?: number
   inflateMm?: number
   inflateBaseGeometry?: THREE.BufferGeometry
+  /** Unaccepted hollow preview. Cleared when the shell is accepted or reset. */
+  hollowMm?: number
+  hollowOpenTop?: boolean
+  hollowOpenBottom?: boolean
+  hollowBaseGeometry?: THREE.BufferGeometry
   baseDim: Vec3
   scale: Scale3
   pos: Vec3

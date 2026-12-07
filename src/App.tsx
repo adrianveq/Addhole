@@ -84,6 +84,7 @@ import {
   evaluateCsgUnion,
   findConnectedComponents,
   getTriangleCount,
+  applyHollowModifier,
   inflateGeometry,
   mergeBakedGeometries,
   normalizeBottomCenter,
@@ -763,8 +764,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           sizeMm,
           treatment
         )
-        return {
+        const regenerated = {
           ...object,
+          hollowBaseGeometry: undefined,
           ...(object.inflateMm
             ? {
                 inflateBaseGeometry: edgeGeom,
@@ -772,6 +774,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               }
             : { geometry: edgeGeom }),
         }
+        if (!object.hollowMm) return regenerated
+        return applyHollowModifier(
+          regenerated,
+          object.hollowMm,
+          Boolean(object.hollowOpenTop),
+          Boolean(object.hollowOpenBottom)
+        ).object
       })
       if (recordHistory) {
         pushPast(
@@ -4289,6 +4298,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         !editingVectorId &&
         !placementPreview && (
         <div
+          className="adivi-empty-scene-drop"
           onClick={() => setAddMenuOpen(true)}
           style={{
             position: "absolute",
@@ -4305,7 +4315,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             textAlign: "center",
             cursor: "pointer",
             zIndex: 8,
-            maxWidth: 360,
           }}
         >
           <div

@@ -106,6 +106,26 @@ button:not(:disabled):active {
   display: none;
 }
 
+.adivi-empty-scene-drop {
+  box-sizing: border-box;
+  max-width: 360px;
+}
+
+/* Tablets: only a touch wider than desktop, not edge-to-edge */
+@media (max-width: 900px) and (min-width: 601px) {
+  .adivi-empty-scene-drop {
+    max-width: 380px;
+  }
+}
+
+/* Narrow phones: use a bit more horizontal space, capped */
+@media (max-width: 600px) {
+  .adivi-empty-scene-drop {
+    width: calc(100vw - 36px);
+    max-width: 380px;
+  }
+}
+
 @media (max-width: 900px) {
   .adivi-bottom-snapshot-group,
   .adivi-bottom-save-btn,

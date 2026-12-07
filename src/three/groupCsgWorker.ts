@@ -91,6 +91,7 @@ export function packSceneObject(object: SceneObject): PackedSceneObject {
   return {
     ...object,
     inflateBaseGeometry: undefined,
+    hollowBaseGeometry: undefined,
     geometry: packGeometry(object.geometry),
     groupChildren: object.groupChildren?.map((child) => ({
       ...child,

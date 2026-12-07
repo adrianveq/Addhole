@@ -134,6 +134,15 @@ export function serializeProjectPayload(
       inflateBaseVertexColors: o.inflateBaseGeometry
         ? serializeVertexColors(o.inflateBaseGeometry)
         : undefined,
+      hollowMm: o.hollowMm,
+      hollowOpenTop: o.hollowOpenTop,
+      hollowOpenBottom: o.hollowOpenBottom,
+      hollowBaseCoords: o.hollowBaseGeometry
+        ? serializeGeometry(o.hollowBaseGeometry)
+        : undefined,
+      hollowBaseVertexColors: o.hollowBaseGeometry
+        ? serializeVertexColors(o.hollowBaseGeometry)
+        : undefined,
       parentId: o.parentId ?? null,
       isAssembly: o.isAssembly || undefined,
       type: o.type,
@@ -220,6 +229,18 @@ export function deserializeProjectPayload(data: any): {
         ? deserializeGeometryWithColors(
             raw.inflateBaseCoords,
             raw.inflateBaseVertexColors
+          )
+        : undefined,
+      hollowMm:
+        typeof raw.hollowMm === "number" && raw.hollowMm >= 0.05
+          ? raw.hollowMm
+          : undefined,
+      hollowOpenTop: raw.hollowOpenTop ? true : undefined,
+      hollowOpenBottom: raw.hollowOpenBottom ? true : undefined,
+      hollowBaseGeometry: Array.isArray(raw.hollowBaseCoords)
+        ? deserializeGeometryWithColors(
+            raw.hollowBaseCoords,
+            raw.hollowBaseVertexColors
           )
         : undefined,
       baseDim: raw.baseDim || { x: 2, y: 2, z: 2 },
