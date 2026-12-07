@@ -48,6 +48,7 @@ export function TopToolbar({
   hasClipboard,
   visibleListObjects,
   objectsCollapsed,
+  inspectorCollapsed,
   setObjectsCollapsed,
   selectedIds,
   setSelectedIds,
@@ -63,6 +64,8 @@ export function TopToolbar({
   selectedObj,
   objectsListHeight,
   setObjectsListHeight,
+  objectsPanelWidth,
+  setObjectsPanelWidth,
   collapsedGroups,
   setCollapsedGroups,
   enterGroupIsolation,
@@ -119,6 +122,7 @@ export function TopToolbar({
   hasClipboard: boolean
   visibleListObjects: SceneObject[]
   objectsCollapsed: boolean
+  inspectorCollapsed: boolean
   setObjectsCollapsed: React.Dispatch<React.SetStateAction<boolean>>
   selectedIds: string[]
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
@@ -134,6 +138,8 @@ export function TopToolbar({
   selectedObj: SceneObject | null
   objectsListHeight: number
   setObjectsListHeight: React.Dispatch<React.SetStateAction<number>>
+  objectsPanelWidth: number
+  setObjectsPanelWidth: React.Dispatch<React.SetStateAction<number>>
   collapsedGroups: Record<string, boolean>
   setCollapsedGroups: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
@@ -846,7 +852,7 @@ export function TopToolbar({
 
   return (
     <div
-      className={`adivi-top-toolbar${objectsCollapsed ? "" : " adivi-top-toolbar-expanded"}`}
+      className={`adivi-top-toolbar${objectsCollapsed ? "" : " adivi-top-toolbar-expanded"}${inspectorCollapsed ? "" : " adivi-mobile-inspector-open"}`}
       style={{
         position: "absolute",
         top: topOffset,
@@ -1169,15 +1175,17 @@ export function TopToolbar({
           className={`adivi-objects-panel${objectsCollapsed ? " adivi-objects-panel-collapsed" : ""}`}
           style={{
             ...glass,
-            width: objectsCollapsed ? undefined : 320,
+            width: objectsCollapsed ? undefined : objectsPanelWidth,
             maxWidth: "calc(100vw - 28px)",
             borderRadius: radius,
             padding: "8px 8px 4px 8px",
+            position: "relative",
             display: "flex",
             flexDirection: "column",
             gap: objectsCollapsed ? 0 : 6,
             pointerEvents: "auto",
-          }}
+            "--adivi-mobile-panel-height": `${objectsListHeight}px`,
+          } as React.CSSProperties}
         >
           <div
             style={{
@@ -2220,6 +2228,35 @@ export function TopToolbar({
                 />
               </div>
             </>
+          )}
+
+          {!objectsCollapsed && (
+            <div
+              className="adivi-panel-width-resize-handle"
+              title="Drag horizontally to resize Objects panel"
+              onPointerDown={(event) => {
+                event.stopPropagation()
+                const startX = event.clientX
+                const startWidth = objectsPanelWidth
+                const onMove = (moveEvent: PointerEvent) => {
+                  setObjectsPanelWidth(
+                    THREE.MathUtils.clamp(
+                      startWidth + (moveEvent.clientX - startX),
+                      220,
+                      520
+                    )
+                  )
+                }
+                const onUp = () => {
+                  window.removeEventListener("pointermove", onMove)
+                  window.removeEventListener("pointerup", onUp)
+                }
+                window.addEventListener("pointermove", onMove)
+                window.addEventListener("pointerup", onUp)
+              }}
+            >
+              <div />
+            </div>
           )}
         </div>
       )}

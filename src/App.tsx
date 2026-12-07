@@ -388,7 +388,57 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     React.useState<boolean>(isMobileInit)
   const [inspectorCollapsed, setInspectorCollapsed] =
     React.useState<boolean>(isMobileInit)
-  const [objectsListHeight, setObjectsListHeight] = React.useState<number>(235)
+  const setObjectsCollapsedMobile: React.Dispatch<React.SetStateAction<boolean>> =
+    React.useCallback((value) => {
+      setObjectsCollapsed((current) => {
+        const next =
+          typeof value === "function" ? value(current) : value
+        if (window.innerWidth <= 700 && !next) {
+          setInspectorCollapsed(true)
+        }
+        return next
+      })
+    }, [])
+  const setInspectorCollapsedMobile: React.Dispatch<React.SetStateAction<boolean>> =
+    React.useCallback((value) => {
+      setInspectorCollapsed((current) => {
+        const next =
+          typeof value === "function" ? value(current) : value
+        if (window.innerWidth <= 700 && !next) {
+          setObjectsCollapsed(true)
+        }
+        return next
+      })
+    }, [])
+  const [objectsListHeight, setObjectsListHeight] = React.useState<number>(() => {
+    if (typeof window === "undefined") return 235
+    const saved = Number(window.localStorage.getItem("adivi-objects-panel-height"))
+    return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
+  })
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem("adivi-objects-panel-height", String(objectsListHeight))
+      document.documentElement.style.setProperty("--adivi-mobile-objects-height", `${objectsListHeight}px`)
+    } catch {}
+  }, [objectsListHeight])
+  const [objectsPanelWidth, setObjectsPanelWidth] =
+    React.useState<number>(() => {
+      const raw = window.localStorage.getItem("adivi.objectsPanelWidth")
+      const stored = raw === null ? NaN : Number(raw)
+      return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 320
+    })
+  const [inspectorPanelWidth, setInspectorPanelWidth] =
+    React.useState<number>(() => {
+      const raw = window.localStorage.getItem("adivi.inspectorPanelWidth")
+      const stored = raw === null ? NaN : Number(raw)
+      return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 280
+    })
+  React.useEffect(() => {
+    window.localStorage.setItem("adivi.objectsPanelWidth", String(objectsPanelWidth))
+  }, [objectsPanelWidth])
+  React.useEffect(() => {
+    window.localStorage.setItem("adivi.inspectorPanelWidth", String(inspectorPanelWidth))
+  }, [inspectorPanelWidth])
   const [collapsedGroups, setCollapsedGroups] = React.useState<
     Record<string, boolean>
   >({})
@@ -1038,6 +1088,25 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
     )
   }, [objects, selectedIds, getWorldMinZMm])
+
+  const isAnySelectedOffCenter = React.useMemo(() => {
+    if (!selectedIds.length || !sceneRef.current) return true
+    const box = new THREE.Box3()
+    let count = 0
+    for (const id of selectedIds) {
+      const m =
+        sceneRef.current.objectMap.get(id) ||
+        sceneRef.current.meshMap.get(id)
+      if (!m) continue
+      m.updateMatrixWorld(true)
+      box.expandByObject(m)
+      count++
+    }
+    if (!count || box.isEmpty()) return true
+    const cx = (box.min.x + box.max.x) / 20
+    const cy = (box.min.y + box.max.y) / 20
+    return Math.abs(cx) > 0.015 || Math.abs(cy) > 0.015
+  }, [objects, selectedIds])
 
   const handleDropToPlate = React.useCallback(() => {
     if (!selectedIds.length) return
@@ -4193,6 +4262,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         <TransformBar
           topOffset={topOffset}
           objectsCollapsed={objectsCollapsed}
+          inspectorCollapsed={inspectorCollapsed}
           glass={glass}
           rSm={rSm}
           accent={accent}
@@ -4200,6 +4270,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           toolMode={toolMode}
           setToolMode={setToolMode}
           showDropButton={showDropButton}
+          showCenterButton={isAnySelectedOffCenter}
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
           handleMirrorAxis={handleMirrorAxis}
@@ -4313,7 +4384,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         hasClipboard={hasClipboard}
         visibleListObjects={visibleListObjects}
         objectsCollapsed={objectsCollapsed}
-        setObjectsCollapsed={setObjectsCollapsed}
+        inspectorCollapsed={inspectorCollapsed}
+        setObjectsCollapsed={setObjectsCollapsedMobile}
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
         handleGroupSelected={handleGroupSelected}
@@ -4328,6 +4400,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         selectedObj={selectedObj}
         objectsListHeight={objectsListHeight}
         setObjectsListHeight={setObjectsListHeight}
+        objectsPanelWidth={objectsPanelWidth}
+        setObjectsPanelWidth={setObjectsPanelWidth}
         collapsedGroups={collapsedGroups}
         setCollapsedGroups={setCollapsedGroups}
         enterGroupIsolation={enterGroupIsolation}
@@ -4348,6 +4422,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {selectedObj && !editingVectorId && (
         <InspectorPanel
           topOffset={topOffset}
+          objectsCollapsed={objectsCollapsed}
+          inspectorPanelWidth={inspectorPanelWidth}
+          setInspectorPanelWidth={setInspectorPanelWidth}
           glass={glass}
           radius={radius}
           rSm={rSm}
@@ -4383,7 +4460,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           selectedIds={selectedIds}
           selectedTriCount={selectedTriCount}
           inspectorCollapsed={inspectorCollapsed}
-          setInspectorCollapsed={setInspectorCollapsed}
+          setInspectorCollapsed={setInspectorCollapsedMobile}
           handleAlignSelected={handleAlignSelected}
           isScaleModified={isScaleModified}
           isPosModified={isPosModified}

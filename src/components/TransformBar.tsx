@@ -5,6 +5,7 @@ import { Icon } from "./Icon"
 export function TransformBar({
   topOffset,
   objectsCollapsed,
+  inspectorCollapsed,
   glass,
   rSm,
   accent,
@@ -12,6 +13,7 @@ export function TransformBar({
   toolMode,
   setToolMode,
   showDropButton,
+  showCenterButton,
   handleDropToPlate,
   handleCenterOnPlate,
   handleMirrorAxis,
@@ -21,6 +23,7 @@ export function TransformBar({
 }: {
   topOffset: number
   objectsCollapsed: boolean
+  inspectorCollapsed: boolean
   glass: React.CSSProperties
   rSm: number
   accent: string
@@ -28,6 +31,7 @@ export function TransformBar({
   toolMode: ToolMode
   setToolMode: React.Dispatch<React.SetStateAction<ToolMode>>
   showDropButton: boolean
+  showCenterButton: boolean
   handleDropToPlate: () => void
   handleCenterOnPlate: () => void
   handleMirrorAxis: (axis: "x" | "y" | "z") => void
@@ -37,7 +41,7 @@ export function TransformBar({
 }) {
   return (
     <div
-      className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}`}
+      className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}${inspectorCollapsed ? "" : " adivi-transform-bar-below-inspector"}`}
       style={{
         position: "absolute",
         top: topOffset,
@@ -138,18 +142,20 @@ export function TransformBar({
               style={contextualBtnStyle(false)}
             >
               <Icon name="drop" size={14} />
-              <span>Drop to Plate</span>
+              <span>Drop</span>
             </button>
           )}
-          <button
-            type="button"
-            title="Center selected on build plate (X=0, Y=0)"
-            onClick={handleCenterOnPlate}
-            style={contextualBtnStyle(false)}
-          >
-            <Icon name="center" size={14} />
-            <span>Center</span>
-          </button>
+          {showCenterButton && (
+            <button
+              type="button"
+              title="Center selected on build plate (X=0, Y=0)"
+              onClick={handleCenterOnPlate}
+              style={contextualBtnStyle(false)}
+            >
+              <Icon name="center" size={14} />
+              <span>Center</span>
+            </button>
+          )}
         </div>
       )}
 

@@ -206,6 +206,9 @@ function TransformSectionActions({
 
 export function InspectorPanel({
   topOffset,
+  objectsCollapsed,
+  inspectorPanelWidth,
+  setInspectorPanelWidth,
   glass,
   radius,
   rSm,
@@ -253,6 +256,9 @@ export function InspectorPanel({
   handleSimplifySelected,
 }: {
   topOffset: number
+  objectsCollapsed: boolean
+  inspectorPanelWidth: number
+  setInspectorPanelWidth: React.Dispatch<React.SetStateAction<number>>
   glass: React.CSSProperties
   radius: number
   rSm: number
@@ -300,6 +306,17 @@ export function InspectorPanel({
   handleSimplifySelected: () => void
 }) {
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
+  const [inspectorListHeight, setInspectorListHeight] = React.useState<number>(() => {
+    if (typeof window === "undefined") return 235
+    const saved = Number(window.localStorage.getItem("adivi-inspector-panel-height"))
+    return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
+  })
+  React.useEffect(() => {
+    try {
+      window.localStorage.setItem("adivi-inspector-panel-height", String(inspectorListHeight))
+      document.documentElement.style.setProperty("--adivi-mobile-inspector-height", `${inspectorListHeight}px`)
+    } catch {}
+  }, [inspectorListHeight])
   const [ringInputs, setRingInputs] = React.useState({
     outerDiameter: "",
     holeDiameter: "",
@@ -724,13 +741,13 @@ export function InspectorPanel({
   return (
     <div
       ref={panelRef}
-      className={`adivi-inspector-panel${inspectorCollapsed ? " adivi-inspector-panel-collapsed" : ""}`}
+      className={`adivi-inspector-panel${inspectorCollapsed ? " adivi-inspector-panel-collapsed" : " adivi-inspector-panel-expanded"}${objectsCollapsed ? "" : " adivi-mobile-objects-open"}`}
       style={{
         ...glass,
         position: "absolute",
         top: topOffset,
         right: 14,
-        width: 280,
+        width: inspectorCollapsed ? undefined : inspectorPanelWidth,
         maxWidth: "calc(100vw - 28px)",
         borderRadius: radius,
         padding: 11,
@@ -738,7 +755,8 @@ export function InspectorPanel({
         flexDirection: "column",
         gap: inspectorCollapsed ? 0 : 10,
         zIndex: 13,
-      }}
+        "--adivi-mobile-panel-height": `${inspectorListHeight}px`,
+      } as React.CSSProperties}
     >
       <div
         style={{
@@ -2851,6 +2869,71 @@ export function InspectorPanel({
             </span>
           </div>
         </>
+      )}
+
+      {!inspectorCollapsed && (
+        <div
+          className="adivi-panel-resize-handle"
+          title="Drag vertically to resize Mesh panel"
+          onPointerDown={(event) => {
+            event.stopPropagation()
+            const startY = event.clientY
+            const startHeight = inspectorListHeight
+            const onMove = (moveEvent: PointerEvent) => {
+              const next = startHeight + (moveEvent.clientY - startY)
+              setInspectorListHeight(Math.max(88, Math.min(520, next)))
+            }
+            const onUp = () => {
+              window.removeEventListener("pointermove", onMove)
+              window.removeEventListener("pointerup", onUp)
+            }
+            window.addEventListener("pointermove", onMove)
+            window.addEventListener("pointerup", onUp)
+          }}
+          style={{
+            height: 11,
+            minHeight: 11,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "ns-resize",
+            touchAction: "none",
+          }}
+        >
+          <div
+            style={{
+              width: 32,
+              height: 3,
+              borderRadius: 99,
+              backgroundColor: "rgba(148, 163, 184, 0.36)",
+            }}
+          />
+        </div>
+      )}
+
+      {!inspectorCollapsed && (
+        <div
+          className="adivi-panel-width-resize-handle"
+          title="Drag horizontally to resize Mesh panel"
+          onPointerDown={(event) => {
+            event.stopPropagation()
+            const startX = event.clientX
+            const startWidth = inspectorPanelWidth
+            const onMove = (moveEvent: PointerEvent) => {
+              setInspectorPanelWidth(
+                Math.max(220, Math.min(520, startWidth + (moveEvent.clientX - startX)))
+              )
+            }
+            const onUp = () => {
+              window.removeEventListener("pointermove", onMove)
+              window.removeEventListener("pointerup", onUp)
+            }
+            window.addEventListener("pointermove", onMove)
+            window.addEventListener("pointerup", onUp)
+          }}
+        >
+          <div />
+        </div>
       )}
     </div>
   )

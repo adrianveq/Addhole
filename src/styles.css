@@ -119,17 +119,91 @@ button:not(:disabled):active {
   max-width: calc(100vw - 28px) !important;
 }
 
+.adivi-panel-resize-handle {
+  display: none !important;
+}
+
+.adivi-panel-width-resize-handle {
+  position: absolute;
+  z-index: 20;
+  top: 8px;
+  bottom: 8px;
+  right: -5px;
+  width: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.adivi-panel-width-resize-handle > div {
+  width: 3px;
+  height: 32px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.36);
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.adivi-panel-width-resize-handle:hover > div,
+.adivi-panel-width-resize-handle:active > div {
+  opacity: 1;
+}
+
+.adivi-objects-panel {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.adivi-objects-panel::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.adivi-objects-scroll,
+.adivi-inspector-panel {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+.adivi-objects-scroll::-webkit-scrollbar,
+.adivi-inspector-panel::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.adivi-objects-scroll::-webkit-scrollbar-track,
+.adivi-inspector-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.adivi-objects-scroll::-webkit-scrollbar-thumb,
+.adivi-inspector-panel::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 99px;
+}
+
 @media (max-width: 700px) {
+  .adivi-panel-resize-handle {
+    display: flex !important;
+  }
+  .adivi-panel-width-resize-handle {
+    display: none !important;
+  }
   .adivi-top-toolbar {
     top: max(8px, env(safe-area-inset-top)) !important;
     left: 8px !important;
-    right: 8px;
+    right: 8px !important;
     width: auto !important;
     max-width: none !important;
     gap: 5px !important;
   }
 
   .adivi-top-toolbar > div:first-child {
+    width: 100%;
+    max-width: 100%;
     flex-wrap: nowrap !important;
     overflow-x: auto;
     scrollbar-width: none;
@@ -148,13 +222,41 @@ button:not(:disabled):active {
   }
 
   .adivi-objects-panel {
-    max-height: 42dvh;
+    width: calc(50% - 6px) !important;
+    max-width: calc(50% - 6px) !important;
+    height: 40px;
+    max-height: 70dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .adivi-objects-panel.adivi-objects-panel-collapsed {
+    height: 40px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    overflow: hidden !important;
+    justify-content: center;
+  }
+
+  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: min(var(--adivi-mobile-panel-height), 70dvh) !important;
+  }
+
+  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) .adivi-objects-scroll {
+    height: auto !important;
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+
+  .adivi-top-toolbar.adivi-mobile-inspector-open .adivi-objects-panel {
+    display: none !important;
   }
 
   .adivi-top-toolbar-expanded {
-    max-height: 32dvh;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    max-height: none;
+    overflow: visible;
   }
 
   .adivi-objects-panel > div:first-child > button {
@@ -170,20 +272,47 @@ button:not(:disabled):active {
   }
 
   .adivi-inspector-panel {
-    top: auto !important;
+    top: 55px !important;
     right: 8px !important;
-    bottom: calc(144px + env(safe-area-inset-bottom)) !important;
-    left: 8px;
-    width: auto !important;
-    max-width: none !important;
-    max-height: min(48dvh, 420px);
+    bottom: auto !important;
+    left: auto !important;
+    width: calc(50% - 6px) !important;
+    max-width: calc(50% - 6px) !important;
+    height: 40px;
+    max-height: 70dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
   .adivi-inspector-panel.adivi-inspector-panel-collapsed {
     left: auto !important;
-    width: max-content !important;
+    height: 40px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    overflow: hidden !important;
+    justify-content: center;
+    width: calc(50% - 6px) !important;
+    max-width: calc(50% - 6px) !important;
+  }
+
+  .adivi-inspector-panel.adivi-inspector-panel-expanded {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: none !important;
+    height: min(var(--adivi-mobile-panel-height), 70dvh) !important;
+  }
+
+  .adivi-inspector-panel.adivi-inspector-panel-expanded .adivi-panel-resize-handle {
+    position: sticky;
+    bottom: -11px;
+    z-index: 2;
+    margin-top: auto;
+    flex-shrink: 0;
+  }
+
+  .adivi-inspector-panel.adivi-mobile-objects-open {
+    display: none !important;
   }
 
   .adivi-transform-bar {
@@ -192,7 +321,11 @@ button:not(:disabled):active {
   }
 
   .adivi-transform-bar-below-objects {
-    top: calc(max(8px, env(safe-area-inset-top)) + 34dvh) !important;
+    top: calc(max(8px, env(safe-area-inset-top)) + min(var(--adivi-mobile-objects-height, 235px), 70dvh) + 53px) !important;
+  }
+
+  .adivi-transform-bar-below-inspector {
+    top: calc(max(8px, env(safe-area-inset-top)) + min(var(--adivi-mobile-inspector-height, 235px), 70dvh) + 53px) !important;
   }
 
   .adivi-transform-bar > div {
