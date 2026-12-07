@@ -795,12 +795,17 @@ export function InspectorPanel({
             fontWeight: 700,
             display: "inline-flex",
             alignItems: "center",
-            gap: 4,
+            justifyContent: "flex-start",
+            flex: 1,
+            gap: 5,
             padding: 0,
             cursor: "pointer",
           }}
         >
           <Icon name={toolMode === "inflate" ? "inflate" : "mesh"} size={16} />
+          <span>
+            {toolMode === "inflate" ? "Inflate & Remesh" : "Transform"}
+          </span>
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
             size={13}

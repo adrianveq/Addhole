@@ -102,9 +102,18 @@ button:not(:disabled):active {
   display: none;
 }
 
+.adivi-bottom-export-count {
+  display: none;
+}
+
 @media (max-width: 1024px) {
-  .adivi-bottom-actions {
+  .adivi-bottom-snapshot-group,
+  .adivi-bottom-save-btn,
+  .adivi-bottom-export-label {
     display: none !important;
+  }
+  .adivi-bottom-export-count {
+    display: inline !important;
   }
 }
 
@@ -226,6 +235,7 @@ button:not(:disabled):active {
     max-width: calc(50% - 6px) !important;
     height: 40px;
     max-height: 70dvh;
+    padding-top: 0 !important;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -280,6 +290,7 @@ button:not(:disabled):active {
     max-width: calc(50% - 6px) !important;
     height: 40px;
     max-height: 70dvh;
+    padding-top: 0 !important;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -350,7 +361,7 @@ button:not(:disabled):active {
     overflow-x: hidden;
     scrollbar-width: none;
     pointer-events: auto !important;
-    padding-bottom: 1px;
+    padding-bottom: 0;
   }
 
   .adivi-display-toggles,
@@ -367,10 +378,14 @@ button:not(:disabled):active {
   .adivi-display-toggles button,
   .adivi-view-presets button {
     min-width: 40px;
-    min-height: 40px;
+    height: 40px !important;
   }
 
   .adivi-bottom-actions {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
     justify-content: flex-end;
     gap: 6px !important;
   }

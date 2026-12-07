@@ -425,13 +425,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     React.useState<number>(() => {
       const raw = window.localStorage.getItem("adivi.objectsPanelWidth")
       const stored = raw === null ? NaN : Number(raw)
-      return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 320
+      return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 308
     })
   const [inspectorPanelWidth, setInspectorPanelWidth] =
     React.useState<number>(() => {
       const raw = window.localStorage.getItem("adivi.inspectorPanelWidth")
       const stored = raw === null ? NaN : Number(raw)
-      return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 280
+      return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 308
     })
   React.useEffect(() => {
     window.localStorage.setItem("adivi.objectsPanelWidth", String(objectsPanelWidth))
@@ -1090,19 +1090,20 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }, [objects, selectedIds, getWorldMinZMm])
 
   const isAnySelectedOffCenter = React.useMemo(() => {
-    if (!selectedIds.length || !sceneRef.current) return true
+    if (!selectedIds.length) return false
     const box = new THREE.Box3()
     let count = 0
     for (const id of selectedIds) {
-      const m =
-        sceneRef.current.objectMap.get(id) ||
-        sceneRef.current.meshMap.get(id)
-      if (!m) continue
-      m.updateMatrixWorld(true)
-      box.expandByObject(m)
+      const o = objects.find((item) => item.id === id)
+      if (!o || o.isAssembly) continue
+      o.geometry.computeBoundingBox()
+      const bb = o.geometry.boundingBox
+      if (!bb) continue
+      const b = bb.clone().applyMatrix4(worldMatrixOf(objects, o))
+      box.union(b)
       count++
     }
-    if (!count || box.isEmpty()) return true
+    if (!count || box.isEmpty()) return false
     const cx = (box.min.x + box.max.x) / 20
     const cy = (box.min.y + box.max.y) / 20
     return Math.abs(cx) > 0.015 || Math.abs(cy) > 0.015

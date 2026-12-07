@@ -1,4 +1,4 @@
-﻿import * as React from "react"
+import * as React from "react"
 import * as THREE from "three"
 import { APP_VERSION, PALETTE } from "../constants/editorConfig"
 import { EditingGroupState, SceneObject } from "../types/editor"
@@ -1087,7 +1087,7 @@ export function TopToolbar({
           onClick={() => setAddMenuOpen(true)}
           style={sqToolBtn(addMenuOpen)}
         >
-          <Icon name="plus" size={14} />
+          <Icon name="plus" size={18} />
         </button>
 
         <button
@@ -1098,7 +1098,7 @@ export function TopToolbar({
         >
           <Icon
             name="marquee"
-            size={14}
+            size={18}
             accent={marqueeSelectMode ? "#FFFFFF" : accentBorder}
           />
         </button>
@@ -1113,7 +1113,7 @@ export function TopToolbar({
             opacity: histFlags.canUndo ? 1 : 0.4,
           }}
         >
-          <Icon name="undo" size={14} />
+          <Icon name="undo" size={18} />
         </button>
         <button
           type="button"
@@ -1125,7 +1125,7 @@ export function TopToolbar({
             opacity: histFlags.canRedo ? 1 : 0.4,
           }}
         >
-          <Icon name="redo" size={14} />
+          <Icon name="redo" size={18} />
         </button>
         <button
           type="button"
@@ -1135,7 +1135,7 @@ export function TopToolbar({
           onClick={copySelected}
           style={{ ...sqToolBtn(false), opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
         >
-          <Icon name="copy" size={14} />
+          <Icon name="copy" size={18} />
         </button>
         <button
           type="button"
@@ -1145,7 +1145,7 @@ export function TopToolbar({
           onClick={pasteSelected}
           style={{ ...sqToolBtn(false), opacity: hasClipboard ? 1 : 0.35, cursor: hasClipboard ? "pointer" : "default" }}
         >
-          <Icon name="paste" size={14} />
+          <Icon name="paste" size={18} />
         </button>
         <button
           type="button"
@@ -1155,17 +1155,7 @@ export function TopToolbar({
           onClick={duplicateSelected}
           style={{ ...sqToolBtn(false), opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
         >
-          <Icon name="duplicate" size={14} />
-        </button>
-        <button
-          type="button"
-          title="Cut (Ctrl+X)"
-          aria-label="Cut"
-          disabled={selectedIds.length === 0}
-          onClick={cutSelected}
-          style={{ ...sqToolBtn(false), opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
-        >
-          <Icon name="cut" size={14} />
+          <Icon name="duplicate" size={18} />
         </button>
       </div>
 
@@ -1176,6 +1166,7 @@ export function TopToolbar({
           style={{
             ...glass,
             width: objectsCollapsed ? undefined : objectsPanelWidth,
+            minWidth: objectsCollapsed ? undefined : "max-content",
             maxWidth: "calc(100vw - 28px)",
             borderRadius: radius,
             padding: "8px 8px 4px 8px",
@@ -1212,23 +1203,24 @@ export function TopToolbar({
                 fontWeight: 700,
                 display: "inline-flex",
                 alignItems: "center",
-                gap: 4,
+                justifyContent: "flex-start",
+                flex: 1,
+                gap: 5,
                 padding: 0,
                 cursor: "pointer",
               }}
             >
               <Icon name="objects" size={16} />
+              <span>Objects</span>
               <span
                 aria-label={`${visibleListObjects.length} objects`}
                 style={{
                   fontSize: 11,
                   fontWeight: 700,
-                  padding: "1px 6px",
-                  borderRadius: 99,
-                  color: currentFolderId ? accentBorder : "#E2E8F0",
+                  color: accentBorder,
                 }}
               >
-                {visibleListObjects.length}
+                ({visibleListObjects.length})
               </span>
               <Icon
                 name={objectsCollapsed ? "chevron-right" : "chevron-down"}

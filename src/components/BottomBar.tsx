@@ -97,7 +97,7 @@ export function BottomBar({
             onClick={() => setIsOrtho((v) => !v)}
             style={subtleSqBtn(isOrtho)}
           >
-            <Icon name={isOrtho ? "ortho" : "persp"} size={14} />
+            <Icon name={isOrtho ? "ortho" : "persp"} size={18} />
           </button>
 
           <button
@@ -111,7 +111,7 @@ export function BottomBar({
             }}
             style={subtleSqBtn(showScaleRef)}
           >
-            <Icon name="banana" size={14} />
+            <Icon name="banana" size={18} />
           </button>
 
           <button
@@ -120,7 +120,7 @@ export function BottomBar({
             onClick={() => setShowGrid((v) => !v)}
             style={subtleSqBtn(showGrid)}
           >
-            <Icon name="grid" size={14} />
+            <Icon name="grid" size={18} />
           </button>
         </div>
 
@@ -176,7 +176,7 @@ export function BottomBar({
               cursor: "pointer",
             }}
           >
-            <Icon name="turntable" size={13} />
+            <Icon name="turntable" size={18} />
             <span>360°</span>
           </button>
 
@@ -196,7 +196,7 @@ export function BottomBar({
               cursor: "pointer",
             }}
           >
-            <Icon name="focus" size={14} />
+            <Icon name="focus" size={18} />
           </button>
         </div>
       </div>
@@ -212,6 +212,7 @@ export function BottomBar({
         }}
       >
         <div
+          className="adivi-bottom-snapshot-group"
           style={{
             ...glass,
             height: 32,
@@ -243,7 +244,7 @@ export function BottomBar({
               cursor: "pointer",
             }}
           >
-            <Icon name="camera" size={14} />
+            <Icon name="camera" size={18} />
             <span>{copiedShot ? "Done!" : "Snapshot"}</span>
           </button>
           <button
@@ -264,12 +265,13 @@ export function BottomBar({
               padding: 0,
             }}
           >
-            <Icon name="gear" size={13} />
+            <Icon name="gear" size={18} />
           </button>
         </div>
 
         <button
           type="button"
+          className="adivi-bottom-save-btn"
           title="Save editable project (.adiv)"
           disabled={objects.length === 0}
           onClick={handleSaveProjectFile}
@@ -287,12 +289,13 @@ export function BottomBar({
             opacity: objects.length ? 1 : 0.45,
           }}
         >
-          <Icon name="save" size={14} />
+          <Icon name="save" size={18} />
           <span>{savedBadge ? "Saved!" : "Save"}</span>
         </button>
 
         <button
           type="button"
+          className="adivi-bottom-export-btn"
           title="Export binary STL"
           disabled={objects.length === 0}
           onClick={handleExportStl}
@@ -314,11 +317,14 @@ export function BottomBar({
             opacity: objects.length ? 1 : 0.45,
           }}
         >
-          <Icon name="download" size={14} />
-          <span>
+          <Icon name="download" size={18} />
+          <span className="adivi-bottom-export-label">
             {selectedIds.length > 0
               ? "Export Selected STL"
               : exportButtonLabel || "Export STL"}
+          </span>
+          <span className="adivi-bottom-export-count">
+            {selectedIds.length > 0 ? selectedIds.length : objects.length}
           </span>
         </button>
       </div>

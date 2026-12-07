@@ -92,7 +92,7 @@ export function TransformBar({
                   cursor: "pointer",
                 }}
               >
-                <Icon name={t.icon} size={16} />
+                <Icon name={t.icon} size={18} />
               </button>
             )
           })}
@@ -141,7 +141,7 @@ export function TransformBar({
               onClick={handleDropToPlate}
               style={contextualBtnStyle(false)}
             >
-              <Icon name="drop" size={14} />
+              <Icon name="drop" size={15} />
               <span>Drop</span>
             </button>
           )}
@@ -152,7 +152,7 @@ export function TransformBar({
               onClick={handleCenterOnPlate}
               style={contextualBtnStyle(false)}
             >
-              <Icon name="center" size={14} />
+              <Icon name="center" size={15} />
               <span>Center</span>
             </button>
           )}
