@@ -12,6 +12,7 @@ import {
   ScaleDimUnit,
   SceneObject,
   ToolMode,
+  VectorPoint,
 } from "../types/editor"
 import {
   lengthFromDisplay,
@@ -208,7 +209,7 @@ export interface ViewportCanvasProps {
   plateName: string
   onRenamePlate: (name: string) => void
   placementPreview: {
-    kind: PrimitiveKind
+    kind: PrimitiveKind | "vector"
     position: { x: number; y: number; z: number }
   } | null
   objects: SceneObject[]
@@ -233,6 +234,18 @@ export interface ViewportCanvasProps {
   navigateFolderBack: () => void
   editingGroupState: EditingGroupState | null
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
+  enterVectorEditor: (objectId: string) => void
+  editingVectorId: string | null
+  vectorDraftPoints: VectorPoint[]
+  vectorDraftClosed: boolean
+  onVectorPenPoint: (point: VectorPoint, closeRequested: boolean) => void
+  onVectorPointMove: (index: number, point: VectorPoint) => void
+  onVectorHandleMove: (
+    index: number,
+    handle: "inHandle" | "outHandle",
+    point: VectorPoint
+  ) => void
+  onVectorCameraRotate: () => void
   exitGroupIsolation: (nextSelectedIdsAfterExit?: string[]) => Promise<void>
   applyLayOnFace: (objId: string, worldFaceNormal: THREE.Vector3) => void
   setPlateSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>
@@ -365,7 +378,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     setCurrentFolderId,
     navigateFolderBack,
     editingGroupState,
+    editingVectorId,
+    vectorDraftPoints,
+    vectorDraftClosed,
+    onVectorPenPoint,
+    onVectorPointMove,
+    onVectorHandleMove,
+    onVectorCameraRotate,
     enterGroupIsolation,
+    enterVectorEditor,
     exitGroupIsolation,
     applyLayOnFace,
     setPlateSettingsOpen,
@@ -469,6 +490,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, [duplicatePulseNonce, sceneRef])
 
   const mountRef = React.useRef<HTMLDivElement>(null)
+  const [placingVectorPoint, setPlacingVectorPoint] = React.useState<number | null>(null)
+  const vectorPlacingStartRef = React.useRef<{ x: number; y: number } | null>(null)
+  const [vectorOverlayRevision, setVectorOverlayRevision] = React.useState(0)
+  const vectorOverlayFrameRef = React.useRef<number | null>(null)
+  const vectorPointerTargetRef = React.useRef<{
+    index: number
+    kind: "point" | "inHandle" | "outHandle"
+  } | null>(null)
+  const vectorCameraPanRef = React.useRef<{
+    pointerId: number
+    x: number
+    y: number
+  } | null>(null)
   const placementPreviewRef = React.useRef(placementPreview)
   placementPreviewRef.current = placementPreview
   const snapSettingsRef = React.useRef({
@@ -677,6 +711,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       ONE: THREE.TOUCH.ROTATE,
       TWO: THREE.TOUCH.DOLLY_PAN,
     }
+    controls.addEventListener("start", () => {
+      if (sceneRef.current?.isEditingVector && sceneRef.current.toolMode !== "pen") {
+        sceneRef.current?.onVectorCameraRotate?.()
+      }
+    })
+    const updateVectorOverlay = () => {
+      if (!sceneRef.current?.isEditingVector) return
+      if (vectorOverlayFrameRef.current !== null) return
+      vectorOverlayFrameRef.current = requestAnimationFrame(() => {
+        vectorOverlayFrameRef.current = null
+        setVectorOverlayRevision((revision) => revision + 1)
+      })
+    }
+    controls.addEventListener("change", updateVectorOverlay)
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.36))
     const hemi = new THREE.HemisphereLight(0xffffff, 0x303030, 0.42)
@@ -698,7 +746,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     scene.add(plateObj.group)
 
     let placementGhost: THREE.Mesh | null = null
-    let placementGhostKind: PrimitiveKind | null = null
+    let placementGhostKind: PrimitiveKind | "vector" | null = null
+    let vectorPointDragIndex: number | null = null
     const placementGhostMaterial = new THREE.MeshStandardMaterial({
       color: themeColorsRef.current.accentBorder,
       transparent: true,
@@ -838,6 +887,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     } = null
     let emptyPointerDown: null | { x: number; y: number } = null
     let rightPointerDown: null | { x: number; y: number } = null
+    let lastLeftClick:
+      | { time: number; x: number; y: number; objectId: string }
+      | null = null
+    let lastVectorPointerDown:
+      | { time: number; x: number; y: number; objectId: string }
+      | null = null
 
     const updateRay = (e: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect()
@@ -907,6 +962,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const onContextMenu = (e: MouseEvent) => e.preventDefault()
 
     const onDoubleClick = (e: MouseEvent) => {
+      if (
+        Boolean(sceneRef.current?.isEditingVector) &&
+        sceneRef.current?.toolMode === "pen" &&
+        (sceneRef.current as any)?.vectorDraftPoints?.length >= 3
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        sceneRef.current?.onVectorPenPoint?.(
+          (sceneRef.current as any).vectorDraftPoints[0],
+          true
+        )
+        return
+      }
       if (sceneRef.current?.layOnFaceMode || sceneRef.current?.isEditingGroup) return
       updateRay(e as unknown as PointerEvent)
       if (
@@ -928,14 +996,29 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         return
       }
       const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
-      if (mHits.length === 0) return
-      const hitObjId = mHits[0].object.userData?.objId as string
-      if (!hitObjId) return
       const objs = sceneRef.current?.latestObjects || []
       const folderId = sceneRef.current?.currentFolderId ?? null
-      const targetId = selectTargetInFolder(objs, hitObjId, folderId)
+      const hitObjId = mHits.length > 0
+        ? mHits[0].object.userData?.objId as string | undefined
+        : undefined
+      const hitTargetId = hitObjId
+        ? selectTargetInFolder(objs, hitObjId, folderId)
+        : null
+      const selectedId = sceneRef.current?.selectedIds?.[0] ?? null
+      const targetId = hitTargetId ?? (
+        selectedId
+          ? selectTargetInFolder(objs, selectedId, folderId)
+          : null
+      )
+      if (!targetId) return
       const targetObj = objs.find((o) => o.id === targetId)
       if (!targetObj) return
+      if (targetObj.vectorData) {
+        e.preventDefault()
+        e.stopPropagation()
+        enterVectorEditor(targetId)
+        return
+      }
       if (targetObj.isAssembly) {
         e.preventDefault()
         e.stopPropagation()
@@ -1026,10 +1109,66 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       setContextMenu(null)
       if (e.button === 2) {
         rightPointerDown = { x: e.clientX, y: e.clientY }
+        if (sceneRef.current?.isEditingVector) {
+          sceneRef.current.onVectorCameraRotate?.()
+        }
+        return
+      }
+      if (e.button === 1) {
+        if (sceneRef.current?.isEditingVector) {
+          sceneRef.current.onVectorCameraRotate?.()
+        }
         return
       }
       if (e.button !== 0) return
       updateRay(e)
+
+      if (sceneRef.current?.isEditingVector && sceneRef.current.toolMode === "pen") {
+        const rect = renderer.domElement.getBoundingClientRect()
+        const draftPoints =
+          ((sceneRef.current as any)?.vectorDraftPoints as { x: number; y: number; z: number }[]) || []
+        for (let index = 0; index < draftPoints.length; index++) {
+          const point = draftPoints[index]
+          const screenPoint = new THREE.Vector3(
+            point.x / 10,
+            point.y / 10,
+            0
+          ).project(activeCam)
+          const sx = rect.left + (screenPoint.x + 1) * 0.5 * rect.width
+          const sy = rect.top + (1 - screenPoint.y) * 0.5 * rect.height
+          if (Math.hypot(e.clientX - sx, e.clientY - sy) < 16) {
+            vectorPointDragIndex = index
+            e.preventDefault()
+            e.stopPropagation()
+            return
+          }
+        }
+        const point = sceneRef.current?.platePositionAt(e.clientX, e.clientY)
+        if (point) {
+          let closeRequested = false
+          const draftPoints =
+            ((sceneRef.current as any)?.vectorDraftPoints as { x: number; y: number; z: number }[]) || []
+          if (draftPoints.length >= 3) {
+            const first = draftPoints[0]
+            const rect = renderer.domElement.getBoundingClientRect()
+            const screenPoint = new THREE.Vector3(
+              first.x / 10,
+              first.y / 10,
+              0
+            ).project(activeCam)
+            const sx = rect.left + (screenPoint.x + 1) * 0.5 * rect.width
+            const sy = rect.top + (1 - screenPoint.y) * 0.5 * rect.height
+            closeRequested = Math.hypot(e.clientX - sx, e.clientY - sy) < 14
+          }
+          e.preventDefault()
+          e.stopPropagation()
+          sceneRef.current?.onVectorPenPoint?.(
+            { x: point.x * 10, y: point.y * 10, z: 0 },
+            closeRequested
+          )
+        }
+        return
+      }
 
       if (sceneRef.current?.layOnFaceMode) {
         const selectedIds = new Set(sceneRef.current.selectedIds)
@@ -1469,6 +1608,32 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const objs = sceneRef.current?.latestObjects || []
         const folderId = sceneRef.current?.currentFolderId ?? null
         const clickedId = selectTargetInFolder(objs, rawHitId, folderId)
+        const clickedObject = objs.find((object) => object.id === clickedId)
+        if (clickedObject?.vectorData) {
+          const now = performance.now()
+          const isVectorDoubleClick =
+            lastVectorPointerDown?.objectId === clickedId &&
+            now - lastVectorPointerDown.time <= 350 &&
+            Math.hypot(
+              e.clientX - lastVectorPointerDown.x,
+              e.clientY - lastVectorPointerDown.y
+            ) <= 8
+          if (isVectorDoubleClick) {
+            e.preventDefault()
+            e.stopPropagation()
+            enterVectorEditor(clickedId)
+            lastVectorPointerDown = null
+            return
+          }
+          lastVectorPointerDown = {
+            time: now,
+            x: e.clientX,
+            y: e.clientY,
+            objectId: clickedId,
+          }
+        } else {
+          lastVectorPointerDown = null
+        }
 
         controls.enabled = false
         let nextSel: string[]
@@ -1538,6 +1703,23 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const onPointerMove = (e: PointerEvent) => {
       updateRay(e)
+
+      if (
+        vectorPointDragIndex !== null &&
+        sceneRef.current?.isEditingVector &&
+        sceneRef.current.toolMode === "pen"
+      ) {
+        const point = sceneRef.current?.platePositionAt(e.clientX, e.clientY)
+        if (point) {
+          sceneRef.current?.onVectorPointMove?.(vectorPointDragIndex, {
+            x: point.x * 10,
+            y: point.y * 10,
+            z: 0,
+          })
+        }
+        e.preventDefault()
+        return
+      }
 
       if (marqueeState) {
         const rect = renderer.domElement.getBoundingClientRect()
@@ -1659,7 +1841,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           plateObj.group.visible &&
           raycaster.intersectObject(plateObj.gearTab, false).length > 0
         renderer.domElement.style.cursor =
-          hov || tabHover
+          sceneRef.current?.isEditingVector && sceneRef.current.toolMode === "pen"
+            ? "crosshair"
+            : hov || tabHover
             ? "pointer"
             : sceneRef.current?.marqueeSelectMode
               ? "crosshair"
@@ -1947,8 +2131,62 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerUp = (e: PointerEvent) => {
+      if (vectorPointDragIndex !== null) {
+        vectorPointDragIndex = null
+        controls.enabled = true
+        return
+      }
       controls.enabled = true
       const hasPendingDragCommit = flushDragCommit()
+
+      if (
+        e.button === 0 &&
+        !sceneRef.current?.isEditingVector &&
+        !sceneRef.current?.isEditingGroup &&
+        !sceneRef.current?.layOnFaceMode
+      ) {
+        updateRay(e)
+        const hits = raycaster.intersectObjects(getInteractiveMeshes(), false)
+        const rawHitId = hits[0]?.object.userData?.objId as string | undefined
+        const objs = sceneRef.current?.latestObjects || []
+        const folderId = sceneRef.current?.currentFolderId ?? null
+        const hitTargetId = rawHitId
+          ? selectTargetInFolder(objs, rawHitId, folderId)
+          : null
+        const selectedId = sceneRef.current?.selectedIds?.[0] ?? null
+        const targetId = hitTargetId ?? (
+          selectedId
+            ? selectTargetInFolder(objs, selectedId, folderId)
+            : null
+        )
+        const target = targetId
+          ? objs.find((object) => object.id === targetId)
+          : undefined
+        if (!target?.vectorData || !targetId) {
+          lastLeftClick = null
+        } else {
+          const resolvedTargetId = targetId
+          const now = performance.now()
+          const isDouble =
+            resolvedTargetId !== null &&
+            lastLeftClick?.objectId === resolvedTargetId &&
+            now - lastLeftClick.time <= 350 &&
+            Math.hypot(e.clientX - lastLeftClick.x, e.clientY - lastLeftClick.y) <= 8
+          if (isDouble) {
+            e.preventDefault()
+            e.stopPropagation()
+            enterVectorEditor(resolvedTargetId)
+            lastLeftClick = null
+            return
+          }
+          lastLeftClick = {
+            time: now,
+            x: e.clientX,
+            y: e.clientY,
+            objectId: resolvedTargetId,
+          }
+        }
+      }
 
       if (rightPointerDown) {
         const rDist = Math.hypot(
@@ -2600,7 +2838,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             scene.remove(placementGhost)
             placementGhost.geometry.dispose()
           }
-          const geometry = createPrimitiveGeometry(preview.kind)
+          const geometry =
+            preview.kind === "vector"
+              ? createPrimitiveGeometry("box", {
+                  dimMm: { x: 36, y: 36, z: 0.2 },
+                })
+              : createPrimitiveGeometry(preview.kind)
           normalizeBottomCenter(geometry)
           placementGhost = new THREE.Mesh(geometry, placementGhostMaterial)
           placementGhost.renderOrder = 20
@@ -2752,6 +2995,42 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         controls.object = activeCam
         controls.update()
       },
+      setCameraZoom: (factor: number) => {
+        if (activeCam === orthoCam) {
+          orthoCam.zoom = THREE.MathUtils.clamp(
+            orthoCam.zoom / factor,
+            0.05,
+            50
+          )
+          orthoCam.updateProjectionMatrix()
+        } else {
+          const distance = perspCam.position.distanceTo(controls.target)
+          const direction = perspCam.position.clone().sub(controls.target).normalize()
+          const nextDistance = THREE.MathUtils.clamp(distance * factor, 20, 5000)
+          perspCam.position.copy(
+            controls.target.clone().addScaledVector(direction, nextDistance)
+          )
+          perspCam.updateProjectionMatrix()
+        }
+        controls.update()
+      },
+      panCamera: (deltaClientX: number, deltaClientY: number) => {
+        const rect = renderer.domElement.getBoundingClientRect()
+        const scale =
+          activeCam === orthoCam
+            ? (activeCam.top - activeCam.bottom) /
+              Math.max(1, rect.height) /
+              activeCam.zoom
+            : activeCam.position.distanceTo(controls.target) * 0.0018
+        const right = new THREE.Vector3().setFromMatrixColumn(activeCam.matrixWorld, 0)
+        const up = new THREE.Vector3().setFromMatrixColumn(activeCam.matrixWorld, 1)
+        const delta = right
+          .multiplyScalar(-deltaClientX * scale)
+          .add(up.multiplyScalar(deltaClientY * scale))
+        controls.target.add(delta)
+        activeCam.position.add(delta)
+        controls.update()
+      },
       platePositionAt: (clientX: number, clientY: number) => {
         const rect = renderer.domElement.getBoundingClientRect()
         if (
@@ -2781,6 +3060,72 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           return null
         }
         return { x: hit.x / 10, y: hit.y / 10, z: 0 }
+      },
+      vectorPointAt: (clientX: number, clientY: number) => {
+        const rect = renderer.domElement.getBoundingClientRect()
+        pointer.set(
+          ((clientX - rect.left) / rect.width) * 2 - 1,
+          -((clientY - rect.top) / rect.height) * 2 + 1
+        )
+        raycaster.setFromCamera(pointer, activeCam)
+        const editingId = (sceneRef.current as SceneControllerHandle | null)
+          ?.selectedIds?.[0]
+        const object = editingId
+          ? (sceneRef.current?.latestObjects || []).find((item) => item.id === editingId)
+          : undefined
+        if (!object) {
+          const hit = raycaster.ray.intersectPlane(
+            new THREE.Plane(new THREE.Vector3(0, 0, 1), 0),
+            new THREE.Vector3()
+          )
+          return hit ? { x: hit.x, y: hit.y, z: 0 } : null
+        }
+        const worldMatrix = worldMatrixOf(
+          (sceneRef.current?.latestObjects || []) as SceneObject[],
+          object
+        )
+        const planeOrigin = new THREE.Vector3().setFromMatrixPosition(worldMatrix)
+        const planeNormal = new THREE.Vector3()
+          .setFromMatrixColumn(worldMatrix, 2)
+          .normalize()
+        const hit = raycaster.ray.intersectPlane(
+          new THREE.Plane().setFromNormalAndCoplanarPoint(planeNormal, planeOrigin),
+          new THREE.Vector3()
+        )
+        if (!hit) return null
+        const local = hit.clone().applyMatrix4(worldMatrix.clone().invert())
+        return {
+          x: local.x,
+          y: local.y,
+          z: 0,
+        }
+      },
+      vectorPointToScreen: (point: VectorPoint) => {
+        const editingId = (sceneRef.current as SceneControllerHandle | null)
+          ?.selectedIds?.[0]
+        const object = editingId
+          ? (sceneRef.current?.latestObjects || []).find((item) => item.id === editingId)
+          : undefined
+        if (!object) {
+          const world = new THREE.Vector3(point.x, point.y, point.z).project(activeCam)
+          const rect = renderer.domElement.getBoundingClientRect()
+          return {
+            x: rect.left + ((world.x + 1) * rect.width) / 2,
+            y: rect.top + ((1 - world.y) * rect.height) / 2,
+          }
+        }
+        const worldMatrix = worldMatrixOf(
+          (sceneRef.current?.latestObjects || []) as SceneObject[],
+          object
+        )
+        const world = new THREE.Vector3(point.x, point.y, point.z)
+          .applyMatrix4(worldMatrix)
+          .project(activeCam)
+        const rect = renderer.domElement.getBoundingClientRect()
+        return {
+          x: rect.left + ((world.x + 1) * rect.width) / 2,
+          y: rect.top + ((1 - world.y) * rect.height) / 2,
+        }
       },
       focusObject: (id: string | null) => {
         const m = id ? objectMap.get(id) || meshMap.get(id) : null
@@ -2816,6 +3161,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       dragPreviewHandlerRef.current = null
       cancelAnimationFrame(raf)
       controls.dispose()
+      controls.removeEventListener("change", updateVectorOverlay)
+      if (vectorOverlayFrameRef.current !== null) {
+        cancelAnimationFrame(vectorOverlayFrameRef.current)
+        vectorOverlayFrameRef.current = null
+      }
       controls.removeEventListener("change", publishCornerCallout)
       transformRig.dispose()
       const disposedGeometries = new Set<THREE.BufferGeometry>()
@@ -2964,6 +3314,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     st.setCurrentFolderId = setCurrentFolderId
     st.navigateFolderBack = navigateFolderBack
     st.isEditingGroup = Boolean(editingGroupState)
+    st.isEditingVector = Boolean(editingVectorId)
+    st.vectorDraftPoints = vectorDraftPoints
+    st.onVectorPenPoint = onVectorPenPoint
+    st.onVectorPointMove = onVectorPointMove
+    st.onVectorHandleMove = onVectorHandleMove
+    st.onVectorCameraRotate = onVectorCameraRotate
     st.enterGroupIsolation = enterGroupIsolation
     st.exitGroupIsolation = exitGroupIsolation
     st.buildPlate.visible = showGrid
@@ -4060,9 +4416,255 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       ? cornerCallout
       : null
 
+  void vectorOverlayRevision
+  const vectorCanvasRect = mountRef.current?.getBoundingClientRect() ?? null
+  const vectorOverlayPoints = editingVectorId && vectorCanvasRect
+    ? vectorDraftPoints.map((point) => {
+        const screenPoint = sceneRef.current?.vectorPointToScreen(point)
+        if (!screenPoint) return null
+        const handlePosition = (handle?: { x: number; y: number; z: number }) => {
+          if (!handle) return null
+          const screen = sceneRef.current?.vectorPointToScreen(handle)
+          return screen
+            ? {
+                x: screen.x - vectorCanvasRect.left,
+                y: screen.y - vectorCanvasRect.top,
+              }
+            : null
+        }
+        return {
+          point,
+          x: screenPoint.x - vectorCanvasRect.left,
+          y: screenPoint.y - vectorCanvasRect.top,
+          inHandle: handlePosition(point.inHandle),
+          outHandle: handlePosition(point.outHandle),
+        }
+      }).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
+    : []
+  const vectorOverlayPath = (() => {
+    if (!vectorOverlayPoints.length) return ""
+    let path = `M ${vectorOverlayPoints[0].x} ${vectorOverlayPoints[0].y}`
+    const segmentCount = vectorDraftClosed
+      ? vectorOverlayPoints.length
+      : vectorOverlayPoints.length - 1
+    for (let index = 0; index < segmentCount; index++) {
+      const from = vectorOverlayPoints[index]
+      const to = vectorOverlayPoints[(index + 1) % vectorOverlayPoints.length]
+      path += from.outHandle && to.inHandle
+        ? ` C ${from.outHandle.x} ${from.outHandle.y} ${to.inHandle.x} ${to.inHandle.y} ${to.x} ${to.y}`
+        : ` L ${to.x} ${to.y}`
+    }
+    return path + (vectorDraftClosed ? " Z" : "")
+  })()
+
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <div ref={mountRef} style={{ width: "100%", height: "100%" }} />
+      {editingVectorId && vectorCanvasRect && (
+        <svg
+          aria-label="Vector drawing plane"
+          width="100%"
+          height="100%"
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 8,
+            touchAction: "none",
+            cursor: "crosshair",
+            overflow: "visible",
+          }}
+          onWheel={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            const normalizedDelta = Math.abs(event.deltaY) /
+              (100 * (window.devicePixelRatio | 0))
+            const orbitScale = Math.pow(0.95, normalizedDelta)
+            const zoomFactor = event.deltaY > 0
+              ? 1 / orbitScale
+              : orbitScale
+            sceneRef.current?.setCameraZoom(
+              zoomFactor
+            )
+          }}
+          onPointerDown={(event) => {
+            if (event.button === 1) {
+              vectorCameraPanRef.current = {
+                pointerId: event.pointerId,
+                x: event.clientX,
+                y: event.clientY,
+              }
+              event.currentTarget.setPointerCapture(event.pointerId)
+              event.stopPropagation()
+              return
+            }
+            if (event.button !== 0) return
+            const point = sceneRef.current?.vectorPointAt(event.clientX, event.clientY)
+            if (!point) return
+            const snapped = snapEnabled
+              ? {
+                  ...point,
+                  x: snapToStep(point.x, snapStepMm),
+                  y: snapToStep(point.y, snapStepMm),
+                }
+              : point
+            const newIndex = vectorDraftPoints.length
+            onVectorPenPoint(snapped, false)
+            setPlacingVectorPoint(newIndex)
+            vectorPlacingStartRef.current = { x: event.clientX, y: event.clientY }
+            event.currentTarget.setPointerCapture(event.pointerId)
+            event.stopPropagation()
+          }}
+          onPointerMove={(event) => {
+            if (vectorCameraPanRef.current?.pointerId === event.pointerId) {
+              const start = vectorCameraPanRef.current
+              sceneRef.current?.panCamera(
+                event.clientX - start.x,
+                event.clientY - start.y
+              )
+              vectorCameraPanRef.current = {
+                pointerId: event.pointerId,
+                x: event.clientX,
+                y: event.clientY,
+              }
+              event.stopPropagation()
+              return
+            }
+            const point = sceneRef.current?.vectorPointAt(event.clientX, event.clientY)
+            if (!point) return
+            const target = vectorPointerTargetRef.current
+            if (target) {
+              if (target.kind === "point") {
+                const current = vectorDraftPoints[target.index]
+                if (!current) return
+                const dx = point.x - current.x
+                const dy = point.y - current.y
+                onVectorPointMove(target.index, {
+                  ...point,
+                  inHandle: current.inHandle
+                    ? { x: current.inHandle.x + dx, y: current.inHandle.y + dy, z: 0 }
+                    : undefined,
+                  outHandle: current.outHandle
+                    ? { x: current.outHandle.x + dx, y: current.outHandle.y + dy, z: 0 }
+                    : undefined,
+                })
+              } else {
+                onVectorHandleMove(target.index, target.kind, point)
+              }
+              event.stopPropagation()
+              return
+            }
+            if (placingVectorPoint !== null && vectorPlacingStartRef.current) {
+              const moved = Math.hypot(
+                event.clientX - vectorPlacingStartRef.current.x,
+                event.clientY - vectorPlacingStartRef.current.y
+              )
+              if (moved > 3) {
+                const node = vectorDraftPoints[placingVectorPoint]
+                if (node) {
+                  onVectorHandleMove(placingVectorPoint, "outHandle", point)
+                  onVectorHandleMove(placingVectorPoint, "inHandle", {
+                    x: node.x * 2 - point.x,
+                    y: node.y * 2 - point.y,
+                    z: 0,
+                  })
+                }
+              }
+              event.stopPropagation()
+            }
+          }}
+          onPointerUp={(event) => {
+            if (vectorCameraPanRef.current?.pointerId === event.pointerId) {
+              vectorCameraPanRef.current = null
+            }
+            setPlacingVectorPoint(null)
+            vectorPlacingStartRef.current = null
+            vectorPointerTargetRef.current = null
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+          }}
+        >
+          <defs>
+            <filter id="vector-path-glow" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="2" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+          {vectorOverlayPath && (
+            <path
+              d={vectorOverlayPath}
+              fill="none"
+              stroke="#F8FAFC"
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+              pointerEvents="none"
+              filter="url(#vector-path-glow)"
+            />
+          )}
+          {vectorOverlayPoints.flatMap((entry, index) => {
+            const controls: React.ReactNode[] = []
+            for (const kind of ["inHandle", "outHandle"] as const) {
+              const handle = entry[kind]
+              if (!handle) continue
+              controls.push(
+                <line
+                  key={`${kind}-line-${index}`}
+                  x1={entry.x}
+                  y1={entry.y}
+                  x2={handle.x}
+                  y2={handle.y}
+                  stroke={accentBorder}
+                  strokeWidth={1.5}
+                  vectorEffect="non-scaling-stroke"
+                  pointerEvents="none"
+                />,
+                <circle
+                  key={`${kind}-${index}`}
+                  cx={handle.x}
+                  cy={handle.y}
+                  r={4.5}
+                  fill="#071017"
+                  stroke={accentBorder}
+                  strokeWidth={2}
+                  vectorEffect="non-scaling-stroke"
+                  onPointerDown={(event) => {
+                    event.stopPropagation()
+                    vectorPointerTargetRef.current = { index, kind }
+                    event.currentTarget.setPointerCapture(event.pointerId)
+                  }}
+                />
+              )
+            }
+            return controls
+          })}
+          {vectorOverlayPoints.map((entry, index) => (
+            <circle
+              key={`point-${index}`}
+              cx={entry.x}
+              cy={entry.y}
+              r={index === 0 ? 7 : 6}
+              fill={index === 0 ? accentBorder : "#FFFFFF"}
+              stroke="#071017"
+              strokeWidth={2.5}
+              vectorEffect="non-scaling-stroke"
+              onPointerDown={(event) => {
+                event.stopPropagation()
+                if (index === 0 && vectorDraftPoints.length >= 3 && !vectorDraftClosed) {
+                  onVectorPenPoint(entry.point, true)
+                  return
+                }
+                vectorPointerTargetRef.current = { index, kind: "point" }
+                event.currentTarget.setPointerCapture(event.pointerId)
+              }}
+            />
+          ))}
+        </svg>
+      )}
       {plateNameEditPosition && (
         <input
           ref={plateNameInputRef}

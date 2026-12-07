@@ -68,6 +68,7 @@ export function EditorModals({
   onPrimitiveDragCancel,
   onTriggerFileInput,
   onTriggerSvgInput,
+  onAddVector,
   roundedBoxModalOpen,
   setRoundedBoxModalOpen,
   rbDimCm,
@@ -125,6 +126,7 @@ export function EditorModals({
   onPrimitiveDragCancel: () => void
   onTriggerFileInput: () => void
   onTriggerSvgInput: () => void
+  onAddVector: () => void
   roundedBoxModalOpen: boolean
   setRoundedBoxModalOpen: React.Dispatch<React.SetStateAction<boolean>>
   rbDimCm: { x: string; y: string; z: string }
@@ -434,7 +436,8 @@ export function EditorModals({
                 { k: "wedge" as const, l: "Wedge" },
                 { k: "arch" as const, l: "Arch" },
                 { k: "pipe" as const, l: "Pipe" },
-              ].map((p) => (
+                { k: "vector" as const, l: "Vector" },
+              ].filter((p) => p.k !== "vector").map((p) => (
                 <button
                   key={p.k}
                   type="button"

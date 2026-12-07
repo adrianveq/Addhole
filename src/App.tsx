@@ -21,6 +21,7 @@ import {
   SvgModalState,
   ToolMode,
   Vec3,
+  VectorPoint,
 } from "./types/editor"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import {
@@ -86,6 +87,7 @@ import {
   inflateGeometry,
   mergeBakedGeometries,
   normalizeBottomCenter,
+  createVectorShapeGeometry,
   simplifyBufferGeometry,
   splitGeometryIntoParts,
 } from "./three/geometryOps"
@@ -198,6 +200,12 @@ function cloneSceneObject(o: SceneObject): SceneObject {
           ...c,
           geometry: c.geometry,
         }))
+      : undefined,
+    vectorData: o.vectorData
+      ? {
+          ...o.vectorData,
+          points: o.vectorData.points.map((point) => ({ ...point })),
+        }
       : undefined,
   }
 }
@@ -403,6 +411,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   // Group Isolate Editing State
   const [editingGroupState, setEditingGroupState] =
     React.useState<EditingGroupState | null>(null)
+  const [editingVectorId, setEditingVectorId] = React.useState<string | null>(null)
+  const [vectorDraftPoints, setVectorDraftPoints] = React.useState<VectorPoint[]>([])
+  const [vectorDraftClosed, setVectorDraftClosed] = React.useState(false)
+  const [vectorPreviousIsOrtho, setVectorPreviousIsOrtho] = React.useState(false)
+  const [vectorDraftStyle, setVectorDraftStyle] = React.useState<"fill" | "outline">("fill")
+  const [vectorDraftBorderWidth, setVectorDraftBorderWidth] = React.useState(2)
+  const [vectorDraftBorderAlignment, setVectorDraftBorderAlignment] =
+    React.useState<"inside" | "outside" | "center">("center")
   const [currentFolderId, setCurrentFolderId] = React.useState<string | null>(
     null
   )
@@ -430,7 +446,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }>(null)
   const [isDragOver, setIsDragOver] = React.useState(false)
   const [placementPreview, setPlacementPreview] = React.useState<{
-    kind: PrimitiveKind
+    kind: PrimitiveKind | "vector"
     position: Vec3
   } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
@@ -1926,6 +1942,18 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         else if (layOnFaceMode) setLayOnFaceMode(false)
         else if (addMenuOpen) setAddMenuOpen(false)
         else if (marqueeSelectMode) setMarqueeSelectMode(false)
+        else if (editingVectorId) {
+          const target = objects.find((object) => object.id === editingVectorId)
+          setVectorDraftPoints(
+            target?.vectorData?.points.map((point) => ({ ...point })) ?? []
+          )
+          setEditingVectorId(null)
+          setVectorDraftClosed(false)
+          setToolMode("transform")
+          setPlacementPreview(null)
+          setIsOrtho(vectorPreviousIsOrtho)
+          sceneRef.current?.setOrthoMode(vectorPreviousIsOrtho)
+        }
         else if (currentFolderId) navigateFolderBack()
         else if (editingGroupState) exitGroupIsolation()
         return
@@ -2111,11 +2139,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       name: string,
       colorHex = defaultModelHex,
       pos = { x: 0, y: 0, z: 0 },
-      primitiveKind?: PrimitiveKind
+      primitiveKind?: PrimitiveKind,
+      vectorData?: SceneObject["vectorData"]
     ) => {
-      normalizeBottomCenter(rawGeom)
+      if ((rawGeom.getAttribute("position")?.count ?? 0) > 0) {
+        if (!vectorData) normalizeBottomCenter(rawGeom)
+      }
       rawGeom.computeBoundingBox()
-      const b2 = rawGeom.boundingBox!
+      const b2 = rawGeom.boundingBox
       const item: SceneObject = {
         id: uid(),
         name,
@@ -2128,6 +2159,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         visible: true,
         geometry: rawGeom,
         primitiveKind,
+        vectorData,
         pipeDimensions:
           primitiveKind === "pipe" ? { ...DEFAULT_PIPE_DIMENSIONS } : undefined,
         torusDimensions:
@@ -2141,9 +2173,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         cylinderEdgeSizeMm:
           primitiveKind === "cylinder" ? DEFAULT_EDGE_SIZE_MM : undefined,
         baseDim: {
-          x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
-          y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
-          z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
+          x: b2 ? Math.max(0.01, (b2.max.x - b2.min.x) / 10) : 0.1,
+          y: b2 ? Math.max(0.01, (b2.max.y - b2.min.y) / 10) : 0.1,
+          z: b2 ? Math.max(0.01, (b2.max.z - b2.min.z) / 10) : 1,
         },
         scale: { sx: 1, sy: 1, sz: 1 },
         pos,
@@ -2151,6 +2183,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       commitObjects((prev) => [...prev, item])
       setSelectedIds([item.id])
+      return item
     },
     [defaultModelHex, commitObjects, editingGroupState, currentFolderId]
   )
@@ -2706,6 +2739,26 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setAddMenuOpen(false)
   }
 
+  const handleAddVector = (position = getPlacementPosition()) => {
+    setAddMenuOpen(false)
+    setPlacementPreview({
+      kind: "vector",
+      position: positionInCurrentFolder(position),
+    })
+    setEditingVectorId("__new_vector_draft__")
+    setVectorDraftPoints([])
+    setVectorDraftClosed(false)
+    setVectorDraftStyle("fill")
+    setVectorDraftBorderWidth(2)
+    setVectorDraftBorderAlignment("center")
+    setVectorPreviousIsOrtho(isOrtho)
+    setToolMode("pen")
+    setSelectedIds([])
+    setIsOrtho(true)
+    sceneRef.current?.setOrthoMode(true)
+    sceneRef.current?.setViewPreset(0, -0.001, 1)
+  }
+
   const confirmAddRoundedBox = () => {
     const label = bevelMode === "chamfer" ? "Chamfer Box" : "Fillet Box"
     const dimMm = {
@@ -3185,6 +3238,155 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }
 
   const topOffset = 14
+  const finishVectorEditing = React.useCallback(() => {
+    if (vectorDraftPoints.length < 3 || !editingVectorId) return
+    const target = objects.find((object) => object.id === editingVectorId)
+    const xs = vectorDraftPoints.map((point) => point.x)
+    const ys = vectorDraftPoints.map((point) => point.y)
+    if (!target?.vectorData) {
+      if (editingVectorId !== "__new_vector_draft__") return
+      const vectorData = {
+        points: vectorDraftPoints,
+        style: vectorDraftStyle,
+        borderWidthMm: vectorDraftBorderWidth,
+        borderAlignment: vectorDraftBorderAlignment,
+        heightMm: 10,
+        widthMm: Math.max(1, Math.max(...xs) - Math.min(...xs)),
+        height2dMm: Math.max(1, Math.max(...ys) - Math.min(...ys)),
+      }
+      const geometry = createVectorShapeGeometry(vectorData)
+      addSceneObject(
+        geometry,
+        "Vector Shape",
+        defaultModelHex,
+        positionInCurrentFolder(getPlacementPosition()),
+        undefined,
+        vectorData
+      )
+      setPlacementPreview(null)
+      setEditingVectorId(null)
+      setVectorDraftPoints([])
+      setVectorDraftClosed(false)
+      setPlacementPreview(null)
+      setToolMode("transform")
+      setIsOrtho(vectorPreviousIsOrtho)
+      sceneRef.current?.setOrthoMode(vectorPreviousIsOrtho)
+      return
+    }
+    const nextVectorData = {
+      ...target.vectorData,
+      points: vectorDraftPoints,
+      widthMm: Math.max(1, Math.max(...xs) - Math.min(...xs)),
+      height2dMm: Math.max(1, Math.max(...ys) - Math.min(...ys)),
+    }
+    const geometry = createVectorShapeGeometry(nextVectorData)
+    geometry.computeBoundingBox()
+    const bounds = geometry.boundingBox!
+    commitObjects((prev) =>
+      prev.map((object) =>
+        object.id === editingVectorId
+          ? {
+              ...object,
+              vectorData: nextVectorData,
+              geometry,
+              baseDim: {
+                x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+                y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+                z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+              },
+              scale: { sx: 1, sy: 1, sz: 1 },
+              partCount: findConnectedComponents(geometry).length,
+            }
+          : object
+      )
+    )
+    setEditingVectorId(null)
+    setVectorDraftPoints([])
+    setVectorDraftClosed(false)
+    setToolMode("transform")
+    setIsOrtho(vectorPreviousIsOrtho)
+    sceneRef.current?.setOrthoMode(vectorPreviousIsOrtho)
+  }, [
+    vectorDraftPoints,
+    editingVectorId,
+    objects,
+    commitObjects,
+    vectorPreviousIsOrtho,
+    vectorDraftStyle,
+    vectorDraftBorderWidth,
+    vectorDraftBorderAlignment,
+  ])
+
+  const cancelVectorEditing = React.useCallback(() => {
+    const target = objects.find((object) => object.id === editingVectorId)
+    setVectorDraftPoints(target?.vectorData?.points.map((point) => ({ ...point })) ?? [])
+    setEditingVectorId(null)
+    setVectorDraftClosed(false)
+    setToolMode("transform")
+    setPlacementPreview(null)
+    setIsOrtho(vectorPreviousIsOrtho)
+    sceneRef.current?.setOrthoMode(vectorPreviousIsOrtho)
+  }, [objects, editingVectorId, vectorPreviousIsOrtho])
+
+  React.useEffect(() => {
+    if (!editingVectorId || editingVectorId === "__new_vector_draft__") return
+    if (vectorDraftPoints.length < 3) return
+
+    patchObject(editingVectorId, (object) => {
+      if (!object.vectorData) return object
+      const vectorData: SceneObject["vectorData"] = {
+        ...object.vectorData,
+        points: vectorDraftPoints,
+        style: vectorDraftStyle,
+        borderWidthMm: vectorDraftBorderWidth,
+        borderAlignment: vectorDraftBorderAlignment,
+      }
+      const geometry = createVectorShapeGeometry(vectorData)
+      geometry.computeBoundingBox()
+      const bounds = geometry.boundingBox!
+      return {
+        ...object,
+        vectorData,
+        geometry,
+        baseDim: {
+          x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+          y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+          z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+        },
+        scale: { sx: 1, sy: 1, sz: 1 },
+        partCount: findConnectedComponents(geometry).length,
+      }
+    }, false)
+  }, [
+    editingVectorId,
+    vectorDraftPoints,
+    vectorDraftStyle,
+    vectorDraftBorderWidth,
+    vectorDraftBorderAlignment,
+    patchObject,
+  ])
+
+  const enterVectorEditor = React.useCallback((objectId: string) => {
+    const target = objects.find((object) => object.id === objectId)
+    if (!target?.vectorData) return
+
+    setEditingVectorId(objectId)
+    setVectorPreviousIsOrtho(isOrtho)
+    setVectorDraftPoints(
+      target.vectorData.points.map((point) => ({ ...point }))
+    )
+    setVectorDraftClosed(target.vectorData.points.length >= 3)
+    setVectorDraftStyle(target.vectorData.style ?? "fill")
+    setVectorDraftBorderWidth(target.vectorData.borderWidthMm ?? 2)
+    setVectorDraftBorderAlignment(
+      target.vectorData.borderAlignment ?? "center"
+    )
+    setToolMode("pen")
+    setSelectedIds([objectId])
+    setIsOrtho(true)
+    sceneRef.current?.setOrthoMode(true)
+  }, [objects, isOrtho])
+
   const visibleListObjects = React.useMemo(
     () =>
       editingGroupState
@@ -3194,10 +3396,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
   const viewportObjects = React.useMemo(
     () =>
-      editingGroupState
-        ? objects
-        : objectsWithFolderGhost(objects, currentFolderId),
-    [objects, currentFolderId, editingGroupState]
+      editingVectorId
+        ? objects.map((object) =>
+            object.id === editingVectorId
+              ? object
+              : { ...object, isGhostContext: true }
+          )
+        : editingGroupState
+          ? objects
+          : objectsWithFolderGhost(objects, currentFolderId),
+    [objects, currentFolderId, editingGroupState, editingVectorId]
   )
   const breadcrumbs = React.useMemo(
     () =>
@@ -3215,6 +3423,23 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   return (
     <div
+      onMouseMove={(event) => {
+        if (
+          editingVectorId === "__new_vector_draft__" &&
+          vectorDraftPoints.length === 0
+        ) {
+          const position = sceneRef.current?.platePositionAt(
+            event.clientX,
+            event.clientY
+          )
+          if (position) {
+            setPlacementPreview({
+              kind: "vector",
+              position: positionInCurrentFolder(position),
+            })
+          }
+        }
+      }}
       onClick={() => {
         setColorPopoverId(null)
         setContextMenu(null)
@@ -3318,6 +3543,49 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         navigateFolderBack={navigateFolderBack}
         editingGroupState={editingGroupState}
         enterGroupIsolation={enterGroupIsolation}
+        enterVectorEditor={enterVectorEditor}
+        editingVectorId={editingVectorId}
+        vectorDraftPoints={vectorDraftPoints}
+        vectorDraftClosed={vectorDraftClosed}
+        onVectorPenPoint={(point, closeRequested) => {
+          if (closeRequested) {
+            finishVectorEditing()
+          } else {
+            setVectorDraftPoints((current) => [...current, point])
+          }
+        }}
+        onVectorPointMove={(index, point) => {
+          setVectorDraftPoints((current) =>
+            current.map((currentPoint, currentIndex) =>
+              currentIndex === index ? point : currentPoint
+            )
+          )
+        }}
+        onVectorHandleMove={(index, handle, point) => {
+          setVectorDraftPoints((current) =>
+            current.map((currentPoint, currentIndex) =>
+              currentIndex === index
+                ? {
+                    ...currentPoint,
+                    [handle]: {
+                      x: point.x,
+                      y: point.y,
+                      z: point.z,
+                    },
+                  }
+                : currentPoint
+            )
+          )
+        }}
+        onVectorCameraRotate={() => {
+          setEditingVectorId(null)
+          setVectorDraftPoints([])
+          setVectorDraftClosed(false)
+          setPlacementPreview(null)
+          setToolMode("transform")
+          setIsOrtho(vectorPreviousIsOrtho)
+          sceneRef.current?.setOrthoMode(vectorPreviousIsOrtho)
+        }}
         exitGroupIsolation={exitGroupIsolation}
         applyLayOnFace={applyLayOnFace}
         setPlateSettingsOpen={setPlateSettingsOpen}
@@ -3385,6 +3653,229 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             zIndex: 20,
           }}
         />
+      )}
+
+      {editingVectorId && (
+        <div
+          style={{
+            ...glass,
+            position: "absolute",
+            top: topOffset,
+            right: 14,
+            width: 280,
+            maxWidth: "calc(100vw - 28px)",
+            borderRadius: rSm,
+            padding: 11,
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            zIndex: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: "#94A3B8" }}>Vector</span>
+            <Icon name="vector" size={14} />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            {(["fill", "outline"] as const).map((style) => (
+              <button
+                key={style}
+                type="button"
+                onClick={() => {
+                  setVectorDraftStyle(style)
+                  if (editingVectorId !== "__new_vector_draft__") {
+                    patchObject(editingVectorId, (object) => {
+                      if (!object.vectorData) return object
+                      const vectorData = { ...object.vectorData, style }
+                      const geometry = createVectorShapeGeometry(vectorData)
+                      geometry.computeBoundingBox()
+                      const bounds = geometry.boundingBox!
+                      return {
+                        ...object,
+                        vectorData,
+                        geometry,
+                        baseDim: {
+                          x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+                          y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+                          z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+                        },
+                        scale: { sx: 1, sy: 1, sz: 1 },
+                        partCount: findConnectedComponents(geometry).length,
+                      }
+                    })
+                  }
+                }}
+                style={{
+                  height: 30,
+                  borderRadius: rSm,
+                  border: vectorDraftStyle === style
+                    ? `1px solid ${accentBorder}`
+                    : "1px solid rgba(255,255,255,0.12)",
+                  background: vectorDraftStyle === style
+                    ? "rgba(13,148,136,0.18)"
+                    : "rgba(255,255,255,0.04)",
+                  color: "#F8FAFC",
+                  fontSize: 11.5,
+                  cursor: "pointer",
+                }}
+              >
+                {style === "fill" ? "Shape" : "Border"}
+              </button>
+            ))}
+          </div>
+          {vectorDraftStyle === "outline" && (
+            <>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#CBD5E1" }}>
+                  <span>Border width</span>
+                  <strong style={{ color: accentBorder }}>{fmt(vectorDraftBorderWidth)} mm</strong>
+                </span>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={10}
+                  step={0.2}
+                  value={vectorDraftBorderWidth}
+                  onChange={(event) => {
+                    const value = Number(event.currentTarget.value)
+                    setVectorDraftBorderWidth(value)
+                    if (editingVectorId !== "__new_vector_draft__") {
+                      patchObject(editingVectorId, (object) => {
+                        if (!object.vectorData) return object
+                        const vectorData = { ...object.vectorData, borderWidthMm: value }
+                        const geometry = createVectorShapeGeometry(vectorData)
+                        geometry.computeBoundingBox()
+                        const bounds = geometry.boundingBox!
+                        return {
+                          ...object,
+                          vectorData,
+                          geometry,
+                          baseDim: {
+                            x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+                            y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+                            z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+                          },
+                          scale: { sx: 1, sy: 1, sz: 1 },
+                          partCount: findConnectedComponents(geometry).length,
+                        }
+                      })
+                    }
+                  }}
+                  style={{ width: "100%", accentColor: accent }}
+                />
+              </label>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 5 }}>
+                {(["inside", "center", "outside"] as const).map((alignment) => (
+                  <button
+                    key={alignment}
+                    type="button"
+                    onClick={() => {
+                      setVectorDraftBorderAlignment(alignment)
+                      if (editingVectorId !== "__new_vector_draft__") {
+                        patchObject(editingVectorId, (object) => {
+                          if (!object.vectorData) return object
+                          const vectorData = {
+                            ...object.vectorData,
+                            borderAlignment: alignment,
+                          }
+                          const geometry = createVectorShapeGeometry(vectorData)
+                          geometry.computeBoundingBox()
+                          const bounds = geometry.boundingBox!
+                          return {
+                            ...object,
+                            vectorData,
+                            geometry,
+                            baseDim: {
+                              x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+                              y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+                              z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+                            },
+                            scale: { sx: 1, sy: 1, sz: 1 },
+                            partCount: findConnectedComponents(geometry).length,
+                          }
+                        })
+                      }
+                    }}
+                    style={{
+                      height: 28,
+                      borderRadius: rSm,
+                      border: vectorDraftBorderAlignment === alignment
+                        ? `1px solid ${accentBorder}`
+                        : "1px solid rgba(255,255,255,0.12)",
+                      background: vectorDraftBorderAlignment === alignment
+                        ? "rgba(13,148,136,0.18)"
+                        : "rgba(255,255,255,0.04)",
+                      color: "#F8FAFC",
+                      fontSize: 10.5,
+                      textTransform: "capitalize",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {alignment}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {editingVectorId && (
+        <div
+          style={{
+            ...glass,
+            position: "absolute",
+            bottom: 58,
+            left: "50%",
+            transform: "translateX(-50%)",
+            borderColor: accentBorder,
+            borderRadius: rSm,
+            padding: "6px 14px",
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            zIndex: 18,
+          }}
+        >
+          <span style={{ fontSize: 12, fontWeight: 700, color: "#CBD5E1" }}>
+            Vector pen
+          </span>
+          <button
+            type="button"
+            onClick={cancelVectorEditing}
+            style={{
+              height: 24,
+              borderRadius: 4,
+              border: "1px solid rgba(255,255,255,0.12)",
+              background: "rgba(255,255,255,0.06)",
+              color: "#CBD5E1",
+              fontSize: 11,
+              cursor: "pointer",
+              padding: "0 9px",
+            }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={vectorDraftPoints.length < 3}
+            onClick={finishVectorEditing}
+            style={{
+              height: 24,
+              borderRadius: 4,
+              border: "none",
+              background: accentBorder,
+              color: "#071017",
+              fontSize: 11,
+              fontWeight: 800,
+              cursor: vectorDraftPoints.length >= 3 ? "pointer" : "not-allowed",
+              opacity: vectorDraftPoints.length >= 3 ? 1 : 0.45,
+              padding: "0 10px",
+            }}
+          >
+            Done
+          </button>
+        </div>
       )}
 
       {/* GROUP ISOLATION BANNER */}
@@ -3626,6 +4117,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onPrimitiveDragCancel={() => setPlacementPreview(null)}
         onTriggerFileInput={() => triggerFileInput()}
         onTriggerSvgInput={() => svgInputRef.current?.click()}
+        onAddVector={() => handleAddVector()}
         roundedBoxModalOpen={roundedBoxModalOpen}
         setRoundedBoxModalOpen={setRoundedBoxModalOpen}
         rbDimCm={rbDimCm}
@@ -3697,7 +4189,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       />
 
       {/* TOP CENTER: MOVE / ROTATE / SCALE + CONTEXTUAL TOOLS */}
-      {selectedIds.length > 0 && (
+      {selectedIds.length > 0 && !editingVectorId && (
         <TransformBar
           topOffset={topOffset}
           objectsCollapsed={objectsCollapsed}
@@ -3721,6 +4213,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {objects.length === 0 &&
         !loadingText &&
         !addMenuOpen &&
+        !editingVectorId &&
         !placementPreview && (
         <div
           onClick={() => setAddMenuOpen(true)}
@@ -3838,6 +4331,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         collapsedGroups={collapsedGroups}
         setCollapsedGroups={setCollapsedGroups}
         enterGroupIsolation={enterGroupIsolation}
+        enterVectorEditor={enterVectorEditor}
         colorPopoverId={colorPopoverId}
         setColorPopoverId={setColorPopoverId}
         renamingId={renamingId}
@@ -3851,7 +4345,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       />
 
       {/* TOP-RIGHT PANEL: ALIGN TOOL & TRANSFORM & MESH INSPECTOR */}
-      {selectedObj && (
+      {selectedObj && !editingVectorId && (
         <InspectorPanel
           topOffset={topOffset}
           glass={glass}

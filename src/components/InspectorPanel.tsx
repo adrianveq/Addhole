@@ -17,7 +17,9 @@ import {
   clayPolishObject,
   bakeInflateModifier,
   createPrimitiveGeometry,
+  createVectorShapeGeometry,
   createScaledEdgeGeometry,
+  findConnectedComponents,
 } from "../three/geometryOps"
 import { fmt, fmtTransform } from "../utils/format"
 import {
@@ -580,20 +582,23 @@ export function InspectorPanel({
   }
 
   const updatePrismWalls = (
-    input: HTMLInputElement,
+    input: HTMLInputElement | number,
     reportInvalid = false
   ): boolean => {
-    const walls = Number(input.value)
+    const walls = typeof input === "number" ? input : Number(input.value)
     const valid = Number.isInteger(walls) && walls >= 3 && walls <= 64
-    input.setCustomValidity(
-      valid ? "" : "Walls must be a whole number between 3 and 64."
-    )
+    if (typeof input !== "number") {
+      input.setCustomValidity(
+        valid ? "" : "Walls must be a whole number between 3 and 64."
+      )
+    }
     if (!valid) {
-      if (reportInvalid) input.reportValidity()
+      if (reportInvalid && typeof input !== "number") input.reportValidity()
       return false
     }
 
-    input.setCustomValidity("")
+    if (typeof input !== "number") input.setCustomValidity("")
+    setPrismWallsInput(String(walls))
     if (walls === prismWalls) return true
     const geometry = createPrimitiveGeometry("prism", { prismWalls: walls })
     geometry.computeBoundingBox()
@@ -784,6 +789,187 @@ export function InspectorPanel({
           />
         </button>
       </div>
+
+      {!inspectorCollapsed && selectedObj.vectorData && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            paddingBottom: 2,
+          }}
+        >
+          <div style={sectionHead}>
+            <span style={sectionTitle}>Vector</span>
+            <Icon name="vector" size={14} />
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+            <button
+              type="button"
+              onClick={() => patchObject(selectedObj.id, (object) => {
+                if (!object.vectorData) return object
+                const vectorData = { ...object.vectorData, style: "fill" as const }
+                const geometry = createVectorShapeGeometry(vectorData)
+                geometry.computeBoundingBox()
+                const bounds = geometry.boundingBox!
+                return {
+                  ...object,
+                  vectorData,
+                  geometry,
+                  baseDim: {
+                    x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+                    y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+                    z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+                  },
+                  scale: { sx: 1, sy: 1, sz: 1 },
+                  partCount: findConnectedComponents(geometry).length,
+                }
+              })}
+              style={{
+                height: 30,
+                borderRadius: rSm,
+                border: selectedObj.vectorData.style === "fill"
+                  ? `1px solid ${accentBorder}`
+                  : "1px solid rgba(255,255,255,0.12)",
+                background: selectedObj.vectorData.style === "fill"
+                  ? "rgba(13,148,136,0.18)"
+                  : "rgba(255,255,255,0.04)",
+                color: "#F8FAFC",
+                fontSize: 11.5,
+                cursor: "pointer",
+              }}
+            >
+              Shape
+            </button>
+            <button
+              type="button"
+              onClick={() => patchObject(selectedObj.id, (object) => {
+                if (!object.vectorData) return object
+                const vectorData = { ...object.vectorData, style: "outline" as const }
+                const geometry = createVectorShapeGeometry(vectorData)
+                geometry.computeBoundingBox()
+                const bounds = geometry.boundingBox!
+                return {
+                  ...object,
+                  vectorData,
+                  geometry,
+                  baseDim: {
+                    x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+                    y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+                    z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+                  },
+                  scale: { sx: 1, sy: 1, sz: 1 },
+                  partCount: findConnectedComponents(geometry).length,
+                }
+              })}
+              style={{
+                height: 30,
+                borderRadius: rSm,
+                border: selectedObj.vectorData.style === "outline"
+                  ? `1px solid ${accentBorder}`
+                  : "1px solid rgba(255,255,255,0.12)",
+                background: selectedObj.vectorData.style === "outline"
+                  ? "rgba(13,148,136,0.18)"
+                  : "rgba(255,255,255,0.04)",
+                color: "#F8FAFC",
+                fontSize: 11.5,
+                cursor: "pointer",
+              }}
+            >
+              Border
+            </button>
+          </div>
+          <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <span style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#CBD5E1" }}>
+              <span>Border width</span>
+              <strong style={{ color: accentBorder }}>{fmt(selectedObj.vectorData.borderWidthMm)} mm</strong>
+            </span>
+            <input
+              type="range"
+              min={0.2}
+              max={10}
+              step={0.2}
+              value={selectedObj.vectorData.borderWidthMm}
+              disabled={selectedObj.vectorData.style !== "outline"}
+              onChange={(event) =>
+                patchObject(selectedObj.id, (object) => {
+                  if (!object.vectorData) return object
+                  const vectorData = {
+                    ...object.vectorData,
+                    borderWidthMm: Number(event.currentTarget.value),
+                  }
+                  const geometry = createVectorShapeGeometry(vectorData)
+                  geometry.computeBoundingBox()
+                  const bounds = geometry.boundingBox!
+                  return {
+                    ...object,
+                    vectorData,
+                    geometry,
+                    baseDim: {
+                      x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+                      y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+                      z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+                    },
+                    scale: { sx: 1, sy: 1, sz: 1 },
+                    partCount: findConnectedComponents(geometry).length,
+                  }
+                })
+              }
+              style={{ width: "100%", accentColor: accent }}
+            />
+          </label>
+          {selectedObj.vectorData.style === "outline" && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 5 }}>
+              {(["inside", "center", "outside"] as const).map((alignment) => (
+                <button
+                  key={alignment}
+                  type="button"
+                  onClick={() =>
+                    patchObject(selectedObj.id, (object) => {
+                      if (!object.vectorData) return object
+                      const vectorData = {
+                        ...object.vectorData,
+                        borderAlignment: alignment,
+                      }
+                      const geometry = createVectorShapeGeometry(vectorData)
+                      geometry.computeBoundingBox()
+                      const bounds = geometry.boundingBox!
+                      return {
+                        ...object,
+                        vectorData,
+                        geometry,
+                        baseDim: {
+                          x: Math.max(0.01, (bounds.max.x - bounds.min.x) / 10),
+                          y: Math.max(0.01, (bounds.max.y - bounds.min.y) / 10),
+                          z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
+                        },
+                        scale: { sx: 1, sy: 1, sz: 1 },
+                        partCount: findConnectedComponents(geometry).length,
+                      }
+                    })
+                  }
+                  style={{
+                    height: 28,
+                    borderRadius: rSm,
+                    border: selectedObj.vectorData?.borderAlignment === alignment
+                      ? `1px solid ${accentBorder}`
+                      : "1px solid rgba(255,255,255,0.12)",
+                    background: selectedObj.vectorData?.borderAlignment === alignment
+                      ? "rgba(13,148,136,0.18)"
+                      : "rgba(255,255,255,0.04)",
+                    color: "#F8FAFC",
+                    fontSize: 10.5,
+                    textTransform: "capitalize",
+                    cursor: "pointer",
+                  }}
+                >
+                  {alignment}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {!inspectorCollapsed && toolMode === "inflate" && (
         <>
@@ -1269,7 +1455,7 @@ export function InspectorPanel({
             </div>
           )}
 
-          {!inspectorCollapsed && (
+          {!inspectorCollapsed && !selectedObj.vectorData && (
             <div
               style={{
                 display: "flex",
@@ -1698,6 +1884,8 @@ export function InspectorPanel({
             </div>
           </div>
 
+          {!selectedObj.vectorData && (
+          <>
           {/* POSITION SECTION */}
           <div
             style={{
@@ -1854,6 +2042,9 @@ export function InspectorPanel({
             </div>
           </div>
 
+          </>
+          )}
+
           {edgeKind && (
             <div
               style={{
@@ -1981,35 +2172,79 @@ export function InspectorPanel({
               <span style={sectionTitle}>Hex Prism</span>
               <label style={lbl}>
                 <span>Walls</span>
-                <input
-                  className="adivi-num-input"
-                  type="number"
-                  aria-label="Hex prism walls"
-                  min={3}
-                  max={64}
-                  step={1}
-                  value={prismWallsInput}
-                  onChange={(event) => {
-                    event.currentTarget.setCustomValidity("")
-                    setPrismWallsInput(event.target.value)
-                    updatePrismWalls(event.currentTarget)
-                  }}
-                  onBlur={(event) => {
-                    const valid = updatePrismWalls(event.currentTarget, true)
-                    prismEditSessionRef.current = null
-                    if (!valid) {
+                <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
+                  <button
+                    type="button"
+                    title="Decrease walls"
+                    disabled={prismWalls <= 3}
+                    onClick={() => updatePrismWalls(Math.max(3, prismWalls - 1))}
+                    style={{
+                      ...inp,
+                      width: 32,
+                      height: 28,
+                      padding: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      cursor: prismWalls <= 3 ? "default" : "pointer",
+                      fontSize: 16,
+                      fontWeight: 400,
+                    }}
+                  >
+                    −
+                  </button>
+                  <input
+                    className="adivi-num-input"
+                    type="number"
+                    aria-label="Hex prism walls"
+                    min={3}
+                    max={64}
+                    step={1}
+                    value={prismWallsInput}
+                    onChange={(event) => {
                       event.currentTarget.setCustomValidity("")
-                      setPrismWallsInput(String(prismWalls))
-                    }
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault()
-                      event.currentTarget.blur()
-                    }
-                  }}
-                  style={inp}
-                />
+                      setPrismWallsInput(event.target.value)
+                      updatePrismWalls(event.currentTarget)
+                    }}
+                    onBlur={(event) => {
+                      const valid = updatePrismWalls(event.currentTarget, true)
+                      prismEditSessionRef.current = null
+                      if (!valid) {
+                        event.currentTarget.setCustomValidity("")
+                        setPrismWallsInput(String(prismWalls))
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault()
+                        event.currentTarget.blur()
+                      }
+                    }}
+                    style={{ ...inp, flex: 1, minWidth: 0, margin: "0 4px" }}
+                  />
+                  <button
+                    type="button"
+                    title="Increase walls"
+                    disabled={prismWalls >= 64}
+                    onClick={() => updatePrismWalls(Math.min(64, prismWalls + 1))}
+                    style={{
+                      ...inp,
+                      width: 32,
+                      height: 28,
+                      padding: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      cursor: prismWalls >= 64 ? "default" : "pointer",
+                      fontSize: 16,
+                      fontWeight: 400,
+                    }}
+                  >
+                    +
+                  </button>
+                </div>
               </label>
             </div>
           )}
@@ -2562,11 +2797,12 @@ export function InspectorPanel({
                 cursor: "pointer",
               }}
             />
-            <input
+            <StepperNumberInput
               className="adivi-num-input"
               type="number"
               min={lengthToDisplay(0.001, lengthUnit)}
               step={lengthToDisplay(0.05, lengthUnit)}
+              stepBy={lengthToDisplay(0.05, lengthUnit)}
               value={snapStepInput}
               aria-label={`Snap interval in ${lengthUnit}`}
               title={`Snap interval in ${lengthUnit}`}

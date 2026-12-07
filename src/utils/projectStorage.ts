@@ -117,6 +117,12 @@ export function serializeProjectPayload(
       pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
       torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
       prismWalls: o.prismWalls,
+      vectorData: o.vectorData
+        ? {
+            ...o.vectorData,
+            points: o.vectorData.points.map((point) => ({ ...point })),
+          }
+        : undefined,
       boxEdgeTreatment: o.boxEdgeTreatment,
       boxEdgeSizeMm: o.boxEdgeSizeMm,
       cylinderEdgeTreatment: o.cylinderEdgeTreatment,
@@ -187,6 +193,21 @@ export function deserializeProjectPayload(data: any): {
           }
         : undefined,
       prismWalls: raw.prismWalls,
+      vectorData: raw.vectorData
+        ? {
+            points: (raw.vectorData.points || []).map((point: { x: number; y: number; z: number }) => ({ ...point })),
+            style: raw.vectorData.style === "outline" ? "outline" : "fill",
+            borderWidthMm: Number(raw.vectorData.borderWidthMm) || 2,
+            borderAlignment:
+              raw.vectorData.borderAlignment === "inside" ||
+              raw.vectorData.borderAlignment === "outside"
+                ? raw.vectorData.borderAlignment
+                : "center",
+            heightMm: Number(raw.vectorData.heightMm) || 10,
+            widthMm: Number(raw.vectorData.widthMm) || 50,
+            height2dMm: Number(raw.vectorData.height2dMm) || 50,
+          }
+        : undefined,
       boxEdgeTreatment: raw.boxEdgeTreatment,
       boxEdgeSizeMm: raw.boxEdgeSizeMm,
       cylinderEdgeTreatment: raw.cylinderEdgeTreatment,

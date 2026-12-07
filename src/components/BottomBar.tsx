@@ -134,9 +134,9 @@ export function BottomBar({
             <button
               key={v.l}
               type="button"
-              onClick={() =>
+              onClick={() => {
                 sceneRef.current?.setViewPreset(v.p[0], v.p[1], v.p[2])
-              }
+              }}
               style={{
                 ...glass,
                 height: 30,

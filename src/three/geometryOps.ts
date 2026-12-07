@@ -18,6 +18,7 @@ import {
   RingDimensions,
   Scale3,
   SceneObject,
+  VectorShapeData,
 } from "../types/editor"
 import {
   isHoleWithinAssembly,
@@ -88,7 +89,7 @@ export function createRoundedBoxGeometry(
   const ix = Math.max(0.05, hx - r)
   const iy = Math.max(0.05, hy - r)
 
-  const shape = new THREE.Shape()
+  let shape = new THREE.Shape()
   if (mode === "chamfer") {
     shape.moveTo(-ix, -hy)
     shape.lineTo(ix, -hy)
@@ -140,7 +141,7 @@ function createChamferedCylinderGeometry(
     0.1,
     Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
   )
-  const shape = new THREE.Shape()
+  let shape = new THREE.Shape()
   shape.absarc(0, 0, radius, 0, Math.PI * 2, false)
   shape.closePath()
   const geometry = new THREE.ExtrudeGeometry(shape, {
@@ -158,6 +159,134 @@ function createChamferedCylinderGeometry(
     dimMm.y / Math.max(1e-3, bounds.max.y - bounds.min.y),
     dimMm.z / Math.max(1e-3, bounds.max.z - bounds.min.z)
   )
+  return geometry
+}
+
+export function createVectorShapeGeometry(data: VectorShapeData): THREE.BufferGeometry {
+  const validPoints = data.points.filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y))
+  if (validPoints.length < 3) {
+    const placeholder = new THREE.BufferGeometry()
+    placeholder.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0], 3)
+    )
+    placeholder.setIndex([0, 1, 2])
+    placeholder.computeVertexNormals()
+    placeholder.computeBoundingBox()
+    placeholder.computeBoundingSphere()
+    return placeholder
+  }
+
+  const tracePath = (target: THREE.Path, points: typeof validPoints) => {
+    target.moveTo(points[0].x, points[0].y)
+    for (let i = 1; i < points.length; i++) {
+      const previous = points[i - 1]
+      const current = points[i]
+      if (previous.outHandle && current.inHandle) {
+        target.bezierCurveTo(
+          previous.outHandle.x,
+          previous.outHandle.y,
+          current.inHandle.x,
+          current.inHandle.y,
+          current.x,
+          current.y
+        )
+      } else {
+        target.lineTo(current.x, current.y)
+      }
+    }
+    const last = points[points.length - 1]
+    const first = points[0]
+    if (last.outHandle && first.inHandle) {
+      target.bezierCurveTo(
+        last.outHandle.x,
+        last.outHandle.y,
+        first.inHandle.x,
+        first.inHandle.y,
+        first.x,
+        first.y
+      )
+    } else {
+      target.lineTo(first.x, first.y)
+    }
+    target.closePath()
+  }
+
+  let shape = new THREE.Shape()
+  tracePath(shape, validPoints)
+
+  if (data.style === "outline" && data.borderWidthMm > 0) {
+    const cx = validPoints.reduce((sum, point) => sum + point.x, 0) / validPoints.length
+    const cy = validPoints.reduce((sum, point) => sum + point.y, 0) / validPoints.length
+    const radii = validPoints.map((point) => Math.hypot(point.x - cx, point.y - cy))
+    const averageRadius = Math.max(1, radii.reduce((sum, radius) => sum + radius, 0) / radii.length)
+    const offset = Math.max(0.001, Math.min(0.8, data.borderWidthMm / (averageRadius * 2)))
+    const alignment = data.borderAlignment ?? "center"
+    const outerOffset = alignment === "outside" || alignment === "center" ? offset : 0
+    const innerOffset = alignment === "inside" ? offset : alignment === "outside" ? 0 : offset / 2
+
+    if (outerOffset > 0) {
+      shape = new THREE.Shape()
+      tracePath(
+        shape,
+        validPoints.map((point) => ({
+          ...point,
+          x: point.x + (point.x - cx) * outerOffset,
+          y: point.y + (point.y - cy) * outerOffset,
+          inHandle: point.inHandle
+            ? {
+                ...point.inHandle,
+                x: point.inHandle.x + (point.inHandle.x - cx) * outerOffset,
+                y: point.inHandle.y + (point.inHandle.y - cy) * outerOffset,
+              }
+            : undefined,
+          outHandle: point.outHandle
+            ? {
+                ...point.outHandle,
+                x: point.outHandle.x + (point.outHandle.x - cx) * outerOffset,
+                y: point.outHandle.y + (point.outHandle.y - cy) * outerOffset,
+              }
+            : undefined,
+        }))
+      )
+    }
+
+    const inner = validPoints.map((point) => {
+      const dx = cx - point.x
+      const dy = cy - point.y
+      return {
+        ...point,
+        x: point.x + dx * innerOffset,
+        y: point.y + dy * innerOffset,
+        inHandle: point.inHandle
+          ? {
+              ...point.inHandle,
+              x: point.inHandle.x + (cx - point.inHandle.x) * innerOffset,
+              y: point.inHandle.y + (cy - point.inHandle.y) * innerOffset,
+            }
+          : undefined,
+        outHandle: point.outHandle
+          ? {
+              ...point.outHandle,
+              x: point.outHandle.x + (cx - point.outHandle.x) * innerOffset,
+              y: point.outHandle.y + (cy - point.outHandle.y) * innerOffset,
+            }
+          : undefined,
+      }
+    })
+    if (inner.length >= 3) {
+      const hole = new THREE.Path()
+      tracePath(hole, inner)
+      shape.holes.push(hole)
+    }
+  }
+
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.1, data.heightMm),
+    bevelEnabled: false,
+    curveSegments: 1,
+  })
+  geometry.computeVertexNormals()
   return geometry
 }
 
@@ -1870,7 +1999,7 @@ export function clayPolishGeometry(
   level: number
 ): THREE.BufferGeometry {
   const clampedLevel = Math.max(1, Math.min(5, Math.round(level)))
-  const passCounts = [1, 2, 4, 7, 10]
+  const passCounts = [3, 6, 12, 20, 30]
   const taubinPassCount = passCounts[clampedLevel - 1]
   const source = baseGeometry.index ? baseGeometry.toNonIndexed() : baseGeometry.clone()
   const sourcePosition = source.getAttribute("position") as THREE.BufferAttribute
@@ -2062,8 +2191,8 @@ export function clayPolishGeometry(
   }
 
   for (let pass = 0; pass < taubinPassCount; pass++) {
-    laplacianPass(0.5)
-    laplacianPass(-0.52)
+    laplacianPass(0.58)
+    laplacianPass(-0.61)
   }
 
   for (let i = 0; i < weldedPositions.length; i++) {

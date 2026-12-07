@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import * as React from "react"
 
-export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate"
+export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "pen"
 export type LengthUnit = "cm" | "mm"
 export type ScaleDimUnit = LengthUnit | "%"
 /** Scale can use %; position and mesh size use {@link LengthUnit}. */
@@ -56,6 +56,21 @@ export interface Vec3 {
   z: number
 }
 
+export interface VectorPoint extends Vec3 {
+  inHandle?: Vec3
+  outHandle?: Vec3
+}
+
+export interface VectorShapeData {
+  points: VectorPoint[]
+  style: "fill" | "outline"
+  borderWidthMm: number
+  borderAlignment: "inside" | "outside" | "center"
+  heightMm: number
+  widthMm: number
+  height2dMm: number
+}
+
 export interface Scale3 {
   sx: number
   sy: number
@@ -91,6 +106,7 @@ export interface SceneObject {
   pipeDimensions?: PipeDimensions
   torusDimensions?: RingDimensions
   prismWalls?: number
+  vectorData?: VectorShapeData
   boxEdgeTreatment?: BoxEdgeTreatment
   boxEdgeSizeMm?: number
   cylinderEdgeTreatment?: BoxEdgeTreatment
@@ -226,6 +242,15 @@ export interface SceneControllerHandle {
   layOnFaceMode: boolean
   marqueeSelectMode: boolean
   isEditingGroup: boolean
+  isEditingVector: boolean
+  onVectorPenPoint?: (point: Vec3, closeRequested: boolean) => void
+  onVectorPointMove?: (index: number, point: Vec3) => void
+  onVectorHandleMove?: (
+    index: number,
+    handle: "inHandle" | "outHandle",
+    point: Vec3
+  ) => void
+  onVectorCameraRotate?: () => void
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   exitGroupIsolation: () => void
   setCurrentFolderId: (id: string | null) => void
@@ -237,7 +262,11 @@ export interface SceneControllerHandle {
     includeBg: boolean
   }) => Promise<Blob | null>
   setOrthoMode: (ortho: boolean) => void
+  setCameraZoom: (factor: number) => void
+  panCamera: (deltaClientX: number, deltaClientY: number) => void
   platePositionAt: (clientX: number, clientY: number) => Vec3 | null
+  vectorPointAt: (clientX: number, clientY: number) => VectorPoint | null
+  vectorPointToScreen: (point: VectorPoint) => { x: number; y: number } | null
   focusObject: (id: string | null) => void
   setViewPreset: (x: number, y: number, z: number) => void
 }

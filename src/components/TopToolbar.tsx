@@ -66,6 +66,7 @@ export function TopToolbar({
   collapsedGroups,
   setCollapsedGroups,
   enterGroupIsolation,
+  enterVectorEditor,
   colorPopoverId,
   setColorPopoverId,
   renamingId,
@@ -136,6 +137,7 @@ export function TopToolbar({
   collapsedGroups: Record<string, boolean>
   setCollapsedGroups: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
+  enterVectorEditor: (objectId: string) => void
   colorPopoverId: string | null
   setColorPopoverId: React.Dispatch<React.SetStateAction<string | null>>
   renamingId: string | null
@@ -428,7 +430,9 @@ export function TopToolbar({
           }}
           onDoubleClick={(event) => {
             event.stopPropagation()
-            if (object.isAssembly) {
+            if (object.vectorData) {
+              enterVectorEditor(object.id)
+            } else if (object.isAssembly) {
               setCurrentFolderId(object.id)
               setSelectedIds(directChildren[0] ? [directChildren[0].id] : [])
             } else if (isLegacyGroup) {
@@ -512,7 +516,10 @@ export function TopToolbar({
                   current === object.id ? null : object.id
                 )
               }}
-              onDoubleClick={(event) => event.stopPropagation()}
+              onDoubleClick={(event) => {
+                event.stopPropagation()
+                if (object.vectorData) enterVectorEditor(object.id)
+              }}
               title={isGroup ? "Group" : "Object color"}
               style={{
                 position: "relative",
@@ -582,12 +589,16 @@ export function TopToolbar({
                   </>
                 )
               ) : (
-                <ObjectMiniature
-                  isHole={object.isHole}
-                  color={object.color}
-                  geometry={object.geometry}
-                  size={14}
-                />
+                object.vectorData ? (
+                  <Icon name="vector" size={14} />
+                ) : (
+                  <ObjectMiniature
+                   isHole={object.isHole}
+                   color={object.color}
+                   geometry={object.geometry}
+                   size={14}
+                  />
+                )
               )}
             </button>
 
@@ -635,7 +646,10 @@ export function TopToolbar({
             ) : (
               <span
                 onDoubleClick={(event) => {
-                  if (isGroup) {
+                  if (object.vectorData) {
+                    event.stopPropagation()
+                    enterVectorEditor(object.id)
+                  } else if (isGroup) {
                     event.stopPropagation()
                     if (object.isAssembly) {
                       setCurrentFolderId(object.id)
@@ -1512,7 +1526,10 @@ export function TopToolbar({
                           }
                         }}
                         onDoubleClick={(e) => {
-                          if (isGroup && e.target === e.currentTarget) {
+                          if (o.vectorData) {
+                            e.stopPropagation()
+                            enterVectorEditor(o.id)
+                          } else if (isGroup && e.target === e.currentTarget) {
                             if (o.isAssembly) {
                               setCurrentFolderId(o.id)
                               setSelectedIds(directKids[0] ? [directKids[0].id] : [])
@@ -1555,7 +1572,10 @@ export function TopToolbar({
                       >
                         <span
                           onDoubleClick={(e) => {
-                            if (isGroup && e.target === e.currentTarget) {
+                            if (o.vectorData) {
+                              e.stopPropagation()
+                              enterVectorEditor(o.id)
+                            } else if (isGroup && e.target === e.currentTarget) {
                               e.stopPropagation()
                               if (o.isAssembly) {
                                 setCurrentFolderId(o.id)
@@ -1692,7 +1712,10 @@ export function TopToolbar({
                                   cur === o.id ? null : o.id
                                 )
                               }}
-                              onDoubleClick={(e) => e.stopPropagation()}
+                              onDoubleClick={(e) => {
+                                e.stopPropagation()
+                                if (o.vectorData) enterVectorEditor(o.id)
+                              }}
                               style={{
                                 background: "none",
                                 border: "none",
@@ -1702,12 +1725,16 @@ export function TopToolbar({
                                 cursor: "pointer",
                               }}
                             >
-                              <ObjectMiniature
-                                isHole={o.isHole}
-                                color={o.color}
-                                geometry={o.geometry}
-                                size={14}
-                              />
+                              {o.vectorData ? (
+                                <Icon name="vector" size={14} />
+                              ) : (
+                                <ObjectMiniature
+                                  isHole={o.isHole}
+                                  color={o.color}
+                                  geometry={o.geometry}
+                                  size={14}
+                                />
+                              )}
                             </button>
                           )}
 
@@ -1756,8 +1783,12 @@ export function TopToolbar({
                             <span
                               onDoubleClick={(e) => {
                                 e.stopPropagation()
-                                setRenamingId(o.id)
-                                setRenameText(o.name)
+                                if (o.vectorData) {
+                                  enterVectorEditor(o.id)
+                                } else {
+                                  setRenamingId(o.id)
+                                  setRenameText(o.name)
+                                }
                               }}
                               style={{
                                 overflow: "hidden",
