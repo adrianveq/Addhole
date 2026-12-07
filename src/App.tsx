@@ -109,6 +109,7 @@ import {
   writeStoredUiTheme,
 } from "./styles/uiStyles"
 import { Icon } from "./components/Icon"
+import { APP_VERSION } from "./constants/editorConfig"
 import { ViewportCanvas } from "./components/ViewportCanvas"
 import { ContextMenu } from "./components/ContextMenu"
 import { TopToolbar } from "./components/TopToolbar"
@@ -4309,12 +4310,37 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         >
           <div
             style={{
-              display: "inline-flex",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              marginBottom: 14,
+            }}
+          >
+            <img
+              src="/addhole-logo-64.png"
+              alt="Addhole"
+              style={{ width: 36, height: 36, display: "block" }}
+            />
+            <div style={{ textAlign: "left", lineHeight: 1.15 }}>
+              <div style={{ fontSize: 16, fontWeight: 800, color: "#F8FAFC" }}>
+                Addhole
+              </div>
+              <div style={{ fontSize: 12, fontWeight: 700, color: accentBorder }}>
+                {APP_VERSION}
+              </div>
+            </div>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
               padding: 10,
               borderRadius: rSm,
-              backgroundColor: "rgba(13,148,136,0.2)",
+              backgroundColor: "rgba(148,163,184,0.18)",
               color: accentBorder,
-              marginBottom: 8,
+              marginBottom: 10,
             }}
           >
             <Icon name="upload" size={22} />

@@ -320,8 +320,8 @@ export function BottomBar({
           <Icon name="download" size={18} />
           <span className="adivi-bottom-export-label">
             {selectedIds.length > 0
-              ? "Export Selected STL"
-              : exportButtonLabel || "Export STL"}
+              ? `Export Selected (${selectedIds.length})`
+              : exportButtonLabel || "Export All"}
           </span>
           <span className="adivi-bottom-export-count">
             {selectedIds.length > 0 ? selectedIds.length : objects.length}

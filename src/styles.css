@@ -106,7 +106,7 @@ button:not(:disabled):active {
   display: none;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 900px) {
   .adivi-bottom-snapshot-group,
   .adivi-bottom-save-btn,
   .adivi-bottom-export-label {
@@ -194,7 +194,7 @@ button:not(:disabled):active {
   border-radius: 99px;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .adivi-panel-resize-handle {
     display: flex !important;
   }
