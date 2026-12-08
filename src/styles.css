@@ -373,6 +373,12 @@ button:not(:disabled):active {
     gap: 5px !important;
   }
 
+  /* Folder / group / pen banners — sit above stacked mobile bottom controls */
+  .adivi-mode-banner {
+    bottom: calc(112px + env(safe-area-inset-bottom)) !important;
+    max-width: calc(100vw - 24px);
+  }
+
   .adivi-bottom-display {
     width: 100%;
     flex-direction: column !important;

@@ -190,6 +190,23 @@ export function rigScaleFactors(
   let fy = 1
   let fz = 1
 
+  const activeAxes = (sign.x ? 1 : 0) + (sign.y ? 1 : 0) + (sign.z ? 1 : 0)
+  if (kind === "face" && activeAxes === 2 && !uniform) {
+    const anchor = oppositeAnchor(kind, sign, half, false, symmetric)
+    const probe = new THREE.Vector3(
+      sign.x ? sign.x * half.x - anchor.x : 0,
+      sign.y ? sign.y * half.y - anchor.y : 0,
+      sign.z ? sign.z * half.z - anchor.z : 0
+    )
+    const k = uniformKFromVector(probe.x, probe.y, probe.z, localDelta)
+    return {
+      fx: sign.x ? k : 1,
+      fy: sign.y ? k : 1,
+      fz: sign.z ? k : 1,
+      anchor,
+    }
+  }
+
   if (uniform) {
     let k = 1
     if (kind === "corner") {

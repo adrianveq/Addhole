@@ -3914,6 +3914,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
       {editingVectorId && (
         <div
+          className="adivi-mode-banner"
           style={{
             ...glass,
             position: "absolute",
@@ -3973,6 +3974,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {/* GROUP ISOLATION BANNER */}
       {currentFolderId && !editingGroupState && (
         <div
+          className="adivi-mode-banner"
           style={{
             ...glass,
             position: "absolute",
@@ -4068,6 +4070,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       )}
       {editingGroupState && (
         <div
+          className="adivi-mode-banner"
           style={{
             ...glass,
             position: "absolute",
@@ -4130,6 +4133,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {/* LAY ON FACE PROMPT BANNER */}
       {layOnFaceMode && (
         <div
+          className="adivi-mode-banner"
           style={{
             ...glass,
             position: "absolute",

@@ -26,6 +26,65 @@ export function buildModeGizmo() {
   const toCamLocal = new THREE.Vector3()
   const invRootQuat = new THREE.Quaternion()
 
+  /** Color of the axis that stays fixed while dragging on this plane. */
+  const planeLockedAxisColor = (axis: string) => {
+    if (axis.endsWith("xy")) return AXIS_COLORS.z
+    if (axis.endsWith("xz")) return AXIS_COLORS.y
+    return AXIS_COLORS.x
+  }
+
+  const addPlaneHandle = (
+    parent: THREE.Group,
+    axis: "mxy" | "mxz" | "myz" | "sxy" | "sxz" | "syz",
+    distance: number
+  ) => {
+    const g = new THREE.Group()
+    const baseColor = planeLockedAxisColor(axis)
+    const size = 4.4
+    const mat = new THREE.MeshBasicMaterial({
+      color: baseColor,
+      opacity: 0.42,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    })
+    const thin = new THREE.PlaneGeometry(size, size)
+    const bold = new THREE.PlaneGeometry(size * 1.14, size * 1.14)
+    const mesh = new THREE.Mesh(thin, mat)
+    mesh.renderOrder = 999
+    const hit = new THREE.Mesh(
+      new THREE.PlaneGeometry(size * 1.6, size * 1.6),
+      new THREE.MeshBasicMaterial({ visible: false })
+    )
+    hit.userData = { gizmoAxis: axis }
+    if (axis.endsWith("xy")) {
+      g.rotation.set(0, 0, 0)
+    } else if (axis.endsWith("xz")) {
+      g.rotation.set(-Math.PI / 2, 0, 0)
+    } else {
+      g.rotation.set(0, Math.PI / 2, 0)
+    }
+    const d = distance
+    if (axis.endsWith("xy")) {
+      g.position.set(d, d, 0)
+    } else if (axis.endsWith("xz")) {
+      g.position.set(d, 0, d)
+    } else {
+      g.position.set(0, d, d)
+    }
+    g.add(mesh, hit)
+    parent.add(g)
+    entries[axis] = {
+      swapToBold: (b) => {
+        mesh.geometry = b ? bold : thin
+        mat.opacity = b ? 0.78 : 0.42
+        mat.color.setHex(b ? 0xffffff : baseColor)
+      },
+    }
+  }
+
   const addMoveArrow = (axis: "mx" | "my" | "mz", color: number) => {
     const g = new THREE.Group()
     const mat = new THREE.MeshBasicMaterial({
@@ -139,15 +198,16 @@ export function buildModeGizmo() {
     })
 
     if (axis === "sall") {
-      const thinBox = new THREE.BoxGeometry(2.08, 2.08, 2.08)
-      const boldBox = new THREE.BoxGeometry(2.86, 2.86, 2.86)
+      const thinBox = new THREE.BoxGeometry(4.6, 4.6, 4.6)
+      const boldBox = new THREE.BoxGeometry(5.85, 5.85, 5.85)
       const box = new THREE.Mesh(thinBox, mat)
-      box.renderOrder = 1000
+      box.renderOrder = 1001
       const hit = new THREE.Mesh(
-        new THREE.BoxGeometry(4.29, 4.29, 4.29),
+        new THREE.BoxGeometry(12, 12, 12),
         new THREE.MeshBasicMaterial({ visible: false })
       )
-      hit.userData = { gizmoAxis: axis }
+      hit.renderOrder = 1002
+      hit.userData = { gizmoAxis: axis, gizmoCenterScale: true }
       g.add(box, hit)
       scaleGroup.add(g)
       entries[axis] = {
@@ -172,10 +232,10 @@ export function buildModeGizmo() {
     cube.renderOrder = 1000
 
     const hit = new THREE.Mesh(
-      new THREE.CylinderGeometry(4, 4, 26, 8),
+      new THREE.CylinderGeometry(4.2, 4.2, 12, 8),
       new THREE.MeshBasicMaterial({ visible: false })
     )
-    hit.position.y = 13
+    hit.position.y = 18.5
     hit.userData = { gizmoAxis: axis }
 
     g.add(shaft, cube, hit)
@@ -194,12 +254,18 @@ export function buildModeGizmo() {
   addMoveArrow("mx", AXIS_COLORS.x)
   addMoveArrow("my", AXIS_COLORS.y)
   addMoveArrow("mz", AXIS_COLORS.z)
+  addPlaneHandle(moveGroup, "mxy", 11)
+  addPlaneHandle(moveGroup, "mxz", 11)
+  addPlaneHandle(moveGroup, "myz", 11)
   addRotateRing("rx", AXIS_COLORS.x)
   addRotateRing("ry", AXIS_COLORS.y)
   addRotateRing("rz", AXIS_COLORS.z)
   addScaleHandle("sx", AXIS_COLORS.x)
   addScaleHandle("sy", AXIS_COLORS.y)
   addScaleHandle("sz", AXIS_COLORS.z)
+  addPlaneHandle(scaleGroup, "sxy", 13)
+  addPlaneHandle(scaleGroup, "sxz", 13)
+  addPlaneHandle(scaleGroup, "syz", 13)
   addScaleHandle("sall", 0xe2e8f0)
   root.renderOrder = 1000
 

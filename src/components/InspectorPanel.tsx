@@ -104,7 +104,26 @@ function StepperNumberInput({
   )
 }
 
-const DEFAULT_HOLLOW_WALL_MM = 1.2
+function inspectorPanelToolIcon(toolMode: ToolMode): string {
+  switch (toolMode) {
+    case "move":
+      return "move"
+    case "rotate":
+      return "rotate"
+    case "scale":
+      return "scale"
+    case "transform":
+      return "transform"
+    case "inflate":
+      return "inflate"
+    case "hollow":
+      return "hollow"
+    case "pen":
+      return "vector"
+    default:
+      return "transform"
+  }
+}
 
 const REMESH_PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
 const POLISH_PRESETS = [1, 2, 3, 4, 5] as const
@@ -422,7 +441,7 @@ export function InspectorPanel({
   const [inflateInput, setInflateInput] = React.useState(
     (selectedObj.inflateMm ?? 0).toFixed(2)
   )
-  const [wallInput, setWallInput] = React.useState(DEFAULT_HOLLOW_WALL_MM.toFixed(2))
+  const [wallInput, setWallInput] = React.useState("0.00")
   const [openTop, setOpenTop] = React.useState(true)
   const [openBottom, setOpenBottom] = React.useState(false)
   const [hollowMessage, setHollowMessage] = React.useState<{
@@ -445,9 +464,10 @@ export function InspectorPanel({
   const prevToolModeRef = React.useRef(toolMode)
   const wallThickness = (() => {
     const parsed = parseFloat(wallInput.replace(",", "."))
-    if (!Number.isFinite(parsed)) return DEFAULT_HOLLOW_WALL_MM
-    return Math.min(20, Math.max(0.1, Math.round(parsed * 100) / 100))
+    if (!Number.isFinite(parsed)) return 0
+    return Math.min(20, Math.max(0, Math.round(parsed * 100) / 100))
   })()
+  const hollowPreviewThickness = wallThickness >= 0.05 ? wallThickness : 0
   const hollowActive = Math.abs(selectedObj.hollowMm ?? 0) > 1e-6
   const [remeshInput, setRemeshInput] = React.useState("5")
   const remeshValue = Math.max(1, Math.min(10, parseInt(remeshInput) || 1))
@@ -556,7 +576,7 @@ export function InspectorPanel({
 
   React.useEffect(() => {
     if (hollowEditSessionRef.current === `${selectedObj.id}:active`) return
-    setWallInput((selectedObj.hollowMm ?? DEFAULT_HOLLOW_WALL_MM).toFixed(2))
+    setWallInput((selectedObj.hollowMm ?? 0).toFixed(2))
     setOpenTop(selectedObj.hollowOpenTop ?? true)
     setOpenBottom(selectedObj.hollowOpenBottom ?? false)
   }, [
@@ -614,6 +634,25 @@ export function InspectorPanel({
     cutTop: boolean,
     cutBottom: boolean
   ) => {
+    if (thickness < 0.05) {
+      const pending = hollowPendingRestoreRef.current
+      const snap = pending.get(id)
+      patchObject(
+        id,
+        (object) =>
+          snap
+            ? restoreFromMeshOp(object, snap)
+            : applyHollowModifier(object, 0, cutTop, cutBottom).object,
+        false
+      )
+      if (snap) {
+        disposeMeshOpRestore(snap)
+        pending.delete(id)
+      }
+      setHollowMessage(null)
+      return
+    }
+
     let message: { text: string; error: boolean } | null = null
     patchObject(
       id,
@@ -679,32 +718,11 @@ export function InspectorPanel({
       return
     }
     if (!isSingleMeshSelected) return
-
     const id = selectedObj.id
-    if (hollowSuppressedRef.current.has(id)) {
-      hollowAutoStartRef.current = id
-      return
-    }
-    if (hollowActive) {
-      hollowAutoStartRef.current = id
-      return
-    }
-    if (hollowAutoStartRef.current === id) return
-
-    hollowAutoStartRef.current = id
-    const cutTop = selectedObj.hollowOpenTop ?? true
-    const cutBottom = selectedObj.hollowOpenBottom ?? false
-    setWallInput(DEFAULT_HOLLOW_WALL_MM.toFixed(2))
-    beginHollowEdit(id)
-    runHollowPreview(id, DEFAULT_HOLLOW_WALL_MM, cutTop, cutBottom)
-  }, [
-    toolMode,
-    selectedObj.id,
-    selectedObj.hollowOpenTop,
-    selectedObj.hollowOpenBottom,
-    isSingleMeshSelected,
-    hollowActive,
-  ])
+    if (hollowSuppressedRef.current.has(id) || hollowActive) return
+    if (hollowEditSessionRef.current === `${id}:active`) return
+    setWallInput("0.00")
+  }, [toolMode, selectedObj.id, isSingleMeshSelected, hollowActive])
 
   React.useEffect(() => {
     const prev = prevToolModeRef.current
@@ -1099,7 +1117,7 @@ export function InspectorPanel({
             cursor: "pointer",
           }}
         >
-           <Icon name={toolMode === "inflate" ? "inflate" : toolMode === "hollow" ? "hollow" : "mesh"} size={16} />
+           <Icon name={inspectorPanelToolIcon(toolMode)} size={16} />
            <span>
              {toolMode === "inflate"
                ? "Inflate & Remesh"
@@ -1728,7 +1746,7 @@ export function InspectorPanel({
                 hollowEditSessionRef.current = null
                 hollowSuppressedRef.current.add(selectedObj.id)
                 hollowAutoStartRef.current = selectedObj.id
-                setWallInput(DEFAULT_HOLLOW_WALL_MM.toFixed(2))
+                setWallInput("0.00")
                 setOpenTop(true)
                 setOpenBottom(false)
                 setHollowMessage(null)
@@ -1757,10 +1775,13 @@ export function InspectorPanel({
                   title="Decrease wall thickness"
                   aria-label="Decrease wall thickness"
                   onClick={() => {
-                    const next = Math.max(
-                      0.1,
-                      Math.round((wallThickness - 0.1) * 100) / 100
-                    )
+                    const next =
+                      wallThickness <= 0.05
+                        ? 0
+                        : Math.max(
+                            0,
+                            Math.round((wallThickness - 0.1) * 100) / 100
+                          )
                     setWallInput(next.toFixed(2))
                     beginHollowEdit(selectedObj.id)
                     queueHollowPreview(
@@ -1790,7 +1811,7 @@ export function InspectorPanel({
                   className="adivi-num-input"
                   type="number"
                   aria-label="Wall Thickness (mm)"
-                  min={0.1}
+                  min={0}
                   max={20}
                   step={0.1}
                   value={wallInput}
@@ -1804,7 +1825,7 @@ export function InspectorPanel({
                     if (!Number.isFinite(parsed)) return
                     const thickness = Math.min(
                       20,
-                      Math.max(0.1, Math.round(parsed * 100) / 100)
+                      Math.max(0, Math.round(parsed * 100) / 100)
                     )
                     beginHollowEdit(selectedObj.id)
                     queueHollowPreview(
@@ -1833,7 +1854,9 @@ export function InspectorPanel({
                   onClick={() => {
                     const next = Math.min(
                       20,
-                      Math.round((wallThickness + 0.1) * 100) / 100
+                      wallThickness < 0.05
+                        ? 0.1
+                        : Math.round((wallThickness + 0.1) * 100) / 100
                     )
                     setWallInput(next.toFixed(2))
                     beginHollowEdit(selectedObj.id)
@@ -1923,10 +1946,10 @@ export function InspectorPanel({
               <input
                 type="range"
                 aria-label="Wall Thickness (mm) slider"
-                min={0.1}
+                min={0}
                 max={5}
                 step={0.1}
-                value={Math.max(0.1, Math.min(5, wallThickness))}
+                value={Math.min(5, wallThickness)}
                 onPointerDown={() => {
                   hollowEditSessionRef.current = selectedObj.id
                 }}
@@ -1937,7 +1960,10 @@ export function InspectorPanel({
                   hollowEditSessionRef.current = null
                 }}
                 onInput={(event: React.FormEvent<HTMLInputElement>) => {
-                  const thickness = Number(event.currentTarget.value)
+                  const thickness = Math.min(
+                    5,
+                    Math.max(0, Number(event.currentTarget.value))
+                  )
                   setWallInput(thickness.toFixed(2))
                   beginHollowEdit(selectedObj.id)
                   queueHollowPreview(
@@ -1963,7 +1989,7 @@ export function InspectorPanel({
                   color: "#64748B",
                 }}
               >
-                <span>0.10 mm</span>
+                <span>Off</span>
                 <span>5.00 mm</span>
               </div>
               <div
@@ -1985,10 +2011,11 @@ export function InspectorPanel({
                     setOpenTop(next)
                     cancelHollowPreview()
                     hollowEditSessionRef.current = null
+                    if (hollowPreviewThickness < 0.05) return
                     beginHollowEdit(selectedObj.id)
                     runHollowPreview(
                       selectedObj.id,
-                      wallThickness,
+                      hollowPreviewThickness,
                       next,
                       openBottom
                     )
@@ -2028,10 +2055,11 @@ export function InspectorPanel({
                     setOpenBottom(next)
                     cancelHollowPreview()
                     hollowEditSessionRef.current = null
+                    if (hollowPreviewThickness < 0.05) return
                     beginHollowEdit(selectedObj.id)
                     runHollowPreview(
                       selectedObj.id,
-                      wallThickness,
+                      hollowPreviewThickness,
                       openTop,
                       next
                     )

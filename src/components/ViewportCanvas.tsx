@@ -124,6 +124,22 @@ const SCALE_PIN_TO_GIZMO: Record<string, "sx" | "sy" | "sz"> = {
   "scale-z": "sz",
 }
 
+const pickModeGizmoAxisHit = (
+  hits: THREE.Intersection[],
+  mode: string,
+  pivot: THREE.Vector3,
+  gizmoWorldScale: number
+) => {
+  const axisHits = hits.filter((h) => h.object.userData?.gizmoAxis)
+  if (axisHits.length === 0) return undefined
+  if (mode === "scale") {
+    const sall = axisHits.find((h) => h.object.userData?.gizmoAxis === "sall")
+    const centerRadius = 8.5 * gizmoWorldScale
+    if (sall && sall.point.distanceTo(pivot) <= centerRadius) return sall
+  }
+  return axisHits[0]
+}
+
 const isMovePin = (id: string | null | undefined): id is "move-x" | "move-y" | "move-z" =>
   id === "move-x" || id === "move-y" || id === "move-z"
 
@@ -871,6 +887,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         baseLengths?: Partial<Record<DimAxis, number>>
       }
       moveAxis: THREE.Vector3 | null
+      movePlane: null | {
+        axisA: THREE.Vector3
+        axisB: THREE.Vector3
+      }
       rotBasis: null | { axis: THREE.Vector3; xDir: THREE.Vector3; yDir: THREE.Vector3 }
     } = null
     dragPreviewHandlerRef.current = (updater, recordHistory) => {
@@ -1390,6 +1410,43 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         return { xAxis, yAxis, zAxis }
       }
 
+      const movePlaneAxes = (
+        axis: string,
+        xAxis: THREE.Vector3,
+        yAxis: THREE.Vector3,
+        zAxis: THREE.Vector3
+      ) => {
+        if (axis === "mxy") {
+          return {
+            normal: zAxis.clone(),
+            axisA: xAxis.clone(),
+            axisB: yAxis.clone(),
+          }
+        }
+        if (axis === "mxz") {
+          return {
+            normal: yAxis.clone(),
+            axisA: xAxis.clone(),
+            axisB: zAxis.clone(),
+          }
+        }
+        if (axis === "myz") {
+          return {
+            normal: xAxis.clone(),
+            axisA: yAxis.clone(),
+            axisB: zAxis.clone(),
+          }
+        }
+        return null
+      }
+
+      const scalePlaneSign = (axis: string) => {
+        if (axis === "sxy") return { x: 1, y: 1, z: 0 }
+        if (axis === "sxz") return { x: 1, y: 0, z: 1 }
+        if (axis === "syz") return { x: 0, y: 1, z: 1 }
+        return null
+      }
+
       const startAxisDrag = (
         axis: string,
         pivot: THREE.Vector3,
@@ -1399,6 +1456,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           scaleDrag?: NonNullable<typeof activeDrag>["scaleDrag"]
           rotBasis?: NonNullable<typeof activeDrag>["rotBasis"]
           moveAxis?: THREE.Vector3
+          movePlane?: { axisA: THREE.Vector3; axisB: THREE.Vector3 }
         }
       ) => {
         if (!(objectMap.get(id) || meshMap.get(id))) return false
@@ -1440,6 +1498,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           accumulatedRotateAngle: 0,
           scaleDrag: opts?.scaleDrag ?? null,
           moveAxis: opts?.moveAxis?.clone() ?? null,
+          movePlane: opts?.movePlane
+            ? {
+                axisA: opts.movePlane.axisA.clone(),
+                axisB: opts.movePlane.axisB.clone(),
+              }
+            : null,
           rotBasis: basis ?? null,
         }
         dragPreviewActiveRef.current = false
@@ -1459,21 +1523,24 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             moveAxis: opts.moveAxis.clone(),
           }
         }
-        if (
-          opts?.scaleDrag &&
-          axis !== "sx" &&
-          axis !== "sy" &&
-          axis !== "sz"
-        ) {
+        if (opts?.scaleDrag && axis === "sall") {
           cornerUiRef.current.draggingRigScale = true
           cornerUiRef.current.pinnedId = opts.scaleDrag.handleId
         }
         if (
           opts?.scaleDrag &&
-          (axis === "sx" || axis === "sy" || axis === "sz")
+          (axis === "sx" ||
+            axis === "sy" ||
+            axis === "sz" ||
+            axis === "sxy" ||
+            axis === "sxz" ||
+            axis === "syz")
         ) {
           const pin = SCALE_GIZMO_TO_PIN[axis]
-          cornerUiRef.current.pinnedId = pin
+          if (pin) {
+            cornerUiRef.current.pinnedId = pin
+            clearAxisDraft(SCALE_PIN_TO_AXIS[pin])
+          }
           cornerUiRef.current.draggingScaleGizmo = true
           cornerUiRef.current.scaleGizmoSession = {
             ids: [...curSelIds],
@@ -1481,7 +1548,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             sign: opts.scaleDrag.sign.clone(),
             symmetric: false,
           }
-          clearAxisDraft(SCALE_PIN_TO_AXIS[pin])
         }
         if (
           (axis === "rx" || axis === "ry" || axis === "rz") &&
@@ -1656,22 +1722,37 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           gizmoCtrl.getActiveHitTargets(mode),
           true
         )
-        const axisHit = gHits.find((h) => h.object.userData?.gizmoAxis)
+        gizmoCtrl.root.updateMatrixWorld(true)
+        const axisHit = pickModeGizmoAxisHit(
+          gHits,
+          mode,
+          gizmoCtrl.root.position,
+          gizmoCtrl.root.scale.x
+        )
         if (axisHit) {
           const axis = axisHit.object.userData.gizmoAxis as string
           const frame = transformRig.getFrame()
           const { xAxis, yAxis, zAxis } = basisOf(frame.quaternion)
           if (mode === "scale") {
-            const sign =
-              axis === "sx"
+            const planeSign = scalePlaneSign(axis)
+            const sign = planeSign
+              ? planeSign
+              : axis === "sx"
                 ? { x: 1, y: 0, z: 0 }
                 : axis === "sy"
                   ? { x: 0, y: 1, z: 0 }
                   : axis === "sz"
                     ? { x: 0, y: 0, z: 1 }
                     : { x: 0, y: 0, z: 0 }
-            const handleDir =
-              axis === "sx" ? xAxis : axis === "sy" ? yAxis : axis === "sz" ? zAxis : null
+            const handleDir = planeSign
+              ? null
+              : axis === "sx"
+                ? xAxis
+                : axis === "sy"
+                  ? yAxis
+                  : axis === "sz"
+                    ? zAxis
+                    : null
             const baseLengths = {
               x: (frame.hx * 2) / 10,
               y: (frame.hy * 2) / 10,
@@ -1679,7 +1760,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             }
             let pullLocal: THREE.Vector3 | undefined
             let planeN: THREE.Vector3
-            if (!handleDir) {
+            if (planeSign) {
+              planeN =
+                axis === "sxy" ? zAxis.clone() : axis === "sxz" ? yAxis.clone() : xAxis.clone()
+            } else if (!handleDir) {
               planeN = activeCam.position.clone().sub(frame.center)
               if (planeN.lengthSq() < 1e-8) planeN.set(0, 0, 1)
               else planeN.normalize()
@@ -1698,7 +1782,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               startAxisDrag(axis, frame.center, primaryId, {
                 planeNormal: planeN,
                 scaleDrag: {
-                  kind: handleDir ? "face" : "center",
+                  kind: handleDir || planeSign ? "face" : "center",
                   handleId: axis,
                   sign: new THREE.Vector3(sign.x, sign.y, sign.z),
                   center: frame.center.clone(),
@@ -1734,6 +1818,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               startAxisDrag(axis, frame.center, primaryId, {
                 planeNormal: planeAlong(frame.center, moveAxis),
                 moveAxis,
+              })
+            ) {
+              return
+            }
+          } else if (axis === "mxy" || axis === "mxz" || axis === "myz") {
+            const planes = movePlaneAxes(axis, xAxis, yAxis, zAxis)
+            if (
+              planes &&
+              startAxisDrag(axis, frame.center, primaryId, {
+                planeNormal: planes.normal,
+                movePlane: { axisA: planes.axisA, axisB: planes.axisB },
               })
             ) {
               return
@@ -1828,6 +1923,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             accumulatedRotateAngle: 0,
             scaleDrag: null,
             moveAxis: null,
+            movePlane: null,
             rotBasis: null,
           }
           activeDragRef.current = activeDrag
@@ -2014,9 +2110,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               gizmoCtrl.getActiveHitTargets(mode),
               true
             )
-            hov =
-              gHits.find((h) => h.object.userData?.gizmoAxis)?.object.userData
-                ?.gizmoAxis || null
+            gizmoCtrl.root.updateMatrixWorld(true)
+            const hoverHit = pickModeGizmoAxisHit(
+              gHits,
+              mode,
+              gizmoCtrl.root.position,
+              gizmoCtrl.root.scale.x
+            )
+            hov = hoverHit?.object.userData?.gizmoAxis || null
             gizmoCtrl.setHovered(hov)
           }
         }
@@ -2059,6 +2160,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           activeDrag.scaleDrag.handleId === "sx" ||
           activeDrag.scaleDrag.handleId === "sy" ||
           activeDrag.scaleDrag.handleId === "sz" ||
+          activeDrag.scaleDrag.handleId === "sxy" ||
+          activeDrag.scaleDrag.handleId === "sxz" ||
+          activeDrag.scaleDrag.handleId === "syz" ||
           activeDrag.scaleDrag.handleId === "sall"
         const symmetric = onScaleGizmo || e.ctrlKey || e.altKey || e.metaKey
         const scaled =
@@ -2086,6 +2190,31 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         let { fx, fy, fz } = scaled
         if (scaleSnap && activeDrag.scaleDrag.baseLengths) {
           const base = activeDrag.scaleDrag.baseLengths
+          const scaleHandleId = activeDrag.scaleDrag.handleId
+          const planeScale =
+            scaleHandleId === "sxy" ||
+            scaleHandleId === "sxz" ||
+            scaleHandleId === "syz"
+          if (planeScale) {
+            const refAxis =
+              scaleHandleId === "sxy"
+                ? ("x" as const)
+                : scaleHandleId === "sxz"
+                  ? ("x" as const)
+                  : ("y" as const)
+            const ref = base[refAxis]
+            if (ref && Math.abs((refAxis === "y" ? fy : fx) - 1) > 1e-8) {
+              const k =
+                snapPositiveCm(ref * (refAxis === "y" ? fy : fx), snapSettings.stepCm) / ref
+              if (scaleHandleId === "sxy") {
+                fx = fy = k
+              } else if (scaleHandleId === "sxz") {
+                fx = fz = k
+              } else {
+                fy = fz = k
+              }
+            }
+          } else {
           const uniformScale = kind === "center" || (kind === "corner" && e.shiftKey)
           if (uniformScale) {
             const baseLength = [base.x, base.y, base.z].find(
@@ -2105,6 +2234,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             if (base.z && Math.abs(fz - 1) > 1e-8) {
               fz = snapPositiveCm(base.z * fz, snapSettings.stepCm) / base.z
             }
+          }
           }
         }
         const anchor = scaled.anchor.clone()
@@ -2153,6 +2283,66 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 st.parentId
                   ? { worldMatrix: st.worldMatrix, parentWorldInv: st.parentWorldInv }
                   : undefined
+              )
+            }),
+          false
+        )
+        return
+      }
+
+      if (activeDrag.movePlane) {
+        if (!raycaster.ray.intersectPlane(dragPlane, hitPt)) return
+        const { axisA, axisB } = activeDrag.movePlane
+        const deltaWorld = hitPt.clone().sub(startHit).multiplyScalar(moveDamping)
+        const delta = axisA
+          .clone()
+          .multiplyScalar(deltaWorld.dot(axisA) / 10)
+          .add(axisB.clone().multiplyScalar(deltaWorld.dot(axisB) / 10))
+        doCommit(
+          (prev) =>
+            prev.map((o) => {
+              const st = startTransforms[o.id]
+              if (!st) return o
+              const dxCm = snapDragPositionCm(
+                st.pos.x,
+                delta.x,
+                posSnap.enabled,
+                posSnap.stepCm
+              ) - st.pos.x
+              const dyCm = snapDragPositionCm(
+                st.pos.y,
+                delta.y,
+                posSnap.enabled,
+                posSnap.stepCm
+              ) - st.pos.y
+              const dzCm = snapDragPositionCm(
+                st.pos.z,
+                delta.z,
+                posSnap.enabled,
+                posSnap.stepCm
+              ) - st.pos.z
+              if (!st.parentId) {
+                return {
+                  ...o,
+                  pos: {
+                    x: st.pos.x + dxCm,
+                    y: st.pos.y + dyCm,
+                    z: st.pos.z + dzCm,
+                  },
+                }
+              }
+              const worldDelta = new THREE.Vector3(dxCm * 10, dyCm * 10, dzCm * 10)
+              const nextWorld = new THREE.Matrix4()
+                .makeTranslation(worldDelta.x, worldDelta.y, worldDelta.z)
+                .multiply(st.worldMatrix)
+              const nextLocal = new THREE.Matrix4().multiplyMatrices(
+                st.parentWorldInv,
+                nextWorld
+              )
+              return snapObjectPosition(
+                applyLocalMatrix(o, nextLocal),
+                posSnap.enabled,
+                posSnap.stepCm
               )
             }),
           false
