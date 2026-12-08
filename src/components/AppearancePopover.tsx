@@ -86,6 +86,25 @@ function AppearanceSwatchSlot({
   return <span style={appearanceSwatchSlotStyle}>{children}</span>
 }
 
+/** Shared 20px circle; selection ring is drawn outside via box-shadow (fits 24px slot). */
+function appearancePaletteSwatchButtonStyle(
+  selected: boolean,
+  accentBorder: string,
+  extra: React.CSSProperties = {}
+): React.CSSProperties {
+  return {
+    width: 20,
+    height: 20,
+    borderRadius: 99,
+    boxSizing: "border-box",
+    padding: 0,
+    cursor: "pointer",
+    border: "1.5px solid rgba(255,255,255,0.5)",
+    boxShadow: selected ? `0 0 0 2px ${accentBorder}` : "none",
+    ...extra,
+  }
+}
+
 export function AppearanceModeIcon({
   kind,
   active,
@@ -156,21 +175,14 @@ export function AppearanceTransparentSwatch({
       aria-label="Transparent group color"
       onClick={onClick}
       style={{
-        width: 20,
-        height: 20,
-        borderRadius: 99,
-        padding: 0,
-        cursor: "pointer",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        overflow: "visible",
-        background: "transparent",
-        border: "1.5px solid rgba(255,255,255,0.5)",
-        boxSizing: "border-box",
-        outline: active ? `2px solid ${accentBorder}` : "none",
-        outlineOffset: active ? 2 : 0,
-        margin: 0,
+        ...appearancePaletteSwatchButtonStyle(active, accentBorder, {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "visible",
+          background: "transparent",
+          margin: 0,
+        }),
       }}
     >
       <SolidCheckerIcon
@@ -294,6 +306,13 @@ export function AppearanceColorPopoverPanel({
   } | null>
   colorEditSessionRef: React.MutableRefObject<string | null>
 }) {
+  const customColorSelected =
+    !isHole &&
+    !isGroupColorTransparent(appearanceColor) &&
+    !PALETTE.some(
+      (hex) => hex.toUpperCase() === appearanceColor.toUpperCase()
+    )
+
   return (
     <>
       <div style={appearanceSwatchRowStyle}>
@@ -308,18 +327,11 @@ export function AppearanceColorPopoverPanel({
                 onClick={() =>
                   applyAppearanceLive({ color: hex, isHole: false })
                 }
-                style={{
-                  width: 20,
-                  height: 20,
-                  borderRadius: 99,
-                  backgroundColor: hex,
-                  border: selected
-                    ? `2px solid ${accentBorder}`
-                    : "1.5px solid rgba(255,255,255,0.5)",
-                  boxSizing: "border-box",
-                  padding: 0,
-                  cursor: "pointer",
-                }}
+                style={appearancePaletteSwatchButtonStyle(
+                  selected,
+                  accentBorder,
+                  { backgroundColor: hex }
+                )}
               />
             </AppearanceSwatchSlot>
           )
@@ -343,18 +355,17 @@ export function AppearanceColorPopoverPanel({
         <AppearanceSwatchSlot>
           <label
             title="Custom color"
-            style={{
-              position: "relative",
-              width: 20,
-              height: 20,
-              borderRadius: 99,
-              background:
-                "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
-              border: "1.5px solid rgba(255,255,255,0.7)",
-              cursor: "pointer",
-              overflow: "hidden",
-              boxSizing: "border-box",
-            }}
+            style={appearancePaletteSwatchButtonStyle(
+              customColorSelected,
+              accentBorder,
+              {
+                position: "relative",
+                display: "inline-block",
+                background:
+                  "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
+                overflow: "hidden",
+              }
+            )}
           >
           <input
             type="color"

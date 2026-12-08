@@ -77,6 +77,8 @@ export function assemblyShowsUnifiedPreview(
   objects: SceneObject[],
   assembly: SceneObject
 ): boolean {
+  // Holes require boolean CSG; transparent groups otherwise show each child separately.
+  if (assemblyHasVisibleHole(objects, assembly.id)) return true
   if (isGroupColorTransparent(assembly.color)) return false
   return objects.some(
     (child) =>

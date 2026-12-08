@@ -14,6 +14,7 @@ import { fmt } from "../utils/format"
 import { lengthFromDisplay, lengthStep, lengthToDisplay } from "../utils/dimUnits"
 import { iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../styles/uiStyles"
 import { Icon, ObjectMiniature } from "./Icon"
+import { StepperNumberInput } from "./StepperNumberInput"
 import { RoundedBox3DPreview } from "./RoundedBox3DPreview"
 
 function displayLengthText(value: string, unit: LengthUnit) {
@@ -625,10 +626,11 @@ export function EditorModals({
                   {(["x", "y", "z"] as const).map((ax) => (
                     <label key={ax} style={lbl}>
                       <span>{ax.toUpperCase()} ({lengthUnit})</span>
-                      <input
+                      <StepperNumberInput
                         className="adivi-num-input"
                         type="number"
                         step={lengthStep(lengthUnit)}
+                        stepBy={lengthStep(lengthUnit)}
                         min={lengthUnit === "mm" ? 1 : 0.1}
                         value={displayLengthText(rbDimCm[ax], lengthUnit)}
                         onChange={(e) => {
@@ -702,12 +704,13 @@ export function EditorModals({
                       ? `Chamfer Bevel (${lengthUnit})`
                       : `Fillet Radius (${lengthUnit})`}
                   </span>
-                  <input
+                  <StepperNumberInput
                     className="adivi-num-input"
                     type="number"
                     min={lengthUnit === "mm" ? 0.5 : 0.05}
                     max={lengthUnit === "mm" ? 25 : 2.5}
                     step={lengthUnit === "mm" ? 0.5 : 0.05}
+                    stepBy={lengthUnit === "mm" ? 0.5 : 0.05}
                     value={fmt(lengthToDisplay(bevelRadiusMm / 10, lengthUnit))}
                     onChange={(e) => {
                       const parsed = parseFloat(e.target.value)
@@ -960,12 +963,13 @@ export function EditorModals({
             >
               <label style={lbl}>
                 <span>Plate Size (cm)</span>
-                <input
+                <StepperNumberInput
                   className="adivi-num-input"
                   type="number"
                   min={5}
                   max={100}
                   step={1}
+                  stepBy={1}
                   value={plateSizeText}
                   onChange={(e) =>
                     setPlateSizeText(e.target.value)
@@ -978,12 +982,13 @@ export function EditorModals({
               </label>
               <label style={lbl}>
                 <span>Major Grid (cm)</span>
-                <input
+                <StepperNumberInput
                   className="adivi-num-input"
                   type="number"
                   min={1}
                   max={25}
                   step={1}
+                  stepBy={1}
                   value={plateStepText}
                   onChange={(e) =>
                     setPlateStepText(e.target.value)
@@ -1207,10 +1212,11 @@ export function EditorModals({
               {(["dimX", "dimY", "dimZ"] as const).map((k, idx) => (
                 <label key={k} style={lbl}>
                   <span>{["Width X", "Depth Y", "Height Z"][idx]}</span>
-                  <input
+                  <StepperNumberInput
                     className="adivi-num-input"
                     type="number"
                     step={lengthStep(lengthUnit)}
+                    stepBy={lengthStep(lengthUnit)}
                     value={displayLengthText(svgModal[k], lengthUnit)}
                     onChange={(e) => {
                       const raw = e.target.value

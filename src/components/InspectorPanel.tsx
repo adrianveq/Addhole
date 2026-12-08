@@ -50,6 +50,7 @@ import {
   PANEL_HINT_FLASH_MS,
 } from "../utils/inspectorHintTools"
 import { Icon } from "./Icon"
+import { StepperNumberInput } from "./StepperNumberInput"
 import {
   AppearanceAddHoleRow,
   AppearanceColorPopoverPanel,
@@ -281,64 +282,6 @@ function TextFontPicker({
           })}
         </div>
       )}
-    </div>
-  )
-}
-
-function StepperNumberInput({
-  stepBy,
-  segmented,
-  style,
-  className,
-  ...props
-}: React.InputHTMLAttributes<HTMLInputElement> & {
-  stepBy?: number
-  segmented?: boolean
-}) {
-  const inputRef = React.useRef<HTMLInputElement>(null)
-
-  const step = (direction: -1 | 1) => {
-    const input = inputRef.current
-    if (!input) return
-    const current = parseFloat(input.value)
-    const amount = stepBy ?? (
-      typeof props.step === "number" ? props.step : parseFloat(String(props.step)) || 1
-    )
-    const base = Number.isFinite(current) ? current : 0
-    const next = base + amount * direction
-    const min = typeof props.min === "number" ? props.min : parseFloat(String(props.min))
-    const max = typeof props.max === "number" ? props.max : parseFloat(String(props.max))
-    const clamped = Math.max(
-      Number.isFinite(min) ? min : -Infinity,
-      Math.min(Number.isFinite(max) ? max : Infinity, next)
-    )
-    const decimals = amount >= 1 ? 0 : Math.max(0, (String(amount).split(".")[1]?.length ?? 0))
-    const nextValue = decimals > 0 ? clamped.toFixed(decimals) : String(clamped)
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
-    setter?.call(input, nextValue)
-    const syntheticEvent = {
-      currentTarget: input,
-      target: input,
-    } as unknown as React.ChangeEvent<HTMLInputElement>
-    props.onChange?.(syntheticEvent)
-    props.onInput?.(syntheticEvent as unknown as React.FormEvent<HTMLInputElement>)
-  }
-
-  return (
-    <div
-      className={`adivi-stepper-input${
-        segmented ? " adivi-stepper-input--segmented" : ""
-      }`}
-    >
-      <button type="button" aria-label="Decrease" onClick={() => step(-1)}>−</button>
-      <input
-        {...props}
-        ref={inputRef}
-        className={`adivi-num-input${className ? ` ${className}` : ""}`}
-        type="number"
-        style={style}
-      />
-      <button type="button" aria-label="Increase" onClick={() => step(1)}>+</button>
     </div>
   )
 }
@@ -1912,11 +1855,14 @@ export function InspectorPanel({
             </div>
           ) : (
             <>
-              <input
+              <StepperNumberInput
                 className="adivi-num-input"
                 type="number"
                 aria-label="Inflate (mm)"
                 step={0.05}
+                stepBy={0.05}
+                min={-5}
+                max={5}
                 value={inflateInput}
                 onFocus={() => {
                   inflateEditSessionRef.current = selectedObj.id
@@ -3222,7 +3168,7 @@ export function InspectorPanel({
                       <span>
                         {label} ({lengthUnit})
                       </span>
-                      <input
+                      <StepperNumberInput
                         className="adivi-num-input"
                         type="number"
                         aria-label={`${label} (${lengthUnit})`}
@@ -3233,6 +3179,7 @@ export function InspectorPanel({
                         }
                         max={maxDisplay}
                         step={1}
+                        stepBy={1}
                         value={ringInputs[key]}
                         onChange={(event) => {
                           event.currentTarget.setCustomValidity("")

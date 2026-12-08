@@ -62,32 +62,48 @@ button:not(:disabled):active {
 
 .adivi-stepper-input > .adivi-num-input {
   width: 100%;
-  padding-left: 18px;
-  padding-right: 18px;
+  padding-left: 20px;
+  padding-right: 20px;
 }
 
-.adivi-stepper-input > button {
+.adivi-stepper-input > .adivi-stepper-btn {
   position: absolute;
   z-index: 1;
-  top: 4px;
-  width: 16px;
-  height: 20px;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  height: 100%;
+  box-sizing: border-box;
   padding: 0;
   border: 0;
+  border-radius: 0;
   background: transparent;
-  color: #CBD5E1;
+  color: #94a3b8;
   font-size: 13px;
-  line-height: 20px;
-  text-align: center;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 
-.adivi-stepper-input > button:first-of-type {
-  left: 1px;
+.adivi-stepper-input > .adivi-stepper-btn.adivi-stepper-btn--hot {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
 }
 
-.adivi-stepper-input > button:last-of-type {
-  right: 1px;
+.adivi-stepper-input > .adivi-stepper-btn:active {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.adivi-stepper-input > .adivi-stepper-btn:first-of-type {
+  left: 0;
+  border-radius: 4px 0 0 4px;
+}
+
+.adivi-stepper-input > .adivi-stepper-btn:last-of-type {
+  right: 0;
+  border-radius: 0 4px 4px 0;
 }
 
 .adivi-stepper-input--segmented {
@@ -104,21 +120,31 @@ button:not(:disabled):active {
   padding-right: 4px;
 }
 
-.adivi-stepper-input--segmented > button {
+.adivi-stepper-input--segmented > .adivi-stepper-btn {
   position: static;
   flex-shrink: 0;
   width: 32px;
   height: 28px;
   border-radius: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.07);
-  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #94a3b8;
   font-size: 20px;
   font-weight: 400;
   line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.adivi-stepper-input--segmented > .adivi-stepper-btn.adivi-stepper-btn--hot {
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.adivi-stepper-input--segmented > .adivi-stepper-btn:active {
+  background: rgba(255, 255, 255, 0.07);
 }
 
 .adivi-ctx-btn:hover {
