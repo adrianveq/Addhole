@@ -45,6 +45,7 @@ import {
   groupDepth,
   groupSelectionAtCenter,
   idsForDelete,
+  isSceneObjectsTransformOnlyChange,
   isHoleWithinAssembly,
   isVisibleWithinAssembly,
   lowestSolidWorldZ,
@@ -483,6 +484,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const hydratedRef = React.useRef(false)
 
   const [objects, setObjects] = React.useState<SceneObject[]>([])
+  const [sceneStructureRevision, setSceneStructureRevision] = React.useState(0)
+  const [transformPreview, setTransformPreview] = React.useState<{
+    id: string
+    pos: SceneObject["pos"]
+    rot: SceneObject["rot"]
+    scale: SceneObject["scale"]
+  } | null>(null)
   const [selectedIds, setSelectedIds] = React.useState<string[]>([])
   const [hasClipboard, setHasClipboard] = React.useState(false)
   const [duplicatePulseNonce, setDuplicatePulseNonce] = React.useState(0)
@@ -553,7 +561,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }
 
   const requestAssemblyCsg = React.useCallback(
-    async (groupId: string) => {
+    async (groupId: string, options?: { quiet?: boolean }) => {
       const currentObjects = objectsRef.current
       const group = currentObjects.find((o) => o.id === groupId && o.isAssembly)
       if (!group || !assemblyShowsUnifiedPreview(currentObjects, group)) return
@@ -565,8 +573,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       if (activeCsgTaskRef.current) return
 
       pendingAssemblyCsgRef.current.set(groupId, sig)
-      setLoadingText("Updating group...")
-      await new Promise((resolve) => setTimeout(resolve, 20))
+      const quiet = Boolean(options?.quiet)
+      if (!quiet) {
+        setLoadingText("Updating group...")
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
       try {
         const subset = [group, ...descendantsOf(currentObjects, groupId)]
         const { geometry, partCount } = await runCsgTask({
@@ -574,6 +585,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           objects: subset.map(packSceneObject),
           groupId,
         })
+        const prev = assemblyCsgCacheRef.current.get(groupId)
+        if (prev?.geometry && prev.geometry !== geometry) {
+          prev.geometry.dispose()
+        }
         assemblyCsgCacheRef.current.set(groupId, { sig, geometry, partCount })
         cancelledAssemblyCsgRef.current.delete(groupId)
         setAssemblyCsgVersion((v) => v + 1)
@@ -587,7 +602,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         if (pendingAssemblyCsgRef.current.get(groupId) === sig) {
           pendingAssemblyCsgRef.current.delete(groupId)
         }
-        setLoadingText("")
+        if (!quiet) {
+          setLoadingText("")
+        }
       }
     },
     []
@@ -632,6 +649,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setPlateStepText(String(restored.gridStepCm))
           setPlateName(restored.plateName)
           setObjects(restored.objects)
+          setSceneStructureRevision((revision) => revision + 1)
           setSelectedIds(
             restored.objects[0] ? [restored.objects[0].id] : []
           )
@@ -721,6 +739,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     editingGroupStateRef.current = snapshot.editingGroup
     currentFolderIdRef.current = snapshot.currentFolderId ?? null
     setObjects(snapshot.objects)
+    setSceneStructureRevision((revision) => revision + 1)
     setSelectedIds(snapshot.selectedIds)
     setEditingGroupState(snapshot.editingGroup)
     setCurrentFolderId(snapshot.currentFolderId ?? null)
@@ -807,7 +826,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         )
       }
       objectsRef.current = next
+      const transformOnly = isSceneObjectsTransformOnlyChange(prev, next)
+      if (transformOnly) {
+        sceneRef.current?.syncSceneTransforms?.(next)
+        setTransformPreview(null)
+        setObjects(next)
+        return
+      }
+      setTransformPreview(null)
       setObjects(next)
+      setSceneStructureRevision((revision) => revision + 1)
     },
     [pushPast]
   )
@@ -896,6 +924,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ...editableChildren,
         ...others.map((o) => ({ ...o, isGhostContext: true })),
       ])
+      setSceneStructureRevision((revision) => revision + 1)
       const targetChild =
         editableChildren[initialChildIndex ?? 0] || editableChildren[0]
       setSelectedIds(targetChild ? [targetChild.id] : [])
@@ -1076,6 +1105,54 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     () => objects.find((o) => o.id === primarySelectedId) || null,
     [objects, primarySelectedId]
   )
+
+  React.useEffect(() => {
+    setTransformPreview(null)
+  }, [primarySelectedId])
+
+  const handleTransformPreview = React.useCallback(
+    (
+      preview: {
+        id: string
+        pos: SceneObject["pos"]
+        rot: SceneObject["rot"]
+        scale: SceneObject["scale"]
+      } | null
+    ) => {
+      setTransformPreview((current) => {
+        if (!preview) return current === null ? current : null
+        if (
+          current?.id === preview.id &&
+          current.pos.x === preview.pos.x &&
+          current.pos.y === preview.pos.y &&
+          current.pos.z === preview.pos.z &&
+          current.rot.x === preview.rot.x &&
+          current.rot.y === preview.rot.y &&
+          current.rot.z === preview.rot.z &&
+          current.scale.sx === preview.scale.sx &&
+          current.scale.sy === preview.scale.sy &&
+          current.scale.sz === preview.scale.sz
+        ) {
+          return current
+        }
+        return preview
+      })
+    },
+    []
+  )
+
+  const inspectorSelectedObj = React.useMemo(() => {
+    if (!selectedObj) return null
+    if (!transformPreview || transformPreview.id !== selectedObj.id) {
+      return selectedObj
+    }
+    return {
+      ...selectedObj,
+      pos: transformPreview.pos,
+      rot: transformPreview.rot,
+      scale: transformPreview.scale,
+    }
+  }, [selectedObj, transformPreview])
   const selectedTriCount = React.useMemo(() => {
     if (!selectedIds.length) return 0
     const set = new Set(selectedIds)
@@ -1330,47 +1407,20 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
 
   const [dimInputs, setDimInputs] = React.useState({ x: "0", y: "0", z: "0" })
-  const [viewportSelectionDimensions, setViewportSelectionDimensions] =
-    React.useState<{
-      id: string
-      cm: Vec3
-      scale: SceneObject["scale"]
-    } | null>(null)
   const [posInputs, setPosInputs] = React.useState({ x: "0", y: "0", z: "0" })
   const [rotInputs, setRotInputs] = React.useState({ x: "0", y: "0", z: "0" })
 
-  const handleSelectionDimensions = React.useCallback(
-    (
-      dimensions: {
-        id: string
-        cm: Vec3
-        scale: SceneObject["scale"]
-      } | null
-    ) => {
-      setViewportSelectionDimensions((previous) => {
-        if (!dimensions) return previous === null ? previous : null
-        const next = dimensions
-        return previous?.id === next.id &&
-          previous.cm.x === next.cm.x &&
-          previous.cm.y === next.cm.y &&
-          previous.cm.z === next.cm.z &&
-          previous.scale.sx === next.scale.sx &&
-          previous.scale.sy === next.scale.sy &&
-          previous.scale.sz === next.scale.sz
-          ? previous
-          : next
-      })
-    },
-    []
-  )
+  const syncAxisTriple = (
+    current: { x: string; y: string; z: string },
+    next: { x: string; y: string; z: string }
+  ) =>
+    current.x === next.x && current.y === next.y && current.z === next.z
+      ? current
+      : next
 
   React.useEffect(() => {
-    if (!selectedObj) return
-    const { baseDim, scale, pos, rot } = selectedObj
-    const liveDimensions =
-      viewportSelectionDimensions?.id === selectedObj.id
-        ? viewportSelectionDimensions.cm
-        : null
+    if (!inspectorSelectedObj) return
+    const { baseDim, scale, pos, rot } = inspectorSelectedObj
     const activeInput = document.activeElement as HTMLInputElement | null
     const editingKind = activeInput?.dataset.transformKind
     const editingAxis = activeInput?.dataset.transformAxis as
@@ -1378,9 +1428,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       | "y"
       | "z"
       | undefined
-    const sizeX = liveDimensions?.x ?? baseDim.x * scale.sx
-    const sizeY = liveDimensions?.y ?? baseDim.y * scale.sy
-    const sizeZ = liveDimensions?.z ?? baseDim.z * scale.sz
+    const sizeX = baseDim.x * scale.sx
+    const sizeY = baseDim.y * scale.sy
+    const sizeZ = baseDim.z * scale.sz
     const nextDimInputs = {
       x: fmtTransform(
         scaleUnit === "%"
@@ -1415,21 +1465,30 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       z: fmt(wrapRotationDegrees(rot.z)),
     }
     setDimInputs((current) =>
-      editingKind === "scale" && editingAxis
-        ? { ...nextDimInputs, [editingAxis]: current[editingAxis] }
-        : nextDimInputs
+      syncAxisTriple(
+        current,
+        editingKind === "scale" && editingAxis
+          ? { ...nextDimInputs, [editingAxis]: current[editingAxis] }
+          : nextDimInputs
+      )
     )
     setPosInputs((current) =>
-      editingKind === "position" && editingAxis
-        ? { ...nextPosInputs, [editingAxis]: current[editingAxis] }
-        : nextPosInputs
+      syncAxisTriple(
+        current,
+        editingKind === "position" && editingAxis
+          ? { ...nextPosInputs, [editingAxis]: current[editingAxis] }
+          : nextPosInputs
+      )
     )
     setRotInputs((current) =>
-      editingKind === "rotation" && editingAxis
-        ? { ...nextRotInputs, [editingAxis]: current[editingAxis] }
-        : nextRotInputs
+      syncAxisTriple(
+        current,
+        editingKind === "rotation" && editingAxis
+          ? { ...nextRotInputs, [editingAxis]: current[editingAxis] }
+          : nextRotInputs
+      )
     )
-  }, [selectedObj, scaleUnit, lengthUnit, viewportSelectionDimensions])
+  }, [inspectorSelectedObj, scaleUnit, lengthUnit])
 
   React.useEffect(() => {
     if (toolMode !== "rotate" && layOnFaceMode) setLayOnFaceMode(false)
@@ -3020,6 +3079,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     selectedIdsRef.current = []
     editingGroupStateRef.current = null
     setObjects([])
+    setSceneStructureRevision((revision) => revision + 1)
     setSelectedIds([])
     clipboardRef.current = []
     setHasClipboard(false)
@@ -3813,7 +3873,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         syncHistFlags={syncHistFlags}
         lengthUnit={lengthUnit}
         scaleUnit={scaleUnit}
-        onSelectionDimensions={handleSelectionDimensions}
+        sceneStructureRevision={sceneStructureRevision}
+        objectsRef={objectsRef}
+        onTransformPreview={handleTransformPreview}
         assemblyCsgCacheRef={assemblyCsgCacheRef}
         assemblyCsgVersion={assemblyCsgVersion}
         onRequestAssemblyCsg={requestAssemblyCsg}
@@ -4610,7 +4672,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       />
 
       {/* TOP-RIGHT PANEL: ALIGN TOOL & TRANSFORM & MESH INSPECTOR */}
-      {selectedObj && !editingVectorId && (
+      {inspectorSelectedObj && !editingVectorId && (
         <InspectorPanel
           topOffset={topOffset}
           objectsCollapsed={objectsCollapsed}
@@ -4622,32 +4684,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           accent={accent}
           accentBorder={accentBorder}
           toolMode={toolMode}
-          selectedObj={selectedObj}
+          selectedObj={inspectorSelectedObj}
           snapEnabled={snapEnabled}
           setSnapEnabled={setSnapEnabled}
           snapStepMm={snapStepMm}
           setSnapStepMm={setSnapStepMm}
-          viewportScaleBaseDim={
-            viewportSelectionDimensions?.id === selectedObj.id
-              ? {
-                  x:
-                    viewportSelectionDimensions.scale.sx !== 0
-                      ? viewportSelectionDimensions.cm.x /
-                        Math.abs(viewportSelectionDimensions.scale.sx)
-                      : selectedObj.baseDim.x,
-                  y:
-                    viewportSelectionDimensions.scale.sy !== 0
-                      ? viewportSelectionDimensions.cm.y /
-                        Math.abs(viewportSelectionDimensions.scale.sy)
-                      : selectedObj.baseDim.y,
-                  z:
-                    viewportSelectionDimensions.scale.sz !== 0
-                      ? viewportSelectionDimensions.cm.z /
-                        Math.abs(viewportSelectionDimensions.scale.sz)
-                      : selectedObj.baseDim.z,
-                }
-              : null
-          }
           selectedIds={selectedIds}
           selectedTriCount={selectedTriCount}
           inspectorCollapsed={inspectorCollapsed}

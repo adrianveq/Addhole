@@ -92,6 +92,15 @@ export const TRANSFORM_AXIS_CSS = {
   y: axisCss(AXIS_COLORS.y),
   z: axisCss(AXIS_COLORS.z),
 }
+
+/** Lighter tint for hovered handles while keeping axis hue. */
+const brightenAxis = (hex: number, mix = 0.42) => {
+  const r = (hex >> 16) & 0xff
+  const g = (hex >> 8) & 0xff
+  const b = hex & 0xff
+  const blend = (c: number) => Math.min(255, Math.round(c + (255 - c) * mix))
+  return (blend(r) << 16) | (blend(g) << 8) | blend(b)
+}
 /** Rig space is millimetres; the UI shows centimetres. */
 const DISPLAY_PER_WORLD = 0.1
 /** Fixed local gap outside the box. Independent of camera distance. */
@@ -785,7 +794,7 @@ export function createTransformBoxRig(): TransformBoxRig {
     const updateArrow = (arrow: THREE.Group, mats: ReturnType<typeof depthPair>, arrowAxis: string, axisColor: number) => {
       const hot = hoveredId === `move-${arrowAxis}`
       arrow.scale.setScalar(hs * (hot ? 1.16 : 1))
-      const color = hot ? 0xadc8fa : axisColor
+      const color = hot ? brightenAxis(axisColor) : axisColor
       mats.front.color.set(color)
       mats.back.color.set(color)
     }

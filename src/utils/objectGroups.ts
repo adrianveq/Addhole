@@ -132,7 +132,62 @@ export function assemblyCsgSignature(
     }
   }
   walk(assembly)
+  parts.push("asmcsg:4")
   return parts.join("|")
+}
+
+/** Appearance and topology; excludes pos / rot / scale. */
+export function sceneObjectStructuralKey(object: SceneObject): string {
+  return [
+    object.id,
+    object.geometry.uuid,
+    object.name,
+    object.color,
+    object.opacity ?? 1,
+    object.isHole ? 1 : 0,
+    object.visible ? 1 : 0,
+    object.parentId ?? "",
+    object.isAssembly ? 1 : 0,
+    object.isGhostContext ? 1 : 0,
+    object.partCount,
+    object.primitiveKind ?? "",
+    object.inflateMm ?? "",
+    object.hollowMm ?? "",
+    object.boxEdgeTreatment ?? "",
+    object.boxEdgeSizeMm ?? "",
+    object.cylinderEdgeTreatment ?? "",
+    object.cylinderEdgeSizeMm ?? "",
+    object.baseDim.x,
+    object.baseDim.y,
+    object.baseDim.z,
+  ].join("|")
+}
+
+export function isSceneObjectsTransformOnlyChange(
+  prev: SceneObject[],
+  next: SceneObject[]
+): boolean {
+  if (prev === next || prev.length !== next.length) return false
+  const prevById = new Map(prev.map((object) => [object.id, object]))
+  for (const candidate of next) {
+    const previous = prevById.get(candidate.id)
+    if (!previous) return false
+    if (sceneObjectStructuralKey(previous) !== sceneObjectStructuralKey(candidate)) {
+      return false
+    }
+  }
+  return true
+}
+
+/** Prefer the live scene copy when React props lag behind interactive transforms. */
+export function pickObjectsForSceneSync(
+  propsObjects: SceneObject[],
+  liveObjects: SceneObject[] | undefined | null
+): SceneObject[] {
+  if (!liveObjects?.length || liveObjects === propsObjects) return propsObjects
+  return isSceneObjectsTransformOnlyChange(propsObjects, liveObjects)
+    ? liveObjects
+    : propsObjects
 }
 
 export function isHoleWithinAssembly(
@@ -157,6 +212,86 @@ export function descendantMeshIds(objects: SceneObject[], rootId: string): strin
   return descendantsOf(objects, rootId)
     .filter((o) => !o.isAssembly)
     .map((o) => o.id)
+}
+
+const ASSEMBLY_INHERITED_FALLBACK_COLOR = "#E2E8F0"
+
+type DisplayColorPart = {
+  color: string
+  geometry: THREE.BufferGeometry
+  isHole?: boolean
+}
+
+/** What the viewport shows for a part — vertex colors override stale obj.color. */
+export function effectivePartDisplayColor(
+  part: DisplayColorPart
+): string | undefined {
+  if (part.isHole) return undefined
+  const colorAttr = part.geometry?.attributes?.color
+  if (colorAttr && colorAttr.count > 0) {
+    const sampled = new THREE.Color(
+      colorAttr.getX(0),
+      colorAttr.getY(0),
+      colorAttr.getZ(0)
+    )
+    return `#${sampled.getHexString()}`
+  }
+  const stored = part.color?.trim()
+  if (!stored || isGroupColorTransparent(stored)) return undefined
+  return stored
+}
+
+/** Resolved viewport color when a group is set to transparent (inherit child solids). */
+export function assemblySolidDisplayColor(
+  objects: SceneObject[],
+  assembly: SceneObject
+): string {
+  if (!isGroupColorTransparent(assembly.color)) return assembly.color
+  // A colored nested group (e.g. Group 2 purple) overrides default-grey part meshes.
+  for (const child of descendantsOf(objects, assembly.id)) {
+    if (!child.isAssembly || child.isGhostContext || !child.visible) continue
+    if (!isGroupColorTransparent(child.color)) return child.color
+  }
+  for (const meshId of descendantMeshIds(objects, assembly.id)) {
+    const mesh = objects.find((object) => object.id === meshId)
+    if (!mesh || mesh.isGhostContext || !mesh.visible || mesh.isHole) continue
+    const color = effectivePartDisplayColor(mesh)
+    if (color) return color
+    if (mesh.groupChildren?.length) {
+      for (const child of mesh.groupChildren) {
+        if (child.isHole || child.visible === false) continue
+        const childColor = effectivePartDisplayColor({
+          color: child.color,
+          geometry: child.geometry,
+          isHole: child.isHole,
+        })
+        if (childColor) return childColor
+      }
+    }
+  }
+  return ASSEMBLY_INHERITED_FALLBACK_COLOR
+}
+
+/** Color for object-list group miniature dots; undefined = show transparent checker. */
+export function assemblyChildSwatchColor(
+  objects: SceneObject[],
+  group: SceneObject,
+  child: SceneObject | null | undefined
+): string | undefined {
+  if (!child) {
+    if (isGroupColorTransparent(group.color)) return undefined
+    return group.color
+  }
+  if (child.isHole) return "#F87171"
+  if (child.isAssembly) {
+    if (!isGroupColorTransparent(child.color)) return child.color
+    const meshIds = descendantMeshIds(objects, child.id)
+    const firstMesh = meshIds[0]
+      ? objects.find((object) => object.id === meshIds[0])
+      : undefined
+    return firstMesh?.color
+  }
+  return child.color
 }
 
 /** Ids that Transform / Move / Rotate / Scale / Delete should operate on. */

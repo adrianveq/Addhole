@@ -510,7 +510,6 @@ export function InspectorPanel({
   setSnapEnabled,
   snapStepMm,
   setSnapStepMm,
-  viewportScaleBaseDim,
   selectedIds,
   selectedTriCount,
   inspectorCollapsed,
@@ -568,7 +567,6 @@ export function InspectorPanel({
   setSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
   snapStepMm: number
   setSnapStepMm: React.Dispatch<React.SetStateAction<number>>
-  viewportScaleBaseDim: SceneObject["baseDim"] | null
   selectedIds: string[]
   selectedTriCount: number
   inspectorCollapsed: boolean
@@ -760,7 +758,7 @@ export function InspectorPanel({
     y: selectedObj.baseDim.y * selectedObj.scale.sy * 10,
     z: selectedObj.baseDim.z * selectedObj.scale.sz * 10,
   }
-  const scaleBaseDim = viewportScaleBaseDim ?? selectedObj.baseDim
+  const scaleBaseDim = selectedObj.baseDim
   const prismWalls = selectedObj.prismWalls ?? DEFAULT_PRISM_WALLS
 
   React.useEffect(() => {

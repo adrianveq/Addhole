@@ -346,4 +346,6 @@ export interface SceneControllerHandle {
     objectId: string,
     partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>
   ) => void
+  /** Fast path: move/scale/rotate in Three.js without a full React mesh sync. */
+  syncSceneTransforms?: (objects: SceneObject[]) => void
 }

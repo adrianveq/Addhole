@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { AXIS_COLORS } from "./transformBoxRig"
 import { PlateAxisVisibility, SceneObject } from "../types/editor"
+import { assemblySolidDisplayColor } from "../utils/objectGroups"
 
 export function buildCornerBracketsGeometry(
   minX: number,
@@ -539,11 +540,7 @@ export function applySceneObjectMeshAppearance(
   objects: SceneObject[],
   selectedIds: string[]
 ) {
-  const hasVertexColors = Boolean(geometry.attributes?.color)
-  if (mat.vertexColors !== hasVertexColors) {
-    mat.vertexColors = hasVertexColors
-    mat.needsUpdate = true
-  }
+  const bakedVertexColors = Boolean(geometry.attributes?.color)
   const isSel = !obj.isGhostContext && selectedIds.includes(obj.id)
   const userOpacity = resolveSceneObjectOpacity(objects, obj)
 
@@ -553,13 +550,27 @@ export function applySceneObjectMeshAppearance(
     mat.transparent = true
     mat.opacity = 0.22
     mat.depthWrite = false
+  } else if (obj.isAssembly) {
+    if (mat.vertexColors) {
+      mat.vertexColors = false
+      mat.needsUpdate = true
+    }
+    mat.color.set(assemblySolidDisplayColor(objects, obj))
+    mat.transparent = userOpacity < 0.99
+    mat.opacity = userOpacity
+    mat.depthWrite = userOpacity >= 0.99
   } else if (obj.isHole) {
+    mat.vertexColors = false
     mat.color.set("#F87171")
     mat.transparent = true
     mat.opacity = 0.44
     mat.depthWrite = false
   } else {
-    mat.color.set(hasVertexColors ? "#FFFFFF" : obj.color)
+    if (mat.vertexColors !== bakedVertexColors) {
+      mat.vertexColors = bakedVertexColors
+      mat.needsUpdate = true
+    }
+    mat.color.set(bakedVertexColors ? "#FFFFFF" : obj.color)
     mat.transparent = userOpacity < 0.99
     mat.opacity = userOpacity
     mat.depthWrite = userOpacity >= 0.99

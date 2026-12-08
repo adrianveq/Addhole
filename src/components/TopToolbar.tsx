@@ -3,18 +3,90 @@ import * as THREE from "three"
 import { APP_VERSION } from "../constants/editorConfig"
 import {
   EditingGroupState,
+  GroupChild,
   SceneControllerHandle,
   SceneObject,
   isTextSceneObject,
 } from "../types/editor"
-import { childrenOf } from "../utils/objectGroups"
+import { assemblyChildSwatchColor, childrenOf } from "../utils/objectGroups"
 import {
   isObjectsPanelMeshEntry,
   PANEL_HINT_FLASH_MS,
 } from "../utils/inspectorHintTools"
 import { iconBtn, UiTheme } from "../styles/uiStyles"
-import { Icon, ObjectMiniature } from "./Icon"
+import { Icon, ObjectMiniature, SolidCheckerIcon } from "./Icon"
 import { ObjectsListAppearancePopover } from "./AppearancePopover"
+
+const groupMiniatureDotBase: React.CSSProperties = {
+  position: "absolute",
+  width: 11,
+  height: 11,
+  borderRadius: 99,
+  border: "1px solid rgba(255,255,255,0.7)",
+}
+
+function listChildSwatchColor(
+  objects: SceneObject[],
+  group: SceneObject,
+  child: SceneObject | GroupChild | null | undefined
+): string | undefined {
+  if (!child) return assemblyChildSwatchColor(objects, group, undefined)
+  if (!("id" in child)) {
+    if (child.isHole) return "#F87171"
+    return child.color
+  }
+  return assemblyChildSwatchColor(objects, group, child)
+}
+
+function GroupMiniatureDots({
+  objects,
+  group,
+  firstChild,
+  secondChild,
+}: {
+  objects: SceneObject[]
+  group: SceneObject
+  firstChild: SceneObject | GroupChild | null
+  secondChild: SceneObject | GroupChild | null
+}) {
+  const primary = firstChild ?? secondChild
+  const secondary = secondChild ?? firstChild
+  const topRight = listChildSwatchColor(objects, group, secondary)
+  const bottomLeft = listChildSwatchColor(objects, group, primary)
+  const renderDot = (
+    color: string | undefined,
+    corner: React.CSSProperties
+  ) =>
+    color === undefined ? (
+      <span
+        style={{
+          ...groupMiniatureDotBase,
+          ...corner,
+          overflow: "hidden",
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: "#334155",
+        }}
+      >
+        <SolidCheckerIcon size={11} radius={5.5} tilePxAtSize={4} />
+      </span>
+    ) : (
+      <span
+        style={{
+          ...groupMiniatureDotBase,
+          ...corner,
+          backgroundColor: color,
+        }}
+      />
+    )
+  return (
+    <>
+      {renderDot(topRight, { top: 0, right: 0 })}
+      {renderDot(bottomLeft, { bottom: 0, left: 0 })}
+    </>
+  )
+}
 
 export function TopToolbar({
   topOffset,
@@ -604,40 +676,12 @@ export function TopToolbar({
                     <Icon name="holeIcon" size={12} />
                   </span>
                 ) : (
-                  <>
-                    <span
-                      style={{
-                        position: "absolute",
-                        top: 0,
-                        right: 0,
-                        width: 11,
-                        height: 11,
-                        borderRadius: 99,
-                        backgroundColor: secondChild
-                          ? secondChild.isHole
-                            ? "#F87171"
-                            : secondChild.color || object.color
-                          : object.color,
-                        border: "1px solid rgba(255,255,255,0.7)",
-                      }}
-                    />
-                    <span
-                      style={{
-                        position: "absolute",
-                        bottom: 0,
-                        left: 0,
-                        width: 11,
-                        height: 11,
-                        borderRadius: 99,
-                        backgroundColor: firstChild
-                          ? firstChild.isHole
-                            ? "#F87171"
-                            : firstChild.color || object.color
-                          : object.color,
-                        border: "1px solid rgba(255,255,255,0.7)",
-                      }}
-                    />
-                  </>
+                  <GroupMiniatureDots
+                    objects={allObjects}
+                    group={object}
+                    firstChild={firstChild}
+                    secondChild={secondChild}
+                  />
                 )
               ) : object.vectorData ? (
                 <Icon name="vector" size={14} />
@@ -1703,40 +1747,12 @@ export function TopToolbar({
                                   <Icon name="holeIcon" size={12} />
                                 </span>
                               ) : (
-                                <>
-                                  <span
-                                    style={{
-                                      position: "absolute",
-                                      top: 0,
-                                      right: 0,
-                                      width: 11,
-                                      height: 11,
-                                      borderRadius: 99,
-                                      backgroundColor: secondChild
-                                        ? secondChild.isHole
-                                          ? "#F87171"
-                                          : secondChild.color || o.color
-                                        : o.color,
-                                      border: "1px solid rgba(255,255,255,0.7)",
-                                    }}
-                                  />
-                                  <span
-                                    style={{
-                                      position: "absolute",
-                                      bottom: 0,
-                                      left: 0,
-                                      width: 11,
-                                      height: 11,
-                                      borderRadius: 99,
-                                      backgroundColor: firstChild
-                                        ? firstChild.isHole
-                                          ? "#F87171"
-                                          : firstChild.color || o.color
-                                        : o.color,
-                                      border: "1px solid rgba(255,255,255,0.7)",
-                                    }}
-                                  />
-                                </>
+                                <GroupMiniatureDots
+                                  objects={allObjects}
+                                  group={o}
+                                  firstChild={firstChild}
+                                  secondChild={secondChild}
+                                />
                               )}
                             </button>
                           ) : (
