@@ -272,6 +272,28 @@ export function assemblySolidDisplayColor(
   return ASSEMBLY_INHERITED_FALLBACK_COLOR
 }
 
+type ColorableMeshPart = {
+  color: string
+  geometry: THREE.BufferGeometry
+  isHole?: boolean
+}
+
+/** Object color after unify — matches group swatch / viewport before unify. */
+export function unifiedGroupDisplayColor(
+  objects: SceneObject[],
+  group: SceneObject,
+  solids: ColorableMeshPart[]
+): string {
+  if (!isGroupColorTransparent(group.color)) return group.color
+  if (group.isAssembly) return assemblySolidDisplayColor(objects, group)
+  for (const solid of solids) {
+    if (solid.isHole) continue
+    const color = effectivePartDisplayColor(solid)
+    if (color) return color
+  }
+  return ASSEMBLY_INHERITED_FALLBACK_COLOR
+}
+
 /** Color for object-list group miniature dots; undefined = show transparent checker. */
 export function assemblyChildSwatchColor(
   objects: SceneObject[],

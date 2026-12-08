@@ -21,9 +21,21 @@ import {
   VectorShapeData,
 } from "../types/editor"
 import {
+  assemblySolidDisplayColor,
+  effectivePartDisplayColor,
   isHoleWithinAssembly,
   worldMatrixOf,
 } from "../utils/objectGroups"
+
+const MESH_DISPLAY_COLOR_FALLBACK = "#E2E8F0"
+
+function meshDisplayColor(
+  part: Pick<SceneObject, "color" | "geometry" | "isHole">
+): string {
+  return (
+    effectivePartDisplayColor(part) || part.color || MESH_DISPLAY_COLOR_FALLBACK
+  )
+}
 import { createTextPrimitivePreviewGeometry } from "./textShape"
 
 
@@ -741,6 +753,52 @@ export function mergeBakedGeometries(geoms: THREE.BufferGeometry[]): THREE.Buffe
   return out
 }
 
+export function paintGeometrySolidColor(
+  geometry: THREE.BufferGeometry,
+  color: string
+): THREE.BufferGeometry {
+  const partGeom = geometry.index ? geometry.toNonIndexed() : geometry.clone()
+  const posCount = partGeom.attributes.position?.count ?? 0
+  if (posCount === 0) return partGeom
+  const col = new THREE.Color(color)
+  const colArr = new Float32Array(posCount * 3)
+  for (let i = 0; i < posCount; i++) {
+    colArr[i * 3] = col.r
+    colArr[i * 3 + 1] = col.g
+    colArr[i * 3 + 2] = col.b
+  }
+  partGeom.setAttribute("color", new THREE.BufferAttribute(colArr, 3))
+  if (!partGeom.getAttribute("normal")) partGeom.computeVertexNormals()
+  return partGeom
+}
+
+export function mergeColoredGeometries(
+  parts: Array<{ geometry: THREE.BufferGeometry; color: string }>
+): THREE.BufferGeometry {
+  const coloredGeoms = parts
+    .filter((part) => (part.geometry.getAttribute("position")?.count ?? 0) > 0)
+    .map((part) => paintGeometrySolidColor(part.geometry, part.color))
+  if (!coloredGeoms.length) return new THREE.BufferGeometry()
+  if (coloredGeoms.length === 1) return coloredGeoms[0]
+  let totalFloats = 0
+  for (const g of coloredGeoms) totalFloats += g.attributes.position.count * 3
+  const posMerged = new Float32Array(totalFloats)
+  const colMerged = new Float32Array(totalFloats)
+  let off = 0
+  for (const g of coloredGeoms) {
+    const pArr = g.attributes.position.array as Float32Array
+    const cArr = g.attributes.color.array as Float32Array
+    posMerged.set(pArr, off)
+    colMerged.set(cArr, off)
+    off += pArr.length
+  }
+  const out = new THREE.BufferGeometry()
+  out.setAttribute("position", new THREE.BufferAttribute(posMerged, 3))
+  out.setAttribute("color", new THREE.BufferAttribute(colMerged, 3))
+  out.computeVertexNormals()
+  return out
+}
+
 export function evaluateCsgGroup(
   solids: Array<{ geometry: THREE.BufferGeometry; color: string }>,
   holes: Array<{ geometry: THREE.BufferGeometry }>
@@ -1047,8 +1105,8 @@ export function evaluateAssemblyCsg(
   assembly: SceneObject
 ): THREE.BufferGeometry | null {
   if (!assembly.visible) return null
-  const solids: THREE.BufferGeometry[] = []
-  const holes: THREE.BufferGeometry[] = []
+  const solids: Array<{ geometry: THREE.BufferGeometry; color: string }> = []
+  const holes: Array<{ geometry: THREE.BufferGeometry }> = []
   const assemblyWorldInverse = worldMatrixOf(objects, assembly).invert()
 
   for (const child of objects) {
@@ -1067,17 +1125,19 @@ export function evaluateAssemblyCsg(
     geometry.applyMatrix4(
       assemblyWorldInverse.clone().multiply(worldMatrixOf(objects, child))
     )
-    ;(isHoleWithinAssembly(objects, child, assembly.id) ? holes : solids).push(
-      geometry
-    )
+    const displayColor = child.isAssembly
+      ? assemblySolidDisplayColor(objects, child)
+      : meshDisplayColor(child)
+    if (isHoleWithinAssembly(objects, child, assembly.id)) {
+      holes.push({ geometry })
+    } else {
+      solids.push({ geometry, color: displayColor })
+    }
   }
 
   if (!solids.length) return null
-  if (!holes.length) return mergeBakedGeometries(solids)
-  return evaluateCsgUnion(
-    solids.map((geometry) => ({ geometry })),
-    holes.map((geometry) => ({ geometry }))
-  )
+  if (!holes.length) return mergeColoredGeometries(solids)
+  return evaluateCsgGroup(solids, holes)
 }
 
 export type BakedExportPart = {
@@ -1264,10 +1324,18 @@ export function buildCleanSolidGeometry(
     if (!solids.length) {
       geometry = null
     } else if (!holes.length) {
-      geometry = mergeBakedGeometries(solids.map((child) => child.geometry))
+      geometry = mergeColoredGeometries(
+        solids.map((child) => ({
+          geometry: child.geometry,
+          color: meshDisplayColor(child),
+        }))
+      )
     } else {
-      geometry = evaluateCsgUnion(
-        solids.map((child) => ({ geometry: child.geometry })),
+      geometry = evaluateCsgGroup(
+        solids.map((child) => ({
+          geometry: child.geometry,
+          color: meshDisplayColor(child),
+        })),
         holes.map((child) => ({ geometry: child.geometry }))
       )
     }
@@ -1278,7 +1346,7 @@ export function buildCleanSolidGeometry(
 
   if (group.isAssembly || !group.groupChildren?.some((child) => child.isHole && child.visible !== false)) {
     for (const name of Object.keys(geometry.attributes)) {
-      if (name !== "position") geometry.deleteAttribute(name)
+      if (name !== "position" && name !== "color") geometry.deleteAttribute(name)
     }
     geometry.computeVertexNormals()
     geometry.computeBoundingBox()
@@ -1288,7 +1356,7 @@ export function buildCleanSolidGeometry(
 
   const weldedSource = geometry.index ? geometry.toNonIndexed() : geometry.clone()
   for (const name of Object.keys(weldedSource.attributes)) {
-    if (name !== "position") weldedSource.deleteAttribute(name)
+    if (name !== "position" && name !== "color") weldedSource.deleteAttribute(name)
   }
   const welded = mergeVertices(weldedSource, 1e-6)
   const position = welded.getAttribute("position")

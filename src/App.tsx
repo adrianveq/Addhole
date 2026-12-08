@@ -58,6 +58,7 @@ import {
   selectionRoots,
   ungroupAssembly,
   objectLocalMatrix,
+  unifiedGroupDisplayColor,
   worldMatrixOf,
 } from "./utils/objectGroups"
 import {
@@ -1190,21 +1191,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const isAnySelectedOffCenter = React.useMemo(() => {
     if (!selectedIds.length) return false
-    const box = new THREE.Box3()
-    let count = 0
-    for (const id of selectedIds) {
-      const o = objects.find((item) => item.id === id)
-      if (!o || o.isAssembly) continue
-      o.geometry.computeBoundingBox()
-      const bb = o.geometry.boundingBox
-      if (!bb) continue
-      const b = bb.clone().applyMatrix4(worldMatrixOf(objects, o))
-      box.union(b)
-      count++
-    }
-    if (!count || box.isEmpty()) return false
-    const cx = (box.min.x + box.max.x) / 20
-    const cy = (box.min.y + box.max.y) / 20
+    const roots = selectionRoots(objects, selectedIds).filter(
+      (root) => !root.isGhostContext
+    )
+    if (!roots.length) return false
+    const centerMm = selectionBBoxCenterInParent(objects, selectedIds, null)
+    const cx = centerMm.x / 10
+    const cy = centerMm.y / 10
     return Math.abs(cx) > 0.015 || Math.abs(cy) > 0.015
   }, [objects, selectedIds])
 
@@ -1997,29 +1990,55 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   ])
 
   const handleCenterOnPlate = () => {
-    if (!selectedIds.length || !sceneRef.current) return
-    const box = new THREE.Box3()
-    let count = 0
-    for (const id of selectedIds) {
-      const m =
-        sceneRef.current.objectMap.get(id) ||
-        sceneRef.current.meshMap.get(id)
-      if (!m) continue
-      m.updateMatrixWorld(true)
-      box.expandByObject(m)
-      count++
+    if (!selectedIds.length) return
+    const roots = selectionRoots(objects, selectedIds).filter(
+      (root) => !root.isGhostContext
+    )
+    if (!roots.length) return
+
+    let cx: number
+    let cy: number
+    const state = sceneRef.current
+    if (state) {
+      const box = new THREE.Box3()
+      let count = 0
+      for (const root of roots) {
+        const m =
+          state.objectMap.get(root.id) || state.meshMap.get(root.id)
+        if (!m) continue
+        m.updateMatrixWorld(true)
+        box.expandByObject(m)
+        count++
+      }
+      if (count && !box.isEmpty()) {
+        cx = (box.min.x + box.max.x) / 20
+        cy = (box.min.y + box.max.y) / 20
+      } else {
+        const centerMm = selectionBBoxCenterInParent(objects, selectedIds, null)
+        cx = centerMm.x / 10
+        cy = centerMm.y / 10
+      }
+    } else {
+      const centerMm = selectionBBoxCenterInParent(objects, selectedIds, null)
+      cx = centerMm.x / 10
+      cy = centerMm.y / 10
     }
-    if (!count) return
-    const cx = (box.min.x + box.max.x) / 20
-    const cy = (box.min.y + box.max.y) / 20
-    patchSelected((o) => ({
-      ...o,
-      pos: {
-        ...o.pos,
-        x: snapPositionValue(o.pos.x - cx),
-        y: snapPositionValue(o.pos.y - cy),
-      },
-    }))
+
+    const rootIds = new Set(roots.map((r) => r.id))
+    commitObjects((prev) =>
+      prev.map((o) =>
+        rootIds.has(o.id)
+          ? {
+              ...o,
+              pos: {
+                ...o.pos,
+                x: snapPositionValue(o.pos.x - cx),
+                y: snapPositionValue(o.pos.y - cy),
+              },
+            }
+          : o
+      )
+    )
   }
 
   const applyLayOnFace = React.useCallback(
@@ -2877,9 +2896,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const unified: SceneObject = {
         id: uid("unify"),
         name: group.name,
-        color: isGroupColorTransparent(group.color)
-          ? solids[0].color
-          : group.color,
+        color: unifiedGroupDisplayColor(objects, group, solids),
         opacity: group.opacity ?? solids[0].opacity ?? 1,
         isHole: group.isHole,
         type: "mesh",

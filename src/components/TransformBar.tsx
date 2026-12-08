@@ -197,32 +197,35 @@ export function TransformBar({
         </div>
       </div>
 
-      {(toolMode === "transform" || toolMode === "move") && (
-        <div style={{ display: "flex", gap: 5 }}>
-          {showDropButton && (
-            <button
-              type="button"
-              title="Drop selected to build plate Z=0 (D)"
-              onClick={handleDropToPlate}
-              style={contextualBtnStyle(false)}
-            >
-              <Icon name="drop" size={15} />
-              <span>Drop</span>
-            </button>
-          )}
-          {showCenterButton && (
-            <button
-              type="button"
-              title="Center selected on build plate (X=0, Y=0)"
-              onClick={handleCenterOnPlate}
-              style={contextualBtnStyle(false)}
-            >
-              <Icon name="center" size={15} />
-              <span>Center</span>
-            </button>
-          )}
-        </div>
-      )}
+      {(toolMode === "transform" ||
+        toolMode === "move" ||
+        toolMode === "rotate") &&
+        (showDropButton || showCenterButton) && (
+          <div style={{ display: "flex", gap: 5 }}>
+            {showDropButton && (
+              <button
+                type="button"
+                title="Drop selected to build plate Z=0 (D)"
+                onClick={handleDropToPlate}
+                style={contextualBtnStyle(false)}
+              >
+                <Icon name="drop" size={15} />
+                <span>Drop</span>
+              </button>
+            )}
+            {showCenterButton && (
+              <button
+                type="button"
+                title="Center selected on build plate (X=0, Y=0)"
+                onClick={handleCenterOnPlate}
+                style={contextualBtnStyle(false)}
+              >
+                <Icon name="center" size={15} />
+                <span>Center</span>
+              </button>
+            )}
+          </div>
+        )}
 
       {toolMode === "rotate" && (
         <div
