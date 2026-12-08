@@ -148,6 +148,26 @@ button:not(:disabled):active {
   max-width: calc(100vw - 28px) !important;
 }
 
+@keyframes adivi-panel-hint-flash {
+  0%,
+  100% {
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+  22% {
+    box-shadow:
+      0 8px 24px rgba(0, 0, 0, 0.18),
+      0 0 0 2px rgba(132, 180, 248, 0.42),
+      0 0 20px rgba(132, 180, 248, 0.22);
+    border-color: rgba(132, 180, 248, 0.55);
+  }
+}
+
+.adivi-inspector-panel.adivi-inspector-panel-collapsed.adivi-panel-hint-flash,
+.adivi-objects-panel.adivi-objects-panel-collapsed.adivi-panel-hint-flash {
+  animation: adivi-panel-hint-flash 0.85s ease-out 1;
+}
+
 .adivi-panel-resize-handle {
   display: none !important;
 }

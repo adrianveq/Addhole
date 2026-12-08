@@ -41,6 +41,10 @@ import {
 import { PALETTE } from "../constants/editorConfig"
 import { inp, lbl, neutralChipBtn } from "../styles/uiStyles"
 import { getTransformHome } from "../utils/transformHome"
+import {
+  isInspectorHintToolMode,
+  PANEL_HINT_FLASH_MS,
+} from "../utils/inspectorHintTools"
 import { Icon } from "./Icon"
 
 const axisInk = (ax: "x" | "y" | "z") =>
@@ -462,6 +466,8 @@ export function InspectorPanel({
   )
   const hollowSuppressedRef = React.useRef<Set<string>>(new Set())
   const prevToolModeRef = React.useRef(toolMode)
+  const prevInspectorHintToolRef = React.useRef(toolMode)
+  const [inspectorHintFlash, setInspectorHintFlash] = React.useState(false)
   const wallThickness = (() => {
     const parsed = parseFloat(wallInput.replace(",", "."))
     if (!Number.isFinite(parsed)) return 0
@@ -723,6 +729,25 @@ export function InspectorPanel({
     if (hollowEditSessionRef.current === `${id}:active`) return
     setWallInput("0.00")
   }, [toolMode, selectedObj.id, isSingleMeshSelected, hollowActive])
+
+  React.useEffect(() => {
+    if (!inspectorCollapsed) setInspectorHintFlash(false)
+  }, [inspectorCollapsed])
+
+  React.useEffect(() => {
+    const prev = prevInspectorHintToolRef.current
+    prevInspectorHintToolRef.current = toolMode
+    if (
+      !inspectorCollapsed ||
+      toolMode === prev ||
+      !isInspectorHintToolMode(toolMode)
+    ) {
+      return
+    }
+    setInspectorHintFlash(true)
+    const timer = window.setTimeout(() => setInspectorHintFlash(false), PANEL_HINT_FLASH_MS)
+    return () => window.clearTimeout(timer)
+  }, [toolMode, inspectorCollapsed])
 
   React.useEffect(() => {
     const prev = prevToolModeRef.current
@@ -1056,7 +1081,7 @@ export function InspectorPanel({
   return (
     <div
       ref={panelRef}
-      className={`adivi-inspector-panel${inspectorCollapsed ? " adivi-inspector-panel-collapsed" : " adivi-inspector-panel-expanded"}${objectsCollapsed ? "" : " adivi-mobile-objects-open"}`}
+      className={`adivi-inspector-panel${inspectorCollapsed ? " adivi-inspector-panel-collapsed" : " adivi-inspector-panel-expanded"}${inspectorHintFlash ? " adivi-panel-hint-flash" : ""}${objectsCollapsed ? "" : " adivi-mobile-objects-open"}`}
       style={{
         ...glass,
         position: "absolute",

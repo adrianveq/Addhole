@@ -3,6 +3,10 @@ import * as THREE from "three"
 import { APP_VERSION, PALETTE } from "../constants/editorConfig"
 import { EditingGroupState, SceneObject } from "../types/editor"
 import { childrenOf } from "../utils/objectGroups"
+import {
+  isObjectsPanelMeshEntry,
+  PANEL_HINT_FLASH_MS,
+} from "../utils/inspectorHintTools"
 import { iconBtn, UiTheme } from "../styles/uiStyles"
 import { Icon, ObjectMiniature } from "./Icon"
 
@@ -178,6 +182,37 @@ export function TopToolbar({
     isDragging: boolean
   } | null>(null)
   const suppressClickRef = React.useRef(false)
+  const objectsMeshIdsRef = React.useRef<Set<string> | null>(null)
+  const [objectsHintFlash, setObjectsHintFlash] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!objectsCollapsed) setObjectsHintFlash(false)
+  }, [objectsCollapsed])
+
+  React.useEffect(() => {
+    objectsMeshIdsRef.current = null
+  }, [currentFolderId, editingGroupState])
+
+  React.useEffect(() => {
+    const meshIds = new Set(
+      visibleListObjects.filter(isObjectsPanelMeshEntry).map((o) => o.id)
+    )
+    if (objectsMeshIdsRef.current === null) {
+      objectsMeshIdsRef.current = meshIds
+      return
+    }
+    const prev = objectsMeshIdsRef.current
+    const added = [...meshIds].filter((id) => !prev.has(id))
+    objectsMeshIdsRef.current = meshIds
+    if (!objectsCollapsed || added.length === 0) return
+    setObjectsHintFlash(true)
+    const timer = window.setTimeout(
+      () => setObjectsHintFlash(false),
+      PANEL_HINT_FLASH_MS
+    )
+    return () => window.clearTimeout(timer)
+  }, [visibleListObjects, objectsCollapsed])
+
   const startColorEdit = (id: string) => {
     if (colorEditSessionRef.current === id) return
     colorEditSessionRef.current = id
@@ -1165,7 +1200,7 @@ export function TopToolbar({
       {/* OBJECTS TREE PANEL */}
       {visibleListObjects.length > 0 && (
         <div
-          className={`adivi-objects-panel${objectsCollapsed ? " adivi-objects-panel-collapsed" : ""}`}
+          className={`adivi-objects-panel${objectsCollapsed ? " adivi-objects-panel-collapsed" : ""}${objectsHintFlash ? " adivi-panel-hint-flash" : ""}`}
           style={{
             ...glass,
             width: objectsCollapsed ? undefined : objectsPanelWidth,
