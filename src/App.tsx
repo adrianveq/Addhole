@@ -451,7 +451,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   // Mesh Simplify & Wireframe
   const [simplifyOpen, setSimplifyOpen] = React.useState(false)
-  const [simplifyPercent, setSimplifyPercent] = React.useState<number>(40)
+  const [simplifyPercent, setSimplifyPercent] = React.useState<number>(25)
   const [showWireframe, setShowWireframe] = React.useState(false)
   const [showQuads, setShowQuads] = React.useState(false)
 
@@ -1755,7 +1755,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setLoadingText(`Simplifying mesh (${simplifyPercent}%)...`)
     await new Promise((r) => setTimeout(r, 20))
     try {
-      const ratio = THREE.MathUtils.clamp(simplifyPercent / 100, 0.05, 0.9)
+      const ratio = THREE.MathUtils.clamp(simplifyPercent / 100, 0.05, 0.5)
       const simplifiedGeom = simplifyBufferGeometry(selectedObj.geometry, ratio)
       patchObject(selectedObj.id, (o) => ({
         ...o,

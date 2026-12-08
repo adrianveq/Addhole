@@ -3670,7 +3670,7 @@ export function InspectorPanel({
                 <input
                   type="range"
                   min={10}
-                  max={85}
+                  max={50}
                   step={5}
                   value={simplifyPercent}
                   onChange={(e) => setSimplifyPercent(Number(e.target.value))}
