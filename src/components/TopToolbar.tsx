@@ -1,7 +1,12 @@
 import * as React from "react"
 import * as THREE from "three"
-import { APP_VERSION, PALETTE } from "../constants/editorConfig"
-import { EditingGroupState, SceneObject, isTextSceneObject } from "../types/editor"
+import { APP_VERSION } from "../constants/editorConfig"
+import {
+  EditingGroupState,
+  SceneControllerHandle,
+  SceneObject,
+  isTextSceneObject,
+} from "../types/editor"
 import { childrenOf } from "../utils/objectGroups"
 import {
   isObjectsPanelMeshEntry,
@@ -9,6 +14,7 @@ import {
 } from "../utils/inspectorHintTools"
 import { iconBtn, UiTheme } from "../styles/uiStyles"
 import { Icon, ObjectMiniature } from "./Icon"
+import { ObjectsListAppearancePopover } from "./AppearancePopover"
 
 export function TopToolbar({
   topOffset,
@@ -64,7 +70,6 @@ export function TopToolbar({
   handleSplitSelected,
   canUnifySelected,
   handleUnifySelected,
-  handleUnifyGroup,
   selectedObj,
   objectsListHeight,
   setObjectsListHeight,
@@ -82,6 +87,8 @@ export function TopToolbar({
   renameText,
   setRenameText,
   patchObject,
+  beginHistorySession,
+  sceneRef,
   moveObjectInList,
   moveObjectInHierarchy,
   requestDeleteObjects,
@@ -139,7 +146,6 @@ export function TopToolbar({
   handleSplitSelected: () => void
   canUnifySelected: boolean
   handleUnifySelected: () => void
-  handleUnifyGroup: (groupId: string) => void
   selectedObj: SceneObject | null
   objectsListHeight: number
   setObjectsListHeight: React.Dispatch<React.SetStateAction<number>>
@@ -157,6 +163,8 @@ export function TopToolbar({
   renameText: string
   setRenameText: React.Dispatch<React.SetStateAction<string>>
   patchObject: (id: string, fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
+  beginHistorySession: () => void
+  sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   moveObjectInList: (id: string, direction: -1 | 1) => void
   moveObjectInHierarchy: (
     id: string,
@@ -175,7 +183,6 @@ export function TopToolbar({
     placement: "before" | "after" | "inside"
   } | null>(null)
   const [dragPointerId, setDragPointerId] = React.useState<number | null>(null)
-  const colorEditSessionRef = React.useRef<string | null>(null)
   const dragSessionRef = React.useRef<{
     id: string
     pointerId: number
@@ -215,11 +222,6 @@ export function TopToolbar({
     return () => window.clearTimeout(timer)
   }, [visibleListObjects, objectsCollapsed])
 
-  const startColorEdit = (id: string) => {
-    if (colorEditSessionRef.current === id) return
-    colorEditSessionRef.current = id
-    patchObject(id, (object) => object)
-  }
   const ungroupCount = selectedObj
     ? selectedObj.isAssembly
       ? childrenOf(allObjects, selectedObj.id).length
@@ -793,21 +795,6 @@ export function TopToolbar({
             >
               <Icon name={object.visible ? "eye" : "eye-off"} size={13} />
             </button>
-            {isGroup && (
-              <button
-                type="button"
-                onPointerDown={(event) => event.stopPropagation()}
-                title="Unify group into one mesh"
-                aria-label={`Unify ${object.name} into one mesh`}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  handleUnifyGroup(object.id)
-                }}
-                style={iconBtn("#34D399")}
-              >
-                <Icon name="check" size={13} strokeWidth={2.6} />
-              </button>
-            )}
             <button
               type="button"
               title="Delete (Del)"
@@ -1923,20 +1910,6 @@ export function TopToolbar({
                           >
                             <Icon name={o.visible ? "eye" : "eye-off"} size={13} />
                           </button>
-                          {isGroup && (
-                            <button
-                              type="button"
-                              title="Unify group into one mesh"
-                              aria-label={`Unify ${o.name} into one mesh`}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                handleUnifyGroup(o.id)
-                              }}
-                              style={iconBtn("#34D399")}
-                            >
-                              <Icon name="check" size={13} strokeWidth={2.6} />
-                            </button>
-                          )}
                           <button
                             type="button"
                             title="Delete (Del)"
@@ -2020,215 +1993,17 @@ export function TopToolbar({
                         </div>
                       )}
 
-                      {/* COLOR / OPACITY POPOVER */}
                       {colorPopoverId === o.id && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          onDoubleClick={(e) => e.stopPropagation()}
-                          style={{
-                            ...glass,
-                            position: "absolute",
-                            left: 0,
-                            top: 34,
-                            width: 244,
-                            padding: 11,
-                            borderRadius: rSm,
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: 10,
-                            zIndex: 25,
-                            boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: "flex",
-                              gap: 6,
-                              alignItems: "center",
-                              justifyContent: "space-between",
-                            }}
-                          >
-                            {PALETTE.map((hex) => (
-                              <button
-                                key={hex}
-                                type="button"
-                                onClick={() => {
-                                  patchObject(o.id, (it) => ({
-                                    ...it,
-                                    color: hex,
-                                    isHole: false,
-                                  }))
-                                  setColorPopoverId(null)
-                                }}
-                                style={{
-                                  width: 20,
-                                  height: 20,
-                                  borderRadius: 99,
-                                  backgroundColor: hex,
-                                  border:
-                                    o.color === hex && !o.isHole
-                                      ? `2px solid ${accentBorder}`
-                                      : "1.5px solid rgba(255,255,255,0.5)",
-                                  padding: 0,
-                                  cursor: "pointer",
-                                  flexShrink: 0,
-                                }}
-                              />
-                            ))}
-                            <label
-                              title="Custom Color"
-                              style={{
-                                position: "relative",
-                                width: 20,
-                                height: 20,
-                                borderRadius: 99,
-                                background:
-                                  "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
-                                border: "1.5px solid rgba(255,255,255,0.7)",
-                                cursor: "pointer",
-                                overflow: "hidden",
-                                flexShrink: 0,
-                              }}
-                            >
-                              <input
-                                type="color"
-                                value={o.color}
-                                onPointerDown={() => startColorEdit(o.id)}
-                                onFocus={() => startColorEdit(o.id)}
-                                onBlur={() => {
-                                  colorEditSessionRef.current = null
-                                }}
-                                onChange={(e) =>
-                                  patchObject(o.id, (it) => ({
-                                    ...it,
-                                    color: e.target.value,
-                                    isHole: false,
-                                  }), false)
-                                }
-                                style={{
-                                  position: "absolute",
-                                  inset: -6,
-                                  width: 32,
-                                  height: 32,
-                                  opacity: 0,
-                                  cursor: "pointer",
-                                }}
-                              />
-                            </label>
-                          </div>
-
-                          {!o.isHole && (
-                            <div
-                              style={{
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: 4,
-                              }}
-                            >
-                              <div
-                                style={{
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  fontSize: 11.5,
-                                  color: "#CBD5E1",
-                                }}
-                              >
-                                <span>Opacity</span>
-                                <strong style={{ color: accentBorder }}>
-                                  {Math.round((o.opacity ?? 1) * 100)}%
-                                </strong>
-                              </div>
-                              <input
-                                type="range"
-                                min={15}
-                                max={100}
-                                step={5}
-                                value={Math.round((o.opacity ?? 1) * 100)}
-                                onInput={(e: React.FormEvent<HTMLInputElement>) =>
-                                  patchObject(o.id, (it) => ({
-                                    ...it,
-                                    opacity: Number(e.currentTarget.value) / 100,
-                                  }), false)
-                                }
-                                style={{
-                                  width: "100%",
-                                  accentColor: accent,
-                                  cursor: "pointer",
-                                  margin: 0,
-                                }}
-                              />
-                            </div>
-                          )}
-
-                          <div
-                            style={{
-                              display: "grid",
-                              gridTemplateColumns: "1fr 1fr",
-                              gap: 6,
-                            }}
-                          >
-                            <button
-                              type="button"
-                              aria-label="Set object as solid"
-                              onClick={() => {
-                                patchObject(o.id, (it) => ({
-                                  ...it,
-                                  isHole: false,
-                                }))
-                                setColorPopoverId(null)
-                              }}
-                              style={{
-                                height: 27,
-                                borderRadius: 4,
-                                border: `1px solid ${!o.isHole ? accentBorder : "rgba(255,255,255,0.14)"}`,
-                                backgroundColor: !o.isHole
-                                  ? accent
-                                  : "rgba(255,255,255,0.06)",
-                                color: "#FFF",
-                                fontSize: 11.5,
-                                fontWeight: 700,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                gap: 5,
-                                cursor: "pointer",
-                              }}
-                            >
-                              <Icon name="solidIcon" size={12} />
-                              <span>Solid</span>
-                            </button>
-                            <button
-                              type="button"
-                              aria-label="Set object as hole"
-                              onClick={() => {
-                                patchObject(o.id, (it) => ({
-                                  ...it,
-                                  isHole: true,
-                                }))
-                                setColorPopoverId(null)
-                              }}
-                              style={{
-                                height: 27,
-                                borderRadius: 4,
-                                border: `1px solid ${o.isHole ? "#FCA5A5" : "rgba(255,255,255,0.14)"}`,
-                                backgroundColor: o.isHole
-                                  ? "rgba(239, 68, 68, 0.35)"
-                                  : "rgba(255,255,255,0.06)",
-                                color: "#FFF",
-                                fontSize: 11.5,
-                                fontWeight: 700,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                gap: 5,
-                                cursor: "pointer",
-                              }}
-                            >
-                              <Icon name="holeIcon" size={12} />
-                              <span>Hole</span>
-                            </button>
-                          </div>
-                        </div>
+                        <ObjectsListAppearancePopover
+                          object={o}
+                          glass={glass}
+                          rSm={rSm}
+                          accent={accent}
+                          accentBorder={accentBorder}
+                          patchObject={patchObject}
+                          beginHistorySession={beginHistorySession}
+                          sceneRef={sceneRef}
+                        />
                       )}
                     </div>
                   )

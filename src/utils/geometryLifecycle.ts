@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import type { EditingGroupState, EditorSnapshot, GroupChild, SceneObject } from "../types/editor"
+import { connectedComponentCount } from "../three/geometryOps"
 
 const refCounts = new Map<THREE.BufferGeometry, number>()
 
@@ -167,6 +168,20 @@ export function collectEditorSnapshotGeometries(
 /** Release mesh geometry slots before replacing them on a live object. */
 export function releaseSceneObjectGeometrySlots(o: SceneObject): void {
   releaseSceneObjectGeometries(o)
+}
+
+/** Replace live geometry and refresh cached disconnected-part count. */
+export function assignSceneObjectGeometry(
+  object: SceneObject,
+  geometry: THREE.BufferGeometry,
+  patch: Omit<Partial<SceneObject>, "geometry" | "partCount"> = {}
+): SceneObject {
+  return {
+    ...object,
+    ...patch,
+    geometry,
+    partCount: Math.max(1, connectedComponentCount(geometry)),
+  }
 }
 
 export function evictPastOverCap(past: EditorSnapshot[], cap: number): void {

@@ -39,16 +39,209 @@ export type GroupCsgRequest =
       objectIds: string[]
     }
 
-type GroupCsgResponse =
-  | { geometry: GeometryData; partCount: number }
+export type GroupCsgWorkerMessage = {
+  id: number
+  request: GroupCsgRequest
+}
+
+type GroupCsgGeometryResponse = {
+  id: number
+  geometry: GeometryData
+  partCount: number
+}
+
+type GroupCsgExportResponse = {
+  id: number
+  parts: Array<{
+    geometry: GeometryData
+    name: string
+    color: string
+  }>
+}
+
+type GroupCsgErrorResponse = {
+  id: number
+  error: string
+}
+
+type GroupCsgWorkerResponse =
+  | GroupCsgGeometryResponse
+  | GroupCsgExportResponse
+  | GroupCsgErrorResponse
+
+type GeometryTaskResult = {
+  geometry: THREE.BufferGeometry
+  partCount: number
+}
+
+type ExportTaskResult = Array<{
+  geometry: THREE.BufferGeometry
+  name: string
+  color: string
+}>
+
+type PendingTask =
   | {
-      parts: Array<{
-        geometry: GeometryData
-        name: string
-        color: string
-      }>
+      kind: "geometry"
+      resolve: (value: GeometryTaskResult) => void
+      reject: (error: Error) => void
     }
-  | { error: string }
+  | {
+      kind: "export"
+      resolve: (value: ExportTaskResult) => void
+      reject: (error: Error) => void
+    }
+
+type QueuedTask = {
+  id: number
+  request: GroupCsgRequest
+  buffers: Transferable[]
+}
+
+let sharedWorker: Worker | null = null
+let nextRequestId = 1
+let inFlightId: number | null = null
+const pendingTasks = new Map<number, PendingTask>()
+const taskQueue: QueuedTask[] = []
+
+function ensureGroupCsgWorker(): Worker {
+  if (sharedWorker) return sharedWorker
+
+  const worker = new Worker(new URL("./groupCsg.worker.ts", import.meta.url), {
+    type: "module",
+  })
+
+  worker.onmessage = (event: MessageEvent<GroupCsgWorkerResponse>) => {
+    const { id } = event.data
+    inFlightId = null
+    const task = pendingTasks.get(id)
+    if (task) {
+      pendingTasks.delete(id)
+      if ("error" in event.data) {
+        task.reject(new Error(event.data.error))
+      } else if ("geometry" in event.data) {
+        if (task.kind !== "geometry") {
+          task.reject(new Error("Unexpected geometry worker response."))
+        } else {
+          task.resolve({
+            geometry: unpackGeometry(event.data.geometry),
+            partCount: event.data.partCount,
+          })
+        }
+      } else if ("parts" in event.data) {
+        if (task.kind !== "export") {
+          task.reject(new Error("Unexpected export worker response."))
+        } else {
+          task.resolve(
+            event.data.parts.map((part) => ({
+              ...part,
+              geometry: unpackGeometry(part.geometry),
+            }))
+          )
+        }
+      } else {
+        task.reject(new Error("Unexpected geometry worker response."))
+      }
+    }
+    pumpGroupCsgQueue()
+  }
+
+  worker.onerror = (event) => {
+    const message = event.message || "Geometry worker failed."
+    failActiveWorkerTasks(new Error(message))
+    sharedWorker = null
+    worker.terminate()
+  }
+
+  sharedWorker = worker
+  return worker
+}
+
+function pumpGroupCsgQueue(): void {
+  if (inFlightId !== null || taskQueue.length === 0) return
+  const worker = ensureGroupCsgWorker()
+  const job = taskQueue.shift()
+  if (!job) return
+  inFlightId = job.id
+  worker.postMessage({ id: job.id, request: job.request }, job.buffers)
+}
+
+function failActiveWorkerTasks(error: Error): void {
+  if (inFlightId !== null) {
+    pendingTasks.get(inFlightId)?.reject(error)
+    pendingTasks.delete(inFlightId)
+    inFlightId = null
+  }
+  while (taskQueue.length > 0) {
+    const job = taskQueue.shift()
+    if (!job) continue
+    pendingTasks.get(job.id)?.reject(error)
+    pendingTasks.delete(job.id)
+  }
+}
+
+function rejectCancelledTask(id: number): void {
+  const task = pendingTasks.get(id)
+  if (!task) return
+  pendingTasks.delete(id)
+  const error = new Error("Geometry operation cancelled.")
+  error.name = "AbortError"
+  task.reject(error)
+}
+
+function cancelGroupCsgTask(id: number): void {
+  const queuedIndex = taskQueue.findIndex((job) => job.id === id)
+  if (queuedIndex >= 0) {
+    taskQueue.splice(queuedIndex, 1)
+    rejectCancelledTask(id)
+    return
+  }
+  if (inFlightId === id) {
+    rejectCancelledTask(id)
+  }
+}
+
+function scheduleTask<T extends PendingTask["kind"]>(
+  request: GroupCsgRequest,
+  kind: T
+): {
+  promise: Promise<T extends "export" ? ExportTaskResult : GeometryTaskResult>
+  cancel: () => void
+} {
+  const id = nextRequestId++
+  let settled = false
+  const promise = new Promise<
+    T extends "export" ? ExportTaskResult : GeometryTaskResult
+  >((resolve, reject) => {
+    pendingTasks.set(id, {
+      kind,
+      resolve: (value: GeometryTaskResult | ExportTaskResult) => {
+        if (settled) return
+        settled = true
+        resolve(value as T extends "export" ? ExportTaskResult : GeometryTaskResult)
+      },
+      reject: (error) => {
+        if (settled) return
+        settled = true
+        reject(error)
+      },
+    } as PendingTask)
+    taskQueue.push({
+      id,
+      request,
+      buffers: transferables(request),
+    })
+    pumpGroupCsgQueue()
+  })
+
+  return {
+    promise,
+    cancel: () => {
+      if (settled) return
+      cancelGroupCsgTask(id)
+    },
+  }
+}
 
 export function packGeometry(geometry: THREE.BufferGeometry): GeometryData {
   const position = geometry.getAttribute("position")
@@ -119,112 +312,19 @@ function transferables(request: GroupCsgRequest): Transferable[] {
 export function createGroupCsgTask(
   request: Exclude<GroupCsgRequest, { type: "export" }>
 ): {
-  promise: Promise<{ geometry: THREE.BufferGeometry; partCount: number }>
+  promise: Promise<GeometryTaskResult>
   cancel: () => void
 } {
-  const worker = new Worker(new URL("./groupCsg.worker.ts", import.meta.url), {
-    type: "module",
-  })
-  const buffers = transferables(request)
-  let rejectTask: (error: Error) => void = () => {}
-  let settled = false
-  const promise = new Promise<{ geometry: THREE.BufferGeometry; partCount: number }>((resolve, reject) => {
-    rejectTask = reject
-    worker.onmessage = (event: MessageEvent<GroupCsgResponse>) => {
-      settled = true
-      worker.terminate()
-      if ("error" in event.data) {
-        reject(new Error(event.data.error))
-      } else if ("geometry" in event.data) {
-        resolve({
-          geometry: unpackGeometry(event.data.geometry),
-          partCount: event.data.partCount,
-        })
-      } else {
-        reject(new Error("Unexpected geometry worker response."))
-      }
-    }
-    worker.onerror = (event) => {
-      settled = true
-      worker.terminate()
-      reject(new Error(event.message || "Geometry worker failed."))
-    }
-    worker.postMessage(request, buffers)
-  })
-  return {
-    promise,
-    cancel: () => {
-      if (settled) return
-      settled = true
-      worker.terminate()
-      const error = new Error("Geometry operation cancelled.")
-      error.name = "AbortError"
-      rejectTask(error)
-    },
-  }
+  return scheduleTask(request, "geometry")
 }
 
-export function createGroupCsgExportTask(request: Extract<
-  GroupCsgRequest,
-  { type: "export" }
->): {
-  promise: Promise<
-    Array<{
-      geometry: THREE.BufferGeometry
-      name: string
-      color: string
-    }>
-  >
+export function createGroupCsgExportTask(
+  request: Extract<GroupCsgRequest, { type: "export" }>
+): {
+  promise: Promise<ExportTaskResult>
   cancel: () => void
 } {
-  const worker = new Worker(new URL("./groupCsg.worker.ts", import.meta.url), {
-    type: "module",
-  })
-  const buffers = transferables(request)
-  let rejectTask: (error: Error) => void = () => {}
-  let settled = false
-  const promise = new Promise<
-    Array<{
-      geometry: THREE.BufferGeometry
-      name: string
-      color: string
-    }>
-  >((resolve, reject) => {
-    rejectTask = reject
-    worker.onmessage = (event: MessageEvent<GroupCsgResponse>) => {
-      settled = true
-      worker.terminate()
-      if ("error" in event.data) {
-        reject(new Error(event.data.error))
-      } else if ("parts" in event.data) {
-        resolve(
-          event.data.parts.map((part) => ({
-            ...part,
-            geometry: unpackGeometry(part.geometry),
-          }))
-        )
-      } else {
-        reject(new Error("Unexpected export worker response."))
-      }
-    }
-    worker.onerror = (event) => {
-      settled = true
-      worker.terminate()
-      reject(new Error(event.message || "Geometry export worker failed."))
-    }
-    worker.postMessage(request, buffers)
-  })
-  return {
-    promise,
-    cancel: () => {
-      if (settled) return
-      settled = true
-      worker.terminate()
-      const error = new Error("Geometry operation cancelled.")
-      error.name = "AbortError"
-      rejectTask(error)
-    },
-  }
+  return scheduleTask(request, "export")
 }
 
 export type { PackedSceneObject }

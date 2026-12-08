@@ -342,4 +342,8 @@ export interface SceneControllerHandle {
   vectorPointToScreen: (point: VectorPoint) => { x: number; y: number } | null
   focusObject: (id: string | null) => void
   setViewPreset: (x: number, y: number, z: number) => void
+  previewObjectAppearance?: (
+    objectId: string,
+    partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>
+  ) => void
 }

@@ -1,4 +1,4 @@
-﻿import * as React from "react"
+import * as React from "react"
 import * as THREE from "three"
 import {
   BoxEdgeTreatment,
@@ -13,6 +13,7 @@ import {
   LengthUnit,
   PipeDimensions,
   ScaleDimUnit,
+  SceneControllerHandle,
   SceneObject,
   ToolMode,
   ClippingPreviewState,
@@ -42,7 +43,6 @@ import {
   snapPositiveCm,
   wrapRotationDegrees,
 } from "../utils/transformSnap"
-import { PALETTE } from "../constants/editorConfig"
 import { inp, lbl, neutralChipBtn } from "../styles/uiStyles"
 import { getTransformHome } from "../utils/transformHome"
 import {
@@ -50,6 +50,13 @@ import {
   PANEL_HINT_FLASH_MS,
 } from "../utils/inspectorHintTools"
 import { Icon } from "./Icon"
+import {
+  AppearanceAddHoleRow,
+  AppearanceColorPopoverPanel,
+  AppearanceModeIcon,
+  appearanceInspectorColorPopoverStyle,
+  useAppearanceLiveEdit,
+} from "./AppearancePopover"
 
 const axisInk = (ax: "x" | "y" | "z") =>
   ax === "x" ? "#EB9090" : ax === "y" ? "#78D896" : "#84B4F8"
@@ -585,6 +592,8 @@ export function InspectorPanel({
   rotInputs,
   setRotInputs,
   patchObject,
+  beginHistorySession,
+  sceneRef,
   applyTextShapeData,
   syncTextObjectNameFromContent,
   editingTextId,
@@ -641,6 +650,8 @@ export function InspectorPanel({
   rotInputs: { x: string; y: string; z: string }
   setRotInputs: React.Dispatch<React.SetStateAction<{ x: string; y: string; z: string }>>
   patchObject: (id: string, fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
+  beginHistorySession: () => void
+  sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   applyTextShapeData: (
     objectId: string,
     textData: NonNullable<SceneObject["textData"]>,
@@ -733,6 +744,21 @@ export function InspectorPanel({
     setShowQuads(false)
   }, [setShowQuads])
   const colorEditSessionRef = React.useRef<string | null>(null)
+  const {
+    appearanceColor,
+    appearanceOpacity,
+    applyAppearanceLive,
+    appearanceLiveRef,
+    appearanceColorPickingRef,
+    startColorEdit,
+  } = useAppearanceLiveEdit(
+    selectedObj,
+    patchObject,
+    beginHistorySession,
+    sceneRef,
+    colorEditSessionRef,
+    appearanceOpen
+  )
   const ringEditSessionRef = React.useRef<string | null>(null)
   const edgeEditSessionRef = React.useRef<string | null>(null)
   const prismEditSessionRef = React.useRef<string | null>(null)
@@ -1040,12 +1066,6 @@ export function InspectorPanel({
     return scale
   }
 
-  const startColorEdit = () => {
-    if (colorEditSessionRef.current === selectedObj.id) return
-    colorEditSessionRef.current = selectedObj.id
-    patchObject(selectedObj.id, (o) => o)
-  }
-
   const updateRingDimension = (
     field: keyof PipeDimensions,
     input: HTMLInputElement,
@@ -1263,9 +1283,13 @@ export function InspectorPanel({
 
   React.useEffect(() => {
     const closePopovers = (event: PointerEvent) => {
-      if (!panelRef.current?.contains(event.target as Node)) {
-        setAppearanceOpen(false)
+      if (panelRef.current?.contains(event.target as Node)) return
+      if (appearanceColorPickingRef.current) {
+        appearanceColorPickingRef.current = false
+        colorEditSessionRef.current = null
+        return
       }
+      setAppearanceOpen(false)
     }
     document.addEventListener("pointerdown", closePopovers)
     return () => document.removeEventListener("pointerdown", closePopovers)
@@ -1491,30 +1515,14 @@ export function InspectorPanel({
                     cursor: "pointer",
                   }}
                 >
-                  <span
-                    style={{
-                      width: 26,
-                      height: 26,
-                      borderRadius: "50%",
-                      border: active
-                        ? option.kind === "hole"
-                          ? "2px solid #FCA5A5"
-                          : `2px solid ${accentBorder}`
-                        : "2px solid transparent",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color:
-                        option.kind === "hole"
-                          ? "#F87171"
-                          : selectedObj.color || "#E2E8F0",
-                    }}
-                  >
-                    <Icon
-                      name={option.kind === "solid" ? "solidIcon" : "holeIcon"}
-                      size={24}
-                    />
-                  </span>
+                  <AppearanceModeIcon
+                    kind={option.kind as "solid" | "hole"}
+                    active={active}
+                    accentBorder={accentBorder}
+                    color={appearanceColor}
+                    isAssembly={selectedObj.isAssembly}
+                    isHole={selectedObj.isHole}
+                  />
                   <span
                     style={{
                       color: active ? "#FFFFFF" : "#CBD5E1",
@@ -1786,221 +1794,40 @@ export function InspectorPanel({
 
       {!inspectorCollapsed && !isEditingText && toolMode === "inflate" && (
         <>
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "flex-start",
-              gap: 8,
+          <AppearanceAddHoleRow
+            rSm={rSm}
+            accentBorder={accentBorder}
+            appearanceColor={appearanceColor}
+            isAssembly={selectedObj.isAssembly}
+            isHole={selectedObj.isHole}
+            onSelectKind={(kind) => {
+              if (kind === "solid") {
+                patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
+                setAppearanceOpen((open) => !open || selectedObj.isHole)
+              } else {
+                patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
+                setAppearanceOpen(false)
+              }
             }}
-          >
-            {[
-              { kind: "solid", label: "Add" },
-              { kind: "hole", label: "Hole" },
-            ].map((option) => {
-              const active =
-                option.kind === "solid"
-                  ? !selectedObj.isHole
-                  : selectedObj.isHole
-              return (
-                <button
-                  key={option.kind}
-                  type="button"
-                  title={option.kind === "solid" ? "Set as solid" : "Set as hole"}
-                  aria-label={option.label}
-                  onClick={() => {
-                    if (option.kind === "solid") {
-                      patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
-                      setAppearanceOpen((open) => !open || selectedObj.isHole)
-                    } else {
-                      patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
-                      setAppearanceOpen(false)
-                    }
-                  }}
-                  style={{
-                    width: 48,
-                    minHeight: 44,
-                    padding: "1px 4px",
-                    border: "none",
-                    borderRadius: rSm,
-                    background: "transparent",
-                    color: "#CBD5E1",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 5,
-                    cursor: "pointer",
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 26,
-                      height: 26,
-                      borderRadius: "50%",
-                      border: active
-                        ? option.kind === "hole"
-                          ? "2px solid #FCA5A5"
-                          : `2px solid ${accentBorder}`
-                        : "2px solid transparent",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color:
-                        option.kind === "hole"
-                          ? "#F87171"
-                          : selectedObj.color || "#E2E8F0",
-                    }}
-                  >
-                    <Icon
-                      name={option.kind === "solid" ? "solidIcon" : "holeIcon"}
-                      size={24}
-                    />
-                  </span>
-                  <span
-                    style={{
-                      color: active ? "#FFFFFF" : "#CBD5E1",
-                      fontSize: 11,
-                      fontWeight: 700,
-                      lineHeight: 1,
-                    }}
-                  >
-                    {option.label}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+          />
           {appearanceOpen && (
             <div
               onClick={(event) => event.stopPropagation()}
-              style={{
-                ...glass,
-                position: "absolute",
-                top: 94,
-                right: 23,
-                width: 244,
-                maxWidth: "calc(100vw - 28px)",
-                padding: 11,
-                borderRadius: rSm,
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-                zIndex: 25,
-                boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
-              }}
+              style={appearanceInspectorColorPopoverStyle(glass, rSm)}
             >
-              <div
-                style={{
-                  display: "flex",
-                  gap: 6,
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                {PALETTE.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    title={`Set color ${hex}`}
-                    aria-label={`Set color ${hex}`}
-                    onClick={() => {
-                      patchObject(selectedObj.id, (o) => ({
-                        ...o,
-                        color: hex,
-                        isHole: false,
-                      }))
-                      setAppearanceOpen(false)
-                    }}
-                    style={{
-                      width: 20,
-                      height: 20,
-                      borderRadius: 99,
-                      backgroundColor: hex,
-                      border:
-                        selectedObj.color === hex
-                          ? `2px solid ${accentBorder}`
-                          : "1.5px solid rgba(255,255,255,0.5)",
-                      padding: 0,
-                      cursor: "pointer",
-                      flexShrink: 0,
-                    }}
-                  />
-                ))}
-                <label
-                  title="Custom color"
-                  style={{
-                    position: "relative",
-                    width: 20,
-                    height: 20,
-                    borderRadius: 99,
-                    background:
-                      "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
-                    border: "1.5px solid rgba(255,255,255,0.7)",
-                    cursor: "pointer",
-                    overflow: "hidden",
-                    flexShrink: 0,
-                  }}
-                >
-                  <input
-                    type="color"
-                    value={selectedObj.color}
-                    aria-label="Custom object color"
-                    onPointerDown={startColorEdit}
-                    onFocus={startColorEdit}
-                    onBlur={() => {
-                      colorEditSessionRef.current = null
-                    }}
-                    onChange={(event) => {
-                      patchObject(selectedObj.id, (o) => ({
-                        ...o,
-                        color: event.target.value,
-                        isHole: false,
-                      }), false)
-                      setAppearanceOpen(false)
-                    }}
-                    style={{
-                      position: "absolute",
-                      inset: -6,
-                      width: 32,
-                      height: 32,
-                      opacity: 0,
-                      cursor: "pointer",
-                    }}
-                  />
-                </label>
-              </div>
-              {!selectedObj.isHole && (
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      fontSize: 11.5,
-                      color: "#CBD5E1",
-                    }}
-                  >
-                    <span>Opacity</span>
-                    <strong style={{ color: accentBorder }}>
-                      {Math.round((selectedObj.opacity ?? 1) * 100)}%
-                    </strong>
-                  </span>
-                  <input
-                    type="range"
-                    min={15}
-                    max={100}
-                    step={5}
-                    value={Math.round((selectedObj.opacity ?? 1) * 100)}
-                    onInput={(event: React.FormEvent<HTMLInputElement>) =>
-                      patchObject(selectedObj.id, (o) => ({
-                        ...o,
-                        opacity: Number(event.currentTarget.value) / 100,
-                      }), false)
-                    }
-                    style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
-                  />
-                </label>
-              )}
+              <AppearanceColorPopoverPanel
+                accent={accent}
+                accentBorder={accentBorder}
+                appearanceColor={appearanceColor}
+                appearanceOpacity={appearanceOpacity}
+                isHole={selectedObj.isHole}
+                isAssembly={selectedObj.isAssembly}
+                applyAppearanceLive={applyAppearanceLive}
+                startColorEdit={startColorEdit}
+                appearanceColorPickingRef={appearanceColorPickingRef}
+                appearanceLiveRef={appearanceLiveRef}
+                colorEditSessionRef={colorEditSessionRef}
+              />
             </div>
           )}
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -2729,223 +2556,42 @@ export function InspectorPanel({
           )}
 
           {!inspectorCollapsed && !selectedObj.vectorData && (
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "flex-start",
-                gap: 8,
+            <AppearanceAddHoleRow
+              rSm={rSm}
+              accentBorder={accentBorder}
+              appearanceColor={appearanceColor}
+              isAssembly={selectedObj.isAssembly}
+              isHole={selectedObj.isHole}
+              onSelectKind={(kind) => {
+                if (kind === "solid") {
+                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
+                  setAppearanceOpen((open) => !open || selectedObj.isHole)
+                } else {
+                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
+                  setAppearanceOpen(false)
+                }
               }}
-            >
-              {[
-                { kind: "solid", label: "Add" },
-                { kind: "hole", label: "Hole" },
-              ].map((option) => {
-                const active =
-                  option.kind === "solid"
-                    ? !selectedObj.isHole
-                    : selectedObj.isHole
-                return (
-                  <button
-                    key={option.kind}
-                    type="button"
-                    title={option.kind === "solid" ? "Set as solid" : "Set as hole"}
-                    aria-label={option.label}
-                    onClick={() => {
-                      if (option.kind === "solid") {
-                        patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
-                        setAppearanceOpen((open) => !open || selectedObj.isHole)
-                      } else {
-                        patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
-                        setAppearanceOpen(false)
-                      }
-                    }}
-                    style={{
-                      width: 48,
-                      minHeight: 44,
-                      padding: "1px 4px",
-                      border: "none",
-                      borderRadius: rSm,
-                      background: "transparent",
-                      color: "#CBD5E1",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 5,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 26,
-                        height: 26,
-                        borderRadius: "50%",
-                        border: active
-                          ? option.kind === "hole"
-                            ? "2px solid #FCA5A5"
-                            : `2px solid ${accentBorder}`
-                          : "2px solid transparent",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        color:
-                          option.kind === "hole"
-                            ? "#F87171"
-                            : selectedObj.color || "#E2E8F0",
-                      }}
-                    >
-                      <Icon
-                        name={option.kind === "solid" ? "solidIcon" : "holeIcon"}
-                        size={24}
-                      />
-                    </span>
-                    <span
-                      style={{
-                        color: active ? "#FFFFFF" : "#CBD5E1",
-                        fontSize: 11,
-                        fontWeight: 700,
-                        lineHeight: 1,
-                      }}
-                    >
-                      {option.label}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
+            />
           )}
 
           {!inspectorCollapsed && appearanceOpen && (
             <div
               onClick={(event) => event.stopPropagation()}
-              style={{
-                ...glass,
-                position: "absolute",
-                top: 94,
-                right: 23,
-                width: 244,
-                maxWidth: "calc(100vw - 28px)",
-                padding: 11,
-                borderRadius: rSm,
-                display: "flex",
-                flexDirection: "column",
-                gap: 10,
-                zIndex: 25,
-                boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
-              }}
+              style={appearanceInspectorColorPopoverStyle(glass, rSm)}
             >
-              <div
-                style={{
-                  display: "flex",
-                  gap: 6,
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                {PALETTE.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    title={`Set color ${hex}`}
-                    aria-label={`Set color ${hex}`}
-                    onClick={() => {
-                      patchObject(selectedObj.id, (o) => ({
-                        ...o,
-                        color: hex,
-                        isHole: false,
-                      }))
-                      setAppearanceOpen(false)
-                    }}
-                    style={{
-                      width: 20,
-                      height: 20,
-                      borderRadius: 99,
-                      backgroundColor: hex,
-                      border:
-                        selectedObj.color === hex
-                          ? `2px solid ${accentBorder}`
-                          : "1.5px solid rgba(255,255,255,0.5)",
-                      padding: 0,
-                      cursor: "pointer",
-                      flexShrink: 0,
-                    }}
-                  />
-                ))}
-                <label
-                  title="Custom color"
-                  style={{
-                    position: "relative",
-                    width: 20,
-                    height: 20,
-                    borderRadius: 99,
-                    background:
-                      "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
-                    border: "1.5px solid rgba(255,255,255,0.7)",
-                    cursor: "pointer",
-                    overflow: "hidden",
-                    flexShrink: 0,
-                  }}
-                >
-                  <input
-                    type="color"
-                    value={selectedObj.color}
-                    aria-label="Custom object color"
-                    onPointerDown={startColorEdit}
-                    onFocus={startColorEdit}
-                    onBlur={() => {
-                      colorEditSessionRef.current = null
-                    }}
-                    onChange={(event) => {
-                      patchObject(selectedObj.id, (o) => ({
-                        ...o,
-                        color: event.target.value,
-                        isHole: false,
-                      }), false)
-                      setAppearanceOpen(false)
-                    }}
-                    style={{
-                      position: "absolute",
-                      inset: -6,
-                      width: 32,
-                      height: 32,
-                      opacity: 0,
-                      cursor: "pointer",
-                    }}
-                  />
-                </label>
-              </div>
-              {!selectedObj.isHole && (
-                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      fontSize: 11.5,
-                      color: "#CBD5E1",
-                    }}
-                  >
-                    <span>Opacity</span>
-                    <strong style={{ color: accentBorder }}>
-                      {Math.round((selectedObj.opacity ?? 1) * 100)}%
-                    </strong>
-                  </span>
-                  <input
-                    type="range"
-                    min={15}
-                    max={100}
-                    step={5}
-                    value={Math.round((selectedObj.opacity ?? 1) * 100)}
-                    onInput={(event: React.FormEvent<HTMLInputElement>) =>
-                      patchObject(selectedObj.id, (o) => ({
-                        ...o,
-                        opacity: Number(event.currentTarget.value) / 100,
-                      }), false)
-                    }
-                    style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
-                  />
-                </label>
-              )}
+              <AppearanceColorPopoverPanel
+                accent={accent}
+                accentBorder={accentBorder}
+                appearanceColor={appearanceColor}
+                appearanceOpacity={appearanceOpacity}
+                isHole={selectedObj.isHole}
+                isAssembly={selectedObj.isAssembly}
+                applyAppearanceLive={applyAppearanceLive}
+                startColorEdit={startColorEdit}
+                appearanceColorPickingRef={appearanceColorPickingRef}
+                appearanceLiveRef={appearanceLiveRef}
+                colorEditSessionRef={colorEditSessionRef}
+              />
             </div>
           )}
 

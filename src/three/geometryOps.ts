@@ -469,11 +469,30 @@ export function simplifyBufferGeometry(
   return out
 }
 
+function withNonIndexedGeometry<T>(
+  rawGeom: THREE.BufferGeometry,
+  fn: (geom: THREE.BufferGeometry) => T
+): T {
+  if (rawGeom.index) {
+    const geom = rawGeom.toNonIndexed()
+    try {
+      return fn(geom)
+    } finally {
+      geom.dispose()
+    }
+  }
+  return fn(rawGeom)
+}
+
+export function connectedComponentCount(rawGeom: THREE.BufferGeometry): number {
+  return findConnectedComponents(rawGeom).length
+}
+
 export function extractCoplanarPatchGeometry(
   rawGeom: THREE.BufferGeometry,
   seedFaceIndex: number
 ): THREE.BufferGeometry {
-  const geom = rawGeom.index ? rawGeom.toNonIndexed() : rawGeom
+  return withNonIndexedGeometry(rawGeom, (geom) => {
   const pos = geom.attributes.position
   if (!pos) return new THREE.BufferGeometry()
   const triCount = Math.floor(pos.count / 3)
@@ -565,6 +584,7 @@ export function extractCoplanarPatchGeometry(
   out.setAttribute("position", new THREE.BufferAttribute(coords, 3))
   out.computeVertexNormals()
   return out
+  })
 }
 
 export function buildValidCsgBrush(rawGeom: THREE.BufferGeometry): Brush {
@@ -583,22 +603,21 @@ export function buildValidCsgBrush(rawGeom: THREE.BufferGeometry): Brush {
   return brush
 }
 
-export function findConnectedComponents(rawGeom: THREE.BufferGeometry): number[][] {
-  const geom = rawGeom.index ? rawGeom.toNonIndexed() : rawGeom
+function findConnectedComponentsNonIndexed(geom: THREE.BufferGeometry): number[][] {
   const pos = geom.attributes.position
   if (!pos) return []
   const triCount = Math.floor(pos.count / 3)
   if (triCount <= 1) return triCount === 1 ? [[0]] : []
 
-  const vertMap = new Map<number, number>()
+  const vertMap = new Map<string, number>()
   const triVerts = new Int32Array(triCount * 3)
   for (let t = 0; t < triCount; t++) {
     for (let k = 0; k < 3; k++) {
       const idx = t * 3 + k
-      const ix = Math.round(pos.getX(idx) * 1000) + 1048576
-      const iy = Math.round(pos.getY(idx) * 1000) + 1048576
-      const iz = Math.round(pos.getZ(idx) * 1000) + 1048576
-      const key = (ix * 2097152 + iy) * 2097152 + iz
+      const ix = Math.round(pos.getX(idx) * 1000)
+      const iy = Math.round(pos.getY(idx) * 1000)
+      const iz = Math.round(pos.getZ(idx) * 1000)
+      const key = `${ix},${iy},${iz}`
       let vid = vertMap.get(key)
       if (vid === undefined) {
         vid = vertMap.size
@@ -642,11 +661,15 @@ export function findConnectedComponents(rawGeom: THREE.BufferGeometry): number[]
   return components
 }
 
+export function findConnectedComponents(rawGeom: THREE.BufferGeometry): number[][] {
+  return withNonIndexedGeometry(rawGeom, findConnectedComponentsNonIndexed)
+}
+
 export function splitGeometryIntoParts(rawGeom: THREE.BufferGeometry): THREE.BufferGeometry[] {
-  const geom = rawGeom.index ? rawGeom.toNonIndexed() : rawGeom
+  return withNonIndexedGeometry(rawGeom, (geom) => {
   const pos = geom.attributes.position
   const color = geom.attributes.color
-  const components = findConnectedComponents(geom)
+  const components = findConnectedComponentsNonIndexed(geom)
   if (components.length <= 1) return [rawGeom]
   return components.map((tris) => {
     const arr = new Float32Array(tris.length * 9)
@@ -672,7 +695,7 @@ export function splitGeometryIntoParts(rawGeom: THREE.BufferGeometry): THREE.Buf
     g.computeVertexNormals()
     return g
   })
-
+  })
 }
 
 export function createScaledEdgeGeometry(

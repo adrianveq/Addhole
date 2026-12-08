@@ -24,12 +24,15 @@ import {
   createPrimitiveGeometry,
   evaluateAssemblyCsg,
   extractCoplanarPatchGeometry,
+  findConnectedComponents,
   normalizeBottomCenter,
 } from "../three/geometryOps"
+import { isGroupColorTransparent } from "../constants/editorConfig"
 import {
   applyLocalMatrix,
   assemblyCsgSignature,
   assemblyHasVisibleHole,
+  assemblyShowsUnifiedPreview,
   descendantMeshIds,
   isDescendantOfFolder,
   objectLocalMatrix,
@@ -46,10 +49,12 @@ import {
   releaseGeometry,
 } from "../utils/geometryLifecycle"
 import {
+  applySceneObjectMeshAppearance,
   buildBottomContactGeometry,
   buildCornerBracketsGeometry,
   createBananaMesh,
   createBuildPlate,
+  resolveSceneObjectOpacity,
 } from "../three/sceneHelpers"
 import {
   activeClipPlanesForBox,
@@ -415,6 +420,116 @@ function buildQuadWireframeGeometry(geometry: THREE.BufferGeometry): THREE.Buffe
   return out
 }
 
+function refreshAssemblyAppearanceInScene(
+  assemblyId: string,
+  objects: SceneObject[],
+  ctx: {
+    meshMap: Map<string, THREE.Mesh>
+    objectMap: Map<string, THREE.Object3D>
+    csgPreviewMap: Map<string, { sig: string; mesh: THREE.Mesh }>
+    assemblyCsgCacheRef: ViewportCanvasProps["assemblyCsgCacheRef"]
+    selectedIds: string[]
+    onRequestAssemblyCsg: (groupId: string) => void
+  }
+) {
+  const assembly = objects.find((object) => object.id === assemblyId)
+  if (!assembly?.isAssembly) return
+
+  const showChildMeshes = () => {
+    for (const childId of descendantMeshIds(objects, assemblyId)) {
+      const mesh = ctx.meshMap.get(childId)
+      const child = objects.find((object) => object.id === childId)
+      if (!mesh || !child) continue
+      mesh.visible = child.visible && !child.isGhostContext
+      const material = mesh.material
+      if (material instanceof THREE.MeshStandardMaterial) {
+        applySceneObjectMeshAppearance(
+          material,
+          mesh.geometry,
+          child,
+          objects,
+          ctx.selectedIds
+        )
+      }
+    }
+  }
+
+  if (!assemblyShowsUnifiedPreview(objects, assembly)) {
+    const entry = ctx.csgPreviewMap.get(assemblyId)
+    if (entry) entry.mesh.visible = false
+    showChildMeshes()
+    return
+  }
+
+  const signature = assemblyCsgSignature(objects, assembly)
+  let cached = ctx.assemblyCsgCacheRef.current.get(assemblyId)
+  if (!cached || cached.sig !== signature) {
+    const geometry = evaluateAssemblyCsg(objects, assembly)
+    if (geometry) {
+      cached = {
+        sig: signature,
+        geometry,
+        partCount: Math.max(1, findConnectedComponents(geometry).length),
+      }
+      ctx.assemblyCsgCacheRef.current.set(assemblyId, cached)
+    }
+  }
+
+  const groupNode = ctx.objectMap.get(assemblyId)
+  if (!cached || !(groupNode instanceof THREE.Group)) {
+    showChildMeshes()
+    ctx.onRequestAssemblyCsg(assemblyId)
+    return
+  }
+
+  let entry = ctx.csgPreviewMap.get(assemblyId)
+  if (!entry) {
+    const csgMesh = new THREE.Mesh(
+      cached.geometry,
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(
+          isGroupColorTransparent(assembly.color)
+            ? "#E2E8F0"
+            : assembly.color
+        ),
+        vertexColors: false,
+        roughness: 0.52,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+        flatShading: true,
+      })
+    )
+    csgMesh.userData = { objId: assemblyId, isCsgPreview: true }
+    groupNode.add(csgMesh)
+    entry = { sig: cached.sig, mesh: csgMesh }
+    ctx.csgPreviewMap.set(assemblyId, entry)
+  } else if (entry.mesh.geometry !== cached.geometry) {
+    entry.mesh.geometry = cached.geometry
+    entry.sig = cached.sig
+  } else {
+    entry.sig = cached.sig
+  }
+
+  entry.mesh.visible = true
+  if (entry.mesh.parent !== groupNode) {
+    groupNode.add(entry.mesh)
+  }
+  const csgMaterial = entry.mesh.material
+  if (csgMaterial instanceof THREE.MeshStandardMaterial) {
+    applySceneObjectMeshAppearance(
+      csgMaterial,
+      entry.mesh.geometry,
+      assembly,
+      objects,
+      ctx.selectedIds
+    )
+  }
+  for (const childId of descendantMeshIds(objects, assemblyId)) {
+    const mesh = ctx.meshMap.get(childId)
+    if (mesh) mesh.visible = false
+  }
+}
+
 export function ViewportCanvas(props: ViewportCanvasProps) {
   const {
     sceneRef,
@@ -696,6 +811,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       sceneRef.current as { requestSceneRender?: () => void } | null
     )?.requestSceneRender?.()
   }, [])
+  const onRequestAssemblyCsgRef = React.useRef(onRequestAssemblyCsg)
+  React.useEffect(() => {
+    onRequestAssemblyCsgRef.current = onRequestAssemblyCsg
+  }, [onRequestAssemblyCsg])
   const selectedIdsLiveRef = React.useRef(selectedIds)
   selectedIdsLiveRef.current = selectedIds
   const applySelectedIdsRef = React.useRef<
@@ -3487,6 +3606,84 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       },
       requestSceneRender,
+      previewObjectAppearance: (
+        objectId: string,
+        partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>
+      ) => {
+        const objects = internalHandle.latestObjects
+        if (!objects?.length) return
+        const index = objects.findIndex((item) => item.id === objectId)
+        if (index < 0) return
+        const prev = objects[index]
+        const next = { ...prev, ...partial }
+        const nextObjects = objects.slice()
+        nextObjects[index] = next
+        internalHandle.latestObjects = nextObjects
+
+        const applyToMesh = (mesh: THREE.Mesh | undefined, obj: SceneObject) => {
+          if (!mesh) return
+          const material = mesh.material
+          if (!(material instanceof THREE.MeshStandardMaterial)) return
+          applySceneObjectMeshAppearance(
+            material,
+            mesh.geometry,
+            obj,
+            nextObjects,
+            internalHandle.selectedIds
+          )
+        }
+
+        if (
+          next.isAssembly &&
+          partial.color !== undefined &&
+          isGroupColorTransparent(prev.color) !==
+            isGroupColorTransparent(next.color)
+        ) {
+          refreshAssemblyAppearanceInScene(objectId, nextObjects, {
+            meshMap,
+            objectMap,
+            csgPreviewMap,
+            assemblyCsgCacheRef,
+            selectedIds: internalHandle.selectedIds,
+            onRequestAssemblyCsg: (groupId) =>
+              onRequestAssemblyCsgRef.current(groupId),
+          })
+          requestSceneRender()
+          return
+        }
+
+        if (next.isAssembly && partial.color !== undefined) {
+          const csgEntry = csgPreviewMap.get(objectId)
+          if (csgEntry?.mesh.visible) {
+            applyToMesh(csgEntry.mesh, next)
+            requestSceneRender()
+            return
+          }
+        }
+
+        if (next.isAssembly) {
+          const csgEntry = csgPreviewMap.get(objectId)
+          if (csgEntry?.mesh.visible) {
+            applyToMesh(csgEntry.mesh, next)
+          } else if (!assemblyShowsUnifiedPreview(nextObjects, next)) {
+            for (const childId of descendantMeshIds(nextObjects, objectId)) {
+              const childMesh = meshMap.get(childId)
+              const child = nextObjects.find((object) => object.id === childId)
+              if (childMesh && child) {
+                applyToMesh(childMesh, child)
+              }
+            }
+          }
+        } else {
+          applyToMesh(meshMap.get(objectId), next)
+          const csgEntry = csgPreviewMap.get(objectId)
+          if (csgEntry?.mesh.visible) {
+            applyToMesh(csgEntry.mesh, next)
+          }
+        }
+
+        requestSceneRender()
+      },
       meshMap,
       objectMap,
       csgPreviewMap,
@@ -4147,20 +4344,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
 
       const isSel = !obj.isGhostContext && selSet.has(obj.id)
-      let userOpacity = obj.opacity ?? 1
-      let opacityParentId = obj.parentId
-      const visitedOpacityParents = new Set<string>()
-      while (opacityParentId && !visitedOpacityParents.has(opacityParentId)) {
-        visitedOpacityParents.add(opacityParentId)
-        const opacityParent = objects.find((candidate) => candidate.id === opacityParentId)
-        if (!opacityParent) break
-        if (opacityParent.isAssembly) {
-          userOpacity = opacityParent.opacity ?? 1
-          break
-        }
-        opacityParentId = opacityParent.parentId
-      }
-      userOpacity = THREE.MathUtils.clamp(userOpacity, 0.1, 1)
+      const userOpacity = resolveSceneObjectOpacity(objects, obj)
 
       if (obj.isGhostContext) {
         mat.color.set("#64748B")
@@ -4357,10 +4541,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       ) {
         const sig = assemblyCsgSignature(objects, obj)
         let entry = st.csgPreviewMap.get(obj.id)
-        if (!entry || entry.sig !== sig) {
-          try {
-            const csgGeom = evaluateAssemblyCsg(objects, obj)
-            if (!csgGeom) throw new Error("Assembly has no visible solids.")
+        if (assemblyShowsUnifiedPreview(objects, obj)) {
+          const cached = assemblyCsgCacheRef.current.get(obj.id)
+          if (!cached || cached.sig !== sig) {
+            onRequestAssemblyCsg(obj.id)
+          }
+          if (cached) {
+            const csgGeom = cached.geometry
             if (!entry) {
               const csgMesh = new THREE.Mesh(
                 csgGeom,
@@ -4375,17 +4562,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               )
               csgMesh.userData = { objId: obj.id, isCsgPreview: true }
               groupNode.add(csgMesh)
-              entry = { sig, mesh: csgMesh }
+              entry = { sig: cached.sig, mesh: csgMesh }
               st.csgPreviewMap.set(obj.id, entry)
-            } else {
-              entry.mesh.geometry.dispose()
+            } else if (entry.mesh.geometry !== csgGeom) {
               entry.mesh.geometry = csgGeom
-              entry.sig = sig
+              entry.sig = cached.sig
+            } else {
+              entry.sig = cached.sig
             }
-          } catch {
+          } else {
             if (entry) entry.mesh.visible = false
             entry = undefined
           }
+        } else if (entry) {
+          entry.mesh.visible = false
+          entry = undefined
         }
         if (entry) {
           entry.mesh.visible = true
@@ -4602,6 +4793,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     showWireframe,
     showQuads,
     toolMode,
+    assemblyCsgVersion,
+    onRequestAssemblyCsg,
     requestViewportRender,
   ])
 

@@ -1,5 +1,10 @@
 import * as THREE from "three"
-import { GroupCsgRequest, GeometryData, PackedSceneObject } from "./groupCsgWorker"
+import {
+  GroupCsgRequest,
+  GroupCsgWorkerMessage,
+  GeometryData,
+  PackedSceneObject,
+} from "./groupCsgWorker"
 import {
   buildBakedExportParts,
   buildCleanSolidGeometry,
@@ -10,18 +15,19 @@ import {
 } from "./geometryOps"
 
 type GroupCsgResponse =
-  | { geometry: GeometryData; partCount: number }
+  | { id: number; geometry: GeometryData; partCount: number }
   | {
+      id: number
       parts: Array<{
         geometry: GeometryData
         name: string
         color: string
       }>
     }
-  | { error: string }
+  | { id: number; error: string }
 
 const workerScope = self as unknown as {
-  onmessage: ((event: MessageEvent<GroupCsgRequest>) => void) | null
+  onmessage: ((event: MessageEvent<GroupCsgWorkerMessage>) => void) | null
   postMessage: (message: GroupCsgResponse, transfer: Transferable[]) => void
 }
 
@@ -71,10 +77,14 @@ function packGeometry(geometry: THREE.BufferGeometry): GeometryData {
   }
 }
 
-function postGeometry(geometry: THREE.BufferGeometry): void {
+function postGeometry(id: number, geometry: THREE.BufferGeometry): void {
   const data = packGeometry(geometry)
   workerScope.postMessage(
-    { geometry: data, partCount: findConnectedComponents(geometry).length },
+    {
+      id,
+      geometry: data,
+      partCount: findConnectedComponents(geometry).length,
+    },
     [
       data.position.buffer,
       ...(data.index ? [data.index.buffer] : []),
@@ -85,11 +95,12 @@ function postGeometry(geometry: THREE.BufferGeometry): void {
 }
 
 workerScope.onmessage = async (event) => {
+  const { id, request } = event.data
   try {
     await manifoldReady
-    const request = event.data
     if (request.type === "update") {
       postGeometry(
+        id,
         evaluateCsgGroup(
           request.solids.map((item) => ({
             ...item,
@@ -113,7 +124,7 @@ workerScope.onmessage = async (event) => {
         geometry: packGeometry(part.geometry),
       }))
       workerScope.postMessage(
-        { parts },
+        { id, parts },
         parts.flatMap((part) => [
           part.geometry.position.buffer,
           ...(part.geometry.index ? [part.geometry.index.buffer] : []),
@@ -129,13 +140,14 @@ workerScope.onmessage = async (event) => {
     if (request.type === "assembly") {
       const result = evaluateAssemblyCsg(objects, group)
       if (!result) throw new Error("Assembly has no visible solids.")
-      postGeometry(result)
+      postGeometry(id, result)
       return
     }
-    postGeometry(buildCleanSolidGeometry(group, objects))
+    postGeometry(id, buildCleanSolidGeometry(group, objects))
   } catch (error) {
     workerScope.postMessage(
       {
+        id,
         error: error instanceof Error ? error.message : "Geometry operation failed.",
       },
       []

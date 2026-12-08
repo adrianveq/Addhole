@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { AXIS_COLORS } from "./transformBoxRig"
-import { PlateAxisVisibility } from "../types/editor"
+import { PlateAxisVisibility, SceneObject } from "../types/editor"
 
 export function buildCornerBracketsGeometry(
   minX: number,
@@ -509,4 +509,68 @@ export function createBananaMesh(lengthCm: number): THREE.Mesh {
       flatShading: true,
     })
   )
+}
+
+export function resolveSceneObjectOpacity(
+  objects: SceneObject[],
+  obj: SceneObject
+): number {
+  let userOpacity = obj.opacity ?? 1
+  let opacityParentId = obj.parentId
+  const visitedOpacityParents = new Set<string>()
+  while (opacityParentId && !visitedOpacityParents.has(opacityParentId)) {
+    visitedOpacityParents.add(opacityParentId)
+    const opacityParent = objects.find(
+      (candidate) => candidate.id === opacityParentId
+    )
+    if (!opacityParent) break
+    if (opacityParent.isAssembly) {
+      userOpacity *= opacityParent.opacity ?? 1
+    }
+    opacityParentId = opacityParent.parentId
+  }
+  return THREE.MathUtils.clamp(userOpacity, 0.1, 1)
+}
+
+export function applySceneObjectMeshAppearance(
+  mat: THREE.MeshStandardMaterial,
+  geometry: THREE.BufferGeometry,
+  obj: SceneObject,
+  objects: SceneObject[],
+  selectedIds: string[]
+) {
+  const hasVertexColors = Boolean(geometry.attributes?.color)
+  if (mat.vertexColors !== hasVertexColors) {
+    mat.vertexColors = hasVertexColors
+    mat.needsUpdate = true
+  }
+  const isSel = !obj.isGhostContext && selectedIds.includes(obj.id)
+  const userOpacity = resolveSceneObjectOpacity(objects, obj)
+
+  if (obj.isGhostContext) {
+    mat.color.set("#64748B")
+    mat.vertexColors = false
+    mat.transparent = true
+    mat.opacity = 0.22
+    mat.depthWrite = false
+  } else if (obj.isHole) {
+    mat.color.set("#F87171")
+    mat.transparent = true
+    mat.opacity = 0.44
+    mat.depthWrite = false
+  } else {
+    mat.color.set(hasVertexColors ? "#FFFFFF" : obj.color)
+    mat.transparent = userOpacity < 0.99
+    mat.opacity = userOpacity
+    mat.depthWrite = userOpacity >= 0.99
+  }
+
+  mat.emissive.set(
+    obj.isHole
+      ? isSel
+        ? "#EF4444"
+        : "#7F1D1D"
+      : "#000000"
+  )
+  mat.emissiveIntensity = obj.isHole ? (isSel ? 0.16 : 0.12) : 0
 }

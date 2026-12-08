@@ -33,6 +33,7 @@ import {
   applyLocalMatrix,
   assemblyCsgSignature,
   assemblyHasVisibleHole,
+  assemblyShowsUnifiedPreview,
   canPlaceAtParent,
   canFitAssemblyDepth,
   canGroupSelection,
@@ -62,6 +63,7 @@ import {
   cloneSceneObject,
   disposeFutureStack,
   evictPastOverCap,
+  assignSceneObjectGeometry,
   releaseSceneObjectGeometrySlots,
 } from "./utils/geometryLifecycle"
 import { snapCm, wrapRotationDegrees } from "./utils/transformSnap"
@@ -122,7 +124,10 @@ import {
   writeStoredUiTheme,
 } from "./styles/uiStyles"
 import { Icon } from "./components/Icon"
-import { APP_VERSION } from "./constants/editorConfig"
+import {
+  APP_VERSION,
+  isGroupColorTransparent,
+} from "./constants/editorConfig"
 import { ViewportCanvas } from "./components/ViewportCanvas"
 import { ContextMenu } from "./components/ContextMenu"
 import { TopToolbar } from "./components/TopToolbar"
@@ -551,7 +556,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     async (groupId: string) => {
       const currentObjects = objectsRef.current
       const group = currentObjects.find((o) => o.id === groupId && o.isAssembly)
-      if (!group || !assemblyHasVisibleHole(currentObjects, groupId)) return
+      if (!group || !assemblyShowsUnifiedPreview(currentObjects, group)) return
       const sig = assemblyCsgSignature(currentObjects, group)
       const cached = assemblyCsgCacheRef.current.get(groupId)
       if (cached && cached.sig === sig) return
@@ -698,6 +703,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     },
     [syncHistFlags]
   )
+
+  const beginHistorySession = React.useCallback(() => {
+    pushPast(
+      makeSnapshot(
+        objectsRef.current,
+        editingGroupStateRef.current,
+        selectedIdsRef.current,
+        currentFolderIdRef.current
+      )
+    )
+  }, [pushPast])
 
   const applySnapshot = React.useCallback((snapshot: EditorSnapshot) => {
     objectsRef.current = snapshot.objects
@@ -1273,7 +1289,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         (selectedObj
           ? selectedObj.groupChildren?.length
             ? selectedLegacyGroupSplitCount
-            : findConnectedComponents(selectedObj.geometry).length
+            : Math.max(1, selectedObj.partCount || 1)
           : 0)
   const canSplitSelected = Boolean(
     !editingGroupState &&
@@ -1285,7 +1301,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         : selectedObj.groupChildren?.length
           ? selectedLegacyGroupHasBooleanCut ||
             selectedLegacyGroupSplitCount > selectedObj.groupChildren.length
-          : findConnectedComponents(selectedObj.geometry).length > 1)
+          : (selectedObj.partCount || 1) > 1)
   )
   const canUngroupSelected = Boolean(
     !editingGroupState &&
@@ -2802,8 +2818,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const unified: SceneObject = {
         id: uid("unify"),
         name: group.name,
-        color: solids[0].color,
-        opacity: solids[0].opacity ?? 1,
+        color: isGroupColorTransparent(group.color)
+          ? solids[0].color
+          : group.color,
+        opacity: group.opacity ?? solids[0].opacity ?? 1,
         isHole: group.isHole,
         type: "mesh",
         parentId: group.parentId ?? null,
@@ -2874,7 +2892,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       pos.needsUpdate = true
       normalizeBottomCenter(base)
-      return { ...o, geometry: base }
+      return assignSceneObjectGeometry(o, base)
     })
   }
 
@@ -4567,7 +4585,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         handleSplitSelected={handleSplitSelected}
         canUnifySelected={canUnifySelected}
         handleUnifySelected={handleUnifySelected}
-        handleUnifyGroup={(groupId) => void handleUnifyGroup(groupId)}
         selectedObj={selectedObj}
         objectsListHeight={objectsListHeight}
         setObjectsListHeight={setObjectsListHeight}
@@ -4585,6 +4602,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         renameText={renameText}
         setRenameText={setRenameText}
         patchObject={patchObject}
+        beginHistorySession={beginHistorySession}
+        sceneRef={sceneRef}
         moveObjectInList={moveObjectInList}
         moveObjectInHierarchy={moveObjectInHierarchy}
         requestDeleteObjects={requestDeleteObjects}
@@ -4653,6 +4672,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           rotInputs={rotInputs}
           setRotInputs={setRotInputs}
           patchObject={patchObject}
+          beginHistorySession={beginHistorySession}
+          sceneRef={sceneRef}
           applyTextShapeData={applyTextShapeData}
           syncTextObjectNameFromContent={syncTextObjectNameFromContent}
           editingTextId={editingTextId}

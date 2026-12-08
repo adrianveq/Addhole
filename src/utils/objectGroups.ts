@@ -1,4 +1,8 @@
 import * as THREE from "three"
+import {
+  GROUP_COLOR_TRANSPARENT,
+  isGroupColorTransparent,
+} from "../constants/editorConfig"
 import { SceneObject } from "../types/editor"
 
 const GROUP_NUMBERED = /^Group (\d+)$/
@@ -67,6 +71,19 @@ export function isVisibleWithinAssembly(
       : undefined
   }
   return ancestor?.id === assemblyId
+}
+
+export function assemblyShowsUnifiedPreview(
+  objects: SceneObject[],
+  assembly: SceneObject
+): boolean {
+  if (isGroupColorTransparent(assembly.color)) return false
+  return objects.some(
+    (child) =>
+      child.parentId === assembly.id &&
+      !child.isGhostContext &&
+      child.visible
+  )
 }
 
 export function assemblyHasVisibleHole(
@@ -480,10 +497,7 @@ export function groupSelectionAtCenter(
   groupName: string,
   centerMm: THREE.Vector3
 ): SceneObject[] {
-  const color =
-    objects.find((o) => childIds.includes(o.id) && !o.isHole)?.color ||
-    objects.find((o) => childIds.includes(o.id))?.color ||
-    "#E2E8F0"
+  const color = GROUP_COLOR_TRANSPARENT
   const pos = {
     x: Number((centerMm.x / 10).toFixed(4)),
     y: Number((centerMm.y / 10).toFixed(4)),

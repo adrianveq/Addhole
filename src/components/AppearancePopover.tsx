@@ -1,0 +1,661 @@
+import * as React from "react"
+import {
+  GROUP_COLOR_TRANSPARENT,
+  isGroupColorTransparent,
+  PALETTE,
+} from "../constants/editorConfig"
+import {
+  SceneControllerHandle,
+  SceneObject,
+} from "../types/editor"
+import { Icon, SolidCheckerIcon } from "./Icon"
+
+const APPEARANCE_POPOVER_CHECKER_TILE_PX = 9
+
+function appearancePopoverBase(
+  glass: React.CSSProperties,
+  rSm: number
+): React.CSSProperties {
+  return {
+    ...glass,
+    width: 268,
+    maxWidth: "calc(100vw - 28px)",
+    padding: "16px 18px 14px",
+    borderRadius: rSm,
+    display: "flex",
+    flexDirection: "column",
+    gap: 12,
+    alignItems: "stretch",
+    zIndex: 25,
+    overflow: "visible",
+    boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
+  }
+}
+
+export function appearanceInspectorColorPopoverStyle(
+  glass: React.CSSProperties,
+  rSm: number
+): React.CSSProperties {
+  return {
+    ...appearancePopoverBase(glass, rSm),
+    position: "absolute",
+    top: 94,
+    right: 23,
+  }
+}
+
+export function appearanceObjectsListColorPopoverStyle(
+  glass: React.CSSProperties,
+  rSm: number
+): React.CSSProperties {
+  return {
+    ...appearancePopoverBase(glass, rSm),
+    position: "absolute",
+    left: 0,
+    top: 34,
+  }
+}
+
+/** Reserved space per swatch so selection rings do not shift the row. */
+export const APPEARANCE_SWATCH_SLOT_PX = 24
+
+export const appearanceSwatchSlotStyle: React.CSSProperties = {
+  width: APPEARANCE_SWATCH_SLOT_PX,
+  height: APPEARANCE_SWATCH_SLOT_PX,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+}
+
+export const appearanceSwatchRowStyle: React.CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  flexWrap: "nowrap",
+  width: "100%",
+  boxSizing: "border-box",
+  padding: "4px 0",
+}
+
+function AppearanceSwatchSlot({
+  children,
+}: {
+  children: React.ReactNode
+}) {
+  return <span style={appearanceSwatchSlotStyle}>{children}</span>
+}
+
+export function AppearanceModeIcon({
+  kind,
+  active,
+  accentBorder,
+  color,
+  isAssembly,
+  isHole,
+}: {
+  kind: "solid" | "hole"
+  active: boolean
+  accentBorder: string
+  color: string
+  isAssembly?: boolean
+  isHole: boolean
+}) {
+  const showChecker =
+    kind === "solid" &&
+    Boolean(isAssembly) &&
+    isGroupColorTransparent(color) &&
+    !isHole
+  return (
+    <span
+      style={{
+        width: 26,
+        height: 26,
+        borderRadius: "50%",
+        border: active
+          ? kind === "hole"
+            ? "2px solid #FCA5A5"
+            : `2px solid ${accentBorder}`
+          : "2px solid transparent",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        color:
+          kind === "hole"
+            ? "#F87171"
+            : isGroupColorTransparent(color)
+              ? "#E2E8F0"
+              : color || "#E2E8F0",
+      }}
+    >
+      {showChecker ? (
+        <SolidCheckerIcon size={24} />
+      ) : (
+        <Icon
+          name={kind === "solid" ? "solidIcon" : "holeIcon"}
+          size={24}
+        />
+      )}
+    </span>
+  )
+}
+
+export function AppearanceTransparentSwatch({
+  active,
+  accentBorder,
+  onClick,
+}: {
+  active: boolean
+  accentBorder: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      title="Transparent — each part keeps its own color"
+      aria-label="Transparent group color"
+      onClick={onClick}
+      style={{
+        width: 20,
+        height: 20,
+        borderRadius: 99,
+        padding: 0,
+        cursor: "pointer",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "visible",
+        background: "transparent",
+        border: "1.5px solid rgba(255,255,255,0.5)",
+        boxSizing: "border-box",
+        outline: active ? `2px solid ${accentBorder}` : "none",
+        outlineOffset: active ? 2 : 0,
+        margin: 0,
+      }}
+    >
+      <SolidCheckerIcon
+        size={20}
+        radius={12}
+        tilePxAtSize={APPEARANCE_POPOVER_CHECKER_TILE_PX}
+      />
+    </button>
+  )
+}
+
+export function AppearanceAddHoleRow({
+  rSm,
+  accentBorder,
+  appearanceColor,
+  isAssembly,
+  isHole,
+  onSelectKind,
+}: {
+  rSm: number
+  accentBorder: string
+  appearanceColor: string
+  isAssembly?: boolean
+  isHole: boolean
+  onSelectKind: (kind: "solid" | "hole") => void
+}) {
+  return (
+    <div
+      style={{
+        display: "flex",
+        justifyContent: "center",
+        alignItems: "flex-start",
+        gap: 8,
+      }}
+    >
+      {(
+        [
+          { kind: "solid" as const, label: "Add" },
+          { kind: "hole" as const, label: "Hole" },
+        ] as const
+      ).map((option) => {
+        const active =
+          option.kind === "solid" ? !isHole : isHole
+        return (
+          <button
+            key={option.kind}
+            type="button"
+            title={
+              option.kind === "solid" ? "Set as solid" : "Set as hole"
+            }
+            aria-label={option.label}
+            onClick={() => onSelectKind(option.kind)}
+            style={{
+              width: 48,
+              minHeight: 44,
+              padding: "1px 4px",
+              border: "none",
+              borderRadius: rSm,
+              background: "transparent",
+              color: "#CBD5E1",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 5,
+              cursor: "pointer",
+            }}
+          >
+            <AppearanceModeIcon
+              kind={option.kind}
+              active={active}
+              accentBorder={accentBorder}
+              color={appearanceColor}
+              isAssembly={isAssembly}
+              isHole={isHole}
+            />
+            <span
+              style={{
+                color: active ? "#FFFFFF" : "#CBD5E1",
+                fontSize: 11,
+                fontWeight: 700,
+                lineHeight: 1,
+              }}
+            >
+              {option.label}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function AppearanceColorPopoverPanel({
+  accent,
+  accentBorder,
+  appearanceColor,
+  appearanceOpacity,
+  isHole,
+  isAssembly,
+  applyAppearanceLive,
+  startColorEdit,
+  appearanceColorPickingRef,
+  appearanceLiveRef,
+  colorEditSessionRef,
+}: {
+  accent: string
+  accentBorder: string
+  appearanceColor: string
+  appearanceOpacity: number
+  isHole: boolean
+  isAssembly?: boolean
+  applyAppearanceLive: (
+    partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>
+  ) => void
+  startColorEdit: () => void
+  appearanceColorPickingRef: React.MutableRefObject<boolean>
+  appearanceLiveRef: React.MutableRefObject<{
+    color: string
+    opacity: number
+  } | null>
+  colorEditSessionRef: React.MutableRefObject<string | null>
+}) {
+  return (
+    <>
+      <div style={appearanceSwatchRowStyle}>
+        {PALETTE.map((hex) => {
+          const selected = appearanceColor === hex && !isHole
+          return (
+            <AppearanceSwatchSlot key={hex}>
+              <button
+                type="button"
+                title={`Set color ${hex}`}
+                aria-label={`Set color ${hex}`}
+                onClick={() =>
+                  applyAppearanceLive({ color: hex, isHole: false })
+                }
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: 99,
+                  backgroundColor: hex,
+                  border: selected
+                    ? `2px solid ${accentBorder}`
+                    : "1.5px solid rgba(255,255,255,0.5)",
+                  boxSizing: "border-box",
+                  padding: 0,
+                  cursor: "pointer",
+                }}
+              />
+            </AppearanceSwatchSlot>
+          )
+        })}
+        {isAssembly && (
+          <AppearanceSwatchSlot>
+            <AppearanceTransparentSwatch
+              active={
+                isGroupColorTransparent(appearanceColor) && !isHole
+              }
+              accentBorder={accentBorder}
+              onClick={() =>
+                applyAppearanceLive({
+                  color: GROUP_COLOR_TRANSPARENT,
+                  isHole: false,
+                })
+              }
+            />
+          </AppearanceSwatchSlot>
+        )}
+        <AppearanceSwatchSlot>
+          <label
+            title="Custom color"
+            style={{
+              position: "relative",
+              width: 20,
+              height: 20,
+              borderRadius: 99,
+              background:
+                "conic-gradient(#EF4444, #F59E0B, #10B981, #38BDF8, #A78BFA, #EF4444)",
+              border: "1.5px solid rgba(255,255,255,0.7)",
+              cursor: "pointer",
+              overflow: "hidden",
+              boxSizing: "border-box",
+            }}
+          >
+          <input
+            type="color"
+            value={
+              isGroupColorTransparent(appearanceColor)
+                ? "#E2E8F0"
+                : appearanceColor
+            }
+            aria-label="Custom object color"
+            onPointerDown={() => {
+              appearanceColorPickingRef.current = true
+              startColorEdit()
+            }}
+            onFocus={startColorEdit}
+            onBlur={() => {
+              if (
+                !appearanceColorPickingRef.current &&
+                !appearanceLiveRef.current
+              ) {
+                colorEditSessionRef.current = null
+              }
+            }}
+            onChange={(event) => {
+              applyAppearanceLive({
+                color: event.target.value,
+                isHole: false,
+              })
+              appearanceColorPickingRef.current = false
+            }}
+            style={{
+              position: "absolute",
+              inset: -6,
+              width: 32,
+              height: 32,
+              opacity: 0,
+              cursor: "pointer",
+            }}
+          />
+          </label>
+        </AppearanceSwatchSlot>
+      </div>
+      {!isHole && (
+        <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: 11.5,
+              color: "#CBD5E1",
+            }}
+          >
+            <span>Opacity</span>
+            <strong style={{ color: accentBorder }}>
+              {Math.round(appearanceOpacity * 100)}%
+            </strong>
+          </span>
+          <input
+            type="range"
+            min={15}
+            max={100}
+            step={5}
+            value={Math.round(appearanceOpacity * 100)}
+            onInput={(event: React.FormEvent<HTMLInputElement>) =>
+              applyAppearanceLive({
+                opacity: Number(event.currentTarget.value) / 100,
+              })
+            }
+            style={{
+              width: "100%",
+              accentColor: accent,
+              cursor: "pointer",
+              margin: 0,
+            }}
+          />
+        </label>
+      )}
+    </>
+  )
+}
+
+export function useAppearanceLiveEdit(
+  target: SceneObject,
+  patchObject: (
+    id: string,
+    fn: (o: SceneObject) => SceneObject,
+    recordHistory?: boolean
+  ) => void,
+  beginHistorySession: () => void,
+  sceneRef: React.MutableRefObject<SceneControllerHandle | null>,
+  colorEditSessionRef: React.MutableRefObject<string | null>,
+  active: boolean
+) {
+  const [appearanceDraft, setAppearanceDraft] = React.useState<{
+    color: string
+    opacity: number
+  } | null>(null)
+  const appearanceLiveRef = React.useRef<{
+    color: string
+    opacity: number
+  } | null>(null)
+  const appearanceColorPickingRef = React.useRef(false)
+
+  const flushAppearanceCommit = React.useCallback(() => {
+    const live = appearanceLiveRef.current
+    appearanceLiveRef.current = null
+    if (!live || colorEditSessionRef.current !== target.id) {
+      if (colorEditSessionRef.current === target.id) {
+        colorEditSessionRef.current = null
+      }
+      return
+    }
+    colorEditSessionRef.current = null
+    if (
+      live.color === target.color &&
+      Math.abs(live.opacity - (target.opacity ?? 1)) < 1e-6
+    ) {
+      return
+    }
+    patchObject(
+      target.id,
+      (o) => ({
+        ...o,
+        color: live.color,
+        opacity: live.opacity,
+      }),
+      false
+    )
+  }, [
+    colorEditSessionRef,
+    patchObject,
+    target.color,
+    target.id,
+    target.opacity,
+  ])
+
+  const startColorEdit = React.useCallback(() => {
+    if (colorEditSessionRef.current === target.id) return
+    colorEditSessionRef.current = target.id
+    beginHistorySession()
+  }, [beginHistorySession, colorEditSessionRef, target.id])
+
+  const applyAppearanceLive = React.useCallback(
+    (partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>) => {
+      if (colorEditSessionRef.current !== target.id) {
+        colorEditSessionRef.current = target.id
+        beginHistorySession()
+      }
+      const base =
+        appearanceLiveRef.current ??
+        appearanceDraft ?? {
+          color: target.color,
+          opacity: target.opacity ?? 1,
+        }
+      const nextColor = partial.color ?? base.color
+      const nextOpacity = partial.opacity ?? base.opacity
+      const displayModeChange =
+        target.isAssembly &&
+        partial.color !== undefined &&
+        isGroupColorTransparent(base.color) !==
+          isGroupColorTransparent(nextColor)
+      const nextLive = { color: nextColor, opacity: nextOpacity }
+      appearanceLiveRef.current = nextLive
+      setAppearanceDraft(nextLive)
+      sceneRef.current?.previewObjectAppearance?.(target.id, {
+        ...partial,
+        color: nextColor,
+        opacity: nextOpacity,
+      })
+      if (displayModeChange || partial.opacity !== undefined) {
+        patchObject(
+          target.id,
+          (object) => ({
+            ...object,
+            color: nextColor,
+            opacity: nextOpacity,
+            ...(partial.isHole !== undefined
+              ? { isHole: partial.isHole }
+              : {}),
+          }),
+          false
+        )
+      }
+    },
+    [
+      appearanceDraft,
+      beginHistorySession,
+      colorEditSessionRef,
+      patchObject,
+      sceneRef,
+      target.color,
+      target.id,
+      target.isAssembly,
+      target.opacity,
+    ]
+  )
+
+  const appearanceColor = appearanceDraft?.color ?? target.color
+  const appearanceOpacity =
+    appearanceDraft?.opacity ?? target.opacity ?? 1
+
+  React.useEffect(() => {
+    if (!active) {
+      flushAppearanceCommit()
+      setAppearanceDraft(null)
+      return
+    }
+    const initial = {
+      color: target.color,
+      opacity: target.opacity ?? 1,
+    }
+    appearanceLiveRef.current = initial
+    setAppearanceDraft(initial)
+    return () => {
+      flushAppearanceCommit()
+    }
+  }, [active, target.id, flushAppearanceCommit])
+
+  return {
+    appearanceColor,
+    appearanceOpacity,
+    applyAppearanceLive,
+    flushAppearanceCommit,
+    appearanceLiveRef,
+    appearanceColorPickingRef,
+    startColorEdit,
+  }
+}
+
+export function ObjectsListAppearancePopover({
+  object,
+  glass,
+  rSm,
+  accent,
+  accentBorder,
+  patchObject,
+  beginHistorySession,
+  sceneRef,
+}: {
+  object: SceneObject
+  glass: React.CSSProperties
+  rSm: number
+  accent: string
+  accentBorder: string
+  patchObject: (
+    id: string,
+    fn: (o: SceneObject) => SceneObject,
+    recordHistory?: boolean
+  ) => void
+  beginHistorySession: () => void
+  sceneRef: React.MutableRefObject<SceneControllerHandle | null>
+}) {
+  const colorEditSessionRef = React.useRef<string | null>(null)
+  const {
+    appearanceColor,
+    appearanceOpacity,
+    applyAppearanceLive,
+    appearanceLiveRef,
+    appearanceColorPickingRef,
+    startColorEdit,
+  } = useAppearanceLiveEdit(
+    object,
+    patchObject,
+    beginHistorySession,
+    sceneRef,
+    colorEditSessionRef,
+    true
+  )
+
+  return (
+    <div
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      style={appearanceObjectsListColorPopoverStyle(glass, rSm)}
+    >
+      <AppearanceAddHoleRow
+        rSm={rSm}
+        accentBorder={accentBorder}
+        appearanceColor={appearanceColor}
+        isAssembly={object.isAssembly}
+        isHole={object.isHole}
+        onSelectKind={(kind) => {
+          if (kind === "solid") {
+            patchObject(object.id, (o) => ({ ...o, isHole: false }))
+          } else {
+            patchObject(object.id, (o) => ({ ...o, isHole: true }))
+          }
+        }}
+      />
+      <AppearanceColorPopoverPanel
+        accent={accent}
+        accentBorder={accentBorder}
+        appearanceColor={appearanceColor}
+        appearanceOpacity={appearanceOpacity}
+        isHole={object.isHole}
+        isAssembly={object.isAssembly}
+        applyAppearanceLive={applyAppearanceLive}
+        startColorEdit={startColorEdit}
+        appearanceColorPickingRef={appearanceColorPickingRef}
+        appearanceLiveRef={appearanceLiveRef}
+        colorEditSessionRef={colorEditSessionRef}
+      />
+    </div>
+  )
+}

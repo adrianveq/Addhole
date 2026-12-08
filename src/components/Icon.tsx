@@ -1,5 +1,6 @@
 import * as React from "react"
 import * as THREE from "three"
+import { isGroupColorTransparent } from "../constants/editorConfig"
 
 export function Icon({
   name,
@@ -565,6 +566,55 @@ export function Icon({
   return map[name] ? <svg {...p}>{map[name]}</svg> : null
 }
 
+const CHECKER_VIEWBOX = 24
+/** Default checker square size on screen when the icon renders at 24px. */
+const CHECKER_TILE_PX_AT_24 = 6
+
+/** Same geometry as `solidIcon` by default (r=8); use r=12 to fill a round swatch. */
+export function SolidCheckerIcon({
+  size = 24,
+  radius = 8,
+  tilePxAtSize = CHECKER_TILE_PX_AT_24,
+}: {
+  size?: number
+  radius?: number
+  /** Override tile size (in px at this `size`) for a coarser or finer grid. */
+  tilePxAtSize?: number
+}) {
+  const patternId = React.useId().replace(/:/g, "")
+  const patternSize =
+    (tilePxAtSize * CHECKER_VIEWBOX) / Math.max(size, 1)
+  const half = patternSize / 2
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${CHECKER_VIEWBOX} ${CHECKER_VIEWBOX}`}
+      aria-hidden
+      style={{ display: "block" }}
+    >
+      <defs>
+        <pattern
+          id={patternId}
+          width={patternSize}
+          height={patternSize}
+          patternUnits="userSpaceOnUse"
+        >
+          <rect width={patternSize} height={patternSize} fill="#334155" />
+          <rect width={half} height={half} fill="#64748B" />
+          <rect x={half} y={half} width={half} height={half} fill="#64748B" />
+        </pattern>
+      </defs>
+      <circle
+        cx={CHECKER_VIEWBOX / 2}
+        cy={CHECKER_VIEWBOX / 2}
+        r={radius}
+        fill={`url(#${patternId})`}
+      />
+    </svg>
+  )
+}
+
 export function SwatchCircle({
   isHole,
   color,
@@ -643,7 +693,13 @@ export function ObjectMiniature({
     >
       <MeshMiniature
         geometry={geometry}
-        color={isHole ? "#F87171" : color}
+        color={
+          isHole
+            ? "#F87171"
+            : isGroupColorTransparent(color)
+              ? "#94A3B8"
+              : color
+        }
         size={size}
         rounded={isHole}
       />
