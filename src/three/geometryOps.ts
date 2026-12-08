@@ -51,6 +51,21 @@ export function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeom
   return g
 }
 
+/** Weld UV / primitive seams so solid distance-field ops see one closed surface. */
+export function sealCoincidentVertices(
+  geometry: THREE.BufferGeometry,
+  tolerance = 1e-5
+): THREE.BufferGeometry {
+  const stripped = geometry.clone()
+  for (const key of Object.keys(stripped.attributes)) {
+    if (key !== "position") stripped.deleteAttribute(key)
+  }
+  const sealed = mergeVertices(stripped, tolerance)
+  if (sealed !== stripped) stripped.dispose()
+  sealed.computeVertexNormals()
+  return sealed
+}
+
 /** Axis-aligned size of geometry in display centimetres (mm world ÷ 10). */
 export function baseDimCmFromGeometry(g: THREE.BufferGeometry): {
   x: number
@@ -454,7 +469,7 @@ export function createPrimitiveGeometry(
     g.rotateY(Math.PI / 2)
     g.rotateZ(Math.PI / 2)
   }
-  return normalizeBottomCenter(g)
+  return normalizeBottomCenter(sealCoincidentVertices(g))
 }
 
 export function getTriangleCount(geom: THREE.BufferGeometry): number {
@@ -1572,7 +1587,9 @@ export function inflateGeometry(
   offsetMm: number,
   minCosOverride?: number
 ): THREE.BufferGeometry {
-  const src = baseGeometry.index ? baseGeometry.toNonIndexed() : baseGeometry
+  const sealedBase = sealCoincidentVertices(baseGeometry)
+  let src = sealedBase.index ? sealedBase.toNonIndexed() : sealedBase
+  if (src !== sealedBase) sealedBase.dispose()
   const pos = src.getAttribute("position")
   if (!pos || pos.count < 3 || Math.abs(offsetMm) < 1e-6) {
     const out = src === baseGeometry ? baseGeometry.clone() : src
@@ -1700,8 +1717,11 @@ function pointTriangleDistSq(
   return fin(qx, qy, qz)
 }
 
-function cleanRemeshGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
-  const welded = mergeVertices(geometry, 1e-5)
+function cleanRemeshGeometry(
+  geometry: THREE.BufferGeometry,
+  weldTolerance = 1e-5
+): THREE.BufferGeometry {
+  const welded = mergeVertices(geometry, weldTolerance)
   const position = welded.getAttribute("position") as THREE.BufferAttribute
   const sourceIndex = welded.getIndex()
   if (!position || !sourceIndex) return welded
@@ -1733,9 +1753,14 @@ export function remeshOffsetGeometry(
   preserveHardEdges = false
 ): THREE.BufferGeometry {
   if (!manifoldApi) return inflateGeometry(baseGeometry, offsetMm)
-  const src = baseGeometry.index ? baseGeometry.toNonIndexed() : baseGeometry
+  const sealedBase = sealCoincidentVertices(baseGeometry)
+  const src = sealedBase.index ? sealedBase.toNonIndexed() : sealedBase
+  if (src !== sealedBase) sealedBase.dispose()
   const pos = src.getAttribute("position")
-  if (!pos || pos.count < 3) return baseGeometry.clone()
+  if (!pos || pos.count < 3) {
+    if (src !== baseGeometry) src.dispose()
+    return baseGeometry.clone()
+  }
   src.computeBoundingBox()
   const bb = src.boundingBox!
   const triCount = Math.floor(pos.count / 3)
@@ -1872,7 +1897,7 @@ export function remeshOffsetGeometry(
     const remeshIndices = Uint32Array.from(mesh.triVerts)
     out.setIndex(new THREE.BufferAttribute(remeshIndices, 1))
 
-    const cleaned = cleanRemeshGeometry(out)
+    const cleaned = cleanRemeshGeometry(out, Math.max(1e-5, res * 0.12))
     out.dispose()
     if (preserveHardEdges) unshrinkWeldedVertices(cleaned, res)
     const withPreservedEdges = cleaned.toNonIndexed()
