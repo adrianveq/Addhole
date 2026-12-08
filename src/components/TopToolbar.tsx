@@ -422,7 +422,10 @@ export function TopToolbar({
               event.shiftKey ||
               event.ctrlKey ||
               event.metaKey ||
-              marqueeSelectMode
+              marqueeSelectMode ||
+              (typeof PointerEvent !== "undefined" &&
+                event.nativeEvent instanceof PointerEvent &&
+                event.nativeEvent.pointerType === "touch")
             ) {
               setSelectedIds((current) =>
                 current.includes(object.id)
@@ -1514,7 +1517,10 @@ export function TopToolbar({
                             e.shiftKey ||
                             e.ctrlKey ||
                             e.metaKey ||
-                            marqueeSelectMode
+                            marqueeSelectMode ||
+                            (typeof PointerEvent !== "undefined" &&
+                              e.nativeEvent instanceof PointerEvent &&
+                              e.nativeEvent.pointerType === "touch")
                           ) {
                             setSelectedIds((cur) =>
                               cur.includes(o.id)

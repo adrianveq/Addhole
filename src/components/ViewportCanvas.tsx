@@ -621,6 +621,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   React.useEffect(() => {
     commitRef.current = commitObjects
   }, [commitObjects])
+  const selectedIdsLiveRef = React.useRef(selectedIds)
+  selectedIdsLiveRef.current = selectedIds
+  const applySelectedIdsRef = React.useRef<
+    (next: string[] | ((cur: string[]) => string[])) => void
+  >(() => {})
+  applySelectedIdsRef.current = (next) => {
+    const resolved =
+      typeof next === "function" ? next(selectedIdsLiveRef.current) : next
+    selectedIdsLiveRef.current = resolved
+    const st = sceneRef.current as { selectedIds?: string[] } | null
+    if (st) st.selectedIds = resolved
+    setSelectedIds(resolved)
+  }
   const pendingDragCommitRef = React.useRef<{
     updater: (prev: SceneObject[]) => SceneObject[]
     recordHistory: boolean
@@ -901,6 +914,92 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     } = null
     let emptyPointerDown: null | { x: number; y: number } = null
     let rightPointerDown: null | { x: number; y: number } = null
+    const TOUCH_LONG_PRESS_MS = 500
+    const TOUCH_LONG_PRESS_MOVE_PX = 12
+    let touchLongPressTimer: ReturnType<typeof setTimeout> | null = null
+    let touchLongPressPointerId: number | null = null
+    let touchLongPressStart: null | { x: number; y: number } = null
+    let touchLongPressFired = false
+    const TAP_MOVE_PX = 5
+    let pendingAdditiveTap: null | {
+      id: string
+      x: number
+      y: number
+      pointerId: number
+      baseSelection: string[]
+    } = null
+    let pendingAdditiveToggle: null | {
+      id: string
+      x: number
+      y: number
+      pointerId: number
+    } = null
+
+    const cancelTouchLongPress = () => {
+      if (touchLongPressTimer != null) {
+        clearTimeout(touchLongPressTimer)
+        touchLongPressTimer = null
+      }
+    }
+
+    const clearTouchLongPressTracking = () => {
+      cancelTouchLongPress()
+      touchLongPressPointerId = null
+      touchLongPressStart = null
+    }
+
+    const openContextMenuAt = (clientX: number, clientY: number) => {
+      updateRayFromClient(clientX, clientY)
+      const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
+      if (mHits.length > 0) {
+        const rawHitId = mHits[0].object.userData?.objId as string
+        const objs = sceneRef.current?.latestObjects || []
+        const folderId = sceneRef.current?.currentFolderId ?? null
+        const hitId = rawHitId ? selectTargetInFolder(objs, rawHitId, folderId) : ""
+        const curSel: string[] = sceneRef.current?.selectedIds || []
+        if (hitId && !curSel.includes(hitId)) applySelectedIds([hitId])
+      }
+      const rect = renderer.domElement.getBoundingClientRect()
+      setContextMenu({
+        x: Math.min(rect.width - 190, Math.max(12, clientX - rect.left)),
+        y: Math.min(rect.height - 230, Math.max(12, clientY - rect.top)),
+      })
+    }
+
+    const scheduleTouchLongPress = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return
+      clearTouchLongPressTracking()
+      touchLongPressPointerId = e.pointerId
+      touchLongPressStart = { x: e.clientX, y: e.clientY }
+      touchLongPressFired = false
+      touchLongPressTimer = window.setTimeout(() => {
+        touchLongPressTimer = null
+        const start = touchLongPressStart
+        if (!start) return
+        if (sceneRef.current?.layOnFaceMode) return
+        if (
+          sceneRef.current?.isEditingVector &&
+          sceneRef.current.toolMode === "pen"
+        ) {
+          return
+        }
+        touchLongPressFired = true
+        controls.enabled = true
+        emptyPointerDown = null
+        lastLeftClick = null
+        pendingAdditiveTap = null
+        pendingAdditiveToggle = null
+        marqueeState = null
+        setMarqueeBox(null)
+        if (activeDrag) {
+          activeDrag = null
+          activeDragRef.current = null
+          dragPreviewActiveRef.current = false
+        }
+        openContextMenuAt(start.x, start.y)
+        navigator.vibrate?.(12)
+      }, TOUCH_LONG_PRESS_MS)
+    }
     let lastLeftClick:
       | { time: number; x: number; y: number; objectId: string }
       | null = null
@@ -908,11 +1007,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       | { time: number; x: number; y: number; objectId: string }
       | null = null
 
-    const updateRay = (e: PointerEvent) => {
+    const updateRayFromClient = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect()
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1
       raycaster.setFromCamera(pointer, activeCam)
+    }
+
+    const updateRay = (e: PointerEvent) => {
+      updateRayFromClient(e.clientX, e.clientY)
     }
 
     const captureStartTransforms = (ids: string[]) => {
@@ -972,6 +1075,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       return list
     }
+
+    const applySelectedIds = (
+      next: string[] | ((cur: string[]) => string[])
+    ) => {
+      applySelectedIdsRef.current(next)
+    }
+
+    const isAdditiveSelection = (e: PointerEvent) =>
+      e.shiftKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.pointerType === "touch" ||
+      Boolean(sceneRef.current?.marqueeSelectMode)
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault()
 
@@ -1064,10 +1180,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           .find((id) => id !== targetId)
         sceneRef.current?.setCurrentFolderId(targetId)
         if (innerId) {
-          setSelectedIds([innerId])
+          applySelectedIds([innerId])
         } else {
           const firstChild = objs.find((o) => o.parentId === targetId && !o.isGhostContext)
-          setSelectedIds(firstChild ? [firstChild.id] : [])
+          applySelectedIds(firstChild ? [firstChild.id] : [])
         }
         return
       }
@@ -1075,7 +1191,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         if ((sceneRef.current?.selectedIds.length || 0) > 1) {
           e.preventDefault()
           e.stopPropagation()
-          setSelectedIds([targetId])
+          applySelectedIds([targetId])
         }
         return
       }
@@ -1151,6 +1267,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           const sx = rect.left + (screenPoint.x + 1) * 0.5 * rect.width
           const sy = rect.top + (1 - screenPoint.y) * 0.5 * rect.height
           if (Math.hypot(e.clientX - sx, e.clientY - sy) < 16) {
+            clearTouchLongPressTracking()
             vectorPointDragIndex = index
             e.preventDefault()
             e.stopPropagation()
@@ -1176,11 +1293,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
           e.preventDefault()
           e.stopPropagation()
+          clearTouchLongPressTracking()
           sceneRef.current?.onVectorPenPoint?.(
             { x: point.x * 10, y: point.y * 10, z: 0 },
             closeRequested
           )
         }
+        clearTouchLongPressTracking()
         return
       }
 
@@ -1228,7 +1347,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         } else {
           setLayOnFaceMode(false)
         }
+        clearTouchLongPressTracking()
         return
+      }
+
+      if (e.pointerType === "touch") {
+        scheduleTouchLongPress(e)
+      } else {
+        clearTouchLongPressTracking()
+        touchLongPressFired = false
       }
 
       if (
@@ -1239,7 +1366,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         return
       }
 
-      const curSelIds: string[] = sceneRef.current?.selectedIds || []
+      const curSelIds = selectedIdsLiveRef.current
       const primaryId = curSelIds[curSelIds.length - 1] || null
 
       const planeAlong = (origin: THREE.Vector3, dir: THREE.Vector3) => {
@@ -1649,48 +1776,62 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           lastVectorPointerDown = null
         }
 
-        controls.enabled = false
-        let nextSel: string[]
-        if (
-          e.shiftKey ||
-          e.ctrlKey ||
-          e.metaKey ||
-          sceneRef.current?.marqueeSelectMode
-        ) {
-          nextSel = curSelIds.includes(clickedId)
-            ? curSelIds.filter((id) => id !== clickedId)
-            : [...curSelIds, clickedId]
-        } else {
-          nextSel = curSelIds.includes(clickedId) ? curSelIds : [clickedId]
-        }
-        setSelectedIds(nextSel)
+        const additive = isAdditiveSelection(e)
+        const inSelection = curSelIds.includes(clickedId)
+        pendingAdditiveTap = null
+        pendingAdditiveToggle = null
 
-        if (nextSel.includes(clickedId)) {
-          const dragIds = [...nextSel]
-          setIsTurntable(false)
-          dragPlane.setFromNormalAndCoplanarPoint(
-            new THREE.Vector3(0, 0, 1),
-            mHits[0].point
-          )
-          if (raycaster.ray.intersectPlane(dragPlane, hitPt)) {
-            activeDrag = {
-              axis: "mxy_direct",
-              ids: dragIds,
-              snapshot: captureDragSnapshot(),
-              pivotWorld: gizmoCtrl.root.position.clone(),
-              startHit: hitPt.clone(),
-              startScreenX: e.clientX,
-              startScreenY: e.clientY,
-              startTransforms: captureStartTransforms(dragIds),
-              startAngle: 0,
-              lastRotateAngle: 0,
-              accumulatedRotateAngle: 0,
-              scaleDrag: null,
-              moveAxis: null,
-              rotBasis: null,
-            }
-            dragPreviewActiveRef.current = false
+        controls.enabled = false
+        setIsTurntable(false)
+        dragPlane.setFromNormalAndCoplanarPoint(
+          new THREE.Vector3(0, 0, 1),
+          mHits[0].point
+        )
+        if (!raycaster.ray.intersectPlane(dragPlane, hitPt)) return
+
+        let dragIds: string[]
+        if (additive && !inSelection) {
+          pendingAdditiveTap = {
+            id: clickedId,
+            x: e.clientX,
+            y: e.clientY,
+            pointerId: e.pointerId,
+            baseSelection: [...curSelIds],
           }
+          dragIds = [clickedId]
+        } else if (additive && inSelection) {
+          pendingAdditiveToggle = {
+            id: clickedId,
+            x: e.clientX,
+            y: e.clientY,
+            pointerId: e.pointerId,
+          }
+          dragIds = [...curSelIds]
+        } else {
+          const nextSel = inSelection ? curSelIds : [clickedId]
+          applySelectedIds(nextSel)
+          dragIds = nextSel.includes(clickedId) ? [...nextSel] : [clickedId]
+        }
+
+        if (dragIds.includes(clickedId)) {
+          activeDrag = {
+            axis: "mxy_direct",
+            ids: dragIds,
+            snapshot: captureDragSnapshot(),
+            pivotWorld: gizmoCtrl.root.position.clone(),
+            startHit: hitPt.clone(),
+            startScreenX: e.clientX,
+            startScreenY: e.clientY,
+            startTransforms: captureStartTransforms(dragIds),
+            startAngle: 0,
+            lastRotateAngle: 0,
+            accumulatedRotateAngle: 0,
+            scaleDrag: null,
+            moveAxis: null,
+            rotBasis: null,
+          }
+          activeDragRef.current = activeDrag
+          dragPreviewActiveRef.current = false
         }
         return
       }
@@ -1717,6 +1858,34 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const onPointerMove = (e: PointerEvent) => {
       updateRay(e)
+
+      if (
+        touchLongPressTimer != null &&
+        e.pointerId === touchLongPressPointerId &&
+        touchLongPressStart
+      ) {
+        if (
+          Math.hypot(
+            e.clientX - touchLongPressStart.x,
+            e.clientY - touchLongPressStart.y
+          ) > TOUCH_LONG_PRESS_MOVE_PX
+        ) {
+          clearTouchLongPressTracking()
+        }
+      }
+
+      if (
+        pendingAdditiveTap &&
+        e.pointerId === pendingAdditiveTap.pointerId &&
+        Math.hypot(
+          e.clientX - pendingAdditiveTap.x,
+          e.clientY - pendingAdditiveTap.y
+        ) > TAP_MOVE_PX
+      ) {
+        const soloId = pendingAdditiveTap.id
+        pendingAdditiveTap = null
+        applySelectedIds([soloId])
+      }
 
       if (
         vectorPointDragIndex !== null &&
@@ -1785,7 +1954,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               hitIds.add(selectTargetInFolder(objs, id, folderId))
             }
           }
-          setSelectedIds(Array.from(hitIds))
+          applySelectedIds(Array.from(hitIds))
         }
         return
       }
@@ -2150,8 +2319,75 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         controls.enabled = true
         return
       }
+
+      const endedTouchLongPress =
+        touchLongPressFired && e.pointerId === touchLongPressPointerId
+      if (e.pointerId === touchLongPressPointerId) {
+        if (!endedTouchLongPress) {
+          clearTouchLongPressTracking()
+        } else {
+          touchLongPressFired = false
+          touchLongPressPointerId = null
+          touchLongPressStart = null
+        }
+      }
+
+      if (endedTouchLongPress) {
+        controls.enabled = true
+        if (activeDrag) {
+          activeDrag = null
+          activeDragRef.current = null
+          dragPreviewActiveRef.current = false
+        }
+        emptyPointerDown = null
+        lastLeftClick = null
+        return
+      }
+
       controls.enabled = true
       const hasPendingDragCommit = flushDragCommit()
+
+      if (
+        pendingAdditiveTap &&
+        e.pointerId === pendingAdditiveTap.pointerId
+      ) {
+        const dist = Math.hypot(
+          e.clientX - pendingAdditiveTap.x,
+          e.clientY - pendingAdditiveTap.y
+        )
+        const { id, baseSelection } = pendingAdditiveTap
+        pendingAdditiveTap = null
+        if (dist <= TAP_MOVE_PX) {
+          applySelectedIds(
+            baseSelection.includes(id)
+              ? baseSelection
+              : [...baseSelection, id]
+          )
+        } else {
+          applySelectedIds([id])
+        }
+      } else if (
+        pendingAdditiveToggle &&
+        e.pointerId === pendingAdditiveToggle.pointerId
+      ) {
+        const dist = Math.hypot(
+          e.clientX - pendingAdditiveToggle.x,
+          e.clientY - pendingAdditiveToggle.y
+        )
+        const { id } = pendingAdditiveToggle
+        const dragMoved =
+          activeDrag &&
+          Math.hypot(
+            e.clientX - activeDrag.startScreenX,
+            e.clientY - activeDrag.startScreenY
+          ) > TAP_MOVE_PX
+        pendingAdditiveToggle = null
+        if (dist <= TAP_MOVE_PX && !dragMoved && !hasPendingDragCommit) {
+          applySelectedIds((current) =>
+            current.filter((selectedId) => selectedId !== id)
+          )
+        }
+      }
 
       if (
         e.button === 0 &&
@@ -2209,21 +2445,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         )
         rightPointerDown = null
         if (rDist < 5) {
-          updateRay(e)
-          const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
-          if (mHits.length > 0) {
-            const rawHitId = mHits[0].object.userData?.objId as string
-            const objs = sceneRef.current?.latestObjects || []
-            const folderId = sceneRef.current?.currentFolderId ?? null
-            const hitId = rawHitId ? selectTargetInFolder(objs, rawHitId, folderId) : ""
-            const curSel: string[] = sceneRef.current?.selectedIds || []
-            if (hitId && !curSel.includes(hitId)) setSelectedIds([hitId])
-          }
-          const rect = renderer.domElement.getBoundingClientRect()
-          setContextMenu({
-            x: Math.min(rect.width - 190, Math.max(12, e.clientX - rect.left)),
-            y: Math.min(rect.height - 230, Math.max(12, e.clientY - rect.top)),
-          })
+          openContextMenuAt(e.clientX, e.clientY)
           return
         }
       }
@@ -2240,7 +2462,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           } else if (sceneRef.current?.isEditingGroup) {
             sceneRef.current?.exitGroupIsolation()
           } else {
-            setSelectedIds([])
+            applySelectedIds([])
           }
         }
       }
@@ -2288,10 +2510,24 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
     }
 
+    const onPointerCancel = (e: PointerEvent) => {
+      if (e.pointerId === touchLongPressPointerId) {
+        clearTouchLongPressTracking()
+        touchLongPressFired = false
+      }
+      if (e.pointerId === pendingAdditiveTap?.pointerId) {
+        pendingAdditiveTap = null
+      }
+      if (e.pointerId === pendingAdditiveToggle?.pointerId) {
+        pendingAdditiveToggle = null
+      }
+    }
+
     const dom = renderer.domElement
     dom.addEventListener("contextmenu", onContextMenu)
     dom.addEventListener("dblclick", onDoubleClick)
     dom.addEventListener("pointerdown", onPointerDown)
+    dom.addEventListener("pointercancel", onPointerCancel)
     window.addEventListener("pointermove", onPointerMove)
     window.addEventListener("pointerup", onPointerUp)
 
@@ -3218,10 +3454,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         disposedMaterials.add(placementGhostMaterial)
         placementGhostMaterial.dispose()
       }
+      clearTouchLongPressTracking()
+      touchLongPressFired = false
       ro.disconnect()
       dom.removeEventListener("contextmenu", onContextMenu)
       dom.removeEventListener("dblclick", onDoubleClick)
       dom.removeEventListener("pointerdown", onPointerDown)
+      dom.removeEventListener("pointercancel", onPointerCancel)
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", onPointerUp)
       renderer.dispose()
