@@ -38,6 +38,14 @@ import {
   worldMatrixOf,
 } from "../utils/objectGroups"
 import {
+  collectEditorSnapshotGeometries,
+  collectSceneObjectGeometries,
+  disposeEditorSnapshot,
+  disposeFutureStack,
+  evictPastOverCap,
+  releaseGeometry,
+} from "../utils/geometryLifecycle"
+import {
   buildBottomContactGeometry,
   buildCornerBracketsGeometry,
   createBananaMesh,
@@ -92,6 +100,47 @@ const dimensionHandleActive = (id: string | null) =>
     id.startsWith("height-z") ||
     id.startsWith("side-x") ||
     id.startsWith("side-y"))
+
+function isCoarsePointerDevice(): boolean {
+  if (typeof window === "undefined") return false
+  return (
+    window.matchMedia("(pointer: coarse)").matches ||
+    (navigator.maxTouchPoints ?? 0) > 0
+  )
+}
+
+function viewportRendererPixelRatio(): number {
+  const dpr = window.devicePixelRatio || 1
+  const cap = isCoarsePointerDevice() ? 1.5 : 2
+  return Math.min(dpr, cap)
+}
+
+async function webglRendererToPngBlob(
+  renderer: THREE.WebGLRenderer
+): Promise<Blob | null> {
+  const canvas = renderer.domElement
+  const width = canvas.width
+  const height = canvas.height
+  if (width <= 0 || height <= 0) return null
+  const gl = renderer.getContext()
+  const pixels = new Uint8Array(width * height * 4)
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
+  const flipped = new Uint8ClampedArray(width * height * 4)
+  const rowSize = width * 4
+  for (let y = 0; y < height; y++) {
+    flipped.set(
+      pixels.subarray((height - 1 - y) * rowSize, (height - y) * rowSize),
+      y * rowSize
+    )
+  }
+  const out = document.createElement("canvas")
+  out.width = width
+  out.height = height
+  const ctx = out.getContext("2d")
+  if (!ctx) return null
+  ctx.putImageData(new ImageData(flipped, width, height), 0, 0)
+  return new Promise((resolve) => out.toBlob(resolve, "image/png"))
+}
 
 const MOVE_GIZMO_TO_PIN: Record<string, "move-x" | "move-y" | "move-z"> = {
   mx: "move-x",
@@ -506,6 +555,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           entry.material.emissiveIntensity =
             entry.intensity + 1.1 * flash
         }
+        ;(
+          sceneRef.current as { requestSceneRender?: () => void } | null
+        )?.requestSceneRender?.()
         frame = requestAnimationFrame(pulse)
       } else {
         cleanup()
@@ -639,6 +691,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   React.useEffect(() => {
     commitRef.current = commitObjects
   }, [commitObjects])
+  const requestViewportRender = React.useCallback(() => {
+    ;(
+      sceneRef.current as { requestSceneRender?: () => void } | null
+    )?.requestSceneRender?.()
+  }, [])
   const selectedIdsLiveRef = React.useRef(selectedIds)
   selectedIdsLiveRef.current = selectedIds
   const applySelectedIdsRef = React.useRef<
@@ -734,10 +791,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
       alpha: true,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
       stencil: true,
     })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setPixelRatio(viewportRendererPixelRatio())
     renderer.setSize(w, h)
     renderer.domElement.style.touchAction = "none"
     renderer.localClippingEnabled = true
@@ -756,11 +813,37 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       ONE: THREE.TOUCH.ROTATE,
       TWO: THREE.TOUCH.DOLLY_PAN,
     }
-    controls.addEventListener("start", () => {
+    let controlsInteracting = false
+    let sceneRevision = 0
+    let renderedRevision = -1
+    const cameraBeforeUpdate = new THREE.Vector3()
+    const targetBeforeUpdate = new THREE.Vector3()
+    let raf = 0
+    let animateImpl: () => void = () => {}
+
+    const scheduleFrame = () => {
+      if (raf) return
+      raf = requestAnimationFrame(() => animateImpl())
+    }
+    const requestSceneRender = () => {
+      sceneRevision++
+      scheduleFrame()
+    }
+
+    const onControlsStart = () => {
+      controlsInteracting = true
+      scheduleFrame()
       if (sceneRef.current?.isEditingVector && sceneRef.current.toolMode !== "pen") {
         sceneRef.current?.onVectorCameraRotate?.()
       }
-    })
+    }
+    const onControlsEnd = () => {
+      controlsInteracting = false
+      scheduleFrame()
+    }
+    controls.addEventListener("start", onControlsStart)
+    controls.addEventListener("end", onControlsEnd)
+    controls.addEventListener("change", scheduleFrame)
     const updateVectorOverlay = () => {
       if (!sceneRef.current?.isEditingVector) return
       if (vectorOverlayFrameRef.current !== null) return
@@ -895,36 +978,38 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       rotBasis: null | { axis: THREE.Vector3; xDir: THREE.Vector3; yDir: THREE.Vector3 }
     } = null
+    const applySceneObjectTransformToNode = (
+      obj: SceneObject,
+      node: THREE.Object3D
+    ) => {
+      node.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
+      node.rotation.set(
+        THREE.MathUtils.degToRad(obj.rot.x),
+        THREE.MathUtils.degToRad(obj.rot.y),
+        THREE.MathUtils.degToRad(obj.rot.z),
+        "ZYX"
+      )
+      node.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
+      node.updateMatrixWorld(true)
+    }
+
     dragPreviewHandlerRef.current = (updater, recordHistory) => {
-      if (recordHistory || !activeDrag || activeDrag.ids.length !== 1) return false
-      const id = activeDrag.ids[0]
+      if (recordHistory || !activeDrag) return false
       const st = sceneRef.current
       if (!st) return false
       const objects = st.latestObjects
-      const object = objects?.find((item) => item.id === id)
-      const node = objectMap.get(id) || meshMap.get(id)
-      if (
-        !objects ||
-        !object ||
-        !node ||
-        (!object.isAssembly && (object.groupChildren?.length || 0) <= 1)
-      ) {
-        return false
-      }
+      if (!objects?.length) return false
 
       const nextObjects = updater(objects)
-      const updated = nextObjects.find((item) => item.id === id)
-      if (!updated) return false
-      node.position.set(updated.pos.x * 10, updated.pos.y * 10, updated.pos.z * 10)
-      node.rotation.set(
-        THREE.MathUtils.degToRad(updated.rot.x),
-        THREE.MathUtils.degToRad(updated.rot.y),
-        THREE.MathUtils.degToRad(updated.rot.z),
-        "ZYX"
-      )
-      node.scale.set(updated.scale.sx, updated.scale.sy, updated.scale.sz)
-      node.updateMatrixWorld(true)
+      for (const id of Object.keys(activeDrag.startTransforms)) {
+        const updated = nextObjects.find((item) => item.id === id)
+        if (!updated) continue
+        const node = objectMap.get(id) || meshMap.get(id)
+        if (!node) continue
+        applySceneObjectTransformToNode(updated, node)
+      }
       st.latestObjects = nextObjects
+      requestSceneRender()
       return true
     }
 
@@ -1580,6 +1665,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
         }
         activeDragRef.current = activeDrag
+        requestSceneRender()
         return true
       }
 
@@ -1944,6 +2030,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
           activeDragRef.current = activeDrag
           dragPreviewActiveRef.current = false
+          requestSceneRender()
         }
         return
       }
@@ -2148,6 +2235,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             : sceneRef.current?.marqueeSelectMode
               ? "crosshair"
               : "default"
+        requestSceneRender()
         return
       }
 
@@ -2517,6 +2605,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           false
         )
       }
+      requestSceneRender()
     }
 
     const onPointerUp = (e: PointerEvent) => {
@@ -2699,7 +2788,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           ) > 0.01
         if (moved) {
           historyRef.current.past.push(activeDrag.snapshot)
-          if (historyRef.current.past.length > 40) historyRef.current.past.shift()
+          evictPastOverCap(historyRef.current.past, 40)
+          disposeFutureStack(historyRef.current.future)
           historyRef.current.future = []
           syncHistFlags()
         }
@@ -2754,7 +2844,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       orthoCam.top = halfH
       orthoCam.bottom = -halfH
       orthoCam.updateProjectionMatrix()
+      renderer.setPixelRatio(viewportRendererPixelRatio())
       renderer.setSize(cw, ch)
+      requestSceneRender()
     })
     ro.observe(container)
 
@@ -3259,12 +3351,30 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     publishCalloutRef.current = publishCornerCallout
     controls.addEventListener("change", publishCornerCallout)
 
-    let raf = 0
-    const animate = () => {
-      raf = requestAnimationFrame(animate)
+    animateImpl = () => {
+      raf = 0
       controls.autoRotate = Boolean(sceneRef.current?.isTurntable)
       controls.autoRotateSpeed = 2.2
+      cameraBeforeUpdate.copy(activeCam.position)
+      targetBeforeUpdate.copy(controls.target)
+      const orthoZoomBefore = orthoCam.zoom
       controls.update()
+      const orthoZoomChanged =
+        activeCam === orthoCam && orthoCam.zoom !== orthoZoomBefore
+      const cameraMoved =
+        !cameraBeforeUpdate.equals(activeCam.position) ||
+        !targetBeforeUpdate.equals(controls.target) ||
+        orthoZoomChanged
+      const sceneChanged = sceneRevision !== renderedRevision
+      const dragActive = Boolean(activeDrag) || dragPreviewActiveRef.current
+      const placementActive = Boolean(placementPreviewRef.current)
+      const needsRender =
+        sceneChanged ||
+        cameraMoved ||
+        controlsInteracting ||
+        controls.autoRotate ||
+        dragActive ||
+        placementActive
       transformRig.update(activeCam)
       const selectedIds = sceneRef.current?.selectedIds ?? []
       const dimensions = transformRig.getDimensions()
@@ -3322,9 +3432,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (preview && placementGhost) placementGhost.visible = true
       publishCornerCallout()
       gizmoCtrl.updatePerspectiveOrientation(activeCam)
-      renderer.render(scene, activeCam)
+      if (needsRender) {
+        renderer.render(scene, activeCam)
+        if (sceneChanged) renderedRevision = sceneRevision
+      }
+      const keepAnimating =
+        cameraMoved ||
+        controlsInteracting ||
+        controls.autoRotate ||
+        dragActive ||
+        placementActive ||
+        sceneRevision !== renderedRevision
+      if (keepAnimating) scheduleFrame()
     }
-    animate()
+    animateImpl()
 
     let activeBackground = themeColorsRef.current.bgHex
     let activeAccentBorder = themeColorsRef.current.accentBorder
@@ -3346,6 +3467,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           scene.background = new THREE.Color(background)
           renderer.setClearColor(new THREE.Color(background), 1)
           activeBackground = background
+          requestSceneRender()
         }
         if (accentBorder !== activeAccentBorder) {
           placementGhostMaterial.color.set(accentBorder)
@@ -3361,8 +3483,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             }
           }
           activeAccentBorder = accentBorder
+          requestSceneRender()
         }
       },
+      requestSceneRender,
       meshMap,
       objectMap,
       csgPreviewMap,
@@ -3413,10 +3537,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         transformRig.root.visible = false
         faceHighlightMesh.visible = false
         renderer.render(scene, activeCam)
-
-        const blob = await new Promise<Blob | null>((r) =>
-          renderer.domElement.toBlob(r, "image/png")
-        )
+        const blob = await webglRendererToPngBlob(renderer)
 
         scene.background = prevBg
         renderer.setClearColor(new THREE.Color(themeColorsRef.current.bgHex), 1)
@@ -3434,7 +3555,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             if (br) br.visible = st.bracketVis
           }
         }
-        renderer.render(scene, activeCam)
+        requestSceneRender()
         return blob
       },
       setOrthoMode: (ortho: boolean) => {
@@ -3455,6 +3576,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         activeCam = nextCam
         controls.object = activeCam
         controls.update()
+        requestSceneRender()
       },
       setCameraZoom: (factor: number) => {
         if (activeCam === orthoCam) {
@@ -3474,6 +3596,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           perspCam.updateProjectionMatrix()
         }
         controls.update()
+        requestSceneRender()
       },
       panCamera: (deltaClientX: number, deltaClientY: number) => {
         const rect = renderer.domElement.getBoundingClientRect()
@@ -3491,6 +3614,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         controls.target.add(delta)
         activeCam.position.add(delta)
         controls.update()
+        requestSceneRender()
       },
       platePositionAt: (clientX: number, clientY: number) => {
         const rect = renderer.domElement.getBoundingClientRect()
@@ -3600,12 +3724,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           controls.target.set(0, 0, 0)
         }
         controls.update()
+        requestSceneRender()
       },
       setViewPreset: (x: number, y: number, z: number) => {
         setIsTurntable(false)
         controls.target.set(0, 0, 0)
         activeCam.position.set(x * dist * 1.5, y * dist * 1.5, z * dist * 1.5)
         controls.update()
+        requestSceneRender()
       },
     }
 
@@ -3621,19 +3747,40 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       dragPreviewHandlerRef.current = null
       cancelAnimationFrame(raf)
-      controls.dispose()
+      controls.removeEventListener("start", onControlsStart)
+      controls.removeEventListener("end", onControlsEnd)
+      controls.removeEventListener("change", scheduleFrame)
       controls.removeEventListener("change", updateVectorOverlay)
+      controls.removeEventListener("change", publishCornerCallout)
+      controls.dispose()
       if (vectorOverlayFrameRef.current !== null) {
         cancelAnimationFrame(vectorOverlayFrameRef.current)
         vectorOverlayFrameRef.current = null
       }
-      controls.removeEventListener("change", publishCornerCallout)
       transformRig.dispose()
+      const protectedGeometries = new Set<THREE.BufferGeometry>()
+      for (const object of sceneRef.current?.latestObjects ?? []) {
+        collectSceneObjectGeometries(object, protectedGeometries)
+      }
+      for (const snapshot of historyRef.current.past) {
+        for (const geometry of collectEditorSnapshotGeometries(snapshot)) {
+          protectedGeometries.add(geometry)
+        }
+      }
+      for (const snapshot of historyRef.current.future) {
+        for (const geometry of collectEditorSnapshotGeometries(snapshot)) {
+          protectedGeometries.add(geometry)
+        }
+      }
       const disposedGeometries = new Set<THREE.BufferGeometry>()
       const disposedMaterials = new Set<THREE.Material>()
       scene.traverse((object) => {
         const mesh = object as THREE.Mesh
-        if (mesh.geometry && !disposedGeometries.has(mesh.geometry)) {
+        if (
+          mesh.geometry &&
+          !disposedGeometries.has(mesh.geometry) &&
+          !protectedGeometries.has(mesh.geometry)
+        ) {
           disposedGeometries.add(mesh.geometry)
           mesh.geometry.dispose()
         }
@@ -3683,7 +3830,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       background: bgHex,
       accentBorder,
     })
-  }, [bgHex, accentBorder, sceneRef])
+    requestViewportRender()
+  }, [bgHex, accentBorder, sceneRef, requestViewportRender])
 
   // Update build plate grid dimensions
   React.useEffect(() => {
@@ -3692,13 +3840,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     st.plateObj?.updateDimensions(gridSizeCm, gridStepCm)
     st.plateObj?.setAxisVisibility(plateAxes)
     st.refGroup?.position.set(0, (gridSizeCm * 10) / 2 + 26, 0)
-  }, [gridSizeCm, gridStepCm, plateAxes])
+    requestViewportRender()
+  }, [gridSizeCm, gridStepCm, plateAxes, requestViewportRender])
 
   React.useEffect(() => {
     const st = sceneRef.current as any
     if (!st) return
     st.plateObj?.updateName(plateName)
-  }, [plateName])
+    requestViewportRender()
+  }, [plateName, requestViewportRender])
 
   // Sync Lay on Face mode
   React.useEffect(() => {
@@ -3709,7 +3859,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.faceHighlightMesh.visible = false
     }
     st.applyLayOnFace = applyLayOnFace
-  }, [layOnFaceMode, applyLayOnFace])
+    requestViewportRender()
+  }, [layOnFaceMode, applyLayOnFace, requestViewportRender])
 
   // Sync scale reference mesh
   React.useEffect(() => {
@@ -3723,12 +3874,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48, flatShading: true })
         )
       )
+      requestViewportRender()
       return
     }
     const url = scaleRefModel?.file
     if (!url) {
       st.refGroup.clear()
       st.refGroup.add(createBananaMesh(bananaCm))
+      requestViewportRender()
       return
     }
     let dead = false
@@ -3757,6 +3910,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48, flatShading: true })
           )
         )
+        requestViewportRender()
       } catch {
         // Ignore broken optional scale ref URL
       }
@@ -3764,7 +3918,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     return () => {
       dead = true
     }
-  }, [customRefModel, scaleRefModel?.file, scaleRefModel?.name, bananaCm])
+  }, [
+    customRefModel,
+    scaleRefModel?.file,
+    scaleRefModel?.name,
+    bananaCm,
+    requestViewportRender,
+  ])
 
   // Sync viewport flags
   React.useEffect(() => {
@@ -3800,6 +3960,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (st.transformRig.hasTargets()) st.gizmoCtrl.root.visible = true
     }
     st.setOrthoMode(isOrtho)
+    requestViewportRender()
   }, [
     toolMode,
     isTurntable,
@@ -3821,7 +3982,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onVectorHandleMove,
     onVectorCameraRotate,
     isOrtho,
+    requestViewportRender,
   ])
+
+  React.useEffect(() => {
+    requestViewportRender()
+  }, [placementPreview, requestViewportRender])
 
   // Sync scene meshes, overlays, and gizmo center
   React.useEffect(() => {
@@ -3860,7 +4026,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
           if (child !== mesh && child.material) child.material.dispose()
         })
-        mesh.geometry.dispose()
+        releaseGeometry(mesh.geometry)
         if (mesh.material) {
           const materials = Array.isArray(mesh.material)
             ? mesh.material
@@ -3938,7 +4104,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         st.meshMap.set(obj.id, mesh)
         st.objectMap.set(obj.id, mesh)
       } else if (mesh.geometry !== obj.geometry) {
-        mesh.geometry.dispose()
+        releaseGeometry(mesh.geometry)
         mesh.geometry = obj.geometry
         mesh.userData.lastTransformSig = ""
         for (const childName of [
@@ -4428,7 +4594,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setTargets([])
       st.transformRig.setVisible(false)
     }
-  }, [objects, selectedIds, currentFolderId, showWireframe, showQuads, toolMode])
+    requestViewportRender()
+  }, [
+    objects,
+    selectedIds,
+    currentFolderId,
+    showWireframe,
+    showQuads,
+    toolMode,
+    requestViewportRender,
+  ])
 
   const selectionKey = selectedIds.join("\0")
   React.useEffect(() => {
@@ -4491,7 +4666,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     clearPlaneHelpers()
-  }, [clippingPreview, selectedIds, objects, toolMode, sceneRef])
+    requestViewportRender()
+  }, [
+    clippingPreview,
+    selectedIds,
+    objects,
+    toolMode,
+    sceneRef,
+    requestViewportRender,
+  ])
 
   React.useEffect(() => {
     cornerUiRef.current.pinnedId = null
@@ -5040,7 +5223,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             event.preventDefault()
             event.stopPropagation()
             const normalizedDelta = Math.abs(event.deltaY) /
-              (100 * (window.devicePixelRatio | 0))
+              (100 * viewportRendererPixelRatio())
             const orbitScale = Math.pow(0.95, normalizedDelta)
             const zoomFactor = event.deltaY > 0
               ? 1 / orbitScale

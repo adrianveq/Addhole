@@ -58,6 +58,12 @@ import {
   objectLocalMatrix,
   worldMatrixOf,
 } from "./utils/objectGroups"
+import {
+  cloneSceneObject,
+  disposeFutureStack,
+  evictPastOverCap,
+  releaseSceneObjectGeometrySlots,
+} from "./utils/geometryLifecycle"
 import { snapCm, wrapRotationDegrees } from "./utils/transformSnap"
 import {
   acceptPosAsHome,
@@ -201,40 +207,6 @@ function isPrimitiveKind(value: string): value is PrimitiveKind {
   return Object.prototype.hasOwnProperty.call(PRIMITIVE_LABELS, value)
 }
 
-function cloneSceneObject(o: SceneObject): SceneObject {
-  return {
-    ...o,
-    scale: { ...o.scale },
-    pos: { ...o.pos },
-    rot: { ...o.rot },
-    baseDim: { ...o.baseDim },
-    pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
-    transformHome: o.transformHome
-      ? {
-          scale: { ...o.transformHome.scale },
-          pos: { ...o.transformHome.pos },
-          rot: { ...o.transformHome.rot },
-        }
-      : undefined,
-    geometry: o.geometry,
-    inflateMm: o.inflateMm,
-    inflateBaseGeometry: o.inflateBaseGeometry,
-    groupChildren: o.groupChildren
-      ? o.groupChildren.map((c) => ({
-          ...c,
-          geometry: c.geometry,
-        }))
-      : undefined,
-    vectorData: o.vectorData
-      ? {
-          ...o.vectorData,
-          points: o.vectorData.points.map((point) => ({ ...point })),
-        }
-      : undefined,
-    textData: o.textData ? { ...o.textData } : undefined,
-  }
-}
-
 function cloneEditingGroup(
   state: EditingGroupState | null
 ): EditingGroupState | null {
@@ -244,9 +216,9 @@ function cloneEditingGroup(
     groupName: state.groupName,
     groupIndex: state.groupIndex,
     isHole: state.isHole,
-    originalGroup: cloneSceneObject(state.originalGroup),
-    children: state.children.map(cloneSceneObject),
-    otherObjects: state.otherObjects.map(cloneSceneObject),
+    originalGroup: cloneSceneObject(state.originalGroup, true),
+    children: state.children.map((o) => cloneSceneObject(o, true)),
+    otherObjects: state.otherObjects.map((o) => cloneSceneObject(o, true)),
   }
 }
 
@@ -257,7 +229,7 @@ function makeSnapshot(
   currentFolderId: string | null = null
 ): EditorSnapshot {
   return {
-    objects: objects.map(cloneSceneObject),
+    objects: objects.map((o) => cloneSceneObject(o, true)),
     editingGroup: cloneEditingGroup(editingGroup),
     currentFolderId,
     selectedIds: [...selectedIds],
@@ -719,9 +691,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const pushPast = React.useCallback(
     (snapshot: EditorSnapshot) => {
       historyRef.current.past.push(snapshot)
-      if (historyRef.current.past.length > HISTORY_CAP) {
-        historyRef.current.past.shift()
-      }
+      evictPastOverCap(historyRef.current.past, HISTORY_CAP)
+      disposeFutureStack(historyRef.current.future)
       historyRef.current.future = []
       setTimeout(syncHistFlags, 0)
     },
@@ -837,9 +808,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     if (!historyRef.current.future.length) return
     const next = historyRef.current.future.pop()!
     historyRef.current.past.push(captureHistoryRef.current())
-    if (historyRef.current.past.length > HISTORY_CAP) {
-      historyRef.current.past.shift()
-    }
+    evictPastOverCap(historyRef.current.past, HISTORY_CAP)
     applySnapshot(next)
     setTimeout(syncHistFlags, 0)
   }, [applySnapshot, syncHistFlags])
@@ -1480,7 +1449,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         objectId,
         (object) => {
           const geometry = createTextShapeGeometry(textData)
-          object.geometry.dispose()
+          releaseSceneObjectGeometrySlots(object)
           return {
             ...object,
             primitiveKind: object.primitiveKind ?? "text",
