@@ -22,9 +22,7 @@ import {
 } from "../utils/dimUnits"
 import {
   createPrimitiveGeometry,
-  evaluateAssemblyCsg,
   extractCoplanarPatchGeometry,
-  findConnectedComponents,
   normalizeBottomCenter,
 } from "../three/geometryOps"
 import { isGroupColorTransparent } from "../constants/editorConfig"
@@ -666,31 +664,25 @@ function refreshAssemblyAppearanceInScene(
   }
 
   const signature = assemblyCsgSignature(objects, assembly)
-  let cached = ctx.assemblyCsgCacheRef.current.get(assemblyId)
-  if (!cached || cached.sig !== signature) {
-    const geometry = evaluateAssemblyCsg(objects, assembly)
-    if (geometry) {
-      const prevGeometry = cached?.geometry
-      cached = {
-        sig: signature,
-        geometry,
-        partCount: Math.max(1, findConnectedComponents(geometry).length),
-      }
-      ctx.assemblyCsgCacheRef.current.set(assemblyId, cached)
-      if (
-        prevGeometry &&
-        prevGeometry !== geometry &&
-        prevGeometry !== ctx.csgPreviewMap.get(assemblyId)?.mesh.geometry
-      ) {
-        prevGeometry.dispose()
-      }
-    }
-  }
-
+  const cached = ctx.assemblyCsgCacheRef.current.get(assemblyId)
   const groupNode = ctx.objectMap.get(assemblyId)
-  if (!cached || !(groupNode instanceof THREE.Group)) {
-    showChildMeshes()
+  if (
+    !cached ||
+    cached.sig !== signature ||
+    !(groupNode instanceof THREE.Group)
+  ) {
     ctx.onRequestAssemblyCsg(assemblyId, { quiet: true })
+    const entry = ctx.csgPreviewMap.get(assemblyId)
+    if (entry && groupNode instanceof THREE.Group) {
+      entry.mesh.visible = true
+      if (entry.mesh.parent !== groupNode) groupNode.add(entry.mesh)
+      for (const childId of descendantMeshIds(objects, assemblyId)) {
+        const mesh = ctx.meshMap.get(childId)
+        if (mesh) mesh.visible = false
+      }
+      return
+    }
+    showChildMeshes()
     return
   }
 
@@ -4070,6 +4062,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         activeCam.position.add(delta)
         controls.update()
         requestSceneRender()
+      },
+      planarNudgeDelta: (screenRight: number, screenUp: number) => {
+        const right = new THREE.Vector3().setFromMatrixColumn(activeCam.matrixWorld, 0)
+        right.z = 0
+        const up = new THREE.Vector3().setFromMatrixColumn(activeCam.matrixWorld, 1)
+        up.z = 0
+        if (right.lengthSq() < 1e-10) right.set(1, 0, 0)
+        else right.normalize()
+        if (up.lengthSq() < 1e-10) up.set(0, 1, 0)
+        else up.normalize()
+        return {
+          dx: right.x * screenRight + up.x * screenUp,
+          dy: right.y * screenRight + up.y * screenUp,
+        }
       },
       platePositionAt: (clientX: number, clientY: number) => {
         const rect = renderer.domElement.getBoundingClientRect()

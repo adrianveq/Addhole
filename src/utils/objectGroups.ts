@@ -107,14 +107,16 @@ export function assemblyCsgSignature(
   assembly: SceneObject
 ): string {
   const parts: string[] = []
-  const walk = (node: SceneObject) => {
-    parts.push(
-      [
-        node.id,
-        node.geometry.uuid,
-        node.isAssembly ? 1 : 0,
-        node.isHole ? 1 : 0,
-        node.visible ? 1 : 0,
+  const walk = (node: SceneObject, includeTransform: boolean) => {
+    const fields = [
+      node.id,
+      node.geometry.uuid,
+      node.isAssembly ? 1 : 0,
+      node.isHole ? 1 : 0,
+      node.visible ? 1 : 0,
+    ]
+    if (includeTransform) {
+      fields.push(
         node.pos.x,
         node.pos.y,
         node.pos.z,
@@ -123,16 +125,19 @@ export function assemblyCsgSignature(
         node.rot.z,
         node.scale.sx,
         node.scale.sy,
-        node.scale.sz,
-      ].join(":")
-    )
+        node.scale.sz
+      )
+    }
+    parts.push(fields.join(":"))
     if (!node.isAssembly) return
     for (const child of objects) {
-      if (child.parentId === node.id && !child.isGhostContext) walk(child)
+      if (child.parentId === node.id && !child.isGhostContext) {
+        walk(child, true)
+      }
     }
   }
-  walk(assembly)
-  parts.push("asmcsg:4")
+  walk(assembly, false)
+  parts.push("asmcsg:5")
   return parts.join("|")
 }
 

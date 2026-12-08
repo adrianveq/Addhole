@@ -337,6 +337,11 @@ export interface SceneControllerHandle {
   setOrthoMode: (ortho: boolean) => void
   setCameraZoom: (factor: number) => void
   panCamera: (deltaClientX: number, deltaClientY: number) => void
+  /** Screen-right / screen-up nudge on the build plane (cm), from the active camera. */
+  planarNudgeDelta: (screenRight: number, screenUp: number) => {
+    dx: number
+    dy: number
+  }
   platePositionAt: (clientX: number, clientY: number) => Vec3 | null
   vectorPointAt: (clientX: number, clientY: number) => VectorPoint | null
   vectorPointToScreen: (point: VectorPoint) => { x: number; y: number } | null

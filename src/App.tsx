@@ -527,7 +527,22 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       { sig: string; geometry: THREE.BufferGeometry; partCount: number }
     >
   >(new Map())
-  const pendingAssemblyCsgRef = React.useRef<Map<string, string>>(new Map())
+  const assemblyCsgFlightRef = React.useRef<
+    Map<
+      string,
+      {
+        sig: string
+        quiet: boolean
+        task: ReturnType<typeof createGroupCsgTask>
+      }
+    >
+  >(new Map())
+  const assemblyCsgWaitRef = React.useRef<
+    Map<string, { sig: string; quiet: boolean; timer: number }>
+  >(new Map())
+  const assemblyCsgNextRef = React.useRef<
+    Map<string, { sig: string; quiet: boolean }>
+  >(new Map())
   const cancelledAssemblyCsgRef = React.useRef<Map<string, string>>(new Map())
   const [assemblyCsgVersion, setAssemblyCsgVersion] = React.useState(0)
   const [svgModal, setSvgModal] = React.useState<SvgModalState | null>(null)
@@ -561,54 +576,123 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
   }
 
-  const requestAssemblyCsg = React.useCallback(
-    async (groupId: string, options?: { quiet?: boolean }) => {
-      const currentObjects = objectsRef.current
-      const group = currentObjects.find((o) => o.id === groupId && o.isAssembly)
-      if (!group || !assemblyShowsUnifiedPreview(currentObjects, group)) return
-      const sig = assemblyCsgSignature(currentObjects, group)
-      const cached = assemblyCsgCacheRef.current.get(groupId)
-      if (cached && cached.sig === sig) return
-      if (pendingAssemblyCsgRef.current.get(groupId) === sig) return
-      if (cancelledAssemblyCsgRef.current.get(groupId) === sig) return
-      if (activeCsgTaskRef.current) return
+  const shownAssemblyGeometry = (groupId: string) =>
+    (
+      sceneRef.current as {
+        csgPreviewMap?: Map<string, { mesh: THREE.Mesh }>
+      } | null
+    )?.csgPreviewMap?.get(groupId)?.mesh.geometry
 
-      pendingAssemblyCsgRef.current.set(groupId, sig)
-      const quiet = Boolean(options?.quiet)
-      if (!quiet) {
-        setLoadingText("Updating group...")
-        await new Promise((resolve) => setTimeout(resolve, 20))
-      }
-      try {
-        const subset = [group, ...descendantsOf(currentObjects, groupId)]
-        const { geometry, partCount } = await runCsgTask({
-          type: "assembly",
-          objects: subset.map(packSceneObject),
-          groupId,
-        })
+  const runAssemblyCsg = React.useCallback((groupId: string) => {
+    if (assemblyCsgFlightRef.current.has(groupId)) return
+    const currentObjects = objectsRef.current
+    const group = currentObjects.find((o) => o.id === groupId && o.isAssembly)
+    if (!group || !assemblyShowsUnifiedPreview(currentObjects, group)) return
+    const sig = assemblyCsgSignature(currentObjects, group)
+    if (assemblyCsgCacheRef.current.get(groupId)?.sig === sig) return
+    if (cancelledAssemblyCsgRef.current.get(groupId) === sig) return
+
+    const quiet =
+      assemblyCsgNextRef.current.get(groupId)?.quiet ??
+      assemblyCsgWaitRef.current.get(groupId)?.quiet ??
+      true
+    assemblyCsgNextRef.current.delete(groupId)
+    const task = createGroupCsgTask({
+      type: "assembly",
+      objects: [group, ...descendantsOf(currentObjects, groupId)].map(
+        packSceneObject
+      ),
+      groupId,
+    })
+    assemblyCsgFlightRef.current.set(groupId, { sig, quiet, task })
+    if (!quiet) {
+      activeCsgTaskRef.current = task
+      setCanCancelCsgTask(true)
+      setLoadingText("Updating group...")
+    }
+    task.promise
+      .then(({ geometry, partCount }) => {
+        const latestObjects = objectsRef.current
+        const latest = latestObjects.find(
+          (object) => object.id === groupId && object.isAssembly
+        )
+        const latestSig =
+          latest && assemblyShowsUnifiedPreview(latestObjects, latest)
+            ? assemblyCsgSignature(latestObjects, latest)
+            : null
+        if (latestSig !== sig) {
+          geometry.dispose()
+          if (latestSig) {
+            assemblyCsgNextRef.current.set(groupId, { sig: latestSig, quiet })
+          }
+          return
+        }
         const prev = assemblyCsgCacheRef.current.get(groupId)
-        if (prev?.geometry && prev.geometry !== geometry) {
+        assemblyCsgCacheRef.current.set(groupId, { sig, geometry, partCount })
+        const shown = shownAssemblyGeometry(groupId)
+        if (
+          prev &&
+          prev.geometry !== geometry &&
+          prev.geometry !== shown
+        ) {
           prev.geometry.dispose()
         }
-        assemblyCsgCacheRef.current.set(groupId, { sig, geometry, partCount })
         cancelledAssemblyCsgRef.current.delete(groupId)
-        setAssemblyCsgVersion((v) => v + 1)
-      } catch (error) {
+        setAssemblyCsgVersion((version) => version + 1)
+      })
+      .catch((error: unknown) => {
         if (error instanceof Error && error.name === "AbortError") {
           cancelledAssemblyCsgRef.current.set(groupId, sig)
         } else {
           console.error(error)
         }
-      } finally {
-        if (pendingAssemblyCsgRef.current.get(groupId) === sig) {
-          pendingAssemblyCsgRef.current.delete(groupId)
+      })
+      .finally(() => {
+        if (assemblyCsgFlightRef.current.get(groupId)?.sig === sig) {
+          assemblyCsgFlightRef.current.delete(groupId)
         }
-        if (!quiet) {
-          setLoadingText("")
+        if (activeCsgTaskRef.current === task) {
+          activeCsgTaskRef.current = null
+          setCanCancelCsgTask(false)
         }
+        if (!quiet) setLoadingText("")
+        if (assemblyCsgNextRef.current.has(groupId)) {
+          assemblyCsgNextRef.current.delete(groupId)
+          runAssemblyCsg(groupId)
+        }
+      })
+  }, [])
+
+  const requestAssemblyCsg = React.useCallback(
+    (groupId: string, options?: { quiet?: boolean }) => {
+      const quiet = Boolean(options?.quiet)
+      const currentObjects = objectsRef.current
+      const group = currentObjects.find(
+        (object) => object.id === groupId && object.isAssembly
+      )
+      if (!group || !assemblyShowsUnifiedPreview(currentObjects, group)) return
+      const sig = assemblyCsgSignature(currentObjects, group)
+      if (assemblyCsgCacheRef.current.get(groupId)?.sig === sig) return
+      if (cancelledAssemblyCsgRef.current.get(groupId) === sig) return
+
+      const flight = assemblyCsgFlightRef.current.get(groupId)
+      if (flight) {
+        if (flight.sig !== sig) {
+          assemblyCsgNextRef.current.set(groupId, { sig, quiet })
+        }
+        return
       }
+
+      const waiting = assemblyCsgWaitRef.current.get(groupId)
+      if (waiting?.sig === sig) return
+      if (waiting) window.clearTimeout(waiting.timer)
+      const timer = window.setTimeout(() => {
+        assemblyCsgWaitRef.current.delete(groupId)
+        runAssemblyCsg(groupId)
+      }, 150)
+      assemblyCsgWaitRef.current.set(groupId, { sig, quiet, timer })
     },
-    []
+    [runAssemblyCsg]
   )
 
   const [showGrid, setShowGrid] = React.useState(
@@ -2309,9 +2393,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       ) {
         e.preventDefault()
         const step = e.shiftKey ? 0.5 : snapEnabled ? snapStepMm / 10 : 0.1
-        const dx =
+        const screenRight =
           key === "arrowleft" ? -step : key === "arrowright" ? step : 0
-        const dy = key === "arrowup" ? step : key === "arrowdown" ? -step : 0
+        const screenUp =
+          key === "arrowup" ? step : key === "arrowdown" ? -step : 0
         if (ctrl && (key === "arrowup" || key === "arrowdown")) {
           patchSelected((o) => ({
             ...o,
@@ -2323,12 +2408,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             },
           }))
         } else {
+          const { dx, dy } =
+            sceneRef.current?.planarNudgeDelta(screenRight, screenUp) ?? {
+              dx: screenRight,
+              dy: screenUp,
+            }
           patchSelected((o) => ({
             ...o,
             pos: {
               ...o.pos,
-                x: snapPositionValue(o.pos.x + dx),
-                y: snapPositionValue(o.pos.y + dy),
+              x: snapPositionValue(o.pos.x + dx),
+              y: snapPositionValue(o.pos.y + dy),
             },
           }))
         }
