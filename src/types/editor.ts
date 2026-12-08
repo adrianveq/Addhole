@@ -10,6 +10,21 @@ export type BevelMode = "fillet" | "chamfer"
 export type BoxEdgeTreatment = BevelMode | "none"
 export type SnapAction = "clipboard" | "file"
 
+/** World-space clip sliders. 0% shows the full axis, 50% shows half. */
+export type ClippingPreviewState = {
+  enabled: boolean
+  x: number
+  y: number
+  z: number
+}
+
+export const DEFAULT_CLIPPING_PREVIEW: ClippingPreviewState = {
+  enabled: false,
+  x: 0,
+  y: 0,
+  z: 50,
+}
+
 export interface PlateAxisVisibility {
   x: boolean
   y: boolean

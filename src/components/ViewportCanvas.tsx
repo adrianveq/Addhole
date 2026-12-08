@@ -13,6 +13,7 @@ import {
   SceneObject,
   ToolMode,
   VectorPoint,
+  ClippingPreviewState,
 } from "../types/editor"
 import {
   lengthFromDisplay,
@@ -42,6 +43,11 @@ import {
   createBananaMesh,
   createBuildPlate,
 } from "../three/sceneHelpers"
+import {
+  activeClipPlanesForBox,
+  applyLiveClipPreview,
+  clearClippingOnMeshes,
+} from "../three/clippingPreview"
 import { buildModeGizmo } from "../three/gizmo"
 import {
   createTransformBoxRig,
@@ -276,6 +282,7 @@ export interface ViewportCanvasProps {
   >
   assemblyCsgVersion: number
   onRequestAssemblyCsg: (groupId: string) => void
+  clippingPreview: ClippingPreviewState
 }
 
 function buildQuadWireframeGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -401,10 +408,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     lengthUnit,
     scaleUnit,
     onSelectionDimensions,
+    clippingPreview,
   } = props
 
   const themeColorsRef = React.useRef({ bgHex, accentBorder })
   themeColorsRef.current = { bgHex, accentBorder }
+  const clipMeshPlaneScratchRef = React.useRef<
+    import("../three/clippingPreview").ActiveClipPlane[]
+  >([])
+  const clipHelpersRef = React.useRef<THREE.Group | null>(null)
   const plateNameRef = React.useRef(plateName)
   plateNameRef.current = plateName
   const [plateNameDraft, setPlateNameDraft] = React.useState(plateName)
@@ -692,10 +704,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       antialias: true,
       alpha: true,
       preserveDrawingBuffer: true,
+      stencil: true,
     })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.setSize(w, h)
     renderer.domElement.style.touchAction = "none"
+    renderer.localClippingEnabled = true
     container.innerHTML = ""
     container.appendChild(renderer.domElement)
 
@@ -3361,11 +3375,38 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     for (const [id, mesh] of st.meshMap.entries()) {
       if (!activeIds.has(id)) {
+        applyLiveClipPreview(mesh, null)
         mesh.parent?.remove(mesh)
-        mesh.traverse((child: any) => {
-          if (child.geometry) child.geometry.dispose()
-          if (child.material) child.material.dispose()
+        const section = mesh.getObjectByName("clip_solid_section")
+        section?.traverse((child: THREE.Object3D) => {
+          if (child instanceof THREE.Mesh) {
+            const materials = Array.isArray(child.material)
+              ? child.material
+              : [child.material]
+            for (const material of materials) material?.dispose()
+            if (child.userData.ownsGeometry) child.geometry.dispose()
+          }
         })
+        if (section) mesh.remove(section)
+        mesh.traverse((child: any) => {
+          if (
+            child.name === "clip_solid_section" ||
+            child.parent?.name === "clip_solid_section"
+          ) {
+            return
+          }
+          if (child.geometry && child.geometry !== mesh.geometry) {
+            child.geometry.dispose()
+          }
+          if (child !== mesh && child.material) child.material.dispose()
+        })
+        mesh.geometry.dispose()
+        if (mesh.material) {
+          const materials = Array.isArray(mesh.material)
+            ? mesh.material
+            : [mesh.material]
+          for (const material of materials) material?.dispose()
+        }
         st.meshMap.delete(id)
       }
     }
@@ -3930,6 +3971,68 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, [objects, selectedIds, currentFolderId, showWireframe, showQuads, toolMode])
 
   const selectionKey = selectedIds.join("\0")
+  React.useEffect(() => {
+    const st = sceneRef.current
+    if (!st?.renderer) return
+    st.renderer.localClippingEnabled = true
+
+    const clipActive =
+      clippingPreview.enabled &&
+      toolMode === "hollow" &&
+      selectedIds.length > 0
+
+    if (!clipHelpersRef.current) {
+      const group = new THREE.Group()
+      group.name = "clip_preview_helpers"
+      st.scene.add(group)
+      clipHelpersRef.current = group
+    }
+    const helperGroup = clipHelpersRef.current
+
+    const clearPlaneHelpers = () => {
+      for (const child of [...helperGroup.children]) {
+        if (child instanceof THREE.PlaneHelper) {
+          helperGroup.remove(child)
+          child.dispose()
+        }
+      }
+    }
+
+    if (!clipActive) {
+      clearClippingOnMeshes(st.meshMap)
+      clearPlaneHelpers()
+      helperGroup.visible = false
+      return
+    }
+
+    helperGroup.visible = false
+    const targetSet = new Set(selectedIds)
+
+    for (const mesh of st.meshMap.values()) {
+      const objId = mesh.userData.objId as string | undefined
+      if (!objId || !targetSet.has(objId)) {
+        applyLiveClipPreview(mesh, null)
+        continue
+      }
+
+      mesh.updateMatrixWorld(true)
+      const meshBox = new THREE.Box3().setFromObject(mesh)
+
+      const meshPlanes = activeClipPlanesForBox(
+        meshBox,
+        clippingPreview,
+        clipMeshPlaneScratchRef.current
+      )
+      const planes =
+        meshPlanes.length > 0
+          ? meshPlanes.map((entry) => entry.plane.clone())
+          : null
+      applyLiveClipPreview(mesh, planes)
+    }
+
+    clearPlaneHelpers()
+  }, [clippingPreview, selectedIds, objects, toolMode, sceneRef])
+
   React.useEffect(() => {
     cornerUiRef.current.pinnedId = null
     cornerUiRef.current.hoverId = null

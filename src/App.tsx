@@ -22,6 +22,8 @@ import {
   ToolMode,
   Vec3,
   VectorPoint,
+  ClippingPreviewState,
+  DEFAULT_CLIPPING_PREVIEW,
 } from "./types/editor"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import {
@@ -486,6 +488,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [hasClipboard, setHasClipboard] = React.useState(false)
   const [duplicatePulseNonce, setDuplicatePulseNonce] = React.useState(0)
   const [toolMode, setToolMode] = React.useState<ToolMode>("transform")
+  const [clippingPreview, setClippingPreview] = React.useState(
+    DEFAULT_CLIPPING_PREVIEW
+  )
   const [isOrtho, setIsOrtho] = React.useState(false)
   const [colorPopoverId, setColorPopoverId] = React.useState<string | null>(null)
   const [confirmDialog, setConfirmDialog] =
@@ -1422,6 +1427,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   React.useEffect(() => {
     if (toolMode !== "rotate" && layOnFaceMode) setLayOnFaceMode(false)
   }, [toolMode, layOnFaceMode])
+
+  React.useEffect(() => {
+    if (toolMode !== "hollow") {
+      setClippingPreview(DEFAULT_CLIPPING_PREVIEW)
+    }
+  }, [toolMode])
 
   const patchObject = React.useCallback(
     (
@@ -3683,6 +3694,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         assemblyCsgCacheRef={assemblyCsgCacheRef}
         assemblyCsgVersion={assemblyCsgVersion}
         onRequestAssemblyCsg={requestAssemblyCsg}
+        clippingPreview={clippingPreview}
       />
 
       {/* RIGHT-CLICK (PPM) CONTEXT MENU */}
@@ -4526,6 +4538,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           simplifyPercent={simplifyPercent}
           setSimplifyPercent={setSimplifyPercent}
           handleSimplifySelected={handleSimplifySelected}
+          clippingPreview={clippingPreview}
+          setClippingPreview={setClippingPreview}
         />
       )}
 

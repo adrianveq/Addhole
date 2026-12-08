@@ -11,6 +11,7 @@ import {
   ScaleDimUnit,
   SceneObject,
   ToolMode,
+  ClippingPreviewState,
 } from "../types/editor"
 import {
   applyInflateModifier,
@@ -342,6 +343,8 @@ export function InspectorPanel({
   simplifyPercent,
   setSimplifyPercent,
   handleSimplifySelected,
+  clippingPreview,
+  setClippingPreview,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -392,6 +395,8 @@ export function InspectorPanel({
   simplifyPercent: number
   setSimplifyPercent: React.Dispatch<React.SetStateAction<number>>
   handleSimplifySelected: () => void
+  clippingPreview: ClippingPreviewState
+  setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
 }) {
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
   const [inspectorListHeight, setInspectorListHeight] = React.useState<number>(() => {
@@ -2047,6 +2052,101 @@ export function InspectorPanel({
                   {openBottom ? "On" : "Off"}
                 </button>
               </div>
+              <div
+                style={{
+                  height: 1,
+                  background: "rgba(255,255,255,0.12)",
+                  margin: "4px 0 2px",
+                }}
+              />
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <span style={sectionTitle}>Clip preview</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={clippingPreview.enabled}
+                  title="Slice the view with world X / Y / Z planes"
+                  onClick={() => {
+                    setClippingPreview((current) => ({
+                      ...current,
+                      enabled: !current.enabled,
+                    }))
+                  }}
+                  style={{
+                    height: 28,
+                    minWidth: 52,
+                    padding: "0 10px",
+                    borderRadius: rSm,
+                    border: `1px solid ${clippingPreview.enabled ? accentBorder : "rgba(255,255,255,0.16)"}`,
+                    background: clippingPreview.enabled ? accent : "rgba(255,255,255,0.06)",
+                    color: clippingPreview.enabled ? "#FFFFFF" : "#CBD5E1",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {clippingPreview.enabled ? "On" : "Off"}
+                </button>
+              </div>
+              {clippingPreview.enabled && isSingleMeshSelected && (
+                <>
+                  {(["x", "y", "z"] as const).map((axis) => (
+                    <div
+                      key={axis}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 4,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          fontSize: 11,
+                          color: "#94A3B8",
+                          fontWeight: 600,
+                        }}
+                      >
+                        <span>{axis.toUpperCase()} plane</span>
+                        <span>{`${Math.round(clippingPreview[axis])}%`}</span>
+                      </div>
+                      <input
+                        type="range"
+                        aria-label={`${axis.toUpperCase()} clip plane`}
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={clippingPreview[axis]}
+                        onChange={(event) => {
+                          const value = Number(event.currentTarget.value)
+                          setClippingPreview((current) => ({
+                            ...current,
+                            [axis]: value,
+                          }))
+                        }}
+                        style={{
+                          width: "100%",
+                          accentColor: accent,
+                          cursor: "pointer",
+                          margin: 0,
+                        }}
+                      />
+                    </div>
+                  ))}
+                  <div style={{ fontSize: 10.5, color: "#64748B", lineHeight: 1.35 }}>
+                    0% shows the full axis. 50% shows half of the model on that axis.
+                  </div>
+                </>
+              )}
               {hollowMessage && (
                 <div
                   style={{

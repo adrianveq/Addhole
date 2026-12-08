@@ -1,0 +1,259 @@
+import * as THREE from "three"
+import type { ClippingPreviewState } from "../types/editor"
+
+/** Clip planes: discard fragments with negative distance (Three.js shader).
+ *  0% keeps the whole axis. 50% keeps half. 100% clips the axis away.
+ *  Z keeps the bottom, so the cut starts at the top and moves down.
+ */
+const AXIS_CLIP_NORMALS = {
+  x: new THREE.Vector3(1, 0, 0),
+  y: new THREE.Vector3(0, 1, 0),
+  z: new THREE.Vector3(0, 0, -1),
+} as const
+
+const coplanarPoint = new THREE.Vector3()
+
+export type ActiveClipPlane = {
+  plane: THREE.Plane
+  axis: "x" | "y" | "z"
+  cut: number
+}
+
+function cutPosition(
+  axis: "x" | "y" | "z",
+  min: number,
+  max: number,
+  pct: number
+): number {
+  const span = max - min
+  if (axis === "z") return max - (pct / 100) * span
+  return min + (pct / 100) * span
+}
+
+export function activeClipPlanesForBox(
+  box: THREE.Box3,
+  state: ClippingPreviewState,
+  out: ActiveClipPlane[]
+): ActiveClipPlane[] {
+  out.length = 0
+  if (!state.enabled || box.isEmpty()) return out
+
+  const axes = ["x", "y", "z"] as const
+  for (const axis of axes) {
+    const pct = state[axis]
+    if (pct <= 0.01) continue
+    const min = box.min[axis]
+    const max = box.max[axis]
+    if (Math.abs(max - min) < 1e-6) continue
+    const cut = cutPosition(axis, min, max, pct)
+    coplanarPoint.set(
+      axis === "x" ? cut : 0,
+      axis === "y" ? cut : 0,
+      axis === "z" ? cut : 0
+    )
+    const plane = new THREE.Plane()
+    plane.setFromNormalAndCoplanarPoint(AXIS_CLIP_NORMALS[axis], coplanarPoint)
+    out.push({ plane, axis, cut })
+  }
+  return out
+}
+
+export function clipPlanesForBox(
+  box: THREE.Box3,
+  state: ClippingPreviewState,
+  planes: THREE.Plane[]
+): THREE.Plane[] {
+  const active: ActiveClipPlane[] = []
+  activeClipPlanesForBox(box, state, active)
+  planes.length = 0
+  for (const entry of active) planes.push(entry.plane)
+  return planes
+}
+
+const CLIP_SECTION_NAME = "clip_solid_section"
+
+type ClipRestore = {
+  clippingPlanes: THREE.Plane[] | null
+  side: THREE.Side
+  materialVisible: boolean
+  wireVisible: boolean | null
+  wireClipping: THREE.Plane[] | null
+}
+
+const clipRestoreByMesh = new WeakMap<THREE.Mesh, ClipRestore>()
+
+function disposeClipSection(mesh: THREE.Mesh) {
+  const section = mesh.getObjectByName(CLIP_SECTION_NAME)
+  if (!section) return
+  mesh.remove(section)
+  section.traverse((child) => {
+    if (!(child instanceof THREE.Mesh)) return
+    const materials = Array.isArray(child.material) ? child.material : [child.material]
+    for (const material of materials) material?.dispose()
+    if (child.userData.ownsGeometry) child.geometry.dispose()
+  })
+}
+
+function makeStencilMaterial(side: THREE.Side, plane: THREE.Plane) {
+  const increment = side === THREE.BackSide
+  return new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    side,
+    clippingPlanes: [plane],
+    colorWrite: false,
+    depthWrite: false,
+    depthTest: false,
+    stencilWrite: true,
+    stencilFunc: THREE.AlwaysStencilFunc,
+    stencilFail: increment ? THREE.IncrementWrapStencilOp : THREE.DecrementWrapStencilOp,
+    stencilZFail: increment ? THREE.IncrementWrapStencilOp : THREE.DecrementWrapStencilOp,
+    stencilZPass: increment ? THREE.IncrementWrapStencilOp : THREE.DecrementWrapStencilOp,
+  })
+}
+
+function attachSolidSection(
+  mesh: THREE.Mesh,
+  planes: THREE.Plane[],
+  color: THREE.Color
+) {
+  disposeClipSection(mesh)
+  if (!planes.length) return
+
+  mesh.updateMatrixWorld(true)
+  const inverseWorld = mesh.matrixWorld.clone().invert()
+  const section = new THREE.Group()
+  section.name = CLIP_SECTION_NAME
+  const geometry = mesh.geometry
+
+  geometry.computeBoundingBox()
+  const bounds = geometry.boundingBox
+  const size = new THREE.Vector3()
+  bounds?.getSize(size)
+  const capSize = Math.max(size.x, size.y, size.z, 1) * 1.5
+  const localCenter = bounds ? bounds.getCenter(new THREE.Vector3()) : new THREE.Vector3()
+  const localPoint = new THREE.Vector3()
+  const localNormal = new THREE.Vector3()
+  const zAxis = new THREE.Vector3(0, 0, 1)
+
+  planes.forEach((plane, index) => {
+    const back = new THREE.Mesh(geometry, makeStencilMaterial(THREE.BackSide, plane))
+    const front = new THREE.Mesh(geometry, makeStencilMaterial(THREE.FrontSide, plane))
+    back.frustumCulled = false
+    front.frustumCulled = false
+    back.raycast = () => {}
+    front.raycast = () => {}
+    const stencilOrder = 20 + index * 2
+    back.renderOrder = stencilOrder
+    front.renderOrder = stencilOrder
+    back.onBeforeRender = (renderer) => {
+      renderer.clearStencil()
+    }
+    section.add(back, front)
+
+    const worldCenter = mesh.localToWorld(localCenter.clone())
+    const distance = plane.distanceToPoint(worldCenter)
+    worldCenter.addScaledVector(plane.normal, -distance)
+    localPoint.copy(mesh.worldToLocal(worldCenter))
+    localNormal.copy(plane.normal).transformDirection(inverseWorld).normalize()
+    if (localNormal.lengthSq() < 1e-8) return
+
+    const cap = new THREE.Mesh(
+      new THREE.PlaneGeometry(capSize, capSize),
+      new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        depthWrite: false,
+        clippingPlanes: planes.filter((other) => other !== plane),
+        clipIntersection: false,
+        stencilWrite: true,
+        stencilRef: 0,
+        stencilFunc: THREE.NotEqualStencilFunc,
+        stencilFail: THREE.ReplaceStencilOp,
+        stencilZFail: THREE.ReplaceStencilOp,
+        stencilZPass: THREE.ReplaceStencilOp,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      })
+    )
+    cap.userData.ownsGeometry = true
+    cap.raycast = () => {}
+    cap.position.copy(localPoint)
+    cap.quaternion.setFromUnitVectors(zAxis, localNormal)
+    cap.renderOrder = stencilOrder + 1
+    cap.onAfterRender = (renderer) => {
+      renderer.clearStencil()
+    }
+    section.add(cap)
+  })
+
+  mesh.add(section)
+}
+
+export function applyLiveClipPreview(mesh: THREE.Mesh, planes: THREE.Plane[] | null) {
+  const active = Boolean(planes?.length)
+  let restore = clipRestoreByMesh.get(mesh)
+  const mat = mesh.material as THREE.MeshStandardMaterial
+  const wire = mesh.getObjectByName("wireframe_overlay")
+
+  if (!active) {
+    disposeClipSection(mesh)
+    if (restore) {
+      mat.clippingPlanes = restore.clippingPlanes
+      mat.side = restore.side
+      mat.visible = true
+      mat.clipIntersection = false
+      mat.needsUpdate = true
+      if (wire) {
+        wire.visible = restore.wireVisible ?? true
+        if (wire instanceof THREE.LineSegments) {
+          const wireMat = wire.material as THREE.Material
+          wireMat.clippingPlanes = restore.wireClipping
+          wireMat.needsUpdate = true
+        }
+      }
+      clipRestoreByMesh.delete(mesh)
+    }
+    return
+  }
+
+  if (!restore) {
+    restore = {
+      clippingPlanes: mat.clippingPlanes,
+      side: mat.side,
+      materialVisible: true,
+      wireVisible: wire ? wire.visible : null,
+      wireClipping:
+        wire instanceof THREE.LineSegments
+          ? (wire.material as THREE.Material).clippingPlanes
+          : null,
+    }
+    clipRestoreByMesh.set(mesh, restore)
+  }
+
+  const ownedPlanes = planes!.map((plane) => plane.clone())
+  mat.visible = true
+  mat.clippingPlanes = ownedPlanes
+  mat.side = THREE.DoubleSide
+  mat.clipIntersection = false
+  mat.needsUpdate = true
+  if (wire instanceof THREE.LineSegments) {
+    wire.visible = restore.wireVisible ?? true
+    const wireMat = wire.material as THREE.Material
+    wireMat.clippingPlanes = ownedPlanes
+    wireMat.needsUpdate = true
+  }
+
+  attachSolidSection(
+    mesh,
+    ownedPlanes,
+    mat.color instanceof THREE.Color ? mat.color.clone() : new THREE.Color("#cbd5e1")
+  )
+}
+
+export function clearClippingOnMeshes(meshMap: Map<string, THREE.Mesh>) {
+  for (const mesh of meshMap.values()) {
+    applyLiveClipPreview(mesh, null)
+  }
+}
