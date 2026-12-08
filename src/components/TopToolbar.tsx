@@ -1,7 +1,7 @@
 import * as React from "react"
 import * as THREE from "three"
 import { APP_VERSION, PALETTE } from "../constants/editorConfig"
-import { EditingGroupState, SceneObject } from "../types/editor"
+import { EditingGroupState, SceneObject, isTextSceneObject } from "../types/editor"
 import { childrenOf } from "../utils/objectGroups"
 import {
   isObjectsPanelMeshEntry,
@@ -74,6 +74,7 @@ export function TopToolbar({
   setCollapsedGroups,
   enterGroupIsolation,
   enterVectorEditor,
+  enterTextEditor,
   colorPopoverId,
   setColorPopoverId,
   renamingId,
@@ -148,6 +149,7 @@ export function TopToolbar({
   setCollapsedGroups: React.Dispatch<React.SetStateAction<Record<string, boolean>>>
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   enterVectorEditor: (objectId: string) => void
+  enterTextEditor: (objectId: string) => void
   colorPopoverId: string | null
   setColorPopoverId: React.Dispatch<React.SetStateAction<string | null>>
   renamingId: string | null
@@ -471,6 +473,9 @@ export function TopToolbar({
               setCurrentFolderId(parentId)
               setSelectedIds([object.id])
             }
+              if (isTextSceneObject(object)) {
+                enterTextEditor(object.id)
+              }
           }}
           onDoubleClick={(event) => {
             event.stopPropagation()
@@ -632,17 +637,17 @@ export function TopToolbar({
                     />
                   </>
                 )
+              ) : object.vectorData ? (
+                <Icon name="vector" size={14} />
+              ) : isTextSceneObject(object) ? (
+                <Icon name="textShape" size={14} />
               ) : (
-                object.vectorData ? (
-                  <Icon name="vector" size={14} />
-                ) : (
-                  <ObjectMiniature
-                   isHole={object.isHole}
-                   color={object.color}
-                   geometry={object.geometry}
-                   size={14}
-                  />
-                )
+                <ObjectMiniature
+                  isHole={object.isHole}
+                  color={object.color}
+                  geometry={object.geometry}
+                  size={14}
+                />
               )}
             </button>
 
@@ -1565,6 +1570,9 @@ export function TopToolbar({
                           } else {
                             setSelectedIds([o.id])
                           }
+                            if (isTextSceneObject(o)) {
+                              enterTextEditor(o.id)
+                            }
                         }}
                         onDoubleClick={(e) => {
                           if (o.vectorData) {
@@ -1768,6 +1776,8 @@ export function TopToolbar({
                             >
                               {o.vectorData ? (
                                 <Icon name="vector" size={14} />
+                              ) : isTextSceneObject(o) ? (
+                                <Icon name="textShape" size={14} />
                               ) : (
                                 <ObjectMiniature
                                   isHole={o.isHole}

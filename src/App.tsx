@@ -9,7 +9,9 @@ import {
   DEFAULT_EDGE_SIZE_MM,
   DEFAULT_PIPE_DIMENSIONS,
   DEFAULT_PRISM_WALLS,
+  DEFAULT_TEXT_SHAPE_DATA,
   DEFAULT_TORUS_DIMENSIONS,
+  isTextSceneObject,
   DimUnit,
   EditingGroupState,
   EditorSnapshot,
@@ -91,9 +93,11 @@ import {
   mergeBakedGeometries,
   normalizeBottomCenter,
   createVectorShapeGeometry,
+  baseDimCmFromGeometry,
   simplifyBufferGeometry,
   splitGeometryIntoParts,
 } from "./three/geometryOps"
+import { createTextShapeGeometry } from "./three/textShape"
 import {
   createGroupCsgExportTask,
   createGroupCsgTask,
@@ -175,6 +179,7 @@ const PRIMITIVE_LABELS: Record<PrimitiveKind, string> = {
   pipe: "Pipe",
   wedge: "Wedge",
   arch: "Arch",
+  text: "Text",
 }
 
 function isPrimitiveKind(value: string): value is PrimitiveKind {
@@ -211,6 +216,7 @@ function cloneSceneObject(o: SceneObject): SceneObject {
           points: o.vectorData.points.map((point) => ({ ...point })),
         }
       : undefined,
+    textData: o.textData ? { ...o.textData } : undefined,
   }
 }
 
@@ -473,6 +479,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [vectorDraftBorderWidth, setVectorDraftBorderWidth] = React.useState(2)
   const [vectorDraftBorderAlignment, setVectorDraftBorderAlignment] =
     React.useState<"inside" | "outside" | "center">("center")
+  const [editingTextId, setEditingTextId] = React.useState<string | null>(null)
   const [currentFolderId, setCurrentFolderId] = React.useState<string | null>(
     null
   )
@@ -1448,6 +1455,65 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [commitObjects, editingGroupState]
   )
 
+  const applyTextShapeData = React.useCallback(
+    (
+      objectId: string,
+      textData: NonNullable<SceneObject["textData"]>,
+      recordHistory = true
+    ) => {
+      patchObject(
+        objectId,
+        (object) => {
+          if (!object.textData) return object
+          const geometry = createTextShapeGeometry(textData)
+          object.geometry.dispose()
+          return {
+            ...object,
+            textData,
+            geometry,
+            baseDim: baseDimCmFromGeometry(geometry),
+            partCount: findConnectedComponents(geometry).length,
+          }
+        },
+        recordHistory
+      )
+    },
+    [patchObject]
+  )
+
+  const enterTextEditor = React.useCallback(
+    (objectId: string) => {
+      const target = objects.find((object) => object.id === objectId)
+      if (!target || !isTextSceneObject(target)) return
+      if (!target.textData) {
+        patchObject(
+          objectId,
+          (object) => ({
+            ...object,
+            primitiveKind: object.primitiveKind ?? "text",
+            textData: { ...DEFAULT_TEXT_SHAPE_DATA },
+          }),
+          false
+        )
+      }
+      setSelectedIds([objectId])
+      setInspectorCollapsed(false)
+      setEditingTextId(objectId)
+    },
+    [objects, patchObject]
+  )
+
+  const exitTextEditor = React.useCallback(() => {
+    setEditingTextId(null)
+  }, [])
+
+  React.useEffect(() => {
+    if (!editingTextId) return
+    if (selectedIds.length !== 1 || selectedIds[0] !== editingTextId) {
+      setEditingTextId(null)
+    }
+  }, [editingTextId, selectedIds])
+
   const acceptTransform = React.useCallback(
     (accept: (o: SceneObject) => SceneObject) => {
       if (!selectedObj) return
@@ -2231,10 +2297,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       colorHex = defaultModelHex,
       pos = { x: 0, y: 0, z: 0 },
       primitiveKind?: PrimitiveKind,
-      vectorData?: SceneObject["vectorData"]
+      vectorData?: SceneObject["vectorData"],
+      textData?: SceneObject["textData"]
     ) => {
       if ((rawGeom.getAttribute("position")?.count ?? 0) > 0) {
-        if (!vectorData) normalizeBottomCenter(rawGeom)
+        if (!vectorData && !textData) normalizeBottomCenter(rawGeom)
       }
       rawGeom.computeBoundingBox()
       const b2 = rawGeom.boundingBox
@@ -2251,6 +2318,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         geometry: rawGeom,
         primitiveKind,
         vectorData,
+        textData,
         pipeDimensions:
           primitiveKind === "pipe" ? { ...DEFAULT_PIPE_DIMENSIONS } : undefined,
         torusDimensions:
@@ -2818,6 +2886,23 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     if (kind === "roundedBox") {
       setAddMenuOpen(false)
       setRoundedBoxModalOpen(true)
+      return
+    }
+    if (kind === "text") {
+      setAddMenuOpen(false)
+      const textData = { ...DEFAULT_TEXT_SHAPE_DATA }
+      const geometry = createTextShapeGeometry(textData)
+      const item = addSceneObject(
+        geometry,
+        label,
+        defaultModelHex,
+        positionInCurrentFolder(position),
+        kind,
+        undefined,
+        textData
+      )
+      setInspectorCollapsed(false)
+      setEditingTextId(item.id)
       return
     }
     addSceneObject(
@@ -3635,6 +3720,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         editingGroupState={editingGroupState}
         enterGroupIsolation={enterGroupIsolation}
         enterVectorEditor={enterVectorEditor}
+        enterTextEditor={enterTextEditor}
         editingVectorId={editingVectorId}
         vectorDraftPoints={vectorDraftPoints}
         vectorDraftClosed={vectorDraftClosed}
@@ -4304,6 +4390,20 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           layOnFaceMode={layOnFaceMode}
           setLayOnFaceMode={setLayOnFaceMode}
           contextualBtnStyle={contextualBtnStyle}
+          showTextTool={Boolean(selectedObj && isTextSceneObject(selectedObj))}
+          textToolActive={Boolean(
+            editingTextId &&
+              selectedObj &&
+              editingTextId === selectedObj.id
+          )}
+          onTextTool={() => {
+            if (!selectedObj || !isTextSceneObject(selectedObj)) return
+            if (editingTextId === selectedObj.id) {
+              exitTextEditor()
+            } else {
+              enterTextEditor(selectedObj.id)
+            }
+          }}
         />
       )}
 
@@ -4458,6 +4558,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         setCollapsedGroups={setCollapsedGroups}
         enterGroupIsolation={enterGroupIsolation}
         enterVectorEditor={enterVectorEditor}
+        enterTextEditor={enterTextEditor}
         colorPopoverId={colorPopoverId}
         setColorPopoverId={setColorPopoverId}
         renamingId={renamingId}
@@ -4533,6 +4634,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           rotInputs={rotInputs}
           setRotInputs={setRotInputs}
           patchObject={patchObject}
+          applyTextShapeData={applyTextShapeData}
+          editingTextId={editingTextId}
+          exitTextEditor={exitTextEditor}
           showWireframe={showWireframe}
           setShowWireframe={setShowWireframe}
           showQuads={showQuads}

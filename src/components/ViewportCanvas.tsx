@@ -257,6 +257,7 @@ export interface ViewportCanvasProps {
   editingGroupState: EditingGroupState | null
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   enterVectorEditor: (objectId: string) => void
+  enterTextEditor: (objectId: string) => void
   editingVectorId: string | null
   vectorDraftPoints: VectorPoint[]
   vectorDraftClosed: boolean
@@ -410,6 +411,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onVectorCameraRotate,
     enterGroupIsolation,
     enterVectorEditor,
+    enterTextEditor,
     exitGroupIsolation,
     applyLayOnFace,
     setPlateSettingsOpen,
@@ -1166,7 +1168,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (targetObj.vectorData) {
         e.preventDefault()
         e.stopPropagation()
-        enterVectorEditor(targetId)
+        sceneRef.current?.enterVectorEditor?.(targetId)
+        return
+      }
+      if (targetObj.textData || targetObj.primitiveKind === "text") {
+        e.preventDefault()
+        e.stopPropagation()
+        sceneRef.current?.enterTextEditor?.(targetId)
         return
       }
       if (targetObj.isAssembly) {
@@ -1845,7 +1853,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const folderId = sceneRef.current?.currentFolderId ?? null
         const clickedId = selectTargetInFolder(objs, rawHitId, folderId)
         const clickedObject = objs.find((object) => object.id === clickedId)
-        if (clickedObject?.vectorData) {
+        if (
+          clickedObject?.vectorData ||
+          clickedObject?.textData ||
+          clickedObject?.primitiveKind === "text"
+        ) {
           const now = performance.now()
           const isVectorDoubleClick =
             lastVectorPointerDown?.objectId === clickedId &&
@@ -1857,7 +1869,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           if (isVectorDoubleClick) {
             e.preventDefault()
             e.stopPropagation()
-            enterVectorEditor(clickedId)
+            if (clickedObject.vectorData) {
+              sceneRef.current?.enterVectorEditor?.(clickedId)
+            } else {
+              sceneRef.current?.enterTextEditor?.(clickedId)
+            }
             lastVectorPointerDown = null
             return
           }
@@ -2602,7 +2618,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const target = targetId
           ? objs.find((object) => object.id === targetId)
           : undefined
-        if (!target?.vectorData || !targetId) {
+        const targetIsText =
+          Boolean(target?.textData) || target?.primitiveKind === "text"
+        if ((!target?.vectorData && !targetIsText) || !targetId) {
           lastLeftClick = null
         } else {
           const resolvedTargetId = targetId
@@ -2615,8 +2633,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           if (isDouble) {
             e.preventDefault()
             e.stopPropagation()
-            enterVectorEditor(resolvedTargetId)
-            lastLeftClick = null
+            if (target?.vectorData) {
+              sceneRef.current?.enterVectorEditor?.(resolvedTargetId)
+            } else {
+              sceneRef.current?.enterTextEditor?.(resolvedTargetId)
+            }
             return
           }
           lastLeftClick = {
@@ -3766,6 +3787,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     st.enterGroupIsolation = enterGroupIsolation
     st.exitGroupIsolation = exitGroupIsolation
     st.buildPlate.visible = showGrid
+    st.enterTextEditor = enterTextEditor
+    st.enterVectorEditor = enterVectorEditor
     st.refGroup.visible = showScaleRef
     st.gizmoCtrl.setMode(toolMode)
     if (toolMode === "transform") {
@@ -3789,6 +3812,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     enterGroupIsolation,
     exitGroupIsolation,
     showGrid,
+    enterTextEditor,
+    enterVectorEditor,
+    editingVectorId,
+    vectorDraftPoints,
+    onVectorPenPoint,
+    onVectorPointMove,
+    onVectorHandleMove,
+    onVectorCameraRotate,
     isOrtho,
   ])
 

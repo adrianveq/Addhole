@@ -1,4 +1,4 @@
-import * as React from "react"
+﻿import * as React from "react"
 import * as THREE from "three"
 import {
   BoxEdgeTreatment,
@@ -6,6 +6,10 @@ import {
   DEFAULT_PIPE_DIMENSIONS,
   DEFAULT_PRISM_WALLS,
   DEFAULT_TORUS_DIMENSIONS,
+  TEXT_FONT_OPTIONS,
+  TextFontId,
+  DEFAULT_TEXT_SHAPE_DATA,
+  isTextSceneObject,
   LengthUnit,
   PipeDimensions,
   ScaleDimUnit,
@@ -56,6 +60,213 @@ const ACCEPT_GREEN = "#9DD9B4"
 function limitToTwoDecimals(value: string): string {
   const decimalIndex = value.indexOf(".")
   return decimalIndex < 0 ? value : value.slice(0, decimalIndex + 3)
+}
+
+const textFieldTitle: React.CSSProperties = {
+  fontSize: 12.5,
+  fontWeight: 700,
+  color: "#94A3B8",
+  lineHeight: "16px",
+  textAlign: "left",
+  alignSelf: "stretch",
+}
+
+const textStepBtn: React.CSSProperties = {
+  width: 32,
+  height: 28,
+  borderRadius: 5,
+  border: "1px solid rgba(255,255,255,0.16)",
+  backgroundColor: "rgba(255,255,255,0.07)",
+  color: "#F8FAFC",
+  padding: 0,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  cursor: "pointer",
+  fontSize: 16,
+  fontWeight: 400,
+  boxSizing: "border-box",
+}
+
+function TextMmField({
+  label,
+  valueMm,
+  lengthUnit,
+  minMm,
+  stepMm,
+  onChangeMm,
+  onBlurField,
+}: {
+  label: string
+  valueMm: number
+  lengthUnit: LengthUnit
+  minMm: number
+  stepMm: number
+  onChangeMm: (nextMm: number) => void
+  onBlurField?: () => void
+}) {
+  const display = fmt(lengthToDisplay(valueMm / 10, lengthUnit))
+  const bump = (direction: -1 | 1) => {
+    onChangeMm(Math.max(minMm, valueMm + direction * stepMm))
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <span style={textFieldTitle}>{label}</span>
+      <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
+        <button
+          type="button"
+          title={`Decrease ${label}`}
+          aria-label={`Decrease ${label}`}
+          onClick={() => bump(-1)}
+          style={textStepBtn}
+        >
+          −
+        </button>
+        <input
+          className="adivi-num-input"
+          type="number"
+          aria-label={label}
+          min={lengthToDisplay(minMm / 10, lengthUnit)}
+          step={lengthToDisplay(stepMm / 10, lengthUnit)}
+          value={display}
+          onChange={(event) => {
+            const parsed = Number(event.target.value.replace(",", "."))
+            if (!Number.isFinite(parsed)) return
+            const mm = lengthFromDisplay(parsed, lengthUnit) * 10
+            if (mm >= minMm) onChangeMm(mm)
+          }}
+          onBlur={onBlurField}
+          style={{
+            ...inp,
+            flex: 1,
+            minWidth: 0,
+            textAlign: "center",
+            margin: "0 4px",
+          }}
+        />
+        <button
+          type="button"
+          title={`Increase ${label}`}
+          aria-label={`Increase ${label}`}
+          onClick={() => bump(1)}
+          style={textStepBtn}
+        >
+          +
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function TextFontPicker({
+  value,
+  onChange,
+  rSm,
+}: {
+  value: TextFontId
+  onChange: (id: TextFontId) => void
+  rSm: number
+}) {
+  const [open, setOpen] = React.useState(false)
+  const rootRef = React.useRef<HTMLDivElement>(null)
+  React.useEffect(() => {
+    if (!open) return
+    const close = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    window.addEventListener("mousedown", close)
+    return () => window.removeEventListener("mousedown", close)
+  }, [open])
+  const current = TEXT_FONT_OPTIONS.find((font) => font.id === value)
+
+  return (
+    <div
+      ref={rootRef}
+      className="adivi-text-font-picker"
+      style={{ position: "relative", width: "100%" }}
+    >
+      <button
+        type="button"
+        className="adivi-text-font-picker-trigger"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          ...inp,
+          width: "100%",
+          textAlign: "left",
+          padding: "0 10px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          cursor: "pointer",
+          backgroundColor: "#121923",
+          color: "#F8FAFC",
+        }}
+      >
+        <span>{current?.label ?? "Font"}</span>
+        <Icon name="chevron-down" size={12} />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          className="adivi-text-font-picker-menu"
+          style={{
+            position: "absolute",
+            top: "calc(100% + 4px)",
+            left: 0,
+            right: 0,
+            zIndex: 40,
+            padding: 4,
+            borderRadius: rSm,
+            border: "1px solid rgba(255,255,255,0.14)",
+            backgroundColor: "#121923",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
+            display: "flex",
+            flexDirection: "column",
+            gap: 2,
+          }}
+        >
+          {TEXT_FONT_OPTIONS.map((font) => {
+            const active = font.id === value
+            return (
+              <button
+                key={font.id}
+                type="button"
+                className="adivi-text-font-picker-option"
+                role="option"
+                aria-selected={active}
+                onClick={() => {
+                  onChange(font.id)
+                  setOpen(false)
+                }}
+                style={{
+                  height: 30,
+                  borderRadius: Math.max(4, rSm - 1),
+                  border: active
+                    ? "1px solid rgba(94, 234, 212, 0.55)"
+                    : "1px solid transparent",
+                  background: active
+                    ? "rgba(13,148,136,0.22)"
+                    : "rgba(255,255,255,0.04)",
+                  color: "#F8FAFC",
+                  fontSize: 12.5,
+                  fontWeight: active ? 700 : 600,
+                  textAlign: "left",
+                  padding: "0 8px",
+                  cursor: "pointer",
+                }}
+              >
+                {font.label}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function StepperNumberInput({
@@ -357,6 +568,9 @@ export function InspectorPanel({
   rotInputs,
   setRotInputs,
   patchObject,
+  applyTextShapeData,
+  editingTextId,
+  exitTextEditor,
   showWireframe,
   setShowWireframe,
   showQuads,
@@ -409,6 +623,13 @@ export function InspectorPanel({
   rotInputs: { x: string; y: string; z: string }
   setRotInputs: React.Dispatch<React.SetStateAction<{ x: string; y: string; z: string }>>
   patchObject: (id: string, fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
+  applyTextShapeData: (
+    objectId: string,
+    textData: NonNullable<SceneObject["textData"]>,
+    recordHistory?: boolean
+  ) => void
+  editingTextId: string | null
+  exitTextEditor: () => void
   showWireframe: boolean
   setShowWireframe: React.Dispatch<React.SetStateAction<boolean>>
   showQuads: boolean
@@ -492,6 +713,7 @@ export function InspectorPanel({
   const ringEditSessionRef = React.useRef<string | null>(null)
   const edgeEditSessionRef = React.useRef<string | null>(null)
   const prismEditSessionRef = React.useRef<string | null>(null)
+  const textEditSessionRef = React.useRef<string | null>(null)
   const inflateEditSessionRef = React.useRef<string | null>(null)
   const remeshRestoreRef = React.useRef<MeshOpRestore | null>(null)
   const polishRestoreRef = React.useRef<MeshOpRestore | null>(null)
@@ -503,6 +725,19 @@ export function InspectorPanel({
   } | null>(null)
   const fineScaleCommitRef = React.useRef(false)
   const finePosCommitRef = React.useRef(false)
+  const isEditingText =
+    editingTextId === selectedObj.id && isTextSceneObject(selectedObj)
+  const textSettings =
+    selectedObj.textData ??
+    (isTextSceneObject(selectedObj) ? DEFAULT_TEXT_SHAPE_DATA : null)
+  React.useEffect(() => {
+    if (!isEditingText) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") exitTextEditor()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [isEditingText, exitTextEditor])
   const ringKind =
     selectedObj.primitiveKind === "pipe" || selectedObj.primitiveKind === "torus"
       ? selectedObj.primitiveKind
@@ -986,6 +1221,19 @@ export function InspectorPanel({
     return true
   }
 
+  const patchTextData = (
+    partial: Partial<NonNullable<SceneObject["textData"]>>,
+    recordHistory = textEditSessionRef.current !== selectedObj.id
+  ) => {
+    if (!textSettings) return
+    applyTextShapeData(
+      selectedObj.id,
+      { ...textSettings, ...partial },
+      recordHistory
+    )
+    textEditSessionRef.current = selectedObj.id
+  }
+
   React.useEffect(() => {
     const closePopovers = (event: PointerEvent) => {
       if (!panelRef.current?.contains(event.target as Node)) {
@@ -1142,13 +1390,18 @@ export function InspectorPanel({
             cursor: "pointer",
           }}
         >
-           <Icon name={inspectorPanelToolIcon(toolMode)} size={16} />
+           <Icon
+             name={isEditingText ? "textShape" : inspectorPanelToolIcon(toolMode)}
+             size={16}
+           />
            <span>
-             {toolMode === "inflate"
-               ? "Inflate & Remesh"
-               : toolMode === "hollow"
-                 ? "Hollow"
-                 : "Transform"}
+             {isEditingText
+               ? "Text"
+               : toolMode === "inflate"
+                 ? "Inflate & Remesh"
+                 : toolMode === "hollow"
+                   ? "Hollow"
+                   : "Transform"}
           </span>
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
@@ -1157,7 +1410,166 @@ export function InspectorPanel({
         </button>
       </div>
 
-      {!inspectorCollapsed && selectedObj.vectorData && (
+      {!inspectorCollapsed && isEditingText && textSettings && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+            paddingBottom: 2,
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "flex-start",
+              gap: 8,
+            }}
+          >
+            {[
+              { kind: "solid", label: "Add" },
+              { kind: "hole", label: "Hole" },
+            ].map((option) => {
+              const active =
+                option.kind === "solid"
+                  ? !selectedObj.isHole
+                  : selectedObj.isHole
+              return (
+                <button
+                  key={option.kind}
+                  type="button"
+                  title={option.kind === "solid" ? "Set as solid" : "Set as hole"}
+                  aria-label={option.label}
+                  onClick={() => {
+                    if (option.kind === "solid") {
+                      patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
+                    } else {
+                      patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
+                    }
+                  }}
+                  style={{
+                    width: 48,
+                    minHeight: 44,
+                    padding: "1px 4px",
+                    border: "none",
+                    borderRadius: rSm,
+                    background: "transparent",
+                    color: "#CBD5E1",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
+                    cursor: "pointer",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: "50%",
+                      border: active
+                        ? option.kind === "hole"
+                          ? "2px solid #FCA5A5"
+                          : `2px solid ${accentBorder}`
+                        : "2px solid transparent",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      color:
+                        option.kind === "hole"
+                          ? "#F87171"
+                          : selectedObj.color || "#E2E8F0",
+                    }}
+                  >
+                    <Icon
+                      name={option.kind === "solid" ? "solidIcon" : "holeIcon"}
+                      size={24}
+                    />
+                  </span>
+                  <span
+                    style={{
+                      color: active ? "#FFFFFF" : "#CBD5E1",
+                      fontSize: 11,
+                      fontWeight: 700,
+                      lineHeight: 1,
+                    }}
+                  >
+                    {option.label}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <span style={textFieldTitle}>Content</span>
+            <input
+              type="text"
+              value={textSettings.content}
+              onFocus={() => {
+                textEditSessionRef.current = selectedObj.id
+              }}
+              onChange={(event) => {
+                patchTextData({ content: event.target.value }, false)
+              }}
+              onBlur={() => {
+                textEditSessionRef.current = null
+              }}
+              style={{
+                ...inp,
+                height: 28,
+                padding: "0 8px",
+                fontSize: 12.5,
+                textAlign: "left",
+              }}
+            />
+          </div>
+          <TextMmField
+            label={`Size (${lengthUnit})`}
+            valueMm={textSettings.sizeMm}
+            lengthUnit={lengthUnit}
+            minMm={lengthUnit === "mm" ? 0.5 : 0.05}
+            stepMm={lengthUnit === "mm" ? 0.5 : 0.05}
+            onChangeMm={(sizeMm) => patchTextData({ sizeMm }, false)}
+            onBlurField={() => {
+              textEditSessionRef.current = null
+            }}
+          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <span style={textFieldTitle}>Font</span>
+            <TextFontPicker
+              value={textSettings.fontId}
+              rSm={rSm}
+              onChange={(fontId) => patchTextData({ fontId })}
+            />
+          </div>
+          <TextMmField
+            label={`Height (${lengthUnit})`}
+            valueMm={textSettings.heightMm}
+            lengthUnit={lengthUnit}
+            minMm={lengthUnit === "mm" ? 0.1 : 0.01}
+            stepMm={lengthUnit === "mm" ? 0.5 : 0.05}
+            onChangeMm={(heightMm) => patchTextData({ heightMm }, false)}
+            onBlurField={() => {
+              textEditSessionRef.current = null
+            }}
+          />
+          <TextMmField
+            label={`Chamfer (${lengthUnit})`}
+            valueMm={textSettings.chamferMm}
+            lengthUnit={lengthUnit}
+            minMm={0}
+            stepMm={lengthUnit === "mm" ? 0.1 : 0.01}
+            onChangeMm={(chamferMm) => patchTextData({ chamferMm }, false)}
+            onBlurField={() => {
+              textEditSessionRef.current = null
+            }}
+          />
+        </div>
+      )}
+
+      {!inspectorCollapsed && !isEditingText && selectedObj.vectorData && (
         <div
           style={{
             display: "flex",
@@ -1338,7 +1750,7 @@ export function InspectorPanel({
         </div>
       )}
 
-      {!inspectorCollapsed && toolMode === "inflate" && (
+      {!inspectorCollapsed && !isEditingText && toolMode === "inflate" && (
         <>
           <div
             style={{
@@ -1756,7 +2168,7 @@ export function InspectorPanel({
         </>
       )}
 
-      {!inspectorCollapsed && toolMode === "hollow" && (
+      {!inspectorCollapsed && !isEditingText && toolMode === "hollow" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={sectionHead}>
             <span style={sectionTitle}>Wall Thickness (mm)</span>
@@ -2216,7 +2628,7 @@ export function InspectorPanel({
         </div>
       )}
 
-      {!inspectorCollapsed && toolMode !== "inflate" && toolMode !== "hollow" && (
+      {!inspectorCollapsed && !isEditingText && toolMode !== "inflate" && toolMode !== "hollow" && (
         <>
           {selectedIds.length >= 2 && (
             <div
@@ -3200,7 +3612,7 @@ export function InspectorPanel({
         </>
       )}
 
-      {!inspectorCollapsed && toolMode === "inflate" && (
+      {!inspectorCollapsed && !isEditingText && toolMode === "inflate" && (
           <div
             style={{
               display: "flex",
@@ -3658,7 +4070,7 @@ export function InspectorPanel({
           </div>
       )}
 
-      {!inspectorCollapsed && toolMode !== "inflate" && toolMode !== "hollow" && (
+      {!inspectorCollapsed && !isEditingText && toolMode !== "inflate" && toolMode !== "hollow" && (
         <>
           <div
             style={{

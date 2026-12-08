@@ -123,6 +123,7 @@ export function serializeProjectPayload(
             points: o.vectorData.points.map((point) => ({ ...point })),
           }
         : undefined,
+      textData: o.textData ? { ...o.textData } : undefined,
       boxEdgeTreatment: o.boxEdgeTreatment,
       boxEdgeSizeMm: o.boxEdgeSizeMm,
       cylinderEdgeTreatment: o.cylinderEdgeTreatment,
@@ -215,6 +216,24 @@ export function deserializeProjectPayload(data: any): {
             heightMm: Number(raw.vectorData.heightMm) || 10,
             widthMm: Number(raw.vectorData.widthMm) || 50,
             height2dMm: Number(raw.vectorData.height2dMm) || 50,
+          }
+        : undefined,
+      textData: raw.textData
+        ? {
+            content:
+              typeof raw.textData.content === "string"
+                ? raw.textData.content
+                : "Text",
+            fontId:
+              raw.textData.fontId === "helvetiker_bold" ||
+              raw.textData.fontId === "helvetiker_regular" ||
+              raw.textData.fontId === "gentilis_bold" ||
+              raw.textData.fontId === "gentilis_regular"
+                ? raw.textData.fontId
+                : "helvetiker_bold",
+            sizeMm: Number(raw.textData.sizeMm) || 20,
+            heightMm: Number(raw.textData.heightMm) || 5,
+            chamferMm: Math.max(0, Number(raw.textData.chamferMm) || 0),
           }
         : undefined,
       boxEdgeTreatment: raw.boxEdgeTreatment,

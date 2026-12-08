@@ -512,6 +512,15 @@ export function Icon({
         <path d="M14 16l2-3 2 3" />
       </>
     ),
+    textShape: (
+      <>
+        <path
+          d="M7 5h10v3.2h-3.4V19H10.4V8.2H7V5z"
+          fill="currentColor"
+          stroke="none"
+        />
+      </>
+    ),
     vector: (
       <>
         <path d="M5 19 9 5l10 4-3 10H5Z" />

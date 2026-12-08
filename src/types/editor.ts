@@ -47,6 +47,7 @@ export type PrimitiveKind =
   | "pipe"
   | "wedge"
   | "arch"
+  | "text"
 
 export interface RingDimensions {
   outerDiameterMm: number
@@ -86,6 +87,35 @@ export interface VectorShapeData {
   height2dMm: number
 }
 
+export type TextFontId =
+  | "helvetiker_regular"
+  | "helvetiker_bold"
+  | "gentilis_regular"
+  | "gentilis_bold"
+
+export interface TextShapeData {
+  content: string
+  fontId: TextFontId
+  sizeMm: number
+  heightMm: number
+  chamferMm: number
+}
+
+export const TEXT_FONT_OPTIONS: Array<{ id: TextFontId; label: string }> = [
+  { id: "helvetiker_regular", label: "Helvetiker" },
+  { id: "helvetiker_bold", label: "Helvetiker Bold" },
+  { id: "gentilis_regular", label: "Gentilis" },
+  { id: "gentilis_bold", label: "Gentilis Bold" },
+]
+
+export const DEFAULT_TEXT_SHAPE_DATA: TextShapeData = {
+  content: "Text",
+  fontId: "helvetiker_bold",
+  sizeMm: 20,
+  heightMm: 5,
+  chamferMm: 0.5,
+}
+
 export interface Scale3 {
   sx: number
   sy: number
@@ -108,6 +138,10 @@ export interface GroupChild {
   geometry: THREE.BufferGeometry
 }
 
+export function isTextSceneObject(object: SceneObject): boolean {
+  return Boolean(object.textData) || object.primitiveKind === "text"
+}
+
 export interface SceneObject {
   id: string
   name: string
@@ -122,6 +156,7 @@ export interface SceneObject {
   torusDimensions?: RingDimensions
   prismWalls?: number
   vectorData?: VectorShapeData
+  textData?: TextShapeData
   boxEdgeTreatment?: BoxEdgeTreatment
   boxEdgeSizeMm?: number
   cylinderEdgeTreatment?: BoxEdgeTreatment
@@ -273,6 +308,8 @@ export interface SceneControllerHandle {
   onVectorCameraRotate?: () => void
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   exitGroupIsolation: () => void
+  enterVectorEditor?: (objectId: string) => void
+  enterTextEditor?: (objectId: string) => void
   setCurrentFolderId: (id: string | null) => void
   navigateFolderBack: () => void
   applyLayOnFace: (id: string, normal: THREE.Vector3) => void

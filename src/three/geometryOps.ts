@@ -24,6 +24,7 @@ import {
   isHoleWithinAssembly,
   worldMatrixOf,
 } from "../utils/objectGroups"
+import { createTextPrimitivePreviewGeometry } from "./textShape"
 
 
 export function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -414,6 +415,8 @@ export function createPrimitiveGeometry(
     g = new THREE.BufferGeometry()
     g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
     g.computeVertexNormals()
+  } else if (kind === "text") {
+    return createTextPrimitivePreviewGeometry()
   } else if (kind === "arch") {
     const s = new THREE.Shape()
     s.moveTo(-10, 0)

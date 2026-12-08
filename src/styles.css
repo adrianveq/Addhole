@@ -489,3 +489,16 @@ button:not(:disabled):active {
     min-height: 40px;
   }
 }
+
+.adivi-text-font-picker-trigger,
+.adivi-text-font-picker-option {
+  color: #f8fafc;
+}
+
+.adivi-text-font-picker-option:hover {
+  background: rgba(255, 255, 255, 0.1) !important;
+}
+
+.adivi-text-font-picker-menu {
+  background-color: #121923;
+}

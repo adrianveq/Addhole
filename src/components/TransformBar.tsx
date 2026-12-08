@@ -20,6 +20,9 @@ export function TransformBar({
   layOnFaceMode,
   setLayOnFaceMode,
   contextualBtnStyle,
+  showTextTool,
+  textToolActive,
+  onTextTool,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -38,6 +41,9 @@ export function TransformBar({
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
   contextualBtnStyle: (active?: boolean) => React.CSSProperties
+  showTextTool: boolean
+  textToolActive: boolean
+  onTextTool: () => void
 }) {
   return (
     <div
@@ -105,6 +111,7 @@ export function TransformBar({
             borderRadius: rSm,
             padding: 2,
             display: "flex",
+            gap: 2,
           }}
         >
           <button
@@ -151,6 +158,30 @@ export function TransformBar({
           >
             <Icon name="hollow" size={18} />
           </button>
+          {showTextTool && (
+            <button
+              type="button"
+              title="Text settings (double-click mesh)"
+              aria-label="Text"
+              aria-pressed={textToolActive}
+              onClick={onTextTool}
+              style={{
+                height: 30,
+                width: 32,
+                padding: 0,
+                borderRadius: Math.max(2, rSm - 2),
+                border: "none",
+                backgroundColor: textToolActive ? accent : "transparent",
+                color: textToolActive ? "#FFFFFF" : "#CBD5E1",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <Icon name="textShape" size={18} />
+            </button>
+          )}
         </div>
       </div>
 
