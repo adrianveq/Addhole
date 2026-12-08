@@ -32,7 +32,7 @@ export function TransformBar({
   accent: string
   accentBorder: string
   toolMode: ToolMode
-  setToolMode: React.Dispatch<React.SetStateAction<ToolMode>>
+  setToolMode: (mode: ToolMode) => void
   showDropButton: boolean
   showCenterButton: boolean
   handleDropToPlate: () => void
@@ -77,7 +77,7 @@ export function TransformBar({
             { id: "rotate" as const, label: "Rotate", key: "R", icon: "rotate" },
             { id: "scale" as const, label: "Scale", key: "S", icon: "scale" },
           ].map((t) => {
-            const active = toolMode === t.id
+            const active = toolMode === t.id && !textToolActive
             return (
               <button
                 key={t.id}
@@ -118,7 +118,7 @@ export function TransformBar({
             type="button"
             title="Inflate and Remesh (I)"
             aria-label="Inflate and Remesh"
-            aria-pressed={toolMode === "inflate"}
+            aria-pressed={toolMode === "inflate" && !textToolActive}
             onClick={() => setToolMode("inflate")}
             style={{
               height: 30,
@@ -126,8 +126,14 @@ export function TransformBar({
               padding: 0,
               borderRadius: Math.max(2, rSm - 2),
               border: "none",
-              backgroundColor: toolMode === "inflate" ? accent : "transparent",
-              color: toolMode === "inflate" ? "#FFFFFF" : "#CBD5E1",
+              backgroundColor:
+                toolMode === "inflate" && !textToolActive
+                  ? accent
+                  : "transparent",
+              color:
+                toolMode === "inflate" && !textToolActive
+                  ? "#FFFFFF"
+                  : "#CBD5E1",
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
@@ -140,7 +146,7 @@ export function TransformBar({
             type="button"
             title="Hollow"
             aria-label="Hollow"
-            aria-pressed={toolMode === "hollow"}
+            aria-pressed={toolMode === "hollow" && !textToolActive}
             onClick={() => setToolMode("hollow")}
             style={{
               height: 30,
@@ -148,8 +154,14 @@ export function TransformBar({
               padding: 0,
               borderRadius: Math.max(2, rSm - 2),
               border: "none",
-              backgroundColor: toolMode === "hollow" ? accent : "transparent",
-              color: toolMode === "hollow" ? "#FFFFFF" : "#CBD5E1",
+              backgroundColor:
+                toolMode === "hollow" && !textToolActive
+                  ? accent
+                  : "transparent",
+              color:
+                toolMode === "hollow" && !textToolActive
+                  ? "#FFFFFF"
+                  : "#CBD5E1",
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",

@@ -182,6 +182,21 @@ const PRIMITIVE_LABELS: Record<PrimitiveKind, string> = {
   text: "Text",
 }
 
+function contentLabelForTextName(content: string): string {
+  const trimmed = content.trim().replace(/\s+/g, " ")
+  return trimmed.length > 0 ? trimmed : PRIMITIVE_LABELS.text
+}
+
+function shouldAutoSyncTextObjectName(
+  nameWhenEditStarted: string,
+  contentWhenEditStarted: string
+): boolean {
+  if (nameWhenEditStarted === PRIMITIVE_LABELS.text) return true
+  return (
+    nameWhenEditStarted === contentLabelForTextName(contentWhenEditStarted)
+  )
+}
+
 function isPrimitiveKind(value: string): value is PrimitiveKind {
   return Object.prototype.hasOwnProperty.call(PRIMITIVE_LABELS, value)
 }
@@ -1481,6 +1496,26 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [patchObject]
   )
 
+  const syncTextObjectNameFromContent = React.useCallback(
+    (
+      objectId: string,
+      content: string,
+      editStart: { name: string; content: string }
+    ) => {
+      if (!shouldAutoSyncTextObjectName(editStart.name, editStart.content)) {
+        return
+      }
+      const nextName = contentLabelForTextName(content)
+      patchObject(
+        objectId,
+        (object) =>
+          object.name === nextName ? object : { ...object, name: nextName },
+        true
+      )
+    },
+    [patchObject]
+  )
+
   const enterTextEditor = React.useCallback(
     (objectId: string) => {
       const target = objects.find((object) => object.id === objectId)
@@ -1506,6 +1541,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const exitTextEditor = React.useCallback(() => {
     setEditingTextId(null)
   }, [])
+
+  const selectToolMode = React.useCallback((mode: ToolMode) => {
+    setEditingTextId(null)
+    setToolMode(mode)
+  }, [])
+
+  React.useEffect(() => {
+    if (editingTextId) setToolMode("transform")
+  }, [editingTextId])
 
   React.useEffect(() => {
     if (!editingTextId) return
@@ -2113,6 +2157,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         }
         else if (currentFolderId) navigateFolderBack()
         else if (editingGroupState) exitGroupIsolation()
+        else if (editingTextId) exitTextEditor()
         return
       }
       if (ctrl && key === "a") {
@@ -2148,23 +2193,23 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         return
       }
       if (!ctrl && key === "m" && selectedIds.length > 0) {
-        setToolMode("move")
+        selectToolMode("move")
         return
       }
       if (!ctrl && key === "t" && selectedIds.length > 0) {
-        setToolMode("transform")
+        selectToolMode("transform")
         return
       }
       if (!ctrl && key === "r" && selectedIds.length > 0) {
-        setToolMode("rotate")
+        selectToolMode("rotate")
         return
       }
       if (!ctrl && key === "s" && selectedIds.length > 0) {
-        setToolMode("scale")
+        selectToolMode("scale")
         return
       }
       if (!ctrl && key === "i" && selectedIds.length > 0) {
-        setToolMode("inflate")
+        selectToolMode("inflate")
         return
       }
       if (ctrl && key === "d" && selectedIds.length > 0) {
@@ -2247,6 +2292,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     navigateFolderBack,
     editingGroupState,
     exitGroupIsolation,
+    editingTextId,
+    exitTextEditor,
+    selectToolMode,
+    editingVectorId,
+    vectorPreviousIsOrtho,
     handleUndo,
     handleRedo,
     commitObjects,
@@ -4381,7 +4431,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           accent={accent}
           accentBorder={accentBorder}
           toolMode={toolMode}
-          setToolMode={setToolMode}
+          setToolMode={selectToolMode}
           showDropButton={showDropButton}
           showCenterButton={isAnySelectedOffCenter}
           handleDropToPlate={handleDropToPlate}
@@ -4635,6 +4685,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setRotInputs={setRotInputs}
           patchObject={patchObject}
           applyTextShapeData={applyTextShapeData}
+          syncTextObjectNameFromContent={syncTextObjectNameFromContent}
           editingTextId={editingTextId}
           exitTextEditor={exitTextEditor}
           showWireframe={showWireframe}

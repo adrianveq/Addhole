@@ -578,6 +578,7 @@ export function InspectorPanel({
   setRotInputs,
   patchObject,
   applyTextShapeData,
+  syncTextObjectNameFromContent,
   editingTextId,
   exitTextEditor,
   showWireframe,
@@ -636,6 +637,11 @@ export function InspectorPanel({
     objectId: string,
     textData: NonNullable<SceneObject["textData"]>,
     recordHistory?: boolean
+  ) => void
+  syncTextObjectNameFromContent: (
+    objectId: string,
+    content: string,
+    editStart: { name: string; content: string }
   ) => void
   editingTextId: string | null
   exitTextEditor: () => void
@@ -723,6 +729,10 @@ export function InspectorPanel({
   const edgeEditSessionRef = React.useRef<string | null>(null)
   const prismEditSessionRef = React.useRef<string | null>(null)
   const textEditSessionRef = React.useRef<string | null>(null)
+  const textContentEditStartRef = React.useRef<{
+    name: string
+    content: string
+  } | null>(null)
   const inflateEditSessionRef = React.useRef<string | null>(null)
   const remeshRestoreRef = React.useRef<MeshOpRestore | null>(null)
   const polishRestoreRef = React.useRef<MeshOpRestore | null>(null)
@@ -1518,12 +1528,30 @@ export function InspectorPanel({
               value={textSettings.content}
               onFocus={() => {
                 textEditSessionRef.current = selectedObj.id
+                textContentEditStartRef.current = {
+                  name: selectedObj.name,
+                  content: textSettings.content,
+                }
               }}
               onChange={(event) => {
                 patchTextData({ content: event.target.value }, false)
               }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.currentTarget.blur()
+                }
+              }}
               onBlur={() => {
+                const editStart = textContentEditStartRef.current
+                textContentEditStartRef.current = null
                 textEditSessionRef.current = null
+                if (editStart) {
+                  syncTextObjectNameFromContent(
+                    selectedObj.id,
+                    textSettings.content,
+                    editStart
+                  )
+                }
               }}
               style={{
                 ...inp,
