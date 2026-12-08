@@ -280,10 +280,14 @@ function TextFontPicker({
 
 function StepperNumberInput({
   stepBy,
+  segmented,
   style,
   className,
   ...props
-}: React.InputHTMLAttributes<HTMLInputElement> & { stepBy?: number }) {
+}: React.InputHTMLAttributes<HTMLInputElement> & {
+  stepBy?: number
+  segmented?: boolean
+}) {
   const inputRef = React.useRef<HTMLInputElement>(null)
 
   const step = (direction: -1 | 1) => {
@@ -314,7 +318,11 @@ function StepperNumberInput({
   }
 
   return (
-    <div className="adivi-stepper-input">
+    <div
+      className={`adivi-stepper-input${
+        segmented ? " adivi-stepper-input--segmented" : ""
+      }`}
+    >
       <button type="button" aria-label="Decrease" onClick={() => step(-1)}>−</button>
       <input
         {...props}
@@ -3369,7 +3377,8 @@ export function InspectorPanel({
               {edgeTreatment !== "none" && (
                 <label style={lbl}>
                   <span>Edge size ({lengthUnit})</span>
-                  <input
+                  <StepperNumberInput
+                    segmented
                     className="adivi-num-input"
                     type="number"
                     aria-label={`Edge size (${lengthUnit})`}
@@ -3388,6 +3397,7 @@ export function InspectorPanel({
                       lengthUnit
                     )}
                     step={lengthUnit === "mm" ? 0.5 : 0.05}
+                    stepBy={lengthUnit === "mm" ? 0.5 : 0.05}
                     value={edgeSizeInput}
                     onChange={(event) => {
                       event.currentTarget.setCustomValidity("")

@@ -90,6 +90,37 @@ button:not(:disabled):active {
   right: 1px;
 }
 
+.adivi-stepper-input--segmented {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.adivi-stepper-input--segmented > .adivi-num-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.adivi-stepper-input--segmented > button {
+  position: static;
+  flex-shrink: 0;
+  width: 32px;
+  height: 28px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f8fafc;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .adivi-ctx-btn:hover {
   background: rgba(255, 255, 255, 0.1) !important;
 }
