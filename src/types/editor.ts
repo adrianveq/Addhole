@@ -92,13 +92,19 @@ export type TextFontId =
   | "helvetiker_bold"
   | "gentilis_regular"
   | "gentilis_bold"
+  | "optimer_regular"
+  | "optimer_bold"
+  | "droid_sans_regular"
+  | "droid_sans_bold"
+  | "droid_serif_regular"
+  | "droid_serif_bold"
+  | "droid_sans_mono_regular"
 
 export interface TextShapeData {
   content: string
   fontId: TextFontId
   sizeMm: number
   heightMm: number
-  chamferMm: number
 }
 
 export const TEXT_FONT_OPTIONS: Array<{ id: TextFontId; label: string }> = [
@@ -106,14 +112,24 @@ export const TEXT_FONT_OPTIONS: Array<{ id: TextFontId; label: string }> = [
   { id: "helvetiker_bold", label: "Helvetiker Bold" },
   { id: "gentilis_regular", label: "Gentilis" },
   { id: "gentilis_bold", label: "Gentilis Bold" },
+  { id: "optimer_regular", label: "Optimer" },
+  { id: "optimer_bold", label: "Optimer Bold" },
+  { id: "droid_sans_regular", label: "Droid Sans" },
+  { id: "droid_sans_bold", label: "Droid Sans Bold" },
+  { id: "droid_serif_regular", label: "Droid Serif" },
+  { id: "droid_serif_bold", label: "Droid Serif Bold" },
+  { id: "droid_sans_mono_regular", label: "Droid Sans Mono" },
 ]
+
+export const TEXT_FONT_IDS = new Set<TextFontId>(
+  TEXT_FONT_OPTIONS.map((font) => font.id)
+)
 
 export const DEFAULT_TEXT_SHAPE_DATA: TextShapeData = {
   content: "Text",
   fontId: "helvetiker_bold",
   sizeMm: 20,
   heightMm: 5,
-  chamferMm: 0.5,
 }
 
 export interface Scale3 {

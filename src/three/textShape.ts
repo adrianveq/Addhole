@@ -6,6 +6,13 @@ import helvetikerRegular from "three/examples/fonts/helvetiker_regular.typeface.
 import helvetikerBold from "three/examples/fonts/helvetiker_bold.typeface.json"
 import gentilisRegular from "three/examples/fonts/gentilis_regular.typeface.json"
 import gentilisBold from "three/examples/fonts/gentilis_bold.typeface.json"
+import optimerRegular from "three/examples/fonts/optimer_regular.typeface.json"
+import optimerBold from "three/examples/fonts/optimer_bold.typeface.json"
+import droidSansRegular from "three/examples/fonts/droid/droid_sans_regular.typeface.json"
+import droidSansBold from "three/examples/fonts/droid/droid_sans_bold.typeface.json"
+import droidSerifRegular from "three/examples/fonts/droid/droid_serif_regular.typeface.json"
+import droidSerifBold from "three/examples/fonts/droid/droid_serif_bold.typeface.json"
+import droidSansMonoRegular from "three/examples/fonts/droid/droid_sans_mono_regular.typeface.json"
 import {
   DEFAULT_TEXT_SHAPE_DATA,
   TextFontId,
@@ -18,6 +25,13 @@ const fontById: Record<TextFontId, Font> = {
   helvetiker_bold: fontLoader.parse(helvetikerBold),
   gentilis_regular: fontLoader.parse(gentilisRegular),
   gentilis_bold: fontLoader.parse(gentilisBold),
+  optimer_regular: fontLoader.parse(optimerRegular),
+  optimer_bold: fontLoader.parse(optimerBold),
+  droid_sans_regular: fontLoader.parse(droidSansRegular),
+  droid_sans_bold: fontLoader.parse(droidSansBold),
+  droid_serif_regular: fontLoader.parse(droidSerifRegular),
+  droid_serif_bold: fontLoader.parse(droidSerifBold),
+  droid_sans_mono_regular: fontLoader.parse(droidSansMonoRegular),
 }
 
 function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -33,28 +47,6 @@ function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g
 }
 
-/** Extrude total Z = depth + 2×bevelThickness; keep that equal to targetHeightMm. */
-function fitExtrusionHeight(
-  geometry: THREE.BufferGeometry,
-  targetHeightMm: number
-): void {
-  geometry.computeBoundingBox()
-  const bb = geometry.boundingBox
-  if (!bb || bb.isEmpty()) return
-  const current = bb.max.z - bb.min.z
-  if (current < 1e-6) return
-  geometry.translate(0, 0, -bb.min.z)
-  geometry.computeBoundingBox()
-  const afterBottom = geometry.boundingBox
-  if (!afterBottom || afterBottom.isEmpty()) return
-  const h = afterBottom.max.z - afterBottom.min.z
-  if (h < 1e-6) return
-  const scaleZ = targetHeightMm / h
-  if (Math.abs(scaleZ - 1) > 1e-5) {
-    geometry.scale(1, 1, scaleZ)
-  }
-}
-
 export function getTextFont(fontId: TextFontId): Font {
   return fontById[fontId]
 }
@@ -66,43 +58,22 @@ export function createTextShapeGeometry(
   const font = getTextFont(data.fontId)
   const sizeMm = Math.max(0.5, data.sizeMm)
   const heightMm = Math.max(0.1, data.heightMm)
-  const chamferRequested = Math.max(0, data.chamferMm)
-  let bevelEnabled = chamferRequested > 0.01
-
-  let chamfer = bevelEnabled
-    ? Math.min(chamferRequested, heightMm * 0.48, sizeMm * 0.12)
-    : 0
-  if (bevelEnabled) {
-    // Keep depth + 2×bevelThickness === heightMm (Three.js extrude extends ±bevel on Z).
-    const maxChamferForHeight = Math.max(0, (heightMm - 0.05) / 2)
-    chamfer = Math.min(chamfer, maxChamferForHeight)
-    bevelEnabled = chamfer > 0.01
-  }
-
-  const extrudeDepth = bevelEnabled ? heightMm - 2 * chamfer : heightMm
 
   const geometry = new TextGeometry(content, {
     font,
     size: sizeMm,
-    height: extrudeDepth,
-    curveSegments: 8,
-    bevelEnabled,
-    bevelThickness: chamfer,
-    bevelSize: chamfer,
-    bevelOffset: -chamfer,
-    bevelSegments: 2,
+    height: heightMm,
+    curveSegments: 12,
+    bevelEnabled: false,
   })
-  fitExtrusionHeight(geometry, heightMm)
   return normalizeBottomCenter(geometry)
 }
 
-/** 3D “T” mesh for the Add Shape grid preview. */
 export function createTextPrimitivePreviewGeometry(): THREE.BufferGeometry {
   return createTextShapeGeometry({
     ...DEFAULT_TEXT_SHAPE_DATA,
     content: "T",
     sizeMm: 18,
     heightMm: 6,
-    chamferMm: 0.8,
   })
 }

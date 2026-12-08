@@ -1464,11 +1464,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       patchObject(
         objectId,
         (object) => {
-          if (!object.textData) return object
           const geometry = createTextShapeGeometry(textData)
           object.geometry.dispose()
           return {
             ...object,
+            primitiveKind: object.primitiveKind ?? "text",
             textData,
             geometry,
             baseDim: baseDimCmFromGeometry(geometry),

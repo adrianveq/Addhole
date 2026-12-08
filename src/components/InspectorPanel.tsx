@@ -94,6 +94,7 @@ function TextMmField({
   valueMm,
   lengthUnit,
   minMm,
+  maxMm,
   stepMm,
   onChangeMm,
   onBlurField,
@@ -102,13 +103,19 @@ function TextMmField({
   valueMm: number
   lengthUnit: LengthUnit
   minMm: number
+  maxMm?: number
   stepMm: number
   onChangeMm: (nextMm: number) => void
   onBlurField?: () => void
 }) {
   const display = fmt(lengthToDisplay(valueMm / 10, lengthUnit))
+  const clamp = (mm: number) => {
+    let next = Math.max(minMm, mm)
+    if (maxMm !== undefined) next = Math.min(maxMm, next)
+    return next
+  }
   const bump = (direction: -1 | 1) => {
-    onChangeMm(Math.max(minMm, valueMm + direction * stepMm))
+    onChangeMm(clamp(valueMm + direction * stepMm))
   }
 
   return (
@@ -135,7 +142,7 @@ function TextMmField({
             const parsed = Number(event.target.value.replace(",", "."))
             if (!Number.isFinite(parsed)) return
             const mm = lengthFromDisplay(parsed, lengthUnit) * 10
-            if (mm >= minMm) onChangeMm(mm)
+            if (mm >= minMm) onChangeMm(clamp(mm))
           }}
           onBlur={onBlurField}
           style={{
@@ -227,6 +234,8 @@ function TextFontPicker({
             display: "flex",
             flexDirection: "column",
             gap: 2,
+            maxHeight: 220,
+            overflowY: "auto",
           }}
         >
           {TEXT_FONT_OPTIONS.map((font) => {
@@ -1551,17 +1560,6 @@ export function InspectorPanel({
             minMm={lengthUnit === "mm" ? 0.1 : 0.01}
             stepMm={lengthUnit === "mm" ? 0.5 : 0.05}
             onChangeMm={(heightMm) => patchTextData({ heightMm }, false)}
-            onBlurField={() => {
-              textEditSessionRef.current = null
-            }}
-          />
-          <TextMmField
-            label={`Chamfer (${lengthUnit})`}
-            valueMm={textSettings.chamferMm}
-            lengthUnit={lengthUnit}
-            minMm={0}
-            stepMm={lengthUnit === "mm" ? 0.1 : 0.01}
-            onChangeMm={(chamferMm) => patchTextData({ chamferMm }, false)}
             onBlurField={() => {
               textEditSessionRef.current = null
             }}

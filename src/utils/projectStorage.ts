@@ -1,6 +1,11 @@
 import * as THREE from "three"
 import { IDB_NAME, IDB_STORE } from "../constants/editorConfig"
-import { PlateAxisVisibility, SceneObject } from "../types/editor"
+import {
+  PlateAxisVisibility,
+  SceneObject,
+  TEXT_FONT_IDS,
+  TextFontId,
+} from "../types/editor"
 import { findConnectedComponents } from "../three/geometryOps"
 import { uid } from "./format"
 
@@ -225,15 +230,12 @@ export function deserializeProjectPayload(data: any): {
                 ? raw.textData.content
                 : "Text",
             fontId:
-              raw.textData.fontId === "helvetiker_bold" ||
-              raw.textData.fontId === "helvetiker_regular" ||
-              raw.textData.fontId === "gentilis_bold" ||
-              raw.textData.fontId === "gentilis_regular"
-                ? raw.textData.fontId
+              typeof raw.textData.fontId === "string" &&
+              TEXT_FONT_IDS.has(raw.textData.fontId as TextFontId)
+                ? (raw.textData.fontId as TextFontId)
                 : "helvetiker_bold",
             sizeMm: Number(raw.textData.sizeMm) || 20,
             heightMm: Number(raw.textData.heightMm) || 5,
-            chamferMm: Math.max(0, Number(raw.textData.chamferMm) || 0),
           }
         : undefined,
       boxEdgeTreatment: raw.boxEdgeTreatment,
