@@ -325,7 +325,7 @@ export function ImageImportModal({
       const heightMm = Math.max(2, dimYCm * 10)
       let geom: THREE.BufferGeometry
       if (mode === "shape") {
-        const imgData = sampleCroppedImage(modal.image, crop, 640)
+        const imgData = sampleCroppedImage(modal.image, crop, 1600)
         geom = buildShapeFromImageData(imgData, {
           widthMm,
           heightMm,
@@ -508,7 +508,7 @@ export function ImageImportModal({
       const baseName = modal.fileName.replace(/\.[^/.]+$/, "")
 
       if (mode === "shape") {
-        const imgData = sampleCroppedImage(modal.image, crop, 640)
+        const imgData = sampleCroppedImage(modal.image, crop, 1600)
         const geom = buildShapeFromImageData(imgData, {
           widthMm,
           heightMm,

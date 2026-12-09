@@ -316,8 +316,10 @@ export function buildShapeFromImageData(
     return res.length >= 3 ? res : pts
   }
 
-  const smoothLoop = (pts: THREE.Vector2[], passes = 2): THREE.Vector2[] => {
-    let cur = simplifyDP(pts, 0.75)
+  const dpTol = Math.max(0.2, Math.min(0.45, 220 / Math.max(w, h, 1)))
+
+  const smoothLoop = (pts: THREE.Vector2[], passes = 1): THREE.Vector2[] => {
+    let cur = simplifyDP(pts, dpTol)
     for (let p = 0; p < passes; p++) {
       if (cur.length < 3) break
       const next: THREE.Vector2[] = []
@@ -335,7 +337,7 @@ export function buildShapeFromImageData(
   }
 
   return buildGeometryFromContourGroups(
-    [contours.map((loop) => simplifyDP(loop, 0.75))],
+    [contours.map((loop) => smoothLoop(loop, 1))],
     1,
     -(h + 1),
     opts.widthMm / Math.max(1, w),
