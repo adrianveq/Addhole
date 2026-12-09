@@ -63,7 +63,7 @@ export function ImageImportModal({
   const [minThickMm, setMinThickMm] = React.useState(0.8)
   const [maxThickMm, setMaxThickMm] = React.useState(3.2)
   const [wallMm, setWallMm] = React.useState(2.0)
-  const [detailPx, setDetailPx] = React.useState(160)
+  const [detailPx, setDetailPx] = React.useState(280)
 
   const [errorMsg, setErrorMsg] = React.useState("")
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
@@ -80,7 +80,7 @@ export function ImageImportModal({
     const ctx = canvas.getContext("2d")
     if (!ctx) return
 
-    const maxPreview = 260
+    const maxPreview = 520
     const scale = Math.min(
       maxPreview / Math.max(1, modal.image.naturalWidth),
       maxPreview / Math.max(1, modal.image.naturalHeight)
@@ -102,13 +102,11 @@ export function ImageImportModal({
       const a = d[i + 3] / 255
       const lum = ((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255) * a + (1 - a)
       if (mode === "shape") {
-        const solid = invert ? lum >= threshNorm : lum < threshNorm
-        const v = solid ? 20 : 235
-        d[i] = solid ? 20 : 235
-        d[i + 1] = solid ? 184 : 235
-        d[i + 2] = solid ? 166 : 235
+        const solid = invert ? lum < threshNorm : lum >= threshNorm
+        d[i] = solid ? 248 : 15
+        d[i + 1] = solid ? 250 : 23
+        d[i + 2] = solid ? 252 : 42
         d[i + 3] = 255
-        void v
       } else {
         const g = Math.round((invert ? 1 - lum : lum) * 255)
         d[i] = g
@@ -124,15 +122,33 @@ export function ImageImportModal({
     const cy = crop.y * ch
     const crw = crop.w * cw
     const crh = crop.h * ch
-    ctx.fillStyle = "rgba(0,0,0,0.45)"
-    ctx.fillRect(0, 0, cw, cy)
-    ctx.fillRect(0, cy + crh, cw, ch - (cy + crh))
-    ctx.fillRect(0, cy, cx, crh)
-    ctx.fillRect(cx + crw, cy, cw - (cx + crw), crh)
-    ctx.strokeStyle = "#5EEAD4"
-    ctx.lineWidth = 2
-    ctx.strokeRect(cx + 1, cy + 1, Math.max(1, crw - 2), Math.max(1, crh - 2))
-  }, [modal.image, mode, threshold, invert, crop])
+
+    // Draw lithophane frame wall preview inside crop
+    if (mode === "lithophane" && wallMm > 0) {
+      const widthMm = Math.max(2, dimXCm * 10)
+      const wallPx = Math.min(crw * 0.45, crh * 0.45, (wallMm / widthMm) * crw)
+      if (wallPx >= 1) {
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.85)"
+        ctx.lineWidth = wallPx
+        ctx.strokeRect(
+          cx + wallPx / 2,
+          cy + wallPx / 2,
+          Math.max(1, crw - wallPx),
+          Math.max(1, crh - wallPx)
+        )
+      }
+    }
+    if (crop.w < 0.99 || crop.h < 0.99 || crop.x > 0.01 || crop.y > 0.01) {
+      ctx.fillStyle = "rgba(0,0,0,0.45)"
+      ctx.fillRect(0, 0, cw, cy)
+      ctx.fillRect(0, cy + crh, cw, ch - (cy + crh))
+      ctx.fillRect(0, cy, cx, crh)
+      ctx.fillRect(cx + crw, cy, cw - (cx + crw), crh)
+      ctx.strokeStyle = "rgba(255,255,255,0.7)"
+      ctx.lineWidth = 1
+      ctx.strokeRect(cx + 0.5, cy + 0.5, Math.max(1, crw - 1), Math.max(1, crh - 1))
+    }
+  }, [modal.image, mode, threshold, invert, crop, wallMm, dimXCm])
 
   const updateCropFromPointer = (
     e: React.PointerEvent<HTMLCanvasElement>,
@@ -264,14 +280,13 @@ export function ImageImportModal({
               style={{
                 maxWidth: 260,
                 maxHeight: 260,
-                borderRadius: rSm,
-                border: "1px solid rgba(255,255,255,0.14)",
+                border: "1px solid rgba(255,255,255,0.12)",
                 cursor: "crosshair",
                 touchAction: "none",
               }}
             />
             <div style={{ display: "flex", justifyContent: "space-between", width: "100%", fontSize: 11, color: "#94A3B8" }}>
-              <span>Drag on preview to crop</span>
+              <span>Drag on image to crop</span>
               {(crop.w < 0.99 || crop.h < 0.99) && (
                 <button
                   type="button"
@@ -387,11 +402,11 @@ export function ImageImportModal({
                   <label style={lbl}>
                     <span>Detail (px)</span>
                     <StepperNumberInput
-                      step={20}
-                      min={60}
-                      max={320}
+                      step={40}
+                      min={80}
+                      max={500}
                       value={detailPx}
-                      onChange={(e) => setDetailPx(THREE.MathUtils.clamp(parseInt(e.target.value, 10) || 160, 60, 320))}
+                      onChange={(e) => setDetailPx(THREE.MathUtils.clamp(parseInt(e.target.value, 10) || 280, 80, 500))}
                       style={inp}
                     />
                   </label>

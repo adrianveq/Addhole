@@ -183,7 +183,7 @@ export function buildShapeFromImageData(
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const lum = pixelBrightness(imageData.data, (y * w + x) * 4)
-      const solid = opts.invert ? lum >= threshNorm : lum < threshNorm
+      const solid = opts.invert ? lum < threshNorm : lum >= threshNorm
       if (solid) mask[(y + 1) * (w + 2) + (x + 1)] = 1
     }
   }
@@ -306,7 +306,7 @@ export function buildShapeFromImageData(
   }
 
   return buildGeometryFromContourGroups(
-    [contours.map((loop) => smoothLoop(loop, 2))],
+    [contours.map((loop) => simplifyDP(loop, 0.75))],
     1,
     -(h + 1),
     opts.widthMm / Math.max(1, w),

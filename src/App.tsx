@@ -4784,10 +4784,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             <Icon name="upload" size={22} />
           </div>
           <div style={{ fontSize: 15, fontWeight: 700 }}>
-            {texts?.emptyTitle || "Drop 3D, SVG or .adiv project files"}
+            {texts?.emptyTitle || "Drop 3D, SVG or Image"}
           </div>
           <div style={{ fontSize: 13, color: "#94A3B8", marginTop: 4 }}>
-            STL, 3MF, STEP, SVG, .adiv or click to add shapes
+            STL, 3MF, STEP, SVG, PNG, JPG, .AHO or click to add shapes
           </div>
         </div>
       )}
