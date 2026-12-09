@@ -129,6 +129,8 @@ export function serializeProjectPayload(
           }
         : undefined,
       textData: o.textData ? { ...o.textData } : undefined,
+      edgeTreatment: o.edgeTreatment,
+      edgeSizeMm: o.edgeSizeMm,
       boxEdgeTreatment: o.boxEdgeTreatment,
       boxEdgeSizeMm: o.boxEdgeSizeMm,
       cylinderEdgeTreatment: o.cylinderEdgeTreatment,
@@ -238,6 +240,8 @@ export function deserializeProjectPayload(data: any): {
             heightMm: Number(raw.textData.heightMm) || 5,
           }
         : undefined,
+      edgeTreatment: raw.edgeTreatment,
+      edgeSizeMm: raw.edgeSizeMm,
       boxEdgeTreatment: raw.boxEdgeTreatment,
       boxEdgeSizeMm: raw.boxEdgeSizeMm,
       cylinderEdgeTreatment: raw.cylinderEdgeTreatment,

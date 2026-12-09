@@ -34,6 +34,106 @@ export interface PlateAxisVisibility {
 export const DEFAULT_EDGE_SIZE_MM = 1
 export const DEFAULT_PRISM_WALLS = 6
 
+/** Primitives that support chamfer/fillet on their vertical edges (not pipe/torus/sphere/text). */
+export const EDGE_BEVEL_PRIMITIVE_KINDS = [
+  "box",
+  "cylinder",
+  "prism",
+  "cone",
+  "pyramid",
+  "arch",
+  "wedge",
+] as const
+
+export type EdgeBevelPrimitiveKind = (typeof EDGE_BEVEL_PRIMITIVE_KINDS)[number]
+
+export const PRIMITIVE_EDGE_SECTION_LABELS: Record<EdgeBevelPrimitiveKind, string> = {
+  box: "Box",
+  cylinder: "Cylinder",
+  prism: "Prism",
+  cone: "Cone",
+  pyramid: "Pyramid",
+  arch: "Arch",
+  wedge: "Wedge",
+}
+
+export function primitiveSupportsEdgeBevel(
+  kind?: PrimitiveKind
+): kind is EdgeBevelPrimitiveKind {
+  return (
+    kind !== undefined &&
+    (EDGE_BEVEL_PRIMITIVE_KINDS as readonly string[]).includes(kind)
+  )
+}
+
+export function readPrimitiveEdgeTreatment(
+  object: Pick<SceneObject, "primitiveKind" | "edgeTreatment" | "boxEdgeTreatment" | "cylinderEdgeTreatment">
+): BoxEdgeTreatment {
+  if (object.edgeTreatment !== undefined) return object.edgeTreatment
+  if (object.primitiveKind === "cylinder") {
+    return object.cylinderEdgeTreatment ?? "none"
+  }
+  if (object.primitiveKind === "box") {
+    return object.boxEdgeTreatment ?? "none"
+  }
+  return "none"
+}
+
+export function readPrimitiveEdgeSizeMm(
+  object: Pick<
+    SceneObject,
+    "primitiveKind" | "edgeSizeMm" | "boxEdgeSizeMm" | "cylinderEdgeSizeMm"
+  >
+): number {
+  if (object.edgeSizeMm !== undefined) return object.edgeSizeMm
+  if (object.primitiveKind === "cylinder") {
+    return object.cylinderEdgeSizeMm ?? DEFAULT_EDGE_SIZE_MM
+  }
+  if (object.primitiveKind === "box") {
+    return object.boxEdgeSizeMm ?? DEFAULT_EDGE_SIZE_MM
+  }
+  return DEFAULT_EDGE_SIZE_MM
+}
+
+export function primitiveHasActiveEdgeBevel(
+  object: Pick<SceneObject, "primitiveKind" | "edgeTreatment" | "boxEdgeTreatment" | "cylinderEdgeTreatment">
+): boolean {
+  const treatment = readPrimitiveEdgeTreatment(object)
+  return treatment === "fillet" || treatment === "chamfer"
+}
+
+export function primitiveEdgeStatePatch(
+  kind: PrimitiveKind,
+  treatment: BoxEdgeTreatment,
+  sizeMm: number
+): Partial<SceneObject> {
+  const active = treatment === "fillet" || treatment === "chamfer"
+  const patch: Partial<SceneObject> = {
+    edgeTreatment: active ? treatment : undefined,
+    edgeSizeMm: active ? sizeMm : undefined,
+  }
+  if (kind === "box") {
+    patch.boxEdgeTreatment = active ? treatment : undefined
+    patch.boxEdgeSizeMm = active ? sizeMm : undefined
+  }
+  if (kind === "cylinder") {
+    patch.cylinderEdgeTreatment = active ? treatment : undefined
+    patch.cylinderEdgeSizeMm = active ? sizeMm : undefined
+  }
+  return patch
+}
+
+export function clearedPrimitiveEdgeFields(): Partial<SceneObject> {
+  return {
+    edgeTreatment: undefined,
+    edgeSizeMm: undefined,
+    boxEdgeTreatment: undefined,
+    boxEdgeSizeMm: undefined,
+    cylinderEdgeTreatment: undefined,
+    cylinderEdgeSizeMm: undefined,
+  }
+}
+
 export type PrimitiveKind =
   | "box"
   | "roundedBox"
@@ -177,6 +277,9 @@ export interface SceneObject {
   boxEdgeSizeMm?: number
   cylinderEdgeTreatment?: BoxEdgeTreatment
   cylinderEdgeSizeMm?: number
+  /** Chamfer/fillet on supported primitives (see {@link EDGE_BEVEL_PRIMITIVE_KINDS}). */
+  edgeTreatment?: BoxEdgeTreatment
+  edgeSizeMm?: number
   inflateMm?: number
   inflateBaseGeometry?: THREE.BufferGeometry
   /** Unaccepted hollow preview. Cleared when the shell is accepted or reset. */

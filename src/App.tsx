@@ -12,6 +12,10 @@ import {
   DEFAULT_TEXT_SHAPE_DATA,
   DEFAULT_TORUS_DIMENSIONS,
   isTextSceneObject,
+  primitiveHasActiveEdgeBevel,
+  primitiveSupportsEdgeBevel,
+  readPrimitiveEdgeSizeMm,
+  readPrimitiveEdgeTreatment,
   DimUnit,
   EditingGroupState,
   EditorSnapshot,
@@ -397,7 +401,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setObjectsCollapsed((current) => {
         const next =
           typeof value === "function" ? value(current) : value
-        if (window.innerWidth <= 700 && !next) {
+        if (window.innerWidth <= 900 && !next) {
           setInspectorCollapsed(true)
         }
         return next
@@ -408,12 +412,29 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setInspectorCollapsed((current) => {
         const next =
           typeof value === "function" ? value(current) : value
-        if (window.innerWidth <= 700 && !next) {
+        if (window.innerWidth <= 900 && !next) {
           setObjectsCollapsed(true)
         }
         return next
       })
     }, [])
+  const wasNarrowViewportRef = React.useRef(
+    typeof window !== "undefined" ? window.innerWidth <= 900 : false,
+  )
+  React.useEffect(() => {
+    const handleResize = () => {
+      const isNarrow = window.innerWidth <= 900
+      if (isNarrow && !wasNarrowViewportRef.current) {
+        wasNarrowViewportRef.current = true
+        setObjectsCollapsed(true)
+        setInspectorCollapsed(true)
+      } else if (!isNarrow && wasNarrowViewportRef.current) {
+        wasNarrowViewportRef.current = false
+      }
+    }
+    window.addEventListener("resize", handleResize)
+    return () => window.removeEventListener("resize", handleResize)
+  }, [])
   const [objectsListHeight, setObjectsListHeight] = React.useState<number>(() => {
     if (typeof window === "undefined") return 235
     const saved = Number(window.localStorage.getItem("adivi-objects-panel-height"))
@@ -855,24 +876,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ) {
           return object
         }
-        const treatment =
-          object.primitiveKind === "box"
-            ? object.boxEdgeTreatment
-            : object.primitiveKind === "cylinder"
-              ? object.cylinderEdgeTreatment
-              : undefined
-        const sizeMm =
-          object.primitiveKind === "box"
-            ? object.boxEdgeSizeMm
-            : object.primitiveKind === "cylinder"
-              ? object.cylinderEdgeSizeMm
-              : undefined
         if (
-          (object.primitiveKind !== "box" &&
-            object.primitiveKind !== "cylinder") ||
-          (treatment !== "fillet" && treatment !== "chamfer") ||
-          sizeMm === undefined
+          !primitiveSupportsEdgeBevel(object.primitiveKind) ||
+          !primitiveHasActiveEdgeBevel(object)
         ) {
+          return object
+        }
+        const treatment = readPrimitiveEdgeTreatment(object)
+        const sizeMm = readPrimitiveEdgeSizeMm(object)
+        if (treatment !== "fillet" && treatment !== "chamfer") {
           return object
         }
         const edgeGeom = createScaledEdgeGeometry(
@@ -880,7 +892,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           object.baseDim,
           object.scale,
           sizeMm,
-          treatment
+          treatment,
+          object.primitiveKind === "prism"
+            ? { prismWalls: object.prismWalls }
+            : undefined
         )
         const regenerated = {
           ...object,
@@ -2527,13 +2542,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         torusDimensions:
           primitiveKind === "torus" ? { ...DEFAULT_TORUS_DIMENSIONS } : undefined,
         prismWalls: primitiveKind === "prism" ? DEFAULT_PRISM_WALLS : undefined,
-        boxEdgeTreatment: primitiveKind === "box" ? "none" : undefined,
-        boxEdgeSizeMm:
-          primitiveKind === "box" ? DEFAULT_EDGE_SIZE_MM : undefined,
-        cylinderEdgeTreatment:
-          primitiveKind === "cylinder" ? "none" : undefined,
-        cylinderEdgeSizeMm:
-          primitiveKind === "cylinder" ? DEFAULT_EDGE_SIZE_MM : undefined,
+        ...(primitiveSupportsEdgeBevel(primitiveKind)
+          ? {
+              edgeTreatment: "none" as const,
+              edgeSizeMm: DEFAULT_EDGE_SIZE_MM,
+              ...(primitiveKind === "box"
+                ? {
+                    boxEdgeTreatment: "none" as const,
+                    boxEdgeSizeMm: DEFAULT_EDGE_SIZE_MM,
+                  }
+                : {}),
+              ...(primitiveKind === "cylinder"
+                ? {
+                    cylinderEdgeTreatment: "none" as const,
+                    cylinderEdgeSizeMm: DEFAULT_EDGE_SIZE_MM,
+                  }
+                : {}),
+            }
+          : {}),
         baseDim: {
           x: b2 ? Math.max(0.01, (b2.max.x - b2.min.x) / 10) : 0.1,
           y: b2 ? Math.max(0.01, (b2.max.y - b2.min.y) / 10) : 0.1,

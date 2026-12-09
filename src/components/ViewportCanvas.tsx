@@ -14,6 +14,8 @@ import {
   ToolMode,
   VectorPoint,
   ClippingPreviewState,
+  primitiveHasActiveEdgeBevel,
+  primitiveSupportsEdgeBevel,
 } from "../types/editor"
 import {
   lengthFromDisplay,
@@ -232,6 +234,28 @@ type SceneTransformSyncCtx = {
   assemblyCsgCacheRef: ViewportCanvasProps["assemblyCsgCacheRef"]
   onRequestAssemblyCsg: ViewportCanvasProps["onRequestAssemblyCsg"]
   requestViewportRender: () => void
+}
+
+function createUnbeveledScalePreviewGeometry(
+  obj: SceneObject
+): THREE.BufferGeometry {
+  const base = createPrimitiveGeometry(
+    obj.primitiveKind!,
+    obj.primitiveKind === "prism" ? { prismWalls: obj.prismWalls } : undefined
+  )
+  base.computeBoundingBox()
+  const bb = base.boundingBox
+  if (bb) {
+    const sx = Math.max(1e-3, bb.max.x - bb.min.x)
+    const sy = Math.max(1e-3, bb.max.y - bb.min.y)
+    const sz = Math.max(1e-3, bb.max.z - bb.min.z)
+    base.scale(
+      (obj.baseDim.x * 10) / sx,
+      (obj.baseDim.y * 10) / sy,
+      (obj.baseDim.z * 10) / sz
+    )
+  }
+  return normalizeBottomCenter(base)
 }
 
 function applySceneTransformSync({
@@ -1352,12 +1376,82 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       node.updateMatrixWorld(true)
     }
 
+    const scaleBevelSwaps = new Map<
+      string,
+      {
+        mesh: THREE.Mesh
+        originalGeometry: THREE.BufferGeometry
+        tempGeometry: THREE.BufferGeometry
+        wireOverlayWasVisible: boolean
+      }
+    >()
+    let scaleBevelSwapInitialized = false
+
+    const restoreScaleBevelSwaps = () => {
+      if (!scaleBevelSwaps.size) {
+        scaleBevelSwapInitialized = false
+        return
+      }
+      for (const entry of scaleBevelSwaps.values()) {
+        if (entry.mesh.geometry === entry.tempGeometry) {
+          entry.mesh.geometry = entry.originalGeometry
+        }
+        const wireOverlay = entry.mesh.getObjectByName("wireframe_overlay")
+        if (wireOverlay) wireOverlay.visible = entry.wireOverlayWasVisible
+        entry.tempGeometry.dispose()
+      }
+      scaleBevelSwaps.clear()
+      scaleBevelSwapInitialized = false
+    }
+
     dragPreviewHandlerRef.current = (updater, recordHistory) => {
       if (recordHistory || !activeDrag) return false
       const st = sceneRef.current
       if (!st) return false
       const objects = st.latestObjects
       if (!objects?.length) return false
+
+      if (activeDrag.scaleDrag && !scaleBevelSwapInitialized) {
+        scaleBevelSwapInitialized = true
+        const targetIds = new Set<string>()
+        for (const id of Object.keys(activeDrag.startTransforms)) {
+          const obj = objects.find((item) => item.id === id)
+          if (!obj) continue
+          if (obj.isAssembly) {
+            for (const childId of descendantMeshIds(objects, id)) {
+              targetIds.add(childId)
+            }
+          } else {
+            targetIds.add(id)
+          }
+        }
+        for (const id of targetIds) {
+          const obj = objects.find((item) => item.id === id)
+          const mesh = meshMap.get(id)
+          if (
+            !obj ||
+            !mesh ||
+            obj.isAssembly ||
+            !primitiveSupportsEdgeBevel(obj.primitiveKind) ||
+            !primitiveHasActiveEdgeBevel(obj) ||
+            obj.geometry.attributes?.color ||
+            mesh.geometry !== obj.geometry
+          ) {
+            continue
+          }
+          const tempGeometry = createUnbeveledScalePreviewGeometry(obj)
+          const wireOverlay = mesh.getObjectByName("wireframe_overlay")
+          const wireOverlayWasVisible = wireOverlay ? wireOverlay.visible : false
+          if (wireOverlay) wireOverlay.visible = false
+          mesh.geometry = tempGeometry
+          scaleBevelSwaps.set(id, {
+            mesh,
+            originalGeometry: obj.geometry,
+            tempGeometry,
+            wireOverlayWasVisible,
+          })
+        }
+      }
 
       const nextObjects = updater(objects)
       for (const id of Object.keys(activeDrag.startTransforms)) {
@@ -1458,6 +1552,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         marqueeState = null
         setMarqueeBox(null)
         if (activeDrag) {
+          restoreScaleBevelSwaps()
           activeDrag = null
           activeDragRef.current = null
           dragPreviewActiveRef.current = false
@@ -2989,6 +3084,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (endedTouchLongPress) {
         controls.enabled = true
         if (activeDrag) {
+          restoreScaleBevelSwaps()
           activeDrag = null
           activeDragRef.current = null
           dragPreviewActiveRef.current = false
@@ -3160,6 +3256,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         cornerUiRef.current.draggingScaleGizmo = false
         cornerUiRef.current.draggingRigScale = false
         cornerUiRef.current.draggingRotateAxis = false
+        restoreScaleBevelSwaps()
         if (dragPreviewActiveRef.current) {
           const latestObjects = sceneRef.current?.latestObjects
           if (latestObjects) commitRef.current(() => latestObjects, false)
@@ -4203,6 +4300,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     return () => {
       publishCalloutRef.current = null
       flushDragCommit()
+      restoreScaleBevelSwaps()
       if (dragPreviewActiveRef.current) {
         const latestObjects = sceneRef.current?.latestObjects
         if (latestObjects) commitRef.current(() => latestObjects, false)

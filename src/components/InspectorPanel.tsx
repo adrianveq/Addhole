@@ -6,6 +6,12 @@ import {
   DEFAULT_PIPE_DIMENSIONS,
   DEFAULT_PRISM_WALLS,
   DEFAULT_TORUS_DIMENSIONS,
+  clearedPrimitiveEdgeFields,
+  PRIMITIVE_EDGE_SECTION_LABELS,
+  primitiveEdgeStatePatch,
+  primitiveSupportsEdgeBevel,
+  readPrimitiveEdgeSizeMm,
+  readPrimitiveEdgeTreatment,
   TEXT_FONT_OPTIONS,
   TextFontId,
   DEFAULT_TEXT_SHAPE_DATA,
@@ -740,19 +746,11 @@ export function InspectorPanel({
     ringKind === "torus"
       ? selectedObj.torusDimensions ?? DEFAULT_TORUS_DIMENSIONS
       : selectedObj.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
-  const edgeKind =
-    selectedObj.primitiveKind === "box" ||
-    selectedObj.primitiveKind === "cylinder"
-      ? selectedObj.primitiveKind
-      : null
-  const edgeTreatment =
-    edgeKind === "cylinder"
-      ? selectedObj.cylinderEdgeTreatment ?? "none"
-      : selectedObj.boxEdgeTreatment ?? "none"
-  const edgeSizeMm =
-    edgeKind === "cylinder"
-      ? selectedObj.cylinderEdgeSizeMm ?? DEFAULT_EDGE_SIZE_MM
-      : selectedObj.boxEdgeSizeMm ?? DEFAULT_EDGE_SIZE_MM
+  const edgeKind = primitiveSupportsEdgeBevel(selectedObj.primitiveKind)
+    ? selectedObj.primitiveKind
+    : null
+  const edgeTreatment = readPrimitiveEdgeTreatment(selectedObj)
+  const edgeSizeMm = readPrimitiveEdgeSizeMm(selectedObj)
   const edgeDimensionsMm = {
     x: selectedObj.baseDim.x * selectedObj.scale.sx * 10,
     y: selectedObj.baseDim.y * selectedObj.scale.sy * 10,
@@ -1112,18 +1110,17 @@ export function InspectorPanel({
             selectedObj.baseDim,
             selectedObj.scale,
             sizeMm,
-            edgeTreatment
+            edgeTreatment,
+            edgeKind === "prism" ? { prismWalls } : undefined
           )
     const recordHistory = edgeEditSessionRef.current !== selectedObj.id
-    const sizeProperty =
-      edgeKind === "box" ? "boxEdgeSizeMm" : "cylinderEdgeSizeMm"
     patchObject(
       selectedObj.id,
       (object) =>
         object.primitiveKind === edgeKind
           ? {
               ...object,
-              [sizeProperty]: sizeMm,
+              ...primitiveEdgeStatePatch(edgeKind, edgeTreatment, sizeMm),
               ...(geometry ? { geometry } : {}),
             }
           : object,
@@ -1135,27 +1132,32 @@ export function InspectorPanel({
 
   const updateEdgeTreatment = (treatment: BoxEdgeTreatment) => {
     if (!edgeKind || edgeTreatment === treatment) return
+    const dimMm = {
+      x: selectedObj.baseDim.x * 10,
+      y: selectedObj.baseDim.y * 10,
+      z: selectedObj.baseDim.z * 10,
+    }
     const geometry =
       treatment === "none"
         ? createPrimitiveGeometry(edgeKind, {
-            dimMm: {
-              x: selectedObj.baseDim.x * 10,
-              y: selectedObj.baseDim.y * 10,
-              z: selectedObj.baseDim.z * 10,
-            },
+            dimMm,
+            ...(edgeKind === "prism" ? { prismWalls } : {}),
           })
         : createScaledEdgeGeometry(
             edgeKind,
             selectedObj.baseDim,
             selectedObj.scale,
             edgeSizeMm,
-            treatment
+            treatment,
+            edgeKind === "prism" ? { prismWalls } : undefined
           )
-    const treatmentProperty =
-      edgeKind === "box" ? "boxEdgeTreatment" : "cylinderEdgeTreatment"
     patchObject(selectedObj.id, (object) =>
       object.primitiveKind === edgeKind
-        ? { ...object, geometry, [treatmentProperty]: treatment }
+        ? {
+            ...object,
+            geometry,
+            ...primitiveEdgeStatePatch(edgeKind, treatment, edgeSizeMm),
+          }
         : object
     )
     edgeEditSessionRef.current = null
@@ -1180,7 +1182,19 @@ export function InspectorPanel({
     if (typeof input !== "number") input.setCustomValidity("")
     setPrismWallsInput(String(walls))
     if (walls === prismWalls) return true
-    const geometry = createPrimitiveGeometry("prism", { prismWalls: walls })
+    const edgeActive =
+      readPrimitiveEdgeTreatment(selectedObj) === "fillet" ||
+      readPrimitiveEdgeTreatment(selectedObj) === "chamfer"
+    const geometry = edgeActive
+      ? createScaledEdgeGeometry(
+          "prism",
+          selectedObj.baseDim,
+          selectedObj.scale,
+          readPrimitiveEdgeSizeMm(selectedObj),
+          readPrimitiveEdgeTreatment(selectedObj) as "fillet" | "chamfer",
+          { prismWalls: walls }
+        )
+      : createPrimitiveGeometry("prism", { prismWalls: walls })
     geometry.computeBoundingBox()
     const bounds = geometry.boundingBox
     if (!bounds || bounds.isEmpty()) {
@@ -2920,7 +2934,7 @@ export function InspectorPanel({
             >
               <div style={sectionHead}>
                 <span style={sectionTitle}>
-                  {edgeKind === "box" ? "Box" : "Cylinder"} edges
+                  {PRIMITIVE_EDGE_SECTION_LABELS[edgeKind]} edges
                 </span>
                 <TransformSectionActions
                   modified={edgeTreatment !== "none"}
@@ -2929,10 +2943,7 @@ export function InspectorPanel({
                     patchObject(selectedObj.id, (object) => ({
                       ...object,
                       primitiveKind: undefined,
-                      boxEdgeTreatment: undefined,
-                      boxEdgeSizeMm: undefined,
-                      cylinderEdgeTreatment: undefined,
-                      cylinderEdgeSizeMm: undefined,
+                      ...clearedPrimitiveEdgeFields(),
                     }))
                   }
                   resetTitle="Reset edge treatment"

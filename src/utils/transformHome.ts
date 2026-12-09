@@ -2,7 +2,12 @@ import {
   baseDimCmFromGeometry,
   findConnectedComponents,
 } from "../three/geometryOps"
-import { SceneObject, TransformHome } from "../types/editor"
+import {
+  clearedPrimitiveEdgeFields,
+  primitiveHasActiveEdgeBevel,
+  SceneObject,
+  TransformHome,
+} from "../types/editor"
 import { objectLocalMatrix } from "./objectGroups"
 
 export const IDENTITY_TRANSFORM_HOME: TransformHome = {
@@ -79,10 +84,7 @@ function bakeAcceptedTransform(
     ...(clearPrimitiveKind
       ? {
           primitiveKind: undefined,
-          boxEdgeTreatment: undefined,
-          boxEdgeSizeMm: undefined,
-          cylinderEdgeTreatment: undefined,
-          cylinderEdgeSizeMm: undefined,
+          ...clearedPrimitiveEdgeFields(),
         }
       : {}),
   }
@@ -98,13 +100,7 @@ export function acceptScaleAsHome(o: SceneObject): SceneObject {
       scale: { sx: 1, sy: 1, sz: 1 },
     },
   }
-  const hasBakedEdges =
-    (o.primitiveKind === "box" &&
-      (o.boxEdgeTreatment === "fillet" ||
-        o.boxEdgeTreatment === "chamfer")) ||
-    (o.primitiveKind === "cylinder" &&
-      (o.cylinderEdgeTreatment === "fillet" ||
-        o.cylinderEdgeTreatment === "chamfer"))
+  const hasBakedEdges = primitiveHasActiveEdgeBevel(o)
   return bakeAcceptedTransform(o, updated, hasBakedEdges)
 }
 

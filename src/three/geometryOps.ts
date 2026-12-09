@@ -13,6 +13,8 @@ import {
   DEFAULT_PIPE_DIMENSIONS,
   DEFAULT_PRISM_WALLS,
   DEFAULT_TORUS_DIMENSIONS,
+  EdgeBevelPrimitiveKind,
+  clearedPrimitiveEdgeFields,
   PipeDimensions,
   PrimitiveKind,
   RingDimensions,
@@ -158,28 +160,168 @@ export function createRoundedBoxGeometry(
   return g
 }
 
-function createChamferedCylinderGeometry(
+/** Circumradius for CylinderGeometry-style prisms (flat-to-flat on X, point-to-point on Y). */
+function circumradiusFromDimMm(dimMm: { x: number; y: number }): number {
+  return Math.max(dimMm.x, dimMm.y) / 2
+}
+
+function buildRegularPolygonShape(
+  radius: number,
+  sides: number,
+  angleOffset = 0
+): THREE.Shape {
+  const shape = new THREE.Shape()
+  for (let i = 0; i < sides; i++) {
+    const angle = angleOffset + (i / sides) * Math.PI * 2
+    const x = Math.cos(angle) * radius
+    const y = Math.sin(angle) * radius
+    if (i === 0) shape.moveTo(x, y)
+    else shape.lineTo(x, y)
+  }
+  shape.closePath()
+  return shape
+}
+
+function createChamferedPolygonExtrude(
   dimMm: { x: number; y: number; z: number },
   bevelMm: number,
-  mode: BevelMode
+  mode: BevelMode,
+  sides: number
 ): THREE.BufferGeometry {
-  const radius = Math.min(dimMm.x, dimMm.y) / 2
+  const isRound = sides >= 48
+  const radius = circumradiusFromDimMm(dimMm)
   const bevel = THREE.MathUtils.clamp(
     bevelMm,
     0.1,
     Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
   )
-  let shape = new THREE.Shape()
-  shape.absarc(0, 0, radius, 0, Math.PI * 2, false)
-  shape.closePath()
+  const shape = isRound
+    ? (() => {
+        const round = new THREE.Shape()
+        round.absarc(0, 0, radius, 0, Math.PI * 2, false)
+        return round
+      })()
+    : buildRegularPolygonShape(radius, sides, Math.PI / 2)
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(0.2, dimMm.z - 2 * bevel),
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelSegments: mode === "chamfer" ? 1 : 6,
-    curveSegments: 48,
+    curveSegments: Math.max(sides, mode === "chamfer" ? 1 : 8),
   })
+  geometry.computeBoundingBox()
+  const bounds = geometry.boundingBox!
+  const spanX = bounds.max.x - bounds.min.x
+  const spanY = bounds.max.y - bounds.min.y
+  const depth = bounds.max.z - bounds.min.z
+  const uniformXY = Math.min(
+    dimMm.x / Math.max(1e-6, spanX),
+    dimMm.y / Math.max(1e-6, spanY)
+  )
+  geometry.scale(
+    uniformXY,
+    uniformXY,
+    depth > 1e-6 ? dimMm.z / depth : 1
+  )
+  return sealCoincidentVertices(geometry)
+}
+
+function createChamferedCylinderGeometry(
+  dimMm: { x: number; y: number; z: number },
+  bevelMm: number,
+  mode: BevelMode
+): THREE.BufferGeometry {
+  return createChamferedPolygonExtrude(dimMm, bevelMm, mode, 48)
+}
+
+function applyFrustumTaper(
+  geometry: THREE.BufferGeometry,
+  radiusTop: number,
+  radiusBottom: number
+): void {
+  geometry.computeBoundingBox()
+  const bounds = geometry.boundingBox
+  if (!bounds || radiusBottom <= 0) return
+  const zMin = bounds.min.z
+  const zMax = bounds.max.z
+  const height = zMax - zMin
+  if (height <= 1e-6) return
+  const position = geometry.getAttribute("position")
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i)
+    const y = position.getY(i)
+    const z = position.getZ(i)
+    const t = (z - zMin) / height
+    const targetRadius = radiusBottom + (radiusTop - radiusBottom) * t
+    const factor = targetRadius / radiusBottom
+    position.setXYZ(i, x * factor, y * factor, z)
+  }
+  position.needsUpdate = true
+}
+
+function createChamferedArchGeometry(
+  dimMm: { x: number; y: number; z: number },
+  bevelMm: number,
+  mode: BevelMode
+): THREE.BufferGeometry {
+  const bevel = THREE.MathUtils.clamp(
+    bevelMm,
+    0.1,
+    Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
+  )
+  const shape = new THREE.Shape()
+  shape.moveTo(-10, 0)
+  shape.lineTo(-5.2, 0)
+  shape.absarc(0, 0, 5.2, Math.PI, 0, true)
+  shape.lineTo(10, 0)
+  shape.lineTo(10, 16)
+  shape.lineTo(-10, 16)
+  shape.closePath()
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.2, 12 - 2 * bevel),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: mode === "chamfer" ? 1 : 6,
+    curveSegments: 24,
+  })
+  geometry.rotateX(Math.PI / 2)
+  geometry.computeBoundingBox()
+  const bounds = geometry.boundingBox!
+  geometry.scale(
+    dimMm.x / Math.max(1e-3, bounds.max.x - bounds.min.x),
+    dimMm.y / Math.max(1e-3, bounds.max.y - bounds.min.y),
+    dimMm.z / Math.max(1e-3, bounds.max.z - bounds.min.z)
+  )
+  return geometry
+}
+
+function createChamferedWedgeGeometry(
+  dimMm: { x: number; y: number; z: number },
+  bevelMm: number,
+  mode: BevelMode
+): THREE.BufferGeometry {
+  const bevel = THREE.MathUtils.clamp(
+    bevelMm,
+    0.1,
+    Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
+  )
+  const shape = new THREE.Shape()
+  shape.moveTo(-10, 0)
+  shape.lineTo(10, 0)
+  shape.lineTo(-10, 20)
+  shape.closePath()
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.2, 20 - 2 * bevel),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: mode === "chamfer" ? 1 : 6,
+    curveSegments: 1,
+  })
+  geometry.rotateY(Math.PI / 2)
+  geometry.rotateZ(Math.PI / 2)
   geometry.computeBoundingBox()
   const bounds = geometry.boundingBox!
   geometry.scale(
@@ -347,12 +489,8 @@ export function createPrimitiveGeometry(
     if (opts?.mode && opts.sizeMm !== undefined) {
       g = createChamferedCylinderGeometry(dimMm, opts.sizeMm, opts.mode)
     } else {
-      g = new THREE.CylinderGeometry(
-        Math.min(dimMm.x, dimMm.y) / 2,
-        Math.min(dimMm.x, dimMm.y) / 2,
-        dimMm.z,
-        36
-      )
+      const radius = circumradiusFromDimMm(dimMm)
+      g = new THREE.CylinderGeometry(radius, radius, dimMm.z, 36)
       g.rotateX(Math.PI / 2)
     }
   } else if (kind === "sphere") {
@@ -364,19 +502,40 @@ export function createPrimitiveGeometry(
     cap.rotateX(Math.PI)
     g = mergeBakedGeometries([g, cap])
   } else if (kind === "cone") {
-    g = new THREE.ConeGeometry(10, 20, 36)
-    g.rotateX(Math.PI / 2)
+    const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
+    const bottomRadius = circumradiusFromDimMm(dimMm)
+    if (opts?.mode && opts.sizeMm !== undefined) {
+      g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, 36)
+      applyFrustumTaper(g, 0, bottomRadius)
+    } else {
+      g = new THREE.ConeGeometry(bottomRadius, dimMm.z, 36)
+      g.rotateX(Math.PI / 2)
+    }
   } else if (kind === "pyramid") {
-    g = new THREE.ConeGeometry(12, 20, 4)
-    g.rotateX(Math.PI / 2)
-    g.rotateZ(Math.PI / 4)
+    const dimMm = opts?.dimMm ?? { x: 24, y: 24, z: 20 }
+    const bottomRadius = circumradiusFromDimMm(dimMm)
+    if (opts?.mode && opts.sizeMm !== undefined) {
+      g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, 4)
+      applyFrustumTaper(g, 0, bottomRadius)
+      g.rotateZ(Math.PI / 4)
+    } else {
+      g = new THREE.ConeGeometry(bottomRadius, dimMm.z, 4)
+      g.rotateX(Math.PI / 2)
+      g.rotateZ(Math.PI / 4)
+    }
   } else if (kind === "prism") {
     const walls = opts?.prismWalls ?? DEFAULT_PRISM_WALLS
     if (!Number.isInteger(walls) || walls < 3 || walls > 64) {
       throw new Error("Hex prism walls must be a whole number between 3 and 64.")
     }
-    g = new THREE.CylinderGeometry(10, 10, 20, walls)
-    g.rotateX(Math.PI / 2)
+    const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
+    if (opts?.mode && opts.sizeMm !== undefined) {
+      g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, walls)
+    } else {
+      const radius = circumradiusFromDimMm(dimMm)
+      g = new THREE.CylinderGeometry(radius, radius, dimMm.z, walls)
+      g.rotateX(Math.PI / 2)
+    }
   } else if (kind === "torus") {
     const dimensions = opts?.torusDimensions ?? DEFAULT_TORUS_DIMENSIONS
     const outerRadius = dimensions.outerDiameterMm / 2
@@ -445,29 +604,53 @@ export function createPrimitiveGeometry(
   } else if (kind === "text") {
     return createTextPrimitivePreviewGeometry()
   } else if (kind === "arch") {
-    const s = new THREE.Shape()
-    s.moveTo(-10, 0)
-    s.lineTo(-5.2, 0)
-    s.absarc(0, 0, 5.2, Math.PI, 0, true)
-    s.lineTo(10, 0)
-    s.lineTo(10, 16)
-    s.lineTo(-10, 16)
-    s.closePath()
-    g = new THREE.ExtrudeGeometry(s, {
-      depth: 12,
-      bevelEnabled: false,
-      curveSegments: 24,
-    })
-    g.rotateX(Math.PI / 2)
+    const dimMm = opts?.dimMm ?? { x: 20, y: 16, z: 12 }
+    if (opts?.mode && opts.sizeMm !== undefined) {
+      g = createChamferedArchGeometry(dimMm, opts.sizeMm, opts.mode)
+    } else {
+      const s = new THREE.Shape()
+      s.moveTo(-10, 0)
+      s.lineTo(-5.2, 0)
+      s.absarc(0, 0, 5.2, Math.PI, 0, true)
+      s.lineTo(10, 0)
+      s.lineTo(10, 16)
+      s.lineTo(-10, 16)
+      s.closePath()
+      g = new THREE.ExtrudeGeometry(s, {
+        depth: 12,
+        bevelEnabled: false,
+        curveSegments: 24,
+      })
+      g.rotateX(Math.PI / 2)
+      g.computeBoundingBox()
+      const bounds = g.boundingBox!
+      g.scale(
+        dimMm.x / Math.max(1e-3, bounds.max.x - bounds.min.x),
+        dimMm.y / Math.max(1e-3, bounds.max.y - bounds.min.y),
+        dimMm.z / Math.max(1e-3, bounds.max.z - bounds.min.z)
+      )
+    }
   } else {
-    const s = new THREE.Shape()
-    s.moveTo(-10, 0)
-    s.lineTo(10, 0)
-    s.lineTo(-10, 20)
-    s.closePath()
-    g = new THREE.ExtrudeGeometry(s, { depth: 20, bevelEnabled: false })
-    g.rotateY(Math.PI / 2)
-    g.rotateZ(Math.PI / 2)
+    const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
+    if (opts?.mode && opts.sizeMm !== undefined) {
+      g = createChamferedWedgeGeometry(dimMm, opts.sizeMm, opts.mode)
+    } else {
+      const s = new THREE.Shape()
+      s.moveTo(-10, 0)
+      s.lineTo(10, 0)
+      s.lineTo(-10, 20)
+      s.closePath()
+      g = new THREE.ExtrudeGeometry(s, { depth: 20, bevelEnabled: false })
+      g.rotateY(Math.PI / 2)
+      g.rotateZ(Math.PI / 2)
+      g.computeBoundingBox()
+      const bounds = g.boundingBox!
+      g.scale(
+        dimMm.x / Math.max(1e-3, bounds.max.x - bounds.min.x),
+        dimMm.y / Math.max(1e-3, bounds.max.y - bounds.min.y),
+        dimMm.z / Math.max(1e-3, bounds.max.z - bounds.min.z)
+      )
+    }
   }
   return normalizeBottomCenter(sealCoincidentVertices(g))
 }
@@ -726,11 +909,12 @@ export function splitGeometryIntoParts(rawGeom: THREE.BufferGeometry): THREE.Buf
 }
 
 export function createScaledEdgeGeometry(
-  kind: "box" | "cylinder",
+  kind: EdgeBevelPrimitiveKind,
   baseDimCm: { x: number; y: number; z: number },
   scale: Scale3,
   sizeMm: number,
-  mode: BevelMode
+  mode: BevelMode,
+  extra?: { prismWalls?: number }
 ): THREE.BufferGeometry {
   const scaled = {
     x: baseDimCm.x * scale.sx * 10,
@@ -741,6 +925,7 @@ export function createScaledEdgeGeometry(
     dimMm: scaled,
     sizeMm,
     mode,
+    prismWalls: extra?.prismWalls,
   })
   geometry.scale(1 / scale.sx, 1 / scale.sy, 1 / scale.sz)
   geometry.computeBoundingBox()
@@ -2064,10 +2249,7 @@ export function remeshObject(
     hollowOpenBottom: undefined,
     baseDim: baseDimCmFromGeometry(remeshed),
     primitiveKind: undefined,
-    boxEdgeTreatment: undefined,
-    boxEdgeSizeMm: undefined,
-    cylinderEdgeTreatment: undefined,
-    cylinderEdgeSizeMm: undefined,
+    ...clearedPrimitiveEdgeFields(),
   }
 }
 
@@ -2386,10 +2568,7 @@ export function clayPolishObject(obj: SceneObject, level: number): SceneObject {
     hollowOpenBottom: undefined,
     baseDim: baseDimCmFromGeometry(polished),
     primitiveKind: undefined,
-    boxEdgeTreatment: undefined,
-    boxEdgeSizeMm: undefined,
-    cylinderEdgeTreatment: undefined,
-    cylinderEdgeSizeMm: undefined,
+    ...clearedPrimitiveEdgeFields(),
   }
 }
 
@@ -2401,10 +2580,7 @@ export function bakeInflateModifier(obj: SceneObject): SceneObject {
     inflateMm: undefined,
     baseDim: baseDimCmFromGeometry(obj.geometry),
     primitiveKind: undefined,
-    boxEdgeTreatment: undefined,
-    boxEdgeSizeMm: undefined,
-    cylinderEdgeTreatment: undefined,
-    cylinderEdgeSizeMm: undefined,
+    ...clearedPrimitiveEdgeFields(),
   }
 }
 
@@ -2691,10 +2867,7 @@ export function bakeHollowModifier(obj: SceneObject): SceneObject {
     hollowOpenBottom: undefined,
     baseDim: baseDimCmFromGeometry(obj.geometry),
     primitiveKind: undefined,
-    boxEdgeTreatment: undefined,
-    boxEdgeSizeMm: undefined,
-    cylinderEdgeTreatment: undefined,
-    cylinderEdgeSizeMm: undefined,
+    ...clearedPrimitiveEdgeFields(),
   }
 }
 

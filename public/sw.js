@@ -1,4 +1,4 @@
-const CACHE_NAME = "addhole-v1"
+const CACHE_NAME = "addhole-v3"
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",

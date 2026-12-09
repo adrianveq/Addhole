@@ -158,6 +158,8 @@ export function sceneObjectStructuralKey(object: SceneObject): string {
     object.primitiveKind ?? "",
     object.inflateMm ?? "",
     object.hollowMm ?? "",
+    object.edgeTreatment ?? object.boxEdgeTreatment ?? object.cylinderEdgeTreatment ?? "",
+    object.edgeSizeMm ?? object.boxEdgeSizeMm ?? object.cylinderEdgeSizeMm ?? "",
     object.boxEdgeTreatment ?? "",
     object.boxEdgeSizeMm ?? "",
     object.cylinderEdgeTreatment ?? "",
