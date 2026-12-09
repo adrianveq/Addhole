@@ -760,6 +760,7 @@ export function TopToolbar({
                     setRenameText(object.name)
                   }
                 }}
+                title={object.name}
                 style={{
                   overflow: "hidden",
                   textOverflow: "ellipsis",
@@ -908,6 +909,7 @@ export function TopToolbar({
                   size={12}
                 />
                 <span
+                  title={child.name}
                   style={{
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -1252,7 +1254,6 @@ export function TopToolbar({
           style={{
             ...glass,
             width: objectsCollapsed ? undefined : objectsPanelWidth,
-            minWidth: objectsCollapsed ? undefined : "max-content",
             maxWidth: "calc(100vw - 28px)",
             borderRadius: radius,
             padding: "8px 8px 4px 8px",
@@ -1856,6 +1857,7 @@ export function TopToolbar({
                                   setRenameText(o.name)
                                 }
                               }}
+                              title={o.name}
                               style={{
                                 overflow: "hidden",
                                 textOverflow: "ellipsis",
@@ -2008,6 +2010,7 @@ export function TopToolbar({
                                 size={12}
                               />
                               <span
+                                title={child.name}
                                 style={{
                                   overflow: "hidden",
                                   textOverflow: "ellipsis",
