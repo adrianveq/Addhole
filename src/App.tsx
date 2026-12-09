@@ -4655,7 +4655,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".stl,.STL,.3mf,.3MF,.step,.STEP,.stp,.STP,.svg,.SVG,.adiv,.ADIV,.adivi,.ADIVI,.json,.JSON"
         onChange={(e) => {
           if (e.target.files?.length) handleFiles(e.target.files)
           e.target.value = ""
@@ -4665,7 +4664,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       <input
         ref={svgInputRef}
         type="file"
-        accept=".svg,.SVG"
+        accept="image/*,.svg,.SVG"
         onChange={(e) => {
           if (e.target.files?.length) handleFiles(e.target.files)
           e.target.value = ""

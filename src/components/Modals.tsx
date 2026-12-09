@@ -533,7 +533,7 @@ export function EditorModals({
                 }}
               >
                 <Icon name="svgFile" size={16} />
-                <span>Import SVG</span>
+                <span>Import 2D</span>
               </button>
             </div>
           </div>
