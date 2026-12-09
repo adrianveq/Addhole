@@ -1,5 +1,6 @@
 import * as React from "react"
 import * as THREE from "three"
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { LengthUnit } from "../types/editor"
 import { fmt } from "../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
@@ -58,6 +59,10 @@ export function ImageImportModal({
   const [dimYCm, setDimYCm] = React.useState(Math.max(0.5, 10 * aspect))
   const [dimZCm, setDimZCm] = React.useState(defaultHeightCm)
 
+  const [dimXText, setDimXText] = React.useState(() => fmt(lengthToDisplay(10, lengthUnit)))
+  const [dimYText, setDimYText] = React.useState(() => fmt(lengthToDisplay(Math.max(0.5, 10 * aspect), lengthUnit)))
+  const [dimZText, setDimZText] = React.useState(() => fmt(lengthToDisplay(defaultHeightCm, lengthUnit)))
+
   // Shape options
   const [threshold, setThreshold] = React.useState(128)
   const [invert, setInvert] = React.useState(false)
@@ -69,12 +74,41 @@ export function ImageImportModal({
   const [pxPerMm, setPxPerMm] = React.useState(2)
 
   const [errorMsg, setErrorMsg] = React.useState("")
+  const [cropCursor, setCropCursor] = React.useState<string>("default")
+  const [previewView, setPreviewView] = React.useState<"2d" | "3d">("2d")
+  const preview3dRef = React.useRef<HTMLDivElement>(null)
+  const preview3dSceneRef = React.useRef<{
+    scene: THREE.Scene
+    cam: THREE.PerspectiveCamera
+    controls: OrbitControls
+    mesh: THREE.Mesh | null
+    cameraInitialized: boolean
+  } | null>(null)
+  const [isMobile, setIsMobile] = React.useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < 640 : false
+  )
+  React.useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)")
+    const onChange = () => setIsMobile(mq.matches)
+    onChange()
+    mq.addEventListener("change", onChange)
+    return () => mq.removeEventListener("change", onChange)
+  }, [])
+
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
-  const dragStartRef = React.useRef<{ x: number; y: number } | null>(null)
+  type CropDragMode = "n" | "s" | "w" | "e" | "nw" | "ne" | "sw" | "se" | "move"
+  const dragStateRef = React.useRef<{
+    mode: CropDragMode
+    startX: number
+    startY: number
+    startCrop: ImageCropRect
+  } | null>(null)
 
   React.useEffect(() => {
-    setDimYCm(Math.max(0.2, Number((dimXCm * aspect).toFixed(2))))
-  }, [aspect, dimXCm])
+    const nextY = Math.max(0.2, Number((dimXCm * aspect).toFixed(2)))
+    setDimYCm(nextY)
+    setDimYText(fmt(lengthToDisplay(nextY, lengthUnit)))
+  }, [aspect, dimXCm, lengthUnit])
 
   // Render live preview
   React.useEffect(() => {
@@ -141,17 +175,270 @@ export function ImageImportModal({
         )
       }
     }
-    if (crop.w < 0.99 || crop.h < 0.99 || crop.x > 0.01 || crop.y > 0.01) {
-      ctx.fillStyle = "rgba(0,0,0,0.45)"
+    if (crop.w < 0.999 || crop.h < 0.999 || crop.x > 0.001 || crop.y > 0.001) {
+      ctx.fillStyle = "rgba(0,0,0,0.52)"
       ctx.fillRect(0, 0, cw, cy)
       ctx.fillRect(0, cy + crh, cw, ch - (cy + crh))
       ctx.fillRect(0, cy, cx, crh)
       ctx.fillRect(cx + crw, cy, cw - (cx + crw), crh)
-      ctx.strokeStyle = "rgba(255,255,255,0.7)"
-      ctx.lineWidth = 1
-      ctx.strokeRect(cx + 0.5, cy + 0.5, Math.max(1, crw - 1), Math.max(1, crh - 1))
     }
-  }, [modal.image, mode, threshold, invert, crop, wallMm, dimXCm])
+
+    // Rule of thirds grid inside crop
+    ctx.strokeStyle = "rgba(255,255,255,0.22)"
+    ctx.lineWidth = 1
+    for (let t = 1; t <= 2; t++) {
+      const gx = cx + (crw * t) / 3
+      const gy = cy + (crh * t) / 3
+      ctx.beginPath()
+      ctx.moveTo(gx, cy)
+      ctx.lineTo(gx, cy + crh)
+      ctx.moveTo(cx, gy)
+      ctx.lineTo(cx + crw, gy)
+      ctx.stroke()
+    }
+
+    // Crop border
+    ctx.strokeStyle = "rgba(255,255,255,0.9)"
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(cx + 0.75, cy + 0.75, Math.max(1, crw - 1.5), Math.max(1, crh - 1.5))
+
+    // Corner & edge handles (iPhone/Android gallery style)
+    const cornerLen = Math.min(18, crw * 0.25, crh * 0.25)
+    const edgeLen = Math.min(20, crw * 0.25, crh * 0.25)
+    ctx.strokeStyle = "#FFFFFF"
+    ctx.lineWidth = 3
+    ctx.lineCap = "round"
+    const x1 = cx + 1.5
+    const y1 = cy + 1.5
+    const x2 = cx + crw - 1.5
+    const y2 = cy + crh - 1.5
+    ctx.beginPath()
+    // Top-left
+    ctx.moveTo(x1, y1 + cornerLen)
+    ctx.lineTo(x1, y1)
+    ctx.lineTo(x1 + cornerLen, y1)
+    // Top-right
+    ctx.moveTo(x2 - cornerLen, y1)
+    ctx.lineTo(x2, y1)
+    ctx.lineTo(x2, y1 + cornerLen)
+    // Bottom-left
+    ctx.moveTo(x1, y2 - cornerLen)
+    ctx.lineTo(x1, y2)
+    ctx.lineTo(x1 + cornerLen, y2)
+    // Bottom-right
+    ctx.moveTo(x2 - cornerLen, y2)
+    ctx.lineTo(x2, y2)
+    ctx.lineTo(x2, y2 - cornerLen)
+    // Edge mid handles
+    const mx = (x1 + x2) / 2
+    const my = (y1 + y2) / 2
+    ctx.moveTo(mx - edgeLen / 2, y1)
+    ctx.lineTo(mx + edgeLen / 2, y1)
+    ctx.moveTo(mx - edgeLen / 2, y2)
+    ctx.lineTo(mx + edgeLen / 2, y2)
+    ctx.moveTo(x1, my - edgeLen / 2)
+    ctx.lineTo(x1, my + edgeLen / 2)
+    ctx.moveTo(x2, my - edgeLen / 2)
+    ctx.lineTo(x2, my + edgeLen / 2)
+    ctx.stroke()
+  }, [modal.image, mode, threshold, invert, crop, wallMm, dimXCm, previewView])
+
+  // Initialize interactive 3D mini-scene when previewView === "3d"
+  React.useEffect(() => {
+    if (previewView !== "3d") {
+      preview3dSceneRef.current = null
+      return
+    }
+    const el = preview3dRef.current
+    if (!el) return
+
+    let disposed = false
+    const width = Math.max(180, el.clientWidth || 260)
+    const height = isMobile ? 220 : 250
+
+    const scene = new THREE.Scene()
+    const cam = new THREE.PerspectiveCamera(36, width / height, 0.1, 2000)
+    cam.up.set(0, 0, 1)
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setSize(width, height)
+    el.innerHTML = ""
+    el.appendChild(renderer.domElement)
+
+    const controls = new OrbitControls(cam, renderer.domElement)
+    controls.enableDamping = true
+    controls.dampingFactor = 0.08
+    controls.enableZoom = true
+    controls.enablePan = true
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.6))
+    const key = new THREE.DirectionalLight(0xffffff, 1.1)
+    key.position.set(-40, -50, 70)
+    const rim = new THREE.DirectionalLight(0x5eead4, 0.5)
+    rim.position.set(45, 35, -20)
+    scene.add(key, rim)
+
+    preview3dSceneRef.current = {
+      scene,
+      cam,
+      controls,
+      mesh: null,
+      cameraInitialized: false,
+    }
+
+    let raf = 0
+    const loop = () => {
+      if (disposed) return
+      raf = requestAnimationFrame(loop)
+      controls.update()
+      renderer.render(scene, cam)
+    }
+    loop()
+
+    return () => {
+      disposed = true
+      cancelAnimationFrame(raf)
+      controls.dispose()
+      const currentMesh = preview3dSceneRef.current?.mesh
+      if (currentMesh) {
+        currentMesh.geometry.dispose()
+        if (Array.isArray(currentMesh.material)) {
+          currentMesh.material.forEach((m) => m.dispose())
+        } else {
+          currentMesh.material.dispose()
+        }
+      }
+      preview3dSceneRef.current = null
+      renderer.dispose()
+    }
+  }, [previewView, isMobile])
+
+  // Update 3D preview geometry without resetting camera
+  React.useEffect(() => {
+    if (previewView !== "3d") return
+    const ctx3d = preview3dSceneRef.current
+    if (!ctx3d) return
+
+    try {
+      const widthMm = Math.max(2, dimXCm * 10)
+      const heightMm = Math.max(2, dimYCm * 10)
+      let geom: THREE.BufferGeometry
+      if (mode === "shape") {
+        const imgData = sampleCroppedImage(modal.image, crop, 640)
+        geom = buildShapeFromImageData(imgData, {
+          widthMm,
+          heightMm,
+          depthMm: Math.max(0.4, dimZCm * 10),
+          threshold,
+          invert,
+        })
+      } else {
+        const detailPx = THREE.MathUtils.clamp(
+          Math.round(Math.max(widthMm, heightMm) * pxPerMm),
+          60,
+          800
+        )
+        const imgData = sampleCroppedImage(modal.image, crop, detailPx)
+        geom = buildLithophaneGeometry(imgData, {
+          widthMm,
+          heightMm,
+          minThickMm,
+          maxThickMm,
+          wallMm,
+          invert,
+        })
+      }
+      geom.computeVertexNormals()
+      geom.center()
+
+      if (!ctx3d.cameraInitialized) {
+        geom.computeBoundingSphere()
+        const r = Math.max(1, geom.boundingSphere?.radius || 20)
+        ctx3d.cam.position.set(r * 1.45, -r * 1.65, r * 1.25)
+        ctx3d.controls.target.set(0, 0, 0)
+        ctx3d.controls.update()
+        ctx3d.cameraInitialized = true
+      }
+
+      if (ctx3d.mesh) {
+        ctx3d.mesh.geometry.dispose()
+        ctx3d.mesh.geometry = geom
+      } else {
+        const mesh = new THREE.Mesh(
+          geom,
+          new THREE.MeshStandardMaterial({
+            color: 0x94a3b8,
+            roughness: 0.45,
+            metalness: 0.1,
+            side: THREE.DoubleSide,
+          })
+        )
+        ctx3d.scene.add(mesh)
+        ctx3d.mesh = mesh
+      }
+    } catch {
+      // Ignore preview generation errors; confirm handler reports them
+    }
+  }, [
+    previewView,
+    modal.image,
+    mode,
+    crop,
+    dimXCm,
+    dimYCm,
+    dimZCm,
+    threshold,
+    invert,
+    minThickMm,
+    maxThickMm,
+    wallMm,
+    pxPerMm,
+  ])
+
+  const detectCropDragMode = (nx: number, ny: number): CropDragMode | null => {
+    const edgeTol = isMobile ? 0.09 : 0.06
+    const nearLeft = Math.abs(nx - crop.x) <= edgeTol
+    const nearRight = Math.abs(nx - (crop.x + crop.w)) <= edgeTol
+    const nearTop = Math.abs(ny - crop.y) <= edgeTol
+    const nearBottom = Math.abs(ny - (crop.y + crop.h)) <= edgeTol
+    const inX = nx >= crop.x - edgeTol && nx <= crop.x + crop.w + edgeTol
+    const inY = ny >= crop.y - edgeTol && ny <= crop.y + crop.h + edgeTol
+
+    if (nearTop && nearLeft) return "nw"
+    if (nearTop && nearRight) return "ne"
+    if (nearBottom && nearLeft) return "sw"
+    if (nearBottom && nearRight) return "se"
+    if (nearTop && inX) return "n"
+    if (nearBottom && inX) return "s"
+    if (nearLeft && inY) return "w"
+    if (nearRight && inY) return "e"
+    if (nx >= crop.x && nx <= crop.x + crop.w && ny >= crop.y && ny <= crop.y + crop.h) {
+      return "move"
+    }
+    return null
+  }
+
+  const cursorForCropMode = (mode: CropDragMode | null, dragging = false): string => {
+    switch (mode) {
+      case "nw":
+      case "se":
+        return "nwse-resize"
+      case "ne":
+      case "sw":
+        return "nesw-resize"
+      case "n":
+      case "s":
+        return "ns-resize"
+      case "w":
+      case "e":
+        return "ew-resize"
+      case "move":
+        return dragging ? "grabbing" : "grab"
+      default:
+        return "default"
+    }
+  }
 
   const updateCropFromPointer = (
     e: React.PointerEvent<HTMLCanvasElement>,
@@ -163,18 +450,54 @@ export function ImageImportModal({
     const nx = THREE.MathUtils.clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1)
     const ny = THREE.MathUtils.clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1)
     if (isStart) {
-      dragStartRef.current = { x: nx, y: ny }
+      const mode = detectCropDragMode(nx, ny)
+      if (!mode) return
+      dragStateRef.current = {
+        mode,
+        startX: nx,
+        startY: ny,
+        startCrop: { ...crop },
+      }
       return
     }
-    const start = dragStartRef.current
-    if (!start) return
-    const x = Math.min(start.x, nx)
-    const y = Math.min(start.y, ny)
-    const w = Math.abs(nx - start.x)
-    const h = Math.abs(ny - start.y)
-    if (w > 0.03 && h > 0.03) {
-      setCrop({ x, y, w, h })
+    const drag = dragStateRef.current
+    if (!drag) return
+    const dx = nx - drag.startX
+    const dy = ny - drag.startY
+    const minSize = 0.08
+    const sc = drag.startCrop
+
+    if (drag.mode === "move") {
+      const x = THREE.MathUtils.clamp(sc.x + dx, 0, 1 - sc.w)
+      const y = THREE.MathUtils.clamp(sc.y + dy, 0, 1 - sc.h)
+      setCrop({ x, y, w: sc.w, h: sc.h })
+      return
     }
+
+    let left = sc.x
+    let right = sc.x + sc.w
+    let top = sc.y
+    let bottom = sc.y + sc.h
+
+    if (drag.mode.includes("w")) {
+      left = THREE.MathUtils.clamp(sc.x + dx, 0, right - minSize)
+    }
+    if (drag.mode.includes("e")) {
+      right = THREE.MathUtils.clamp(sc.x + sc.w + dx, left + minSize, 1)
+    }
+    if (drag.mode.includes("n")) {
+      top = THREE.MathUtils.clamp(sc.y + dy, 0, bottom - minSize)
+    }
+    if (drag.mode.includes("s")) {
+      bottom = THREE.MathUtils.clamp(sc.y + sc.h + dy, top + minSize, 1)
+    }
+
+    setCrop({
+      x: left,
+      y: top,
+      w: right - left,
+      h: bottom - top,
+    })
   }
 
   const handleConfirm = () => {
@@ -225,16 +548,27 @@ export function ImageImportModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 540,
+          maxWidth: isMobile ? "100%" : 580,
+          maxHeight: "calc(100dvh - 24px)",
+          overflowY: "auto",
           borderRadius: radius,
-          padding: 18,
+          padding: isMobile ? 14 : 18,
           display: "flex",
           flexDirection: "column",
-          gap: 14,
+          gap: isMobile ? 12 : 14,
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <strong style={{ fontSize: 15 }}>Import 2D — {modal.fileName}</strong>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+          <strong
+            style={{
+              fontSize: 15,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            Import 2D — {modal.fileName}
+          </strong>
           <button type="button" onClick={onClose} style={iconBtn("#94A3B8")}>
             <Icon name="x" size={16} />
           </button>
@@ -243,8 +577,8 @@ export function ImageImportModal({
         {/* Mode Tabs */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
           {([
-            { id: "shape", label: "Shape (3D Cutout)" },
-            { id: "lithophane", label: "Lithophane (Heightmap)" },
+            { id: "shape", label: "Shape" },
+            { id: "lithophane", label: "Lithophane" },
           ] as const).map((tab) => (
             <button
               key={tab.id}
@@ -266,45 +600,117 @@ export function ImageImportModal({
           ))}
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "260px 1fr", gap: 14, alignItems: "start" }}>
-          {/* Preview + Crop */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center" }}>
-            <canvas
-              ref={canvasRef}
-              title="Drag on image to crop"
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId)
-                updateCropFromPointer(e, true)
-              }}
-              onPointerMove={(e) => {
-                if (dragStartRef.current) updateCropFromPointer(e, false)
-              }}
-              onPointerUp={(e) => {
-                dragStartRef.current = null
-                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                  e.currentTarget.releasePointerCapture(e.pointerId)
-                }
-              }}
-              style={{
-                maxWidth: 260,
-                maxHeight: 260,
-                border: "1px solid rgba(255,255,255,0.12)",
-                cursor: "crosshair",
-                touchAction: "none",
-              }}
-            />
-            <div style={{ display: "flex", justifyContent: "space-between", width: "100%", fontSize: 11, color: "#94A3B8" }}>
-              <span>Drag on image to crop</span>
-              {(crop.w < 0.99 || crop.h < 0.99) && (
-                <button
-                  type="button"
-                  onClick={() => setCrop(FULL_IMAGE_CROP)}
-                  style={{ background: "none", border: "none", color: accentBorder, cursor: "pointer", padding: 0, fontSize: 11 }}
-                >
-                  Reset Crop
-                </button>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: isMobile ? "1fr" : "260px 1fr",
+            gap: 14,
+            alignItems: "start",
+          }}
+        >
+          {/* Preview + Crop / 3D Toggle */}
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center", width: "100%" }}>
+            <div style={{ position: "relative", width: "100%", display: "flex", justifyContent: "center" }}>
+              <button
+                type="button"
+                onClick={() => setPreviewView((v) => (v === "2d" ? "3d" : "2d"))}
+                title={previewView === "2d" ? "Switch to 3D preview" : "Switch to 2D crop"}
+                style={{
+                  position: "absolute",
+                  left: 8,
+                  bottom: 8,
+                  zIndex: 2,
+                  height: 24,
+                  padding: "0 8px",
+                  borderRadius: rSm,
+                  border: `1px solid ${accentBorder}`,
+                  background: "rgba(15, 23, 42, 0.82)",
+                  backdropFilter: "blur(6px)",
+                  color: "#F8FAFC",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {previewView === "2d" ? "3D" : "2D"}
+              </button>
+
+              {previewView === "2d" ? (
+                <canvas
+                  ref={canvasRef}
+                  title="Drag edges or corners to crop"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                    updateCropFromPointer(e, true)
+                    if (dragStateRef.current) {
+                      setCropCursor(cursorForCropMode(dragStateRef.current.mode, true))
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    if (dragStateRef.current) {
+                      updateCropFromPointer(e, false)
+                      return
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    const nx = THREE.MathUtils.clamp((e.clientX - rect.left) / Math.max(1, rect.width), 0, 1)
+                    const ny = THREE.MathUtils.clamp((e.clientY - rect.top) / Math.max(1, rect.height), 0, 1)
+                    setCropCursor(cursorForCropMode(detectCropDragMode(nx, ny), false))
+                  }}
+                  onPointerUp={(e) => {
+                    dragStateRef.current = null
+                    setCropCursor("default")
+                    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                      e.currentTarget.releasePointerCapture(e.pointerId)
+                    }
+                  }}
+                  onPointerLeave={() => {
+                    if (!dragStateRef.current) setCropCursor("default")
+                  }}
+                  style={{
+                    width: "100%",
+                    maxWidth: isMobile ? "100%" : 260,
+                    maxHeight: isMobile ? 240 : 260,
+                    objectFit: "contain",
+                    borderRadius: rSm,
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    cursor: cropCursor,
+                    touchAction: "none",
+                  }}
+                />
+              ) : (
+                <div
+                  ref={preview3dRef}
+                  style={{
+                    width: "100%",
+                    height: isMobile ? 220 : 250,
+                    borderRadius: rSm,
+                    backgroundColor: "#0B1120",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    overflow: "hidden",
+                    touchAction: "none",
+                  }}
+                />
               )}
             </div>
+
+            {previewView === "2d" ? (
+              <div style={{ display: "flex", justifyContent: "space-between", width: "100%", fontSize: 11, color: "#94A3B8" }}>
+                <span>Drag edges or corners to crop</span>
+                {(crop.w < 0.99 || crop.h < 0.99) && (
+                  <button
+                    type="button"
+                    onClick={() => setCrop(FULL_IMAGE_CROP)}
+                    style={{ background: "none", border: "none", color: accentBorder, cursor: "pointer", padding: 0, fontSize: 11 }}
+                  >
+                    Reset Crop
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div style={{ display: "flex", justifyContent: "space-between", width: "100%", fontSize: 11, color: "#94A3B8" }}>
+                <span>Drag to rotate • Scroll/pinch to zoom</span>
+              </div>
+            )}
           </div>
 
           {/* Controls */}
@@ -315,11 +721,14 @@ export function ImageImportModal({
                 <StepperNumberInput
                   step={unitLabel === "mm" ? 1 : 0.5}
                   min={0.1}
-                  value={fmt(lengthToDisplay(dimXCm, lengthUnit))}
+                  value={dimXText}
                   onChange={(e) => {
-                    const v = parseFloat(e.target.value)
+                    const raw = e.target.value
+                    setDimXText(raw)
+                    const v = parseFloat(raw)
                     if (Number.isFinite(v) && v > 0) setDimXCm(lengthFromDisplay(v, lengthUnit))
                   }}
+                  onBlur={() => setDimXText(fmt(lengthToDisplay(dimXCm, lengthUnit)))}
                   style={inp}
                 />
               </label>
@@ -328,15 +737,20 @@ export function ImageImportModal({
                 <StepperNumberInput
                   step={unitLabel === "mm" ? 1 : 0.5}
                   min={0.1}
-                  value={fmt(lengthToDisplay(dimYCm, lengthUnit))}
+                  value={dimYText}
                   onChange={(e) => {
-                    const v = parseFloat(e.target.value)
+                    const raw = e.target.value
+                    setDimYText(raw)
+                    const v = parseFloat(raw)
                     if (Number.isFinite(v) && v > 0) {
                       const cm = lengthFromDisplay(v, lengthUnit)
+                      const nextX = cm / Math.max(1e-3, aspect)
                       setDimYCm(cm)
-                      setDimXCm(cm / Math.max(1e-3, aspect))
+                      setDimXCm(nextX)
+                      setDimXText(fmt(lengthToDisplay(nextX, lengthUnit)))
                     }
                   }}
+                  onBlur={() => setDimYText(fmt(lengthToDisplay(dimYCm, lengthUnit)))}
                   style={inp}
                 />
               </label>
@@ -349,11 +763,14 @@ export function ImageImportModal({
                   <StepperNumberInput
                     step={unitLabel === "mm" ? 1 : 0.1}
                     min={0.1}
-                    value={fmt(lengthToDisplay(dimZCm, lengthUnit))}
+                    value={dimZText}
                     onChange={(e) => {
-                      const v = parseFloat(e.target.value)
+                      const raw = e.target.value
+                      setDimZText(raw)
+                      const v = parseFloat(raw)
                       if (Number.isFinite(v) && v > 0) setDimZCm(lengthFromDisplay(v, lengthUnit))
                     }}
+                    onBlur={() => setDimZText(fmt(lengthToDisplay(dimZCm, lengthUnit)))}
                     style={inp}
                   />
                 </label>
@@ -440,13 +857,13 @@ export function ImageImportModal({
             type="button"
             onClick={onClose}
             style={{
-              height: 34,
+              height: 32,
               padding: "0 14px",
               borderRadius: rSm,
               border: "1px solid rgba(255,255,255,0.2)",
               background: "transparent",
               color: "#CBD5E1",
-              fontSize: 13,
+              fontSize: 12.5,
               cursor: "pointer",
             }}
           >
@@ -456,14 +873,14 @@ export function ImageImportModal({
             type="button"
             onClick={handleConfirm}
             style={{
-              height: 34,
+              height: 32,
               padding: "0 16px",
               borderRadius: rSm,
               border: "none",
               background: accent,
               color: "#FFF",
               fontWeight: 700,
-              fontSize: 13,
+              fontSize: 12.5,
               cursor: "pointer",
             }}
           >
