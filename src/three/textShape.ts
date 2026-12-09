@@ -1,11 +1,39 @@
 import * as THREE from "three"
 import * as opentype from "opentype.js"
+import Module from "manifold-3d"
+import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
 import {
   DEFAULT_TEXT_SHAPE_DATA,
   TEXT_FONT_OPTIONS,
   TextFontId,
   TextShapeData,
 } from "../types/editor"
+
+const TEXT_CURVE_SEGMENTS = 10
+
+type ManifoldModule = Awaited<ReturnType<typeof Module>>
+let manifoldInstance: ManifoldModule | null = null
+let manifoldPromise: Promise<ManifoldModule | null> | null = null
+
+function ensureTextManifold(): Promise<ManifoldModule | null> {
+  if (manifoldInstance) return Promise.resolve(manifoldInstance)
+  if (manifoldPromise) return manifoldPromise
+  manifoldPromise = Module({ locateFile: () => manifoldWasmUrl })
+    .then((m) => {
+      m.setup()
+      manifoldInstance = m
+      for (const fontId of fontCache.keys()) {
+        for (const listener of fontListeners) listener(fontId)
+      }
+      return m
+    })
+    .catch((err) => {
+      manifoldPromise = null
+      console.warn("Failed to initialize manifold-3d for text:", err)
+      return null
+    })
+  return manifoldPromise
+}
 
 const fontCache = new Map<TextFontId, opentype.Font>()
 const fontPromises = new Map<TextFontId, Promise<opentype.Font | null>>()
@@ -30,6 +58,7 @@ export function injectFontFaces(): void {
 }
 
 export function loadTextFont(fontId: TextFontId): Promise<opentype.Font | null> {
+  void ensureTextManifold()
   const cached = fontCache.get(fontId)
   if (cached) return Promise.resolve(cached)
   const existing = fontPromises.get(fontId)
@@ -95,7 +124,51 @@ function opentypePathToShapes(path: opentype.Path): THREE.Shape[] {
       shapePath.currentPath?.closePath()
     }
   }
-  return shapePath.toShapes(false)
+  return cleanShapesWithManifold(shapePath) ?? shapePath.toShapes(false)
+}
+
+function cleanShapesWithManifold(shapePath: THREE.ShapePath): THREE.Shape[] | null {
+  const CrossSection = manifoldInstance?.CrossSection
+  if (!CrossSection || !shapePath.subPaths.length) return null
+
+  const contours: [number, number][][] = []
+  for (const subPath of shapePath.subPaths) {
+    const pts = subPath.getPoints(TEXT_CURVE_SEGMENTS)
+    if (pts.length < 3) continue
+    const ring: [number, number][] = pts.map((p) => [p.x, p.y])
+    const first = ring[0]
+    const last = ring[ring.length - 1]
+    if (Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-6) {
+      ring.pop()
+    }
+    if (ring.length >= 3) {
+      contours.push(ring)
+    }
+  }
+  if (!contours.length) return null
+
+  let cs: InstanceType<typeof CrossSection> | null = null
+  try {
+    cs = new CrossSection(contours, "NonZero")
+    const polygons = cs.toPolygons()
+    if (!polygons.length) return []
+
+    const cleanPath = new THREE.ShapePath()
+    for (const poly of polygons) {
+      if (poly.length < 3) continue
+      cleanPath.moveTo(poly[0][0], poly[0][1])
+      for (let i = 1; i < poly.length; i++) {
+        cleanPath.lineTo(poly[i][0], poly[i][1])
+      }
+      cleanPath.closePath()
+    }
+    return cleanPath.toShapes(false)
+  } catch (err) {
+    console.warn("Manifold CrossSection text cleanup failed, using raw shapes:", err)
+    return null
+  } finally {
+    cs?.delete()
+  }
 }
 
 function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -142,7 +215,7 @@ export function createTextShapeGeometry(
     bevelThickness: useChamfer ? chamferMm : 0,
     bevelSize: useChamfer ? chamferMm : 0,
     bevelSegments: 1,
-    curveSegments: 10,
+    curveSegments: TEXT_CURVE_SEGMENTS,
   })
   return normalizeBottomCenter(geometry)
 }
