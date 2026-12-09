@@ -1092,11 +1092,13 @@ export function EditorModals({
           >
             <strong style={{ fontSize: 15 }}>{confirmDialog.title}</strong>
             <p
+              title={confirmDialog.message}
               style={{
                 margin: 0,
                 fontSize: 13,
                 color: "#CBD5E1",
                 lineHeight: 1.5,
+                overflowWrap: "anywhere",
               }}
             >
               {confirmDialog.message}

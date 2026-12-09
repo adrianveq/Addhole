@@ -7,6 +7,7 @@ import { iconBtn, inp, lbl, modalBackdrop } from "../styles/uiStyles"
 import {
   buildLithophaneGeometry,
   buildShapeFromImageData,
+  detectImageImportMode,
   FULL_IMAGE_CROP,
   ImageCropRect,
   sampleCroppedImage,
@@ -44,7 +45,9 @@ export function ImageImportModal({
   lengthUnit: LengthUnit
   defaultHeightCm: number
 }) {
-  const [mode, setMode] = React.useState<ImageImportMode>("shape")
+  const [mode, setMode] = React.useState<ImageImportMode>(() =>
+    detectImageImportMode(modal.image)
+  )
   const [crop, setCrop] = React.useState<ImageCropRect>(FULL_IMAGE_CROP)
 
   const aspect =
@@ -63,7 +66,7 @@ export function ImageImportModal({
   const [minThickMm, setMinThickMm] = React.useState(0.8)
   const [maxThickMm, setMaxThickMm] = React.useState(3.2)
   const [wallMm, setWallMm] = React.useState(2.0)
-  const [detailPx, setDetailPx] = React.useState(280)
+  const [pxPerMm, setPxPerMm] = React.useState(2)
 
   const [errorMsg, setErrorMsg] = React.useState("")
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
@@ -192,7 +195,12 @@ export function ImageImportModal({
         })
         onConfirm(geom, baseName)
       } else {
-        const imgData = sampleCroppedImage(modal.image, crop, detailPx)
+        const autoDetailPx = THREE.MathUtils.clamp(
+          Math.round(Math.max(widthMm, heightMm) * pxPerMm),
+          60,
+          800
+        )
+        const imgData = sampleCroppedImage(modal.image, crop, autoDetailPx)
         const geom = buildLithophaneGeometry(imgData, {
           widthMm,
           heightMm,
@@ -400,13 +408,13 @@ export function ImageImportModal({
                     />
                   </label>
                   <label style={lbl}>
-                    <span>Detail (px)</span>
+                    <span>Detail (px/mm)</span>
                     <StepperNumberInput
-                      step={40}
-                      min={80}
-                      max={500}
-                      value={detailPx}
-                      onChange={(e) => setDetailPx(THREE.MathUtils.clamp(parseInt(e.target.value, 10) || 280, 80, 500))}
+                      step={0.5}
+                      min={0.5}
+                      max={6}
+                      value={pxPerMm}
+                      onChange={(e) => setPxPerMm(THREE.MathUtils.clamp(parseFloat(e.target.value) || 2, 0.5, 6))}
                       style={inp}
                     />
                   </label>

@@ -10,6 +10,35 @@ export interface ImageCropRect {
 
 export const FULL_IMAGE_CROP: ImageCropRect = { x: 0, y: 0, w: 1, h: 1 }
 
+export function detectImageImportMode(img: HTMLImageElement): "shape" | "lithophane" {
+  const size = 64
+  const canvas = document.createElement("canvas")
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return "shape"
+  ctx.drawImage(img, 0, 0, size, size)
+  const { data } = ctx.getImageData(0, 0, size, size)
+
+  let transparentCount = 0
+  let midtoneCount = 0
+  const total = size * size
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 240) {
+      transparentCount++
+      continue
+    }
+    const lum = (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255
+    if (lum > 0.12 && lum < 0.88) {
+      midtoneCount++
+    }
+  }
+
+  if (transparentCount / total > 0.05) return "shape"
+  return midtoneCount / total > 0.45 ? "lithophane" : "shape"
+}
+
 export function loadImageFromBuffer(
   buffer: ArrayBuffer,
   mimeType: string
