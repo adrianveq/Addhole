@@ -1187,6 +1187,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const controls = new OrbitControls(activeCam, renderer.domElement)
     controls.enableDamping = true
     controls.dampingFactor = 0.08
+    controls.zoomSpeed = 1.0
+    const onDomWheel = (event: WheelEvent) => {
+      const isTouchpad =
+        event.ctrlKey ||
+        (event.deltaMode === 0 &&
+          Math.abs(event.deltaY) > 0 &&
+          Math.abs(event.deltaY) < 45)
+      controls.zoomSpeed = isTouchpad ? 5.0 : 1.0
+    }
+    renderer.domElement.addEventListener("wheel", onDomWheel, {
+      capture: true,
+      passive: true,
+    })
     controls.mouseButtons = {
       LEFT: THREE.MOUSE.ROTATE,
       MIDDLE: THREE.MOUSE.PAN,
@@ -5722,9 +5735,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           onWheel={(event) => {
             event.preventDefault()
             event.stopPropagation()
+            const isTouchpad =
+              event.ctrlKey ||
+              (event.deltaMode === 0 &&
+                Math.abs(event.deltaY) > 0 &&
+                Math.abs(event.deltaY) < 45)
             const normalizedDelta = Math.abs(event.deltaY) /
               (100 * viewportRendererPixelRatio())
-            const orbitScale = Math.pow(0.95, normalizedDelta)
+            const orbitScale = Math.pow(
+              0.95,
+              normalizedDelta * (isTouchpad ? 5 : 1)
+            )
             const zoomFactor = event.deltaY > 0
               ? 1 / orbitScale
               : orbitScale
