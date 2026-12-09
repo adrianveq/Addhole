@@ -1551,6 +1551,7 @@ export function TopToolbar({
                   height: objectsListHeight,
                   maxHeight: 540,
                   overflowY: "auto",
+                  contain: "inline-size",
                   paddingRight: 2,
                   display: "flex",
                   flexDirection: "column",

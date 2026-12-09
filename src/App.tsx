@@ -341,6 +341,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setObjectsPanelWidth(308)
     setInspectorPanelWidth(308)
     setCollapsedGroups({})
+    try {
+      window.localStorage.removeItem("adivi-objects-panel-height")
+      window.localStorage.removeItem("adivi.objectsPanelWidth")
+      window.localStorage.removeItem("adivi.inspectorPanelWidth")
+    } catch {}
   }, [baseTheme, colors?.accentBorder])
 
   const {

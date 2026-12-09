@@ -610,7 +610,16 @@ export function ImageImportModal({
         >
           {/* Preview + Crop / 3D Toggle */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center", width: "100%" }}>
-            <div style={{ position: "relative", width: "100%", display: "flex", justifyContent: "center" }}>
+            <div
+              style={{
+                position: "relative",
+                width: "100%",
+                height: isMobile ? 220 : 250,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
               <button
                 type="button"
                 onClick={() => setPreviewView((v) => (v === "2d" ? "3d" : "2d"))}
@@ -669,7 +678,7 @@ export function ImageImportModal({
                   style={{
                     width: "100%",
                     maxWidth: isMobile ? "100%" : 260,
-                    maxHeight: isMobile ? 240 : 260,
+                    maxHeight: "100%",
                     objectFit: "contain",
                     borderRadius: rSm,
                     border: "1px solid rgba(255,255,255,0.12)",
@@ -682,7 +691,7 @@ export function ImageImportModal({
                   ref={preview3dRef}
                   style={{
                     width: "100%",
-                    height: isMobile ? 220 : 250,
+                    height: "100%",
                     borderRadius: rSm,
                     backgroundColor: "#0B1120",
                     border: "1px solid rgba(255,255,255,0.12)",
