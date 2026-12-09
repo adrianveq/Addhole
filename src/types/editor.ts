@@ -207,6 +207,7 @@ export interface TextShapeData {
   fontId: TextFontId
   sizeMm: number
   heightMm: number
+  chamferMm?: number
 }
 
 export const TEXT_FONT_OPTIONS: Array<{
@@ -239,6 +240,7 @@ export const DEFAULT_TEXT_SHAPE_DATA: TextShapeData = {
   fontId: "lato_bold",
   sizeMm: 20,
   heightMm: 5,
+  chamferMm: 0,
 }
 
 export interface Scale3 {

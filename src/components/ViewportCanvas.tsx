@@ -2266,17 +2266,39 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       if (gizmoCtrl.root.visible && primaryId) {
         const mode = sceneRef.current?.toolMode || "move"
-        const gHits = raycaster.intersectObjects(
-          gizmoCtrl.getActiveHitTargets(mode),
-          true
-        )
+        const activeTargets = gizmoCtrl.getActiveHitTargets(mode)
         gizmoCtrl.root.updateMatrixWorld(true)
-        const axisHit = pickModeGizmoAxisHit(
+        const gHits = raycaster.intersectObjects(activeTargets, true)
+        let axisHit = pickModeGizmoAxisHit(
           gHits,
           mode,
           gizmoCtrl.root.position,
           gizmoCtrl.root.scale.x
         )
+        if (!axisHit && e.pointerType === "touch") {
+          const probeOffsets = [
+            [0, -14],
+            [14, 0],
+            [0, 14],
+            [-14, 0],
+            [10, -10],
+            [10, 10],
+            [-10, 10],
+            [-10, -10],
+          ]
+          for (const [dx, dy] of probeOffsets) {
+            updateRayFromClient(e.clientX + dx, e.clientY + dy)
+            const probeHits = raycaster.intersectObjects(activeTargets, true)
+            axisHit = pickModeGizmoAxisHit(
+              probeHits,
+              mode,
+              gizmoCtrl.root.position,
+              gizmoCtrl.root.scale.x
+            )
+            if (axisHit) break
+          }
+          if (!axisHit) updateRay(e)
+        }
         if (axisHit) {
           const axis = axisHit.object.userData.gizmoAxis as string
           const frame = transformRig.getFrame()

@@ -55,8 +55,8 @@ export function buildModeGizmo() {
     const mesh = new THREE.Mesh(thin, mat)
     mesh.renderOrder = 999
     const hit = new THREE.Mesh(
-      new THREE.PlaneGeometry(size * 1.6, size * 1.6),
-      new THREE.MeshBasicMaterial({ visible: false })
+      new THREE.PlaneGeometry(size * 1.9, size * 1.9),
+      new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide })
     )
     hit.userData = { gizmoAxis: axis }
     if (axis.endsWith("xy")) {

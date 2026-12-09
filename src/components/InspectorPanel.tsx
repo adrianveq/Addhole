@@ -1570,6 +1570,18 @@ export function InspectorPanel({
               textEditSessionRef.current = null
             }}
           />
+          <TextMmField
+            label={`Bold Chamfer (${lengthUnit})`}
+            valueMm={textSettings.chamferMm ?? 0}
+            lengthUnit={lengthUnit}
+            minMm={0}
+            maxMm={Math.min(textSettings.sizeMm * 0.04, textSettings.heightMm * 0.45)}
+            stepMm={lengthUnit === "mm" ? 0.1 : 0.01}
+            onChangeMm={(chamferMm) => patchTextData({ chamferMm }, false)}
+            onBlurField={() => {
+              textEditSessionRef.current = null
+            }}
+          />
         </div>
       )}
 

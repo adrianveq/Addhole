@@ -132,9 +132,16 @@ export function createTextShapeGeometry(
     return normalizeBottomCenter(empty)
   }
 
+  const maxChamferMm = Math.min(sizeMm * 0.04, heightMm * 0.45)
+  const chamferMm = Math.min(Math.max(0, data.chamferMm ?? 0), maxChamferMm)
+  const useChamfer = chamferMm > 0.001
+
   const geometry = new THREE.ExtrudeGeometry(shapes, {
-    depth: heightMm,
-    bevelEnabled: false,
+    depth: useChamfer ? Math.max(0.02, heightMm - chamferMm * 2) : heightMm,
+    bevelEnabled: useChamfer,
+    bevelThickness: useChamfer ? chamferMm : 0,
+    bevelSize: useChamfer ? chamferMm : 0,
+    bevelSegments: 1,
     curveSegments: 10,
   })
   return normalizeBottomCenter(geometry)
