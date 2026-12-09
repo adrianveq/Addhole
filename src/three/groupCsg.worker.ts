@@ -12,6 +12,7 @@ import {
   evaluateCsgGroup,
   findConnectedComponents,
   manifoldReady,
+  simplifyBufferGeometry,
 } from "./geometryOps"
 
 type GroupCsgResponse =
@@ -25,6 +26,7 @@ type GroupCsgResponse =
       }>
     }
   | { id: number; error: string }
+  | { id: number; progress: number; stage?: string }
 
 const workerScope = self as unknown as {
   onmessage: ((event: MessageEvent<GroupCsgWorkerMessage>) => void) | null
@@ -77,6 +79,10 @@ function packGeometry(geometry: THREE.BufferGeometry): GeometryData {
   }
 }
 
+function postProgress(id: number, progress: number, stage?: string): void {
+  workerScope.postMessage({ id, progress, stage }, [])
+}
+
 function postGeometry(id: number, geometry: THREE.BufferGeometry): void {
   const data = packGeometry(geometry)
   workerScope.postMessage(
@@ -97,25 +103,38 @@ function postGeometry(id: number, geometry: THREE.BufferGeometry): void {
 workerScope.onmessage = async (event) => {
   const { id, request } = event.data
   try {
+    postProgress(id, 0.08)
     await manifoldReady
+    if (request.type === "simplify") {
+      postProgress(id, 0.25)
+      const unpacked = unpackGeometry(request.geometry)
+      const simplified = simplifyBufferGeometry(unpacked, request.ratio)
+      unpacked.dispose()
+      postProgress(id, 0.9)
+      postGeometry(id, simplified)
+      simplified.dispose()
+      return
+    }
     if (request.type === "update") {
-      postGeometry(
-        id,
-        evaluateCsgGroup(
-          request.solids.map((item) => ({
-            ...item,
-            geometry: unpackGeometry(item.geometry),
-          })),
-          request.holes.map((item) => ({
-            geometry: unpackGeometry(item.geometry),
-          }))
-        )
+      postProgress(id, 0.25)
+      const result = evaluateCsgGroup(
+        request.solids.map((item) => ({
+          ...item,
+          geometry: unpackGeometry(item.geometry),
+        })),
+        request.holes.map((item) => ({
+          geometry: unpackGeometry(item.geometry),
+        }))
       )
+      postProgress(id, 0.9)
+      postGeometry(id, result)
       return
     }
 
+    postProgress(id, 0.18)
     const objects = request.objects.map(unpackSceneObject)
     if (request.type === "export") {
+      postProgress(id, 0.3)
       const roots = request.objectIds
         .map((id) => objects.find((object) => object.id === id))
         .filter((object): object is NonNullable<typeof object> => Boolean(object))
@@ -123,6 +142,7 @@ workerScope.onmessage = async (event) => {
         ...part,
         geometry: packGeometry(part.geometry),
       }))
+      postProgress(id, 0.92)
       workerScope.postMessage(
         { id, parts },
         parts.flatMap((part) => [
@@ -138,12 +158,17 @@ workerScope.onmessage = async (event) => {
     const group = objects.find((object) => object.id === request.groupId)
     if (!group) throw new Error("Group no longer exists.")
     if (request.type === "assembly") {
+      postProgress(id, 0.3)
       const result = evaluateAssemblyCsg(objects, group)
       if (!result) throw new Error("Assembly has no visible solids.")
+      postProgress(id, 0.9)
       postGeometry(id, result)
       return
     }
-    postGeometry(id, buildCleanSolidGeometry(group, objects))
+    postProgress(id, 0.3)
+    const result = buildCleanSolidGeometry(group, objects)
+    postProgress(id, 0.9)
+    postGeometry(id, result)
   } catch (error) {
     workerScope.postMessage(
       {

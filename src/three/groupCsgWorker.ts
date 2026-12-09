@@ -38,6 +38,11 @@ export type GroupCsgRequest =
       objects: PackedSceneObject[]
       objectIds: string[]
     }
+  | {
+      type: "simplify"
+      geometry: GeometryData
+      ratio: number
+    }
 
 export type GroupCsgWorkerMessage = {
   id: number
@@ -64,10 +69,17 @@ type GroupCsgErrorResponse = {
   error: string
 }
 
+type GroupCsgProgressResponse = {
+  id: number
+  progress: number
+  stage?: string
+}
+
 type GroupCsgWorkerResponse =
   | GroupCsgGeometryResponse
   | GroupCsgExportResponse
   | GroupCsgErrorResponse
+  | GroupCsgProgressResponse
 
 type GeometryTaskResult = {
   geometry: THREE.BufferGeometry
@@ -85,11 +97,13 @@ type PendingTask =
       kind: "geometry"
       resolve: (value: GeometryTaskResult) => void
       reject: (error: Error) => void
+      onProgress?: (progress: number, stage?: string) => void
     }
   | {
       kind: "export"
       resolve: (value: ExportTaskResult) => void
       reject: (error: Error) => void
+      onProgress?: (progress: number, stage?: string) => void
     }
 
 type QueuedTask = {
@@ -113,6 +127,10 @@ function ensureGroupCsgWorker(): Worker {
 
   worker.onmessage = (event: MessageEvent<GroupCsgWorkerResponse>) => {
     const { id } = event.data
+    if ("progress" in event.data) {
+      pendingTasks.get(id)?.onProgress?.(event.data.progress, event.data.stage)
+      return
+    }
     inFlightId = null
     const task = pendingTasks.get(id)
     if (task) {
@@ -209,7 +227,8 @@ function cancelGroupCsgTask(id: number): void {
 
 function scheduleTask<T extends PendingTask["kind"]>(
   request: GroupCsgRequest,
-  kind: T
+  kind: T,
+  onProgress?: (progress: number, stage?: string) => void
 ): {
   promise: Promise<T extends "export" ? ExportTaskResult : GeometryTaskResult>
   cancel: () => void
@@ -221,6 +240,7 @@ function scheduleTask<T extends PendingTask["kind"]>(
   >((resolve, reject) => {
     pendingTasks.set(id, {
       kind,
+      onProgress,
       resolve: (value: GeometryTaskResult | ExportTaskResult) => {
         if (settled) return
         settled = true
@@ -303,10 +323,12 @@ function transferables(request: GroupCsgRequest): Transferable[] {
   const geometries =
     request.type === "update"
       ? [...request.solids, ...request.holes].map((item) => item.geometry)
-      : request.objects.flatMap((object) => [
-          object.geometry,
-          ...(object.groupChildren || []).map((child) => child.geometry),
-        ])
+      : request.type === "simplify"
+        ? [request.geometry]
+        : request.objects.flatMap((object) => [
+            object.geometry,
+            ...(object.groupChildren || []).map((child) => child.geometry),
+          ])
   return geometries.flatMap((geometry) => [
     geometry.position.buffer,
     ...(geometry.index ? [geometry.index.buffer] : []),
@@ -316,21 +338,23 @@ function transferables(request: GroupCsgRequest): Transferable[] {
 }
 
 export function createGroupCsgTask(
-  request: Exclude<GroupCsgRequest, { type: "export" }>
+  request: Exclude<GroupCsgRequest, { type: "export" }>,
+  onProgress?: (progress: number, stage?: string) => void
 ): {
   promise: Promise<GeometryTaskResult>
   cancel: () => void
 } {
-  return scheduleTask(request, "geometry")
+  return scheduleTask(request, "geometry", onProgress)
 }
 
 export function createGroupCsgExportTask(
-  request: Extract<GroupCsgRequest, { type: "export" }>
+  request: Extract<GroupCsgRequest, { type: "export" }>,
+  onProgress?: (progress: number, stage?: string) => void
 ): {
   promise: Promise<ExportTaskResult>
   cancel: () => void
 } {
-  return scheduleTask(request, "export")
+  return scheduleTask(request, "export", onProgress)
 }
 
 export type { PackedSceneObject }

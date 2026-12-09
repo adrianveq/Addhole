@@ -548,6 +548,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     position: Vec3
   } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
+  const [loadingProgress, setLoadingProgress] = React.useState<number | null>(null)
   const [canCancelCsgTask, setCanCancelCsgTask] = React.useState(false)
   const activeCsgTaskRef = React.useRef<
     | ReturnType<typeof createGroupCsgTask>
@@ -582,14 +583,37 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [imageModal, setImageModal] = React.useState<ImageModalState | null>(null)
   const [savedBadge, setSavedBadge] = React.useState(false)
 
+  React.useEffect(() => {
+    if (!loadingText) {
+      setLoadingProgress(null)
+      return
+    }
+    setLoadingProgress((prev) => (prev === null ? 6 : prev))
+    const timer = window.setInterval(() => {
+      setLoadingProgress((prev) => {
+        if (prev === null) return 6
+        if (prev >= 88) return prev
+        return Math.min(88, prev + Math.max(0.4, (88 - prev) * 0.08))
+      })
+    }, 180)
+    return () => window.clearInterval(timer)
+  }, [loadingText])
+
+  const advanceLoadingProgress = React.useCallback((fraction: number) => {
+    const pct = Math.max(0, Math.min(99, Math.round(fraction * 100)))
+    setLoadingProgress((prev) => (prev === null ? pct : Math.max(prev, pct)))
+  }, [])
+
   const runCsgTask = async (
     request: Parameters<typeof createGroupCsgTask>[0]
   ) => {
-    const task = createGroupCsgTask(request)
+    const task = createGroupCsgTask(request, advanceLoadingProgress)
     activeCsgTaskRef.current = task
     setCanCancelCsgTask(true)
     try {
-      return await task.promise
+      const result = await task.promise
+      setLoadingProgress(100)
+      return result
     } finally {
       if (activeCsgTaskRef.current === task) activeCsgTaskRef.current = null
       setCanCancelCsgTask(false)
@@ -599,11 +623,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const runCsgExportTask = async (
     request: Parameters<typeof createGroupCsgExportTask>[0]
   ) => {
-    const task = createGroupCsgExportTask(request)
+    const task = createGroupCsgExportTask(request, advanceLoadingProgress)
     activeCsgTaskRef.current = task
     setCanCancelCsgTask(true)
     try {
-      return await task.promise
+      const result = await task.promise
+      setLoadingProgress(100)
+      return result
     } finally {
       if (activeCsgTaskRef.current === task) activeCsgTaskRef.current = null
       setCanCancelCsgTask(false)
@@ -631,13 +657,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       assemblyCsgWaitRef.current.get(groupId)?.quiet ??
       true
     assemblyCsgNextRef.current.delete(groupId)
-    const task = createGroupCsgTask({
-      type: "assembly",
-      objects: [group, ...descendantsOf(currentObjects, groupId)].map(
-        packSceneObject
-      ),
-      groupId,
-    })
+    const task = createGroupCsgTask(
+      {
+        type: "assembly",
+        objects: [group, ...descendantsOf(currentObjects, groupId)].map(
+          packSceneObject
+        ),
+        groupId,
+      },
+      quiet ? undefined : advanceLoadingProgress
+    )
     assemblyCsgFlightRef.current.set(groupId, { sig, quiet, task })
     if (!quiet) {
       activeCsgTaskRef.current = task
@@ -1889,20 +1918,27 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const handleSimplifySelected = async () => {
     if (!selectedObj) return
+    const targetId = selectedObj.id
     setLoadingText(`Simplifying mesh (${simplifyPercent}%)...`)
     await new Promise((r) => setTimeout(r, 20))
     try {
       const ratio = THREE.MathUtils.clamp(simplifyPercent / 100, 0.05, 0.5)
-      const simplifiedGeom = simplifyBufferGeometry(selectedObj.geometry, ratio)
-      patchObject(selectedObj.id, (o) => ({
+      const { geometry: simplifiedGeom, partCount } = await runCsgTask({
+        type: "simplify",
+        geometry: packGeometry(selectedObj.geometry),
+        ratio,
+      })
+      patchObject(targetId, (o) => ({
         ...o,
         geometry: simplifiedGeom,
-        partCount: findConnectedComponents(simplifiedGeom).length,
+        partCount,
       }))
       setSimplifyOpen(false)
     } catch (err) {
-      console.error(err)
-      alert("Mesh simplification failed on this geometry.")
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        console.error(err)
+        alert("Mesh simplification failed on this geometry.")
+      }
     } finally {
       setLoadingText("")
     }
@@ -5016,7 +5052,48 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             gap: 12,
           }}
         >
-          {loadingText}
+          <div>{loadingText}</div>
+          {loadingProgress !== null && (
+            <div
+              style={{
+                width: 240,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <div
+                style={{
+                  width: "100%",
+                  height: 6,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(255,255,255,0.14)",
+                  overflow: "hidden",
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.min(100, Math.max(0, Math.round(loadingProgress)))}%`,
+                    height: "100%",
+                    borderRadius: 999,
+                    backgroundColor: accentBorder,
+                    transition: "width 160ms ease-out",
+                  }}
+                />
+              </div>
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "#CBD5E1",
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {Math.min(100, Math.max(0, Math.round(loadingProgress)))}%
+              </div>
+            </div>
+          )}
           {canCancelCsgTask && (
             <button
               type="button"
