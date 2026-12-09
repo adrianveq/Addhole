@@ -9,14 +9,19 @@ import {
 import { findConnectedComponents } from "../three/geometryOps"
 import { uid } from "./format"
 
-export function serializeGeometry(geom: THREE.BufferGeometry): number[] {
+export function serializeGeometry(geom: THREE.BufferGeometry, binary = false): number[] | Float32Array {
   const ni = geom.index ? geom.toNonIndexed() : geom
-  return Array.from(ni.attributes.position.array as Float32Array)
+  const arr = ni.attributes.position.array as Float32Array
+  const res = binary ? new Float32Array(arr) : Array.from(arr)
+  if (ni !== geom) ni.dispose()
+  return res
 }
 
-export function deserializeGeometry(coords: number[]): THREE.BufferGeometry {
+export function deserializeGeometry(coords: number[] | Float32Array): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(coords, 3))
+  const safeCoords = coords.length - (coords.length % 3)
+  const arr = coords.length === safeCoords ? coords : coords.slice(0, safeCoords)
+  g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3))
   g.computeVertexNormals()
   return g
 }
@@ -74,20 +79,24 @@ function sanitizeObjectTree(objects: SceneObject[]): SceneObject[] {
   return uniqueObjects
 }
 
-function serializeVertexColors(geom: THREE.BufferGeometry): number[] | undefined {
+function serializeVertexColors(geom: THREE.BufferGeometry, binary = false): number[] | Float32Array | undefined {
   const nonIndexed = geom.index ? geom.toNonIndexed() : geom
   const colors = nonIndexed.getAttribute("color")
-  const result = colors ? Array.from(colors.array) : undefined
+  const result = colors
+    ? binary
+      ? new Float32Array(colors.array as Float32Array)
+      : Array.from(colors.array)
+    : undefined
   if (nonIndexed !== geom) nonIndexed.dispose()
   return result
 }
 
 function deserializeGeometryWithColors(
-  coords: number[],
-  colors?: number[]
+  coords: number[] | Float32Array,
+  colors?: number[] | Float32Array
 ): THREE.BufferGeometry {
   const geometry = deserializeGeometry(coords)
-  if (colors) {
+  if (colors && colors.length >= geometry.attributes.position.count * 3) {
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
   }
   return geometry
@@ -98,7 +107,8 @@ export function serializeProjectPayload(
   gridSizeCm: number,
   gridStepCm: number,
   plateName = "Plate",
-  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true }
+  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
+  binary = false
 ) {
   return {
     format: "adivi-3d-project",
@@ -137,26 +147,26 @@ export function serializeProjectPayload(
       cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
       inflateMm: o.inflateMm,
       inflateBaseCoords: o.inflateBaseGeometry
-        ? serializeGeometry(o.inflateBaseGeometry)
+        ? serializeGeometry(o.inflateBaseGeometry, binary)
         : undefined,
       inflateBaseVertexColors: o.inflateBaseGeometry
-        ? serializeVertexColors(o.inflateBaseGeometry)
+        ? serializeVertexColors(o.inflateBaseGeometry, binary)
         : undefined,
       hollowMm: o.hollowMm,
       hollowOpenTop: o.hollowOpenTop,
       hollowOpenBottom: o.hollowOpenBottom,
       hollowBaseCoords: o.hollowBaseGeometry
-        ? serializeGeometry(o.hollowBaseGeometry)
+        ? serializeGeometry(o.hollowBaseGeometry, binary)
         : undefined,
       hollowBaseVertexColors: o.hollowBaseGeometry
-        ? serializeVertexColors(o.hollowBaseGeometry)
+        ? serializeVertexColors(o.hollowBaseGeometry, binary)
         : undefined,
       parentId: o.parentId ?? null,
       isAssembly: o.isAssembly || undefined,
       type: o.type,
       groupOriginWorld: o.groupOriginWorld ? { ...o.groupOriginWorld } : undefined,
-      coords: serializeGeometry(o.geometry),
-      vertexColors: serializeVertexColors(o.geometry),
+      coords: serializeGeometry(o.geometry, binary),
+      vertexColors: serializeVertexColors(o.geometry, binary),
       groupChildren: o.groupChildren
         ? o.groupChildren.map((c) => ({
             name: c.name,
@@ -164,11 +174,34 @@ export function serializeProjectPayload(
             opacity: c.opacity ?? 1,
             isHole: Boolean(c.isHole),
             visible: c.visible !== false,
-            coords: serializeGeometry(c.geometry),
-            vertexColors: serializeVertexColors(c.geometry),
+            coords: serializeGeometry(c.geometry, binary),
+            vertexColors: serializeVertexColors(c.geometry, binary),
           }))
         : undefined,
     })),
+  }
+}
+
+function finiteNum(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback
+}
+
+function sanitizeVec3(raw: any, fallback = 0) {
+  return {
+    x: finiteNum(raw?.x, fallback),
+    y: finiteNum(raw?.y, fallback),
+    z: finiteNum(raw?.z, fallback),
+  }
+}
+
+function sanitizeScale3(raw: any) {
+  const sx = finiteNum(raw?.sx, 1)
+  const sy = finiteNum(raw?.sy, 1)
+  const sz = finiteNum(raw?.sz, 1)
+  return {
+    sx: Math.abs(sx) > 1e-6 ? sx : 1,
+    sy: Math.abs(sy) > 1e-6 ? sy : 1,
+    sz: Math.abs(sz) > 1e-6 ? sz : 1,
   }
 }
 
@@ -235,7 +268,7 @@ export function deserializeProjectPayload(data: any): {
               typeof raw.textData.fontId === "string" &&
               TEXT_FONT_IDS.has(raw.textData.fontId as TextFontId)
                 ? (raw.textData.fontId as TextFontId)
-                : "helvetiker_bold",
+                : "lato_bold",
             sizeMm: Number(raw.textData.sizeMm) || 20,
             heightMm: Number(raw.textData.heightMm) || 5,
           }
@@ -250,33 +283,39 @@ export function deserializeProjectPayload(data: any): {
         typeof raw.inflateMm === "number" && Math.abs(raw.inflateMm) >= 1e-6
           ? raw.inflateMm
           : undefined,
-      inflateBaseGeometry: Array.isArray(raw.inflateBaseCoords)
-        ? deserializeGeometryWithColors(
-            raw.inflateBaseCoords,
-            raw.inflateBaseVertexColors
-          )
-        : undefined,
+      inflateBaseGeometry:
+        Array.isArray(raw.inflateBaseCoords) || raw.inflateBaseCoords instanceof Float32Array
+          ? deserializeGeometryWithColors(
+              raw.inflateBaseCoords,
+              raw.inflateBaseVertexColors
+            )
+          : undefined,
       hollowMm:
         typeof raw.hollowMm === "number" && raw.hollowMm >= 0.05
           ? raw.hollowMm
           : undefined,
       hollowOpenTop: raw.hollowOpenTop ? true : undefined,
       hollowOpenBottom: raw.hollowOpenBottom ? true : undefined,
-      hollowBaseGeometry: Array.isArray(raw.hollowBaseCoords)
-        ? deserializeGeometryWithColors(
-            raw.hollowBaseCoords,
-            raw.hollowBaseVertexColors
-          )
-        : undefined,
-      baseDim: raw.baseDim || { x: 2, y: 2, z: 2 },
-      scale: raw.scale || { sx: 1, sy: 1, sz: 1 },
-      pos: raw.pos || { x: 0, y: 0, z: 0 },
-      rot: raw.rot || { x: 0, y: 0, z: 0 },
+      hollowBaseGeometry:
+        Array.isArray(raw.hollowBaseCoords) || raw.hollowBaseCoords instanceof Float32Array
+          ? deserializeGeometryWithColors(
+              raw.hollowBaseCoords,
+              raw.hollowBaseVertexColors
+            )
+          : undefined,
+      baseDim: {
+        x: Math.max(0.01, finiteNum(raw.baseDim?.x, 2)),
+        y: Math.max(0.01, finiteNum(raw.baseDim?.y, 2)),
+        z: Math.max(0.01, finiteNum(raw.baseDim?.z, 2)),
+      },
+      scale: sanitizeScale3(raw.scale),
+      pos: sanitizeVec3(raw.pos, 0),
+      rot: sanitizeVec3(raw.rot, 0),
       transformHome: raw.transformHome
         ? {
-            scale: raw.transformHome.scale || { sx: 1, sy: 1, sz: 1 },
-            pos: raw.transformHome.pos || { x: 0, y: 0, z: 0 },
-            rot: raw.transformHome.rot || { x: 0, y: 0, z: 0 },
+            scale: sanitizeScale3(raw.transformHome.scale),
+            pos: sanitizeVec3(raw.transformHome.pos, 0),
+            rot: sanitizeVec3(raw.transformHome.rot, 0),
           }
         : undefined,
       parentId: typeof raw.parentId === "string" ? raw.parentId : null,

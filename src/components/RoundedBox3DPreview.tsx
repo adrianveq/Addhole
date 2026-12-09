@@ -75,7 +75,17 @@ export function RoundedBox3DPreview({
     return () => {
       cancelAnimationFrame(raf)
       mesh.geometry.dispose()
+      if (Array.isArray(mesh.material)) {
+        mesh.material.forEach((m) => m.dispose())
+      } else {
+        mesh.material.dispose()
+      }
       edges.geometry.dispose()
+      if (Array.isArray(edges.material)) {
+        edges.material.forEach((m) => m.dispose())
+      } else {
+        edges.material.dispose()
+      }
       renderer.dispose()
     }
   }, [accentBorder])

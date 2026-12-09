@@ -920,6 +920,18 @@ export function TopToolbar({
             ))}
           </div>
         )}
+        {colorPopoverId === object.id && (
+          <ObjectsListAppearancePopover
+            object={object}
+            glass={glass}
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
+            patchObject={patchObject}
+            beginHistorySession={beginHistorySession}
+            sceneRef={sceneRef}
+          />
+        )}
       </div>
     )
   }

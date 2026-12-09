@@ -188,17 +188,19 @@ export interface VectorShapeData {
 }
 
 export type TextFontId =
-  | "helvetiker_regular"
-  | "helvetiker_bold"
-  | "gentilis_regular"
-  | "gentilis_bold"
-  | "optimer_regular"
-  | "optimer_bold"
-  | "droid_sans_regular"
-  | "droid_sans_bold"
-  | "droid_serif_regular"
-  | "droid_serif_bold"
-  | "droid_sans_mono_regular"
+  | "fredoka_bold"
+  | "nunito_bold"
+  | "nunito_black"
+  | "rubik_bold"
+  | "varela_round"
+  | "lato_regular"
+  | "lato_bold"
+  | "lato_black"
+  | "inter_bold"
+  | "montserrat_black"
+  | "oswald_bold"
+  | "playfair_bold"
+  | "jetbrains_mono_bold"
 
 export interface TextShapeData {
   content: string
@@ -207,18 +209,25 @@ export interface TextShapeData {
   heightMm: number
 }
 
-export const TEXT_FONT_OPTIONS: Array<{ id: TextFontId; label: string }> = [
-  { id: "helvetiker_regular", label: "Helvetiker" },
-  { id: "helvetiker_bold", label: "Helvetiker Bold" },
-  { id: "gentilis_regular", label: "Gentilis" },
-  { id: "gentilis_bold", label: "Gentilis Bold" },
-  { id: "optimer_regular", label: "Optimer" },
-  { id: "optimer_bold", label: "Optimer Bold" },
-  { id: "droid_sans_regular", label: "Droid Sans" },
-  { id: "droid_sans_bold", label: "Droid Sans Bold" },
-  { id: "droid_serif_regular", label: "Droid Serif" },
-  { id: "droid_serif_bold", label: "Droid Serif Bold" },
-  { id: "droid_sans_mono_regular", label: "Droid Sans Mono" },
+export const TEXT_FONT_OPTIONS: Array<{
+  id: TextFontId
+  label: string
+  file: string
+  fontFamily: string
+}> = [
+  { id: "fredoka_bold", label: "Fredoka", file: "/fonts/fredoka-bold.ttf", fontFamily: "AddHole_fredoka_bold" },
+  { id: "nunito_bold", label: "Nunito Bold", file: "/fonts/nunito-bold.ttf", fontFamily: "AddHole_nunito_bold" },
+  { id: "nunito_black", label: "Nunito Black", file: "/fonts/nunito-black.ttf", fontFamily: "AddHole_nunito_black" },
+  { id: "rubik_bold", label: "Rubik Bold", file: "/fonts/rubik-bold.ttf", fontFamily: "AddHole_rubik_bold" },
+  { id: "varela_round", label: "Varela Round", file: "/fonts/varela-round.ttf", fontFamily: "AddHole_varela_round" },
+  { id: "lato_regular", label: "Lato Regular", file: "/fonts/lato-regular.ttf", fontFamily: "AddHole_lato_regular" },
+  { id: "lato_bold", label: "Lato Bold", file: "/fonts/lato-bold.ttf", fontFamily: "AddHole_lato_bold" },
+  { id: "lato_black", label: "Lato Black", file: "/fonts/lato-black.ttf", fontFamily: "AddHole_lato_black" },
+  { id: "inter_bold", label: "Inter Bold", file: "/fonts/inter-bold.ttf", fontFamily: "AddHole_inter_bold" },
+  { id: "montserrat_black", label: "Montserrat Black", file: "/fonts/montserrat-black.ttf", fontFamily: "AddHole_montserrat_black" },
+  { id: "oswald_bold", label: "Oswald Bold", file: "/fonts/oswald-bold.ttf", fontFamily: "AddHole_oswald_bold" },
+  { id: "playfair_bold", label: "Playfair Display", file: "/fonts/playfair-bold.ttf", fontFamily: "AddHole_playfair_bold" },
+  { id: "jetbrains_mono_bold", label: "JetBrains Mono", file: "/fonts/jetbrains-mono-bold.ttf", fontFamily: "AddHole_jetbrains_mono_bold" },
 ]
 
 export const TEXT_FONT_IDS = new Set<TextFontId>(
@@ -227,7 +236,7 @@ export const TEXT_FONT_IDS = new Set<TextFontId>(
 
 export const DEFAULT_TEXT_SHAPE_DATA: TextShapeData = {
   content: "Text",
-  fontId: "helvetiker_bold",
+  fontId: "lato_bold",
   sizeMm: 20,
   heightMm: 5,
 }

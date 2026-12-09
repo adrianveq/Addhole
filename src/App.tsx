@@ -32,6 +32,7 @@ import {
   DEFAULT_CLIPPING_PREVIEW,
 } from "./types/editor"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
+import { loadTextFont, onTextFontLoaded } from "./three/textShape"
 import {
   applyWorldMatrixToObject,
   applyLocalMatrix,
@@ -777,7 +778,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             gridSizeCm,
             gridStepCm,
             plateName,
-            plateAxes
+            plateAxes,
+            true
           )
         ),
       650
@@ -907,6 +909,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               }
             : { geometry: edgeGeom }),
         }
+        releaseSceneObjectGeometrySlots(object)
         if (!object.hollowMm) return regenerated
         return applyHollowModifier(
           regenerated,
@@ -939,6 +942,29 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     },
     [pushPast]
   )
+
+  React.useEffect(() => {
+    void loadTextFont("lato_bold")
+    return onTextFontLoaded((loadedFontId) => {
+      commitObjects(
+        (prev) =>
+          prev.map((object) => {
+            if (!isTextSceneObject(object)) return object
+            const textData = object.textData ?? DEFAULT_TEXT_SHAPE_DATA
+            if (textData.fontId !== loadedFontId) return object
+            const geometry = createTextShapeGeometry(textData)
+            releaseSceneObjectGeometrySlots(object)
+            return {
+              ...object,
+              geometry,
+              baseDim: baseDimCmFromGeometry(geometry),
+              partCount: findConnectedComponents(geometry).length,
+            }
+          }),
+        false
+      )
+    })
+  }, [commitObjects])
 
   const handleUndo = React.useCallback(() => {
     if (!historyRef.current.past.length) return
@@ -3200,14 +3226,22 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ],
         { type: "application/json" }
       ),
-      `adivi_project_${new Date().toISOString().slice(0, 10)}.adiv`
+      `addhole_project_${new Date().toISOString().slice(0, 10)}.aho`
     )
     setSavedBadge(true)
     setTimeout(() => setSavedBadge(false), 1600)
   }
 
   const clearProject = React.useCallback(() => {
+    disposeFutureStack(historyRef.current.past)
+    disposeFutureStack(historyRef.current.future)
     historyRef.current = { past: [], future: [] }
+    for (const obj of objectsRef.current) {
+      releaseSceneObjectGeometrySlots(obj)
+    }
+    for (const obj of clipboardRef.current) {
+      releaseSceneObjectGeometrySlots(obj)
+    }
     objectsRef.current = []
     selectedIdsRef.current = []
     editingGroupStateRef.current = null
@@ -3330,6 +3364,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           "step",
           "stp",
           "svg",
+          "aho",
           "adiv",
           "adivi",
           "json",
@@ -3340,7 +3375,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       const buf = await file.arrayBuffer()
 
-      if (ext === "adiv" || ext === "adivi" || ext === "json") {
+      if (ext === "aho" || ext === "adiv" || ext === "adivi" || ext === "json") {
         try {
           const restored = deserializeProjectPayload(
             JSON.parse(new TextDecoder().decode(buf))
@@ -3541,6 +3576,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const stl = new STLExporter().parse(new THREE.Mesh(geometry), {
         binary: true,
       })
+      geometry.dispose()
+      for (const part of parts) part.geometry.dispose()
       downloadBlob(
         new Blob([copyDataViewBuffer(stl)], {
           type: "application/octet-stream",
@@ -3585,6 +3622,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             ? `${roots[0].name.replace(/\.[^/.]+$/, "")}_selected.3mf`
             : "adivi_plate_all.3mf"
       downloadBlob(export3mf(meshes), filename)
+      for (const { mesh } of meshes) {
+        mesh.geometry.dispose()
+        if (Array.isArray(mesh.material)) {
+          mesh.material.forEach((m) => m.dispose())
+        } else {
+          mesh.material.dispose()
+        }
+      }
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return
       console.error(error)

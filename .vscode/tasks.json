@@ -7,14 +7,17 @@
 			"command": "npm",
 			"args": [
 				"run",
-				"dev",
-				"--",
-				"--host",
-				"127.0.0.1",
-				"--port",
-				"5173"
+				"dev"
 			],
 			"isBackground": true,
+			"runOptions": {
+				"runOn": "folderOpen"
+			},
+			"presentation": {
+				"reveal": "silent",
+				"panel": "dedicated",
+				"showReuseMessage": false
+			},
 			"problemMatcher": []
 		}
 	]

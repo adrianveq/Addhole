@@ -225,7 +225,16 @@ export function buildGeometryFromContourGroups(
   return geom
 }
 
+const MAX_3MF_ARCHIVE_BYTES = 128 * 1024 * 1024
+
+function assert3mfBufferSize(buffer: ArrayBuffer): void {
+  if (buffer.byteLength > MAX_3MF_ARCHIVE_BYTES) {
+    throw new Error("3MF file is too large (max 128 MB).")
+  }
+}
+
 function get3mfUnitScale(buffer: ArrayBuffer): number {
+  assert3mfBufferSize(buffer)
   const zip = unzipSync(new Uint8Array(buffer))
   const relationshipXml = zip["_rels/.rels"]
   const relationshipDoc = relationshipXml

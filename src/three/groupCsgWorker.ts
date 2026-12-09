@@ -198,6 +198,12 @@ function cancelGroupCsgTask(id: number): void {
   }
   if (inFlightId === id) {
     rejectCancelledTask(id)
+    inFlightId = null
+    if (sharedWorker) {
+      sharedWorker.terminate()
+      sharedWorker = null
+    }
+    pumpGroupCsgQueue()
   }
 }
 

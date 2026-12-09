@@ -36,6 +36,7 @@ import {
   createScaledEdgeGeometry,
   findConnectedComponents,
 } from "../three/geometryOps"
+import { injectFontFaces, loadTextFont } from "../three/textShape"
 import { fmt, fmtTransform } from "../utils/format"
 import {
   lengthFromDisplay,
@@ -193,6 +194,9 @@ function TextFontPicker({
   const [open, setOpen] = React.useState(false)
   const rootRef = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
+    injectFontFaces()
+  }, [])
+  React.useEffect(() => {
     if (!open) return
     const close = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
@@ -227,7 +231,9 @@ function TextFontPicker({
           color: "#F8FAFC",
         }}
       >
-        <span>{current?.label ?? "Font"}</span>
+        <span style={{ fontFamily: current?.fontFamily }}>
+          {current?.label ?? "Font"}
+        </span>
         <Icon name="chevron-down" size={12} />
       </button>
       {open && (
@@ -262,8 +268,8 @@ function TextFontPicker({
                 role="option"
                 aria-selected={active}
                 onClick={() => {
-                  onChange(font.id)
                   setOpen(false)
+                  void loadTextFont(font.id).then(() => onChange(font.id))
                 }}
                 style={{
                   height: 30,
@@ -275,7 +281,8 @@ function TextFontPicker({
                     ? "rgba(13,148,136,0.22)"
                     : "rgba(255,255,255,0.04)",
                   color: "#F8FAFC",
-                  fontSize: 12.5,
+                  fontFamily: font.fontFamily,
+                  fontSize: 13.5,
                   fontWeight: active ? 700 : 600,
                   textAlign: "left",
                   padding: "0 8px",

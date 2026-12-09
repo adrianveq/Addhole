@@ -4832,7 +4832,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             mesh.scale.y,
             mesh.scale.z,
           ].join(":")
-          let geometry = bracketGeometryCache.current.get(bracketKey)
+          let geometry = bracketGeometryCache.current.get(bracketKey)?.clone()
           if (!geometry) {
             geometry = buildCornerBracketsGeometry(
             bb.min.x,
@@ -4845,14 +4845,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             mesh.scale.y,
             mesh.scale.z
             )
-            bracketGeometryCache.current.set(bracketKey, geometry)
+            bracketGeometryCache.current.set(bracketKey, geometry.clone())
           }
           if (brackets) {
-            const oldGeometry = brackets.geometry
-            oldGeometry.dispose()
-            for (const [key, geometry] of bracketGeometryCache.current.entries()) {
-              if (geometry === oldGeometry) bracketGeometryCache.current.delete(key)
-            }
+            brackets.geometry.dispose()
             brackets.geometry = geometry
           } else {
             brackets = new THREE.LineSegments(

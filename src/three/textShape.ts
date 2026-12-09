@@ -1,37 +1,101 @@
 import * as THREE from "three"
-import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js"
-import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js"
-import { Font } from "three/examples/jsm/loaders/FontLoader.js"
-import helvetikerRegular from "three/examples/fonts/helvetiker_regular.typeface.json"
-import helvetikerBold from "three/examples/fonts/helvetiker_bold.typeface.json"
-import gentilisRegular from "three/examples/fonts/gentilis_regular.typeface.json"
-import gentilisBold from "three/examples/fonts/gentilis_bold.typeface.json"
-import optimerRegular from "three/examples/fonts/optimer_regular.typeface.json"
-import optimerBold from "three/examples/fonts/optimer_bold.typeface.json"
-import droidSansRegular from "three/examples/fonts/droid/droid_sans_regular.typeface.json"
-import droidSansBold from "three/examples/fonts/droid/droid_sans_bold.typeface.json"
-import droidSerifRegular from "three/examples/fonts/droid/droid_serif_regular.typeface.json"
-import droidSerifBold from "three/examples/fonts/droid/droid_serif_bold.typeface.json"
-import droidSansMonoRegular from "three/examples/fonts/droid/droid_sans_mono_regular.typeface.json"
+import * as opentype from "opentype.js"
 import {
   DEFAULT_TEXT_SHAPE_DATA,
+  TEXT_FONT_OPTIONS,
   TextFontId,
   TextShapeData,
 } from "../types/editor"
 
-const fontLoader = new FontLoader()
-const fontById: Record<TextFontId, Font> = {
-  helvetiker_regular: fontLoader.parse(helvetikerRegular),
-  helvetiker_bold: fontLoader.parse(helvetikerBold),
-  gentilis_regular: fontLoader.parse(gentilisRegular),
-  gentilis_bold: fontLoader.parse(gentilisBold),
-  optimer_regular: fontLoader.parse(optimerRegular),
-  optimer_bold: fontLoader.parse(optimerBold),
-  droid_sans_regular: fontLoader.parse(droidSansRegular),
-  droid_sans_bold: fontLoader.parse(droidSansBold),
-  droid_serif_regular: fontLoader.parse(droidSerifRegular),
-  droid_serif_bold: fontLoader.parse(droidSerifBold),
-  droid_sans_mono_regular: fontLoader.parse(droidSansMonoRegular),
+const fontCache = new Map<TextFontId, opentype.Font>()
+const fontPromises = new Map<TextFontId, Promise<opentype.Font | null>>()
+const fontListeners = new Set<(fontId: TextFontId) => void>()
+let fontFacesInjected = false
+
+export function onTextFontLoaded(listener: (fontId: TextFontId) => void): () => void {
+  fontListeners.add(listener)
+  return () => fontListeners.delete(listener)
+}
+
+export function injectFontFaces(): void {
+  if (fontFacesInjected || typeof document === "undefined") return
+  fontFacesInjected = true
+  const css = TEXT_FONT_OPTIONS.map(
+    (f) =>
+      `@font-face { font-family: "${f.fontFamily}"; src: url("${f.file}") format("truetype"); font-display: swap; }`
+  ).join("\n")
+  const style = document.createElement("style")
+  style.textContent = css
+  document.head.appendChild(style)
+}
+
+export function loadTextFont(fontId: TextFontId): Promise<opentype.Font | null> {
+  const cached = fontCache.get(fontId)
+  if (cached) return Promise.resolve(cached)
+  const existing = fontPromises.get(fontId)
+  if (existing) return existing
+
+  const meta = TEXT_FONT_OPTIONS.find((f) => f.id === fontId) ?? TEXT_FONT_OPTIONS[0]
+  const promise = fetch(meta.file)
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status} loading ${meta.file}`)
+      }
+      return response.arrayBuffer()
+    })
+    .then((buffer) => {
+      const font = opentype.parse(buffer)
+      fontCache.set(fontId, font)
+      for (const listener of fontListeners) listener(fontId)
+      return font
+    })
+    .catch((err) => {
+      fontPromises.delete(fontId)
+      console.error(`Failed to load font ${meta.file}:`, err)
+      return null
+    })
+  fontPromises.set(fontId, promise)
+  return promise
+}
+
+function getFontPathSafe(font: opentype.Font, content: string, sizeMm: number): opentype.Path {
+  try {
+    return font.getPath(content, 0, 0, sizeMm)
+  } catch {
+    // opentype.js 2.0 throws on GSUB lookupType 6 substFormat 2 in some fonts; fall back to direct glyph + kerning lookup
+    const fullPath = new opentype.Path()
+    const scale = sizeMm / font.unitsPerEm
+    let x = 0
+    let prevGlyph: opentype.Glyph | null = null
+    for (const ch of Array.from(content)) {
+      const glyph = font.charToGlyph(ch)
+      if (prevGlyph) {
+        x += font.getKerningValue(prevGlyph, glyph) * scale
+      }
+      fullPath.extend(glyph.getPath(x, 0, sizeMm, undefined, font))
+      x += (glyph.advanceWidth || 0) * scale
+      prevGlyph = glyph
+    }
+    return fullPath
+  }
+}
+
+function opentypePathToShapes(path: opentype.Path): THREE.Shape[] {
+  const shapePath = new THREE.ShapePath()
+  for (const cmd of path.commands) {
+    if (cmd.type === "M") {
+      shapePath.moveTo(cmd.x, -cmd.y)
+    } else if (cmd.type === "L") {
+      shapePath.lineTo(cmd.x, -cmd.y)
+    } else if (cmd.type === "Q") {
+      shapePath.quadraticCurveTo(cmd.x1, -cmd.y1, cmd.x, -cmd.y)
+    } else if (cmd.type === "C") {
+      shapePath.bezierCurveTo(cmd.x1, -cmd.y1, cmd.x2, -cmd.y2, cmd.x, -cmd.y)
+    } else if (cmd.type === "Z") {
+      shapePath.currentPath?.closePath()
+    }
+  }
+  return shapePath.toShapes(false)
 }
 
 function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -47,24 +111,31 @@ function normalizeBottomCenter(g: THREE.BufferGeometry): THREE.BufferGeometry {
   return g
 }
 
-export function getTextFont(fontId: TextFontId): Font {
-  return fontById[fontId]
-}
-
 export function createTextShapeGeometry(
   data: TextShapeData = DEFAULT_TEXT_SHAPE_DATA
 ): THREE.BufferGeometry {
   const content = data.content?.trim() ? data.content : " "
-  const font = getTextFont(data.fontId)
   const sizeMm = Math.max(0.5, data.sizeMm)
   const heightMm = Math.max(0.1, data.heightMm)
+  const font = fontCache.get(data.fontId)
 
-  const geometry = new TextGeometry(content, {
-    font,
-    size: sizeMm,
-    height: heightMm,
-    curveSegments: 12,
+  if (!font) {
+    void loadTextFont(data.fontId)
+    const fallback = new THREE.BoxGeometry(sizeMm * 0.6, sizeMm * 0.6, heightMm)
+    return normalizeBottomCenter(fallback)
+  }
+
+  const path = getFontPathSafe(font, content, sizeMm)
+  const shapes = opentypePathToShapes(path)
+  if (!shapes.length) {
+    const empty = new THREE.BoxGeometry(0.1, 0.1, heightMm)
+    return normalizeBottomCenter(empty)
+  }
+
+  const geometry = new THREE.ExtrudeGeometry(shapes, {
+    depth: heightMm,
     bevelEnabled: false,
+    curveSegments: 10,
   })
   return normalizeBottomCenter(geometry)
 }

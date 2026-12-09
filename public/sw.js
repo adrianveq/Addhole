@@ -30,6 +30,8 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return
+  const url = new URL(event.request.url)
+  if (url.origin !== self.location.origin) return
 
   if (event.request.mode === "navigate") {
     event.respondWith(
@@ -40,6 +42,13 @@ self.addEventListener("fetch", (event) => {
           return response
         })
         .catch(() => caches.match("/"))
+    )
+    return
+  }
+
+  if (url.pathname === "/manifest.webmanifest" || url.pathname === "/sw.js") {
+    event.respondWith(
+      fetch(event.request).catch(() => caches.match(event.request))
     )
     return
   }

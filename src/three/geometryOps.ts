@@ -215,13 +215,9 @@ function createChamferedPolygonExtrude(
   const spanX = bounds.max.x - bounds.min.x
   const spanY = bounds.max.y - bounds.min.y
   const depth = bounds.max.z - bounds.min.z
-  const uniformXY = Math.min(
-    dimMm.x / Math.max(1e-6, spanX),
-    dimMm.y / Math.max(1e-6, spanY)
-  )
   geometry.scale(
-    uniformXY,
-    uniformXY,
+    spanX > 1e-6 ? dimMm.x / spanX : 1,
+    spanY > 1e-6 ? dimMm.y / spanY : 1,
     depth > 1e-6 ? dimMm.z / depth : 1
   )
   return sealCoincidentVertices(geometry)
