@@ -333,6 +333,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       accentBorder:
         colors?.accentBorder || lightenHex(baseTheme.accent, 0.28),
     })
+    const defaultCollapsed =
+      typeof window !== "undefined" ? window.innerWidth < 1024 : false
+    setObjectsCollapsed(defaultCollapsed)
+    setInspectorCollapsed(defaultCollapsed)
+    setObjectsListHeight(235)
+    setObjectsPanelWidth(308)
+    setInspectorPanelWidth(308)
+    setCollapsedGroups({})
   }, [baseTheme, colors?.accentBorder])
 
   const {

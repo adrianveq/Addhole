@@ -1254,6 +1254,7 @@ export function TopToolbar({
           style={{
             ...glass,
             width: objectsCollapsed ? undefined : objectsPanelWidth,
+            minWidth: objectsCollapsed ? undefined : "fit-content",
             maxWidth: "calc(100vw - 28px)",
             borderRadius: radius,
             padding: "8px 8px 4px 8px",
@@ -1292,6 +1293,8 @@ export function TopToolbar({
                 alignItems: "center",
                 justifyContent: "flex-start",
                 flex: 1,
+                flexShrink: 0,
+                whiteSpace: "nowrap",
                 gap: 5,
                 padding: 0,
                 cursor: "pointer",
