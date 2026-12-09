@@ -33,6 +33,8 @@ import {
 } from "./types/editor"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import { loadTextFont, onTextFontLoaded } from "./three/textShape"
+import { loadImageFromBuffer } from "./three/imageTo3d"
+import { ImageImportModal, ImageModalState } from "./components/ImageImportModal"
 import {
   applyWorldMatrixToObject,
   applyLocalMatrix,
@@ -532,6 +534,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     h: number
   }>(null)
   const [isDragOver, setIsDragOver] = React.useState(false)
+  React.useEffect(() => {
+    const clearDrag = () => setIsDragOver(false)
+    window.addEventListener("drop", clearDrag)
+    window.addEventListener("dragend", clearDrag)
+    return () => {
+      window.removeEventListener("drop", clearDrag)
+      window.removeEventListener("dragend", clearDrag)
+    }
+  }, [])
   const [placementPreview, setPlacementPreview] = React.useState<{
     kind: PrimitiveKind | "vector"
     position: Vec3
@@ -568,6 +579,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const cancelledAssemblyCsgRef = React.useRef<Map<string, string>>(new Map())
   const [assemblyCsgVersion, setAssemblyCsgVersion] = React.useState(0)
   const [svgModal, setSvgModal] = React.useState<SvgModalState | null>(null)
+  const [imageModal, setImageModal] = React.useState<ImageModalState | null>(null)
   const [savedBadge, setSavedBadge] = React.useState(false)
 
   const runCsgTask = async (
@@ -3364,6 +3376,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           "step",
           "stp",
           "svg",
+          "png",
+          "jpg",
+          "jpeg",
+          "webp",
           "aho",
           "adiv",
           "adivi",
@@ -3392,6 +3408,26 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setSelectedIds(restored.objects[0] ? [restored.objects[0].id] : [])
         } catch (e: any) {
           alert(e?.message || "Failed to load .adiv project file")
+        }
+        continue
+      }
+
+      if (ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp") {
+        try {
+          const image = await loadImageFromBuffer(buf, file.type || `image/${ext === "jpg" ? "jpeg" : ext}`)
+          setImageModal({ fileName: file.name, image })
+        } catch (e: any) {
+          alert(e?.message || "Failed to load image")
+        }
+        continue
+      }
+
+      if (ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp") {
+        try {
+          const image = await loadImageFromBuffer(buf, file.type || `image/${ext === "jpg" ? "jpeg" : ext}`)
+          setImageModal({ fileName: file.name, image })
+        } catch (e: any) {
+          alert(e?.message || "Failed to load image")
         }
         continue
       }
@@ -3916,7 +3952,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         if (!isDragOver) setIsDragOver(true)
       }}
       onDragLeave={(e) => {
-        if (e.currentTarget === e.target) {
+        if (e.currentTarget === e.target || e.relatedTarget === null) {
           setIsDragOver(false)
           setPlacementPreview(null)
         }
@@ -4941,6 +4977,29 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         selectedIds={selectedIds}
         exportButtonLabel={texts?.exportButtonLabel}
       />
+
+      {imageModal && (
+        <ImageImportModal
+          modal={imageModal}
+          onClose={() => setImageModal(null)}
+          onConfirm={(geometry, name) => {
+            addSceneObject(
+              geometry,
+              name,
+              defaultModelHex,
+              positionInCurrentFolder(getPlacementPosition())
+            )
+            setImageModal(null)
+          }}
+          glass={glass}
+          radius={radius}
+          rSm={rSm}
+          accent={accent}
+          accentBorder={accentBorder}
+          lengthUnit={lengthUnit}
+          defaultHeightCm={svgHeightCm}
+        />
+      )}
 
       {loadingText && (
         <div
