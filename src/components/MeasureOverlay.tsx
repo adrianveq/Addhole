@@ -143,7 +143,7 @@ export function MeasureOverlay({
             position: "absolute",
             left: labelScreen.x,
             top: labelScreen.y,
-            transform: "translate(-50%, -50%)",
+            transform: "translate(-50%, calc(-100% - 10px))",
             zIndex: 25,
             pointerEvents: "auto",
           }}
