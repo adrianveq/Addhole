@@ -14,8 +14,10 @@ export function TransformBar({
   setToolMode,
   showDropButton,
   showCenterButton,
+  showResetScaleButton,
   handleDropToPlate,
   handleCenterOnPlate,
+  handleResetScale,
   handleMirrorAxis,
   layOnFaceMode,
   setLayOnFaceMode,
@@ -35,8 +37,10 @@ export function TransformBar({
   setToolMode: (mode: ToolMode) => void
   showDropButton: boolean
   showCenterButton: boolean
+  showResetScaleButton?: boolean
   handleDropToPlate: () => void
   handleCenterOnPlate: () => void
+  handleResetScale?: () => void
   handleMirrorAxis: (axis: "x" | "y" | "z") => void
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
@@ -200,7 +204,9 @@ export function TransformBar({
       {(toolMode === "transform" ||
         toolMode === "move" ||
         toolMode === "rotate") &&
-        (showDropButton || showCenterButton) && (
+        (showDropButton ||
+          (showCenterButton &&
+            (toolMode === "transform" || toolMode === "move"))) && (
           <div style={{ display: "flex", gap: 5 }}>
             {showDropButton && (
               <button
@@ -213,19 +219,34 @@ export function TransformBar({
                 <span>Drop</span>
               </button>
             )}
-            {showCenterButton && (
-              <button
-                type="button"
-                title="Center selected on build plate (X=0, Y=0)"
-                onClick={handleCenterOnPlate}
-                style={contextualBtnStyle(false)}
-              >
-                <Icon name="center" size={15} />
-                <span>Center</span>
-              </button>
-            )}
+            {showCenterButton &&
+              (toolMode === "transform" || toolMode === "move") && (
+                <button
+                  type="button"
+                  title="Center selected on build plate (X=0, Y=0)"
+                  onClick={handleCenterOnPlate}
+                  style={contextualBtnStyle(false)}
+                >
+                  <Icon name="center" size={15} />
+                  <span>Center</span>
+                </button>
+              )}
           </div>
         )}
+
+      {toolMode === "scale" && showResetScaleButton && handleResetScale && (
+        <div style={{ display: "flex", gap: 5 }}>
+          <button
+            type="button"
+            title="Reset scale to 100% (1, 1, 1)"
+            onClick={handleResetScale}
+            style={contextualBtnStyle(false)}
+          >
+            <Icon name="reset" size={15} />
+            <span>Reset</span>
+          </button>
+        </div>
+      )}
 
       {toolMode === "rotate" && (
         <div

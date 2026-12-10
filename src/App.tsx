@@ -1,5 +1,6 @@
 import * as React from "react"
 import * as THREE from "three"
+import { getTransformHome } from "./utils/transformHome"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js"
 import {
@@ -4745,8 +4746,26 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setToolMode={selectToolMode}
           showDropButton={showDropButton}
           showCenterButton={isAnySelectedOffCenter}
+          showResetScaleButton={objects.some((o) => {
+            if (!selectedIds.includes(o.id)) return false
+            const home = getTransformHome(o).scale
+            return (
+              Math.abs(o.scale.sx - home.sx) > 1e-4 ||
+              Math.abs(o.scale.sy - home.sy) > 1e-4 ||
+              Math.abs(o.scale.sz - home.sz) > 1e-4
+            )
+          })}
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
+          handleResetScale={() => {
+            beginHistorySession()
+            selectedIds.forEach((id) => {
+              patchObject(id, (o) => {
+                const home = getTransformHome(o).scale
+                return { ...o, scale: { ...home } }
+              })
+            })
+          }}
           handleMirrorAxis={handleMirrorAxis}
           layOnFaceMode={layOnFaceMode}
           setLayOnFaceMode={setLayOnFaceMode}
