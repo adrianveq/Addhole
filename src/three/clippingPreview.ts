@@ -12,11 +12,17 @@ const AXIS_CLIP_NORMALS = {
 } as const
 
 const coplanarPoint = new THREE.Vector3()
+const negNormal = new THREE.Vector3()
 
 export type ActiveClipPlane = {
   plane: THREE.Plane
   axis: "x" | "y" | "z"
   cut: number
+}
+
+/** Positive % trims X/Y from the min side and Z from the top; negative % trims the opposite side. */
+function trimsLowSide(axis: "x" | "y" | "z", pct: number): boolean {
+  return axis === "z" ? pct < 0 : pct > 0
 }
 
 function cutPosition(
@@ -26,8 +32,8 @@ function cutPosition(
   pct: number
 ): number {
   const span = max - min
-  if (axis === "z") return max - (pct / 100) * span
-  return min + (pct / 100) * span
+  const amount = (Math.abs(pct) / 100) * span
+  return trimsLowSide(axis, pct) ? min + amount : max - amount
 }
 
 export function activeClipPlanesForBox(
@@ -41,7 +47,7 @@ export function activeClipPlanesForBox(
   const axes = ["x", "y", "z"] as const
   for (const axis of axes) {
     const pct = state[axis]
-    if (pct <= 0.01) continue
+    if (Math.abs(pct) <= 0.01) continue
     const min = box.min[axis]
     const max = box.max[axis]
     if (Math.abs(max - min) < 1e-6) continue
@@ -52,7 +58,14 @@ export function activeClipPlanesForBox(
       axis === "z" ? cut : 0
     )
     const plane = new THREE.Plane()
-    plane.setFromNormalAndCoplanarPoint(AXIS_CLIP_NORMALS[axis], coplanarPoint)
+    negNormal.copy(AXIS_CLIP_NORMALS[axis])
+    if (!trimsLowSide(axis, pct)) {
+      if (axis === "z") negNormal.set(0, 0, -1)
+      else negNormal.negate()
+    } else if (axis === "z") {
+      negNormal.set(0, 0, 1)
+    }
+    plane.setFromNormalAndCoplanarPoint(negNormal, coplanarPoint)
     out.push({ plane, axis, cut })
   }
   return out
@@ -192,6 +205,14 @@ function attachSolidSection(
 }
 
 export function applyLiveClipPreview(mesh: THREE.Mesh, planes: THREE.Plane[] | null) {
+  const overlay = mesh.getObjectByName("hollow_cavity_overlay")
+  if (overlay instanceof THREE.Mesh) {
+    const overlayMat = overlay.material as THREE.Material
+    overlayMat.clippingPlanes = planes?.length
+      ? planes.map((plane) => plane.clone())
+      : null
+    overlayMat.needsUpdate = true
+  }
   const active = Boolean(planes?.length)
   let restore = clipRestoreByMesh.get(mesh)
   const mat = mesh.material as THREE.MeshStandardMaterial

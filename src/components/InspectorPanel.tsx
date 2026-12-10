@@ -36,6 +36,7 @@ import {
   createScaledEdgeGeometry,
   findConnectedComponents,
 } from "../three/geometryOps"
+import { bakeClipPlane } from "../three/clipBake"
 import { injectFontFaces, loadTextFont } from "../three/textShape"
 import { fmt, fmtTransform } from "../utils/format"
 import {
@@ -68,6 +69,9 @@ import {
 
 const axisInk = (ax: "x" | "y" | "z") =>
   ax === "x" ? "#EB9090" : ax === "y" ? "#78D896" : "#84B4F8"
+
+/** Open Top / Open Bottom are temporarily hidden (they damage the model). */
+const SHOW_OPEN_FACES = false
 
 const RESET_ORANGE = "#F6C09A"
 const ACCEPT_GREEN = "#9DD9B4"
@@ -903,7 +907,12 @@ export function InspectorPanel({
             pending.set(id, captureMeshOpRestore(object))
           }
         }
-        const result = applyHollowModifier(object, thickness, cutTop, cutBottom)
+        const result = applyHollowModifier(
+          object,
+          thickness,
+          SHOW_OPEN_FACES && cutTop,
+          SHOW_OPEN_FACES && cutBottom
+        )
         if (result.error) {
           message = { text: result.error, error: true }
         } else if (
@@ -2267,6 +2276,7 @@ export function InspectorPanel({
                 <span>Off</span>
                 <span>5.00 mm</span>
               </div>
+              {SHOW_OPEN_FACES && (<>
               <div
                 style={{
                   display: "flex",
@@ -2355,6 +2365,7 @@ export function InspectorPanel({
                   {openBottom ? "On" : "Off"}
                 </button>
               </div>
+              </>)}
               <div
                 style={{
                   height: 1,
@@ -2419,14 +2430,88 @@ export function InspectorPanel({
                           fontWeight: 600,
                         }}
                       >
-                        <span>{axis.toUpperCase()} plane</span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <span>{axis.toUpperCase()} plane</span>
+                          {(() => {
+                            const clipIdle = Math.abs(clippingPreview[axis]) <= 0.01
+                            return (
+                              <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+                                <button
+                                  type="button"
+                                  title={`Apply ${axis.toUpperCase()} clip permanently${hollowActive ? " (hollow is applied first)" : ""}`}
+                                  aria-label={`Apply ${axis.toUpperCase()} clip`}
+                                  disabled={clipIdle}
+                                  onClick={() => {
+                                    const pct = clippingPreview[axis]
+                                    const id = selectedObj.id
+                                    const hadHollow = hollowActive
+                                    if (hadHollow) {
+                                      cancelHollowPreview()
+                                      hollowEditSessionRef.current = null
+                                      const snap =
+                                        hollowPendingRestoreRef.current.get(id)
+                                      if (snap) {
+                                        disposeMeshOpRestore(snap)
+                                        hollowPendingRestoreRef.current.delete(id)
+                                      }
+                                      hollowSuppressedRef.current.delete(id)
+                                    }
+                                    patchObject(
+                                      id,
+                                      (o) =>
+                                        bakeClipPlane(
+                                          hadHollow ? bakeHollowModifier(o) : o,
+                                          axis,
+                                          pct
+                                        ),
+                                      true
+                                    )
+                                    setClippingPreview((current) => ({
+                                      ...current,
+                                      [axis]: 0,
+                                    }))
+                                    if (hadHollow) hollowAutoStartRef.current = id
+                                  }}
+                                  style={{
+                                    ...miniChip(false),
+                                    color: ACCEPT_GREEN,
+                                    opacity: clipIdle ? 0.4 : 1,
+                                    cursor: clipIdle ? "default" : "pointer",
+                                  }}
+                                >
+                                  <Icon name="check" size={10} />
+                                </button>
+                                <button
+                                  type="button"
+                                  title={`Reset ${axis.toUpperCase()} clip to 0%`}
+                                  aria-label={`Reset ${axis.toUpperCase()} clip`}
+                                  disabled={clipIdle}
+                                  onClick={() =>
+                                    setClippingPreview((current) => ({
+                                      ...current,
+                                      [axis]: 0,
+                                    }))
+                                  }
+                                  style={{
+                                    ...miniChip(false),
+                                    color: RESET_ORANGE,
+                                    opacity: clipIdle ? 0.4 : 1,
+                                    cursor: clipIdle ? "default" : "pointer",
+                                  }}
+                                >
+                                  <Icon name="reset" size={10} />
+                                </button>
+                              </div>
+                            )
+                          })()}
+                        </div>
                         <span>{`${Math.round(clippingPreview[axis])}%`}</span>
                       </div>
                       <input
                         type="range"
                         aria-label={`${axis.toUpperCase()} clip plane`}
-                        min={0}
-                        max={100}
+                         min={-100}
+                         max={100}
                         step={1}
                         value={clippingPreview[axis]}
                         onChange={(event) => {
@@ -2446,7 +2531,7 @@ export function InspectorPanel({
                     </div>
                   ))}
                   <div style={{ fontSize: 10.5, color: "#64748B", lineHeight: 1.35 }}>
-                    0% shows the full axis. 50% shows half of the model on that axis.
+                    0% is the full model. Positive and negative values trim from opposite sides.
                   </div>
                 </>
               )}

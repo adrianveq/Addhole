@@ -308,6 +308,12 @@ export function createBuildPlate(
     })
   )
 
+  // Plate is transparent without depth writes, so it is sorted by distance and
+  // from low camera angles got drawn over translucent models. Draw it first.
+  plateMesh.renderOrder = -10
+  minorLines.renderOrder = -9
+  majorLines.renderOrder = -9
+
   const axisGroup = new THREE.Group()
   const SHOW_CORNER_AXIS = false
   axisGroup.visible = SHOW_CORNER_AXIS
@@ -533,6 +539,10 @@ export function resolveSceneObjectOpacity(
   return THREE.MathUtils.clamp(userOpacity, 0.1, 1)
 }
 
+/** Ids rendered as x-ray (semi-transparent, double-sided), e.g. in Hollow tool. */
+export const xrayObjectIds = new Set<string>()
+export const XRAY_OPACITY = 0.4
+
 export function applySceneObjectMeshAppearance(
   mat: THREE.MeshStandardMaterial,
   geometry: THREE.BufferGeometry,
@@ -576,6 +586,17 @@ export function applySceneObjectMeshAppearance(
     mat.depthWrite = userOpacity >= 0.99
   }
 
+  const xray =
+    xrayObjectIds.has(obj.id) &&
+    !obj.isGhostContext &&
+    !obj.isAssembly &&
+    !obj.isHole
+  if (xray) {
+    mat.transparent = true
+    mat.opacity = Math.min(mat.opacity, XRAY_OPACITY)
+    mat.depthWrite = false
+  }
+
   mat.emissive.set(
     obj.isHole
       ? isSel
@@ -584,4 +605,9 @@ export function applySceneObjectMeshAppearance(
       : "#000000"
   )
   mat.emissiveIntensity = obj.isHole ? (isSel ? 0.16 : 0.12) : 0
+  if (xray) {
+    // Lift the pale skin so it stays readable over the darker build plate.
+    mat.emissive.set("#CBD5E1")
+    mat.emissiveIntensity = 0.22
+  }
 }

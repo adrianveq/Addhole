@@ -1296,6 +1296,77 @@ export function evaluateCsgUnion(
   }
 }
 
+/**
+ * Subtracts holes from a single solid while keeping internal cavities
+ * (e.g. hollowed models). Unlike evaluateCsgUnion it does not split the solid
+ * into connected components, so an inverted inner shell stays a void instead
+ * of being flipped and merged back into the outer shell.
+ */
+export function subtractKeepingVoids(
+  solid: THREE.BufferGeometry,
+  holes: Array<{ geometry: THREE.BufferGeometry }>
+): THREE.BufferGeometry {
+  if (!manifoldApi) throw new Error("Manifold is not ready.")
+  const { Manifold, Mesh } = manifoldApi
+  const created: any[] = []
+  const build = (source: THREE.BufferGeometry) => {
+    let g = source.index ? source.toNonIndexed() : source.clone()
+    for (const key of Object.keys(g.attributes)) {
+      if (key !== "position") g.deleteAttribute(key)
+    }
+    g = mergeVertices(g, 1e-6)
+    const p = g.getAttribute("position")
+    const ix = g.index?.array
+    if (!p || !ix) throw new Error("Mesh is not a valid solid.")
+    const make = () =>
+      new Mesh({
+        numProp: 3,
+        vertProperties: Float32Array.from(p.array as ArrayLike<number>),
+        triVerts: Uint32Array.from(ix as ArrayLike<number>),
+      })
+    let manifold: any = null
+    try {
+      manifold = new Manifold(make())
+      if (manifold.status() !== "NoError") {
+        manifold.delete()
+        manifold = null
+      }
+    } catch {
+      manifold = null
+    }
+    if (!manifold) {
+      const retry = make()
+      retry.merge()
+      manifold = new Manifold(retry)
+      if (manifold.status() !== "NoError") {
+        manifold.delete()
+        throw new Error("Mesh is not a valid solid.")
+      }
+    }
+    created.push(manifold)
+    return manifold
+  }
+  try {
+    let result = build(solid)
+    for (const hole of holes) {
+      result = Manifold.difference(result, build(hole.geometry))
+      created.push(result)
+    }
+    const mesh = result.getMesh()
+    const out = new THREE.BufferGeometry()
+    out.setAttribute(
+      "position",
+      new THREE.BufferAttribute(Float32Array.from(mesh.vertProperties), mesh.numProp)
+    )
+    out.setIndex(new THREE.BufferAttribute(Uint32Array.from(mesh.triVerts), 1))
+    const nonIndexed = out.toNonIndexed()
+    nonIndexed.computeVertexNormals()
+    return nonIndexed
+  } finally {
+    for (const item of created) item.delete()
+  }
+}
+
 export function evaluateAssemblyCsg(
   objects: SceneObject[],
   assembly: SceneObject

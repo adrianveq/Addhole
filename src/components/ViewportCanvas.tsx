@@ -58,12 +58,14 @@ import {
   createBananaMesh,
   createBuildPlate,
   resolveSceneObjectOpacity,
+  xrayObjectIds,
 } from "../three/sceneHelpers"
 import {
   activeClipPlanesForBox,
   applyLiveClipPreview,
   clearClippingOnMeshes,
 } from "../three/clippingPreview"
+import { buildCavityGeometry } from "../three/hollowCavity"
 import { buildModeGizmo } from "../three/gizmo"
 import {
   createTransformBoxRig,
@@ -1070,6 +1072,113 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onRequestAssemblyCsg,
     requestViewportRender,
   ])
+  // Hollow tool: x-ray the selected mesh so the inner cavity / wall thickness
+  // is visible. Applied after the main appearance sync (next frame), and
+  // reverted as soon as the tool changes or the selection moves away.
+  // The x-ray state lives in `xrayObjectIds`, which applySceneObjectMeshAppearance
+  // reads, so every appearance sync keeps it (no flicker while dragging sliders).
+  // This effect only updates the set on tool/selection change and refreshes once.
+  React.useEffect(() => {
+    const list = objectsRef.current
+    const prev = new Set(xrayObjectIds)
+    xrayObjectIds.clear()
+    if (toolMode === "hollow") {
+      for (const id of selectedIds) {
+        const o = list.find((item) => item.id === id)
+        // Only x-ray while a hollow is actually active; otherwise stay solid.
+        if (o?.hollowBaseGeometry && o.hollowMm) xrayObjectIds.add(id)
+      }
+    }
+    const st = sceneRef.current
+    if (!st) return
+    const meshMap = st.meshMap as Map<string, THREE.Mesh>
+    const touched = new Set<string>([...prev, ...xrayObjectIds])
+    for (const id of touched) {
+      const mesh = meshMap.get(id)
+      const mat = mesh?.material
+      const o = list.find((item) => item.id === id)
+      if (!mesh || !o || !(mat instanceof THREE.MeshStandardMaterial)) continue
+      applySceneObjectMeshAppearance(mat, mesh.geometry, o, list, selectedIds)
+    }
+    requestViewportRender()
+  }, [toolMode, selectedIds, objects, sceneRef, objectsRef, requestViewportRender])
+  React.useEffect(
+    () => () => {
+      xrayObjectIds.clear()
+    },
+    []
+  )
+
+  // Hollow tool: highlight the inner cavity surface (cyan) so the empty space
+  // and the wall thickness are readable through the pale outer skin.
+  React.useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      const st = sceneRef.current
+      if (!st) return
+      const meshMap = st.meshMap as Map<string, THREE.Mesh>
+      const list = objectsRef.current
+      const wanted = new Set<string>()
+      if (toolMode === "hollow") {
+        for (const id of selectedIds) {
+          const o = list.find((item) => item.id === id)
+          if (o?.hollowBaseGeometry && o.hollowMm) wanted.add(id)
+        }
+      }
+      for (const [id, mesh] of meshMap) {
+        const existing = mesh.getObjectByName("hollow_cavity_overlay") as
+          | THREE.Mesh
+          | undefined
+        if (existing && !wanted.has(id)) {
+          mesh.remove(existing)
+          existing.geometry.dispose()
+          ;(existing.material as THREE.Material).dispose()
+        }
+      }
+      for (const id of wanted) {
+        const mesh = meshMap.get(id)
+        const o = list.find((item) => item.id === id)
+        if (!mesh || !o?.hollowBaseGeometry) continue
+        const existing = mesh.getObjectByName("hollow_cavity_overlay") as
+          | THREE.Mesh
+          | undefined
+        if (existing && existing.userData.srcUuid === o.geometry.uuid) continue
+        if (existing) {
+          mesh.remove(existing)
+          existing.geometry.dispose()
+          ;(existing.material as THREE.Material).dispose()
+        }
+        const cavity = buildCavityGeometry(
+          o.geometry,
+          o.hollowBaseGeometry,
+          o.hollowMm ?? 1
+        )
+        if (!cavity) continue
+        const overlay = new THREE.Mesh(
+          cavity.clone(),
+          new THREE.MeshStandardMaterial({
+            color: "#7FB2D1",
+            emissive: "#3A7CA5",
+            emissiveIntensity: 0.18,
+            roughness: 0.7,
+            metalness: 0,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.5,
+            depthWrite: false,
+            clippingPlanes: (mesh.material as THREE.Material).clippingPlanes,
+          })
+        )
+        overlay.name = "hollow_cavity_overlay"
+        overlay.userData.srcUuid = o.geometry.uuid
+        overlay.renderOrder = 5
+        overlay.raycast = () => {}
+        mesh.add(overlay)
+      }
+      requestViewportRender()
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [toolMode, selectedIds, objects, sceneRef, objectsRef, requestViewportRender])
+
   const onRequestAssemblyCsgRef = React.useRef(onRequestAssemblyCsg)
   React.useEffect(() => {
     onRequestAssemblyCsgRef.current = onRequestAssemblyCsg
