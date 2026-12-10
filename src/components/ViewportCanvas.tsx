@@ -1390,7 +1390,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             transparent: true,
             opacity: 0.5,
             depthWrite: false,
-            clippingPlanes: (mesh.material as THREE.Material).clippingPlanes,
+            clippingPlanes: (mesh.material as THREE.Material).clippingPlanes ?? undefined,
           })
         )
         overlay.name = "hollow_cavity_overlay"

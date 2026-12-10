@@ -160,7 +160,7 @@ function cleanShapesWithManifold(shapePath: THREE.ShapePath): THREE.Shape[] | nu
       for (let i = 1; i < poly.length; i++) {
         cleanPath.lineTo(poly[i][0], poly[i][1])
       }
-      cleanPath.closePath()
+      cleanPath.currentPath?.closePath()
     }
     return cleanPath.toShapes(false)
   } catch (err) {
