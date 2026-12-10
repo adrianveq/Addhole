@@ -51,7 +51,7 @@ export function MeasureOverlay({
   const endScreen = pointBScreen ?? (pointAScreen ? hoverScreen : null)
   const showLabel = !!labelScreen && !!pointAScreen && !!endScreen && distanceCm > 0
   const displayVal = lengthToDisplay(distanceCm, lengthUnit)
-  const formatted = `${fmtTransform(displayVal)} ${lengthUnit}`
+  const formatted = fmtTransform(displayVal)
 
   const commit = () => {
     const parsed = parseFloat(draft.replace(",", "."))
