@@ -1,0 +1,270 @@
+import * as THREE from "three"
+import { snapCm } from "../utils/transformSnap"
+
+export const MEASURE_COLOR_HEX = 0xa855f7
+export const MEASURE_COLOR_CSS = "#A855F7"
+
+export type MeasureSnapKind = "vertex" | "midpoint" | "edge" | "surface" | "grid"
+
+export interface MeasurePoint {
+  point: THREE.Vector3
+  objectId: string | null
+  snapKind: MeasureSnapKind
+  edgePoints?: [THREE.Vector3, THREE.Vector3]
+}
+
+const _vA = new THREE.Vector3()
+const _vB = new THREE.Vector3()
+const _vC = new THREE.Vector3()
+const _mid = new THREE.Vector3()
+const _edgePt = new THREE.Vector3()
+const _line3 = new THREE.Line3()
+
+function worldSnapThreshold(
+  hitPoint: THREE.Vector3,
+  camera: THREE.Camera,
+  viewportHeightPx: number
+): number {
+  const dist = camera.position.distanceTo(hitPoint)
+  const h = Math.max(200, viewportHeightPx)
+  if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+    const fovRad = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov)
+    const worldHeight = 2 * Math.tan(fovRad / 2) * dist
+    return (worldHeight / h) * 12
+  }
+  const ortho = camera as THREE.OrthographicCamera
+  const worldHeight = Math.abs(ortho.top - ortho.bottom) / Math.max(0.01, ortho.zoom)
+  return (worldHeight / h) * 12
+}
+
+/**
+ * Snaps a raycast mesh intersection to the nearest vertex, edge midpoint, or edge
+ * of the hit triangle in O(1) time.
+ */
+export function snapMeasureHit(
+  hit: THREE.Intersection,
+  camera: THREE.Camera,
+  viewportHeightPx: number
+): MeasurePoint {
+  const objectId: string | null =
+    hit.object?.userData?.objId ?? hit.object?.userData?.objectId ?? null
+  const mesh = hit.object as THREE.Mesh
+  const posAttr = mesh?.geometry?.getAttribute?.("position")
+  const face = hit.face
+
+  if (!posAttr || !face) {
+    return { point: hit.point.clone(), objectId, snapKind: "surface" }
+  }
+
+  _vA.fromBufferAttribute(posAttr, face.a).applyMatrix4(mesh.matrixWorld)
+  _vB.fromBufferAttribute(posAttr, face.b).applyMatrix4(mesh.matrixWorld)
+  _vC.fromBufferAttribute(posAttr, face.c).applyMatrix4(mesh.matrixWorld)
+
+  const threshold = worldSnapThreshold(hit.point, camera, viewportHeightPx)
+
+  // 1. Vertex snap
+  let bestVertDist = threshold
+  let bestVert: THREE.Vector3 | null = null
+  for (const v of [_vA, _vB, _vC]) {
+    const d = v.distanceTo(hit.point)
+    if (d < bestVertDist) {
+      bestVertDist = d
+      bestVert = v
+    }
+  }
+  if (bestVert) {
+    return { point: bestVert.clone(), objectId, snapKind: "vertex" }
+  }
+
+  // 2. Edge midpoint snap
+  const edges: [THREE.Vector3, THREE.Vector3][] = [
+    [_vA, _vB],
+    [_vB, _vC],
+    [_vC, _vA],
+  ]
+  let bestMidDist = threshold * 0.85
+  let bestMid: THREE.Vector3 | null = null
+  let bestMidEdge: [THREE.Vector3, THREE.Vector3] | undefined
+  for (const [p1, p2] of edges) {
+    _mid.addVectors(p1, p2).multiplyScalar(0.5)
+    const d = _mid.distanceTo(hit.point)
+    if (d < bestMidDist) {
+      bestMidDist = d
+      bestMid = _mid.clone()
+      bestMidEdge = [p1.clone(), p2.clone()]
+    }
+  }
+  if (bestMid) {
+    return { point: bestMid, objectId, snapKind: "midpoint", edgePoints: bestMidEdge }
+  }
+
+  // 3. Edge snap
+  let bestEdgeDist = threshold * 0.65
+  let bestEdge: THREE.Vector3 | null = null
+  let bestEdgeSeg: [THREE.Vector3, THREE.Vector3] | undefined
+  for (const [p1, p2] of edges) {
+    _line3.set(p1, p2)
+    _line3.closestPointToPoint(hit.point, true, _edgePt)
+    const d = _edgePt.distanceTo(hit.point)
+    if (d < bestEdgeDist) {
+      bestEdgeDist = d
+      bestEdge = _edgePt.clone()
+      bestEdgeSeg = [p1.clone(), p2.clone()]
+    }
+  }
+  if (bestEdge) {
+    return { point: bestEdge, objectId, snapKind: "edge", edgePoints: bestEdgeSeg }
+  }
+
+  return { point: hit.point.clone(), objectId, snapKind: "surface" }
+}
+
+export function snapMeasurePlatePoint(
+  rawPoint: THREE.Vector3,
+  snapEnabled: boolean
+): MeasurePoint {
+  const p = rawPoint.clone()
+  if (snapEnabled) {
+    p.x = snapCm(p.x)
+    p.y = snapCm(p.y)
+    p.z = 0
+  }
+  return {
+    point: p,
+    objectId: null,
+    snapKind: snapEnabled ? "grid" : "surface",
+  }
+}
+
+export function applyMeasureAxisLock(
+  anchor: THREE.Vector3,
+  target: THREE.Vector3
+): THREE.Vector3 {
+  const dx = Math.abs(target.x - anchor.x)
+  const dy = Math.abs(target.y - anchor.y)
+  const dz = Math.abs(target.z - anchor.z)
+  const out = anchor.clone()
+  if (dx >= dy && dx >= dz) {
+    out.x = target.x
+  } else if (dy >= dx && dy >= dz) {
+    out.y = target.y
+  } else {
+    out.z = target.z
+  }
+  return out
+}
+
+export interface MeasureRig {
+  group: THREE.Group
+  update: (params: {
+    active: boolean
+    hover: MeasurePoint | null
+    pointA: MeasurePoint | null
+    pointB: MeasurePoint | null
+    camera: THREE.Camera
+  }) => void
+  dispose: () => void
+}
+
+export function createMeasureRig(scene: THREE.Scene): MeasureRig {
+  const group = new THREE.Group()
+  group.name = "__measureRig"
+  group.renderOrder = 999
+  scene.add(group)
+
+  const sphereGeo = new THREE.SphereGeometry(1, 14, 10)
+  const dotMat = new THREE.MeshBasicMaterial({
+    color: MEASURE_COLOR_HEX,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.95,
+  })
+  const hoverMat = new THREE.MeshBasicMaterial({
+    color: 0xd8b4fe,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.85,
+  })
+
+  const pointADot = new THREE.Mesh(sphereGeo, dotMat)
+  const pointBDot = new THREE.Mesh(sphereGeo, dotMat)
+  const hoverDot = new THREE.Mesh(sphereGeo, hoverMat)
+  pointADot.renderOrder = 1000
+  pointBDot.renderOrder = 1000
+  hoverDot.renderOrder = 1000
+  group.add(pointADot, pointBDot, hoverDot)
+
+  const lineGeo = new THREE.BufferGeometry()
+  lineGeo.setAttribute(
+    "position",
+    new THREE.BufferAttribute(new Float32Array(6), 3)
+  )
+  const lineMat = new THREE.LineBasicMaterial({
+    color: MEASURE_COLOR_HEX,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.95,
+  })
+  const line = new THREE.Line(lineGeo, lineMat)
+  line.renderOrder = 999
+  line.frustumCulled = false
+  group.add(line)
+
+  const scaleDotForCamera = (dot: THREE.Mesh, pos: THREE.Vector3, camera: THREE.Camera) => {
+    const dist = camera.position.distanceTo(pos)
+    const r = Math.max(0.06, dist * 0.008)
+    dot.scale.setScalar(r)
+  }
+
+  return {
+    group,
+    update({ active, hover, pointA, pointB, camera }) {
+      group.visible = active
+      if (!active) return
+
+      if (hover && !pointB) {
+        hoverDot.visible = true
+        hoverDot.position.copy(hover.point)
+        scaleDotForCamera(hoverDot, hover.point, camera)
+      } else {
+        hoverDot.visible = false
+      }
+
+      if (pointA) {
+        pointADot.visible = true
+        pointADot.position.copy(pointA.point)
+        scaleDotForCamera(pointADot, pointA.point, camera)
+      } else {
+        pointADot.visible = false
+      }
+
+      const endPt = pointB?.point ?? (pointA && hover ? hover.point : null)
+      if (pointB) {
+        pointBDot.visible = true
+        pointBDot.position.copy(pointB.point)
+        scaleDotForCamera(pointBDot, pointB.point, camera)
+      } else {
+        pointBDot.visible = false
+      }
+
+      if (pointA && endPt) {
+        line.visible = true
+        const pos = lineGeo.getAttribute("position") as THREE.BufferAttribute
+        pos.setXYZ(0, pointA.point.x, pointA.point.y, pointA.point.z)
+        pos.setXYZ(1, endPt.x, endPt.y, endPt.z)
+        pos.needsUpdate = true
+        lineGeo.computeBoundingSphere()
+      } else {
+        line.visible = false
+      }
+    },
+    dispose() {
+      scene.remove(group)
+      sphereGeo.dispose()
+      dotMat.dispose()
+      hoverMat.dispose()
+      lineGeo.dispose()
+      lineMat.dispose()
+    },
+  }
+}

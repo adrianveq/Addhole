@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import * as React from "react"
 
-export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "pen"
+export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "pen" | "measure"
 export type LengthUnit = "cm" | "mm"
 export type ScaleDimUnit = LengthUnit | "%"
 /** Scale can use %; position and mesh size use {@link LengthUnit}. */

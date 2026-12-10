@@ -68,6 +68,15 @@ import {
 import { buildCavityGeometry } from "../three/hollowCavity"
 import { buildModeGizmo } from "../three/gizmo"
 import {
+  applyMeasureAxisLock,
+  createMeasureRig,
+  type MeasurePoint,
+  type MeasureRig,
+  snapMeasureHit,
+  snapMeasurePlatePoint,
+} from "../three/measureTool"
+import { MeasureOverlay } from "./MeasureOverlay"
+import {
   createTransformBoxRig,
   dimensionEditScale,
   rigScaleFactors,
@@ -532,6 +541,7 @@ export interface ViewportCanvasProps {
     options?: { quiet?: boolean }
   ) => void
   clippingPreview: ClippingPreviewState
+  onMeasureScale?: (objectId: string | null, factor: number) => void
 }
 
 function buildQuadWireframeGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -1109,6 +1119,221 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     []
   )
 
+  // Measure tool: 2-point snapping (vertices, edge midpoints, edges, grid) + proportional scaling
+  const [measureOverlay, setMeasureOverlay] = React.useState<{
+    active: boolean
+    hoverScreen: { x: number; y: number } | null
+    hoverEdgeScreen: [{ x: number; y: number }, { x: number; y: number }] | null
+    pointAScreen: { x: number; y: number } | null
+    pointBScreen: { x: number; y: number } | null
+    labelScreen: { x: number; y: number } | null
+    distanceCm: number
+    canScale: boolean
+  }>({
+    active: false,
+    hoverScreen: null,
+    hoverEdgeScreen: null,
+    pointAScreen: null,
+    pointBScreen: null,
+    labelScreen: null,
+    distanceCm: 0,
+    canScale: false,
+  })
+  const measureCameraRef = React.useRef<{
+    getCamera: () => THREE.Camera
+    controls: OrbitControls
+  } | null>(null)
+  const measureStateRef = React.useRef<{
+    hover: MeasurePoint | null
+    pointA: MeasurePoint | null
+    pointB: MeasurePoint | null
+    rig: MeasureRig | null
+  }>({ hover: null, pointA: null, pointB: null, rig: null })
+
+  const updateMeasureOverlayAndRig = React.useCallback(() => {
+    const st = sceneRef.current as {
+      scene?: THREE.Scene
+      renderer?: THREE.WebGLRenderer
+    } | null
+    const cam = measureCameraRef.current?.getCamera()
+    const ms = measureStateRef.current
+    if (!cam || !st?.renderer || !ms.rig) return
+    const active = toolMode === "measure"
+    ms.rig.update({
+      active,
+      hover: ms.hover,
+      pointA: ms.pointA,
+      pointB: ms.pointB,
+      camera: cam,
+    })
+    requestViewportRender()
+    const endPt = ms.pointB?.point ?? (ms.pointA && ms.hover ? ms.hover.point : null)
+    const rect = st.renderer.domElement.getBoundingClientRect()
+    const projectPt = (pt: THREE.Vector3 | null | undefined) => {
+      if (!pt) return null
+      const p = pt.clone().project(cam)
+      if (p.z > 1) return null
+      return {
+        x: ((p.x + 1) * 0.5) * rect.width,
+        y: ((-p.y + 1) * 0.5) * rect.height,
+      }
+    }
+    if (!active) {
+      setMeasureOverlay((prev) => (prev.active ? { ...prev, active: false } : prev))
+      return
+    }
+    const distanceCm = ms.pointA && endPt ? ms.pointA.point.distanceTo(endPt) : 0
+    const mid =
+      ms.pointA && endPt
+        ? new THREE.Vector3().addVectors(ms.pointA.point, endPt).multiplyScalar(0.5)
+        : null
+    const sameObj =
+      !!ms.pointA?.objectId &&
+      !!ms.pointB?.objectId &&
+      ms.pointA.objectId === ms.pointB.objectId
+    const canScale = !!ms.pointB && (sameObj || selectedIds.length > 0)
+    const e0 = ms.hover?.edgePoints ? projectPt(ms.hover.edgePoints[0]) : null
+    const e1 = ms.hover?.edgePoints ? projectPt(ms.hover.edgePoints[1]) : null
+    setMeasureOverlay({
+      active: true,
+      hoverScreen: projectPt(ms.hover?.point),
+      hoverEdgeScreen: e0 && e1 ? [e0, e1] : null,
+      pointAScreen: projectPt(ms.pointA?.point),
+      pointBScreen: projectPt(ms.pointB?.point),
+      labelScreen: projectPt(mid),
+      distanceCm,
+      canScale,
+    })
+  }, [toolMode, selectedIds, sceneRef, requestViewportRender])
+
+  React.useEffect(() => {
+    const st = sceneRef.current as {
+      scene?: THREE.Scene
+      renderer?: THREE.WebGLRenderer
+      meshMap?: Map<string, THREE.Mesh>
+    } | null
+    const mc = measureCameraRef.current
+    if (!st?.scene || !st?.renderer || !mc) return
+
+    if (!measureStateRef.current.rig) {
+      measureStateRef.current.rig = createMeasureRig(st.scene)
+    }
+
+    if (toolMode !== "measure") {
+      measureStateRef.current.hover = null
+      updateMeasureOverlayAndRig()
+      return
+    }
+
+    const dom = st.renderer.domElement
+    const raycaster = new THREE.Raycaster()
+    const platePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
+    let downPos: { x: number; y: number } | null = null
+
+    const pickSnapPoint = (clientX: number, clientY: number, shiftKey: boolean): MeasurePoint | null => {
+      const cam = mc.getCamera()
+      if (!cam || !st.meshMap) return null
+      const rect = dom.getBoundingClientRect()
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      )
+      raycaster.setFromCamera(ndc, cam)
+      const meshes: THREE.Object3D[] = []
+      for (const m of st.meshMap.values()) {
+        if (m.visible) meshes.push(m)
+      }
+      const hits = raycaster.intersectObjects(meshes, false)
+      let snapped: MeasurePoint | null = null
+      if (hits.length > 0) {
+        snapped = snapMeasureHit(hits[0], cam, rect.height)
+      } else {
+        const plateHit = new THREE.Vector3()
+        if (raycaster.ray.intersectPlane(platePlane, plateHit)) {
+          snapped = snapMeasurePlatePoint(plateHit, snapEnabled)
+        }
+      }
+      if (snapped && shiftKey && measureStateRef.current.pointA && !measureStateRef.current.pointB) {
+        snapped = {
+          ...snapped,
+          point: applyMeasureAxisLock(measureStateRef.current.pointA.point, snapped.point),
+        }
+      }
+      return snapped
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      measureStateRef.current.hover = pickSnapPoint(e.clientX, e.clientY, e.shiftKey)
+      updateMeasureOverlayAndRig()
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button === 0) {
+        e.stopImmediatePropagation()
+        downPos = { x: e.clientX, y: e.clientY }
+      }
+    }
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.button !== 0 || !downPos) return
+      e.stopImmediatePropagation()
+      const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y)
+      downPos = null
+      if (moved >= 5) return
+      const snapped = pickSnapPoint(e.clientX, e.clientY, e.shiftKey)
+      if (!snapped || snapped.objectId === null) {
+        measureStateRef.current.pointA = null
+        measureStateRef.current.pointB = null
+        updateMeasureOverlayAndRig()
+        return
+      }
+      const ms = measureStateRef.current
+      if (!ms.pointA || ms.pointB) {
+        ms.pointA = snapped
+        ms.pointB = null
+      } else {
+        ms.pointB = snapped
+      }
+      updateMeasureOverlayAndRig()
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        measureStateRef.current.pointA = null
+        measureStateRef.current.pointB = null
+        updateMeasureOverlayAndRig()
+      }
+    }
+
+    const onControlsChange = () => {
+      if (measureStateRef.current.pointA) {
+        updateMeasureOverlayAndRig()
+      }
+    }
+
+    dom.addEventListener("pointermove", onPointerMove)
+    dom.addEventListener("pointerdown", onPointerDown, true)
+    dom.addEventListener("pointerup", onPointerUp, true)
+    window.addEventListener("keydown", onKeyDown)
+    mc.controls.addEventListener("change", onControlsChange)
+    updateMeasureOverlayAndRig()
+
+    return () => {
+      dom.removeEventListener("pointermove", onPointerMove)
+      dom.removeEventListener("pointerdown", onPointerDown, true)
+      dom.removeEventListener("pointerup", onPointerUp, true)
+      window.removeEventListener("keydown", onKeyDown)
+      mc.controls.removeEventListener("change", onControlsChange)
+    }
+  }, [toolMode, snapEnabled, sceneRef, updateMeasureOverlayAndRig])
+
+  React.useEffect(() => {
+    return () => {
+      measureStateRef.current.rig?.dispose()
+      measureStateRef.current.rig = null
+    }
+  }, [])
+
   // Hollow tool: highlight the inner cavity surface (cyan) so the empty space
   // and the wall thickness are readable through the pale outer skin.
   React.useEffect(() => {
@@ -1294,6 +1519,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     container.appendChild(renderer.domElement)
 
     const controls = new OrbitControls(activeCam, renderer.domElement)
+    measureCameraRef.current = { getCamera: () => activeCam, controls }
     controls.enableDamping = true
     controls.dampingFactor = 0.08
     controls.zoomSpeed = 1.0
@@ -6164,6 +6390,47 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           />
         )
       )}
+      <MeasureOverlay
+        active={measureOverlay.active}
+        hoverScreen={measureOverlay.hoverScreen}
+        hoverEdgeScreen={measureOverlay.hoverEdgeScreen}
+        pointAScreen={measureOverlay.pointAScreen}
+        pointBScreen={measureOverlay.pointBScreen}
+        labelScreen={measureOverlay.labelScreen}
+        distanceCm={measureOverlay.distanceCm}
+        lengthUnit={lengthUnit}
+        canScale={measureOverlay.canScale}
+        onScaleByFactor={(factor) => {
+          const ms = measureStateRef.current
+          const targetIds =
+            ms.pointA?.objectId &&
+            ms.pointB?.objectId &&
+            ms.pointA.objectId === ms.pointB.objectId
+              ? [ms.pointA.objectId]
+              : selectedIds
+          if (targetIds.length === 0) return
+          const targetSet = new Set(targetIds)
+          commitObjects(
+            (prev) =>
+              prev.map((obj) =>
+                targetSet.has(obj.id)
+                  ? {
+                      ...obj,
+                      scale: {
+                        sx: obj.scale.sx * factor,
+                        sy: obj.scale.sy * factor,
+                        sz: obj.scale.sz * factor,
+                      },
+                    }
+                  : obj
+              ),
+            true
+          )
+          ms.pointA = null
+          ms.pointB = null
+          updateMeasureOverlayAndRig()
+        }}
+      />
     </div>
   )
 }
