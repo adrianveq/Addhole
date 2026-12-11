@@ -99,6 +99,18 @@ import {
   snapToStep,
   wrapRotationDegrees,
 } from "../utils/transformSnap"
+import {
+  isCoarsePointerDevice,
+  viewportRendererPixelRatio,
+  webglRendererToPngBlob,
+  distToSegment,
+} from "./viewport/viewportHelpers"
+import {
+  dimensionArrow,
+  blockOverlayEvent,
+  blockIdlePointer,
+  CornerDimensionCallout,
+} from "./viewport/CalloutOverlays"
 
 type DimAxis = "x" | "y" | "z"
 
@@ -119,47 +131,6 @@ const dimensionHandleActive = (id: string | null) =>
     id.startsWith("height-z") ||
     id.startsWith("side-x") ||
     id.startsWith("side-y"))
-
-function isCoarsePointerDevice(): boolean {
-  if (typeof window === "undefined") return false
-  return (
-    window.matchMedia("(pointer: coarse)").matches ||
-    (navigator.maxTouchPoints ?? 0) > 0
-  )
-}
-
-function viewportRendererPixelRatio(): number {
-  const dpr = window.devicePixelRatio || 1
-  const cap = isCoarsePointerDevice() ? 1.5 : 2
-  return Math.min(dpr, cap)
-}
-
-async function webglRendererToPngBlob(
-  renderer: THREE.WebGLRenderer
-): Promise<Blob | null> {
-  const canvas = renderer.domElement
-  const width = canvas.width
-  const height = canvas.height
-  if (width <= 0 || height <= 0) return null
-  const gl = renderer.getContext()
-  const pixels = new Uint8Array(width * height * 4)
-  gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels)
-  const flipped = new Uint8ClampedArray(width * height * 4)
-  const rowSize = width * 4
-  for (let y = 0; y < height; y++) {
-    flipped.set(
-      pixels.subarray((height - 1 - y) * rowSize, (height - y) * rowSize),
-      y * rowSize
-    )
-  }
-  const out = document.createElement("canvas")
-  out.width = width
-  out.height = height
-  const ctx = out.getContext("2d")
-  if (!ctx) return null
-  ctx.putImageData(new ImageData(flipped, width, height), 0, 0)
-  return new Promise((resolve) => out.toBlob(resolve, "image/png"))
-}
 
 const MOVE_GIZMO_TO_PIN: Record<string, "move-x" | "move-y" | "move-z"> = {
   mx: "move-x",
@@ -6573,55 +6544,6 @@ function scaleObjectAboutAnchor(
   }
 }
 
-function distToSegment(
-  px: number,
-  py: number,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number
-) {
-  const dx = x2 - x1
-  const dy = y2 - y1
-  const len2 = dx * dx + dy * dy
-  const t =
-    len2 < 1e-6
-      ? 0
-      : Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len2))
-  return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t))
-}
-
-function dimensionArrow(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  atStart: boolean
-) {
-  const dx = x2 - x1
-  const dy = y2 - y1
-  const len = Math.hypot(dx, dy) || 1
-  const ux = dx / len
-  const uy = dy / len
-  const px = -uy * 3.25
-  const py = ux * 3.25
-  const tipX = atStart ? x1 : x2
-  const tipY = atStart ? y1 : y2
-  const sign = atStart ? 1 : -1
-  const baseX = tipX + sign * ux * 8
-  const baseY = tipY + sign * uy * 8
-  return `M ${tipX} ${tipY} L ${baseX + px} ${baseY + py} L ${baseX - px} ${baseY - py} Z`
-}
-
-function blockOverlayEvent(e: React.SyntheticEvent) {
-  e.stopPropagation()
-}
-
-/** Let an in-progress corner drag keep receiving pointermove. */
-function blockIdlePointer(e: React.PointerEvent) {
-  if (e.buttons === 0) e.stopPropagation()
-}
-
 function TransformAxisValueLabel({
   inputRef,
   callout,
@@ -6778,218 +6700,5 @@ function TransformAxisValueLabel({
         }}
       />
     </label>
-  )
-}
-
-function CornerDimensionCallout({
-  callout,
-  lengthUnit,
-  drafts,
-  inputRefs,
-  onDraft,
-  onFocusAxis,
-  onShiftProportional,
-  onCommit,
-  onCancel,
-}: {
-  callout: DimCalloutView
-  lengthUnit: LengthUnit
-  drafts: Partial<Record<DimAxis, string>>
-  inputRefs: React.MutableRefObject<
-    Partial<Record<DimAxis, HTMLInputElement | null>>
-  >
-  onDraft: (axis: DimAxis, value: string) => void
-  onFocusAxis: (axis: DimAxis, handleId: string) => void
-  onShiftProportional: () => void
-  onCommit: (
-    handleId: string,
-    axis: DimAxis,
-    raw: string,
-    uniform: boolean,
-    symmetric: boolean
-  ) => void
-  onCancel: (axis: DimAxis) => void
-}) {
-  return (
-    <>
-      <svg
-        width="100%"
-        height="100%"
-        style={{
-          position: "absolute",
-          inset: 0,
-          overflow: "visible",
-          pointerEvents: "none",
-        }}
-      >
-        {callout.edges.map((edge) => (
-          <g key={edge.axis}>
-            <line
-              x1={edge.ex1}
-              y1={edge.ey1}
-              x2={edge.x1}
-              y2={edge.y1}
-              stroke="#94A3B8"
-              strokeWidth={1}
-              opacity={0.45}
-            />
-            <line
-              x1={edge.ex2}
-              y1={edge.ey2}
-              x2={edge.x2}
-              y2={edge.y2}
-              stroke="#94A3B8"
-              strokeWidth={1}
-              opacity={0.45}
-            />
-            <line
-              x1={edge.x1}
-              y1={edge.y1}
-              x2={edge.x2}
-              y2={edge.y2}
-              stroke={edge.color}
-              strokeWidth={1.5}
-              opacity={0.8}
-            />
-            <path
-              d={dimensionArrow(edge.x1, edge.y1, edge.x2, edge.y2, true)}
-              fill={edge.color}
-              opacity={0.8}
-            />
-            <path
-              d={dimensionArrow(edge.x1, edge.y1, edge.x2, edge.y2, false)}
-              fill={edge.color}
-              opacity={0.8}
-            />
-          </g>
-        ))}
-      </svg>
-      {callout.edges.map((edge) => (
-        <label
-          key={edge.axis}
-          style={{
-            position: "absolute",
-            left: edge.lx,
-            top: edge.ly,
-            transform: "translate(-50%, -50%)",
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            pointerEvents: "auto",
-            zIndex: 5,
-          }}
-          onPointerDown={blockOverlayEvent}
-          onPointerMove={blockIdlePointer}
-          onPointerUp={blockOverlayEvent}
-          onClick={blockOverlayEvent}
-          onKeyDownCapture={(e) => {
-            if (e.key !== "Tab" || callout.edges.length < 2) return
-            e.preventDefault()
-            e.stopPropagation()
-            const currentInput = inputRefs.current[edge.axis]
-            const currentIndex = callout.edges.findIndex(
-              (item) => item.axis === edge.axis
-            )
-            const nextIndex =
-              (currentIndex + (e.shiftKey ? -1 : 1) + callout.edges.length) %
-              callout.edges.length
-            const nextAxis = callout.edges[nextIndex]?.axis
-            if (currentInput) {
-              onCommit(
-                callout.id,
-                edge.axis,
-                currentInput.value,
-                false,
-                false
-              )
-            }
-            if (nextAxis) {
-              requestAnimationFrame(() => inputRefs.current[nextAxis]?.focus())
-            }
-          }}
-          onKeyDown={blockOverlayEvent}
-          onKeyUp={blockOverlayEvent}
-        >
-          <input
-            ref={(el) => {
-              inputRefs.current[edge.axis] = el
-            }}
-            className="adivi-num-input"
-            type="text"
-            inputMode="decimal"
-            aria-label={`${edge.axis.toUpperCase()} dimension in ${lengthUnit}`}
-            value={
-              drafts[edge.axis] !== undefined
-                ? drafts[edge.axis]
-                : fmtTransform(edge.length)
-            }
-            onFocus={(e) => {
-              onFocusAxis(edge.axis, callout.id)
-              e.currentTarget.select()
-            }}
-            onChange={(e) => {
-              if (drafts[edge.axis] === undefined) {
-                onFocusAxis(edge.axis, callout.id)
-                onDraft(edge.axis, e.target.value)
-                return
-              }
-              onDraft(edge.axis, e.target.value)
-            }}
-            onBlur={() => onCancel(edge.axis)}
-            onPointerDown={blockOverlayEvent}
-            onPointerMove={blockIdlePointer}
-            onPointerUp={blockOverlayEvent}
-            onClick={blockOverlayEvent}
-            onKeyUp={blockOverlayEvent}
-            onKeyDown={(e) => {
-              e.stopPropagation()
-              const isPrintable =
-                e.key.length === 1 &&
-                /[0-9.,\-]/.test(e.key) &&
-                !e.ctrlKey &&
-                !e.metaKey
-              if (isPrintable && drafts[edge.axis] === undefined) {
-                e.preventDefault()
-                onFocusAxis(edge.axis, callout.id)
-                onDraft(edge.axis, e.key)
-                return
-              }
-              if (e.shiftKey && e.key !== "Escape") onShiftProportional()
-              if (e.key === "Enter") {
-                e.preventDefault()
-                onCommit(
-                  callout.id,
-                  edge.axis,
-                  e.currentTarget.value,
-                  e.shiftKey,
-                  e.ctrlKey || e.altKey || e.metaKey
-                )
-                e.currentTarget.blur()
-              } else if (e.key === "Escape") {
-                e.preventDefault()
-                onCancel(edge.axis)
-                e.currentTarget.blur()
-              }
-            }}
-            style={{
-              width: 68,
-              height: 22,
-              borderRadius: 5,
-              border: `1px solid ${edge.color}`,
-              backgroundColor: "rgba(26, 32, 40, 0.92)",
-              color: "#F8FAFC",
-              padding: "0 4px",
-              fontSize: 12,
-              fontWeight: 700,
-              textAlign: "center",
-              outline: "none",
-              boxSizing: "border-box",
-              userSelect: "text",
-              boxShadow: `0 0 0 1px ${edge.color}, 0 4px 14px rgba(0,0,0,0.35)`,
-            }}
-          />
-        </label>
-      ))}
-    </>
   )
 }

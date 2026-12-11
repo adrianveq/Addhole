@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.74] - 2026-12-11
+### Changed
+- Extracted `geometryUtils.ts` (`normalizeBottomCenter`, `sealCoincidentVertices`, `baseDimCmFromGeometry`, `cloneGeometryWithScale`) from `geometryOps.ts` with re-exports.
+
+## [0.1.73] - 2026-12-11
+### Changed
+- Extracted `GroupMiniatureDots` from `TopToolbar.tsx` into `src/components/toolbar/GroupMiniatureDots.tsx`.
+
+## [0.1.72] - 2026-12-11
+### Changed
+- Extracted `viewportHelpers` and `CalloutOverlays` (`CornerDimensionCallout`, `dimensionArrow`, overlay event guards) from `ViewportCanvas.tsx` into `src/components/viewport/`.
+
 ## [0.1.71] - 2026-12-11
 ### Changed
 - Extracted main inspector tool sections (`AlignSection`, `ScaleSection`, `PositionSection`, `RotationSection`, `EdgeBevelSection`, `PrimitiveDimensionsSection`, `InflateSection`, `HollowSection`, `RemeshAndMeshSection`, `SnappingSection`) into `src/components/inspector/`.
