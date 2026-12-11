@@ -1182,7 +1182,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       setMeasureOverlay((prev) => (prev.active ? { ...prev, active: false } : prev))
       return
     }
-    const distanceCm = ms.pointA && endPt ? ms.pointA.point.distanceTo(endPt) : 0
+    const distanceCm = ms.pointA && endPt ? ms.pointA.point.distanceTo(endPt) / 10 : 0
     const mid =
       ms.pointA && endPt
         ? new THREE.Vector3().addVectors(ms.pointA.point, endPt).multiplyScalar(0.5)
