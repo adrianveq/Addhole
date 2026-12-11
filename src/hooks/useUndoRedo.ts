@@ -1,0 +1,88 @@
+import * as React from "react"
+import type { EditorSnapshot } from "../types/editor"
+import { disposeFutureStack, evictPastOverCap } from "../utils/geometryLifecycle"
+
+export interface UseUndoRedoOptions {
+  historyCap: number
+  captureSnapshot: () => EditorSnapshot
+  applySnapshot: (snapshot: EditorSnapshot) => void
+}
+
+/**
+ * Manages the editor's undo/redo history stacks and exposes flag state and handlers.
+ */
+export function useUndoRedo({
+  historyCap,
+  captureSnapshot,
+  applySnapshot,
+}: UseUndoRedoOptions) {
+  const historyRef = React.useRef<{
+    past: EditorSnapshot[]
+    future: EditorSnapshot[]
+  }>({ past: [], future: [] })
+
+  const captureSnapshotRef = React.useRef(captureSnapshot)
+  captureSnapshotRef.current = captureSnapshot
+
+  const [histFlags, setHistFlags] = React.useState({
+    canUndo: false,
+    canRedo: false,
+  })
+
+  const syncHistFlags = React.useCallback(() => {
+    setHistFlags({
+      canUndo: historyRef.current.past.length > 0,
+      canRedo: historyRef.current.future.length > 0,
+    })
+  }, [])
+
+  const pushPast = React.useCallback(
+    (snapshot: EditorSnapshot) => {
+      historyRef.current.past.push(snapshot)
+      evictPastOverCap(historyRef.current.past, historyCap)
+      disposeFutureStack(historyRef.current.future)
+      historyRef.current.future = []
+      setTimeout(syncHistFlags, 0)
+    },
+    [historyCap, syncHistFlags]
+  )
+
+  const beginHistorySession = React.useCallback(() => {
+    pushPast(captureSnapshotRef.current())
+  }, [pushPast])
+
+  const handleUndo = React.useCallback(() => {
+    if (!historyRef.current.past.length) return
+    const previous = historyRef.current.past.pop()!
+    historyRef.current.future.push(captureSnapshotRef.current())
+    applySnapshot(previous)
+    setTimeout(syncHistFlags, 0)
+  }, [applySnapshot, syncHistFlags])
+
+  const handleRedo = React.useCallback(() => {
+    if (!historyRef.current.future.length) return
+    const next = historyRef.current.future.pop()!
+    historyRef.current.past.push(captureSnapshotRef.current())
+    evictPastOverCap(historyRef.current.past, historyCap)
+    applySnapshot(next)
+    setTimeout(syncHistFlags, 0)
+  }, [applySnapshot, historyCap, syncHistFlags])
+
+  const clearHistory = React.useCallback(() => {
+    disposeFutureStack(historyRef.current.past)
+    disposeFutureStack(historyRef.current.future)
+    historyRef.current = { past: [], future: [] }
+    syncHistFlags()
+  }, [syncHistFlags])
+
+  return {
+    historyRef,
+    histFlags,
+    syncHistFlags,
+    pushPast,
+    beginHistorySession,
+    handleUndo,
+    handleRedo,
+    clearHistory,
+  }
+}

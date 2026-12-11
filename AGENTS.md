@@ -22,3 +22,8 @@ Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vit
 - **Vector Pen** is scheduled for a full future rewrite — avoid small patches to it.
 - Use `StepperNumberInput` for numeric inputs in modals/panels.
 - Project is on Google Drive (`G:\Mój dysk\AddHole`); `run_command` sandbox has no access to `G:\` — ask the user to run `npm run build` / `npm run dev` locally.
+
+## Versioning & Changelog
+- Maintain `CHANGELOG.md` (Keep a Changelog format) for user-facing changes.
+- **PATCH** (`0.1.x`): Bump `package.json` `"version"` automatically for small bugfixes or minor improvements, and move/record the entry under the new version in `CHANGELOG.md`.
+- **MINOR** / **MAJOR**: Suggest a version bump to the user before changing `package.json` when adding major features or making breaking changes.

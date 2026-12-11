@@ -1,0 +1,638 @@
+import * as React from "react"
+import { ClippingPreviewState, SceneObject } from "../../types/editor"
+import { bakeHollowModifier } from "../../three/geometryOps"
+import { bakeClipPlane } from "../../three/clipBake"
+import { inp } from "../../styles/uiStyles"
+import { Icon } from "../Icon"
+import { MeshOpRestore, disposeMeshOpRestore } from "./meshOpRestore"
+import {
+  ACCEPT_GREEN,
+  RESET_ORANGE,
+  limitToTwoDecimals,
+  miniChip,
+  sectionHead,
+  sectionTitle,
+} from "./shared"
+
+/** Open Top / Open Bottom are temporarily hidden (they damage the model). */
+export const SHOW_OPEN_FACES = false
+
+export interface HollowSectionProps {
+  selectedObj: SceneObject
+  isSingleMeshSelected: boolean
+  rSm: number
+  glass: React.CSSProperties
+  accent: string
+  accentBorder: string
+  canResetHollow: boolean
+  hollowActive: boolean
+  wallThickness: number
+  wallInput: string
+  setWallInput: React.Dispatch<React.SetStateAction<string>>
+  openTop: boolean
+  setOpenTop: React.Dispatch<React.SetStateAction<boolean>>
+  openBottom: boolean
+  setOpenBottom: React.Dispatch<React.SetStateAction<boolean>>
+  hollowPreviewThickness: number
+  hollowMessage: { text: string; error: boolean } | null
+  setHollowMessage: React.Dispatch<
+    React.SetStateAction<{ text: string; error: boolean } | null>
+  >
+  cancelHollowPreview: () => void
+  revertPendingHollow: (id: string) => void
+  beginHollowEdit: (id: string) => boolean
+  queueHollowPreview: (
+    id: string,
+    thickness: number,
+    cutTop: boolean,
+    cutBottom: boolean
+  ) => void
+  runHollowPreview: (
+    id: string,
+    thickness: number,
+    cutTop: boolean,
+    cutBottom: boolean
+  ) => void
+  hollowEditSessionRef: React.MutableRefObject<string | null>
+  hollowSuppressedRef: React.MutableRefObject<Set<string>>
+  hollowAutoStartRef: React.MutableRefObject<string | null>
+  hollowPendingRestoreRef: React.MutableRefObject<Map<string, MeshOpRestore>>
+  clippingPreview: ClippingPreviewState
+  setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
+  patchObject: (
+    id: string,
+    fn: (o: SceneObject) => SceneObject,
+    recordHistory?: boolean
+  ) => void
+}
+
+export function HollowSection({
+  selectedObj,
+  isSingleMeshSelected,
+  rSm,
+  glass,
+  accent,
+  accentBorder,
+  canResetHollow,
+  hollowActive,
+  wallThickness,
+  wallInput,
+  setWallInput,
+  openTop,
+  setOpenTop,
+  openBottom,
+  setOpenBottom,
+  hollowPreviewThickness,
+  hollowMessage,
+  setHollowMessage,
+  cancelHollowPreview,
+  revertPendingHollow,
+  beginHollowEdit,
+  queueHollowPreview,
+  runHollowPreview,
+  hollowEditSessionRef,
+  hollowSuppressedRef,
+  hollowAutoStartRef,
+  hollowPendingRestoreRef,
+  clippingPreview,
+  setClippingPreview,
+  patchObject,
+}: HollowSectionProps) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={sectionHead}>
+        <span style={sectionTitle}>Wall Thickness (mm)</span>
+        <button
+          type="button"
+          title="Reset hollow"
+          aria-label="Reset hollow"
+          disabled={!canResetHollow}
+          onClick={() => {
+            if (!canResetHollow) return
+            cancelHollowPreview()
+            hollowEditSessionRef.current = null
+            hollowSuppressedRef.current.add(selectedObj.id)
+            hollowAutoStartRef.current = selectedObj.id
+            setWallInput("0.00")
+            setOpenTop(true)
+            setOpenBottom(false)
+            setHollowMessage(null)
+            revertPendingHollow(selectedObj.id)
+          }}
+          style={{
+            ...miniChip(false),
+            color: canResetHollow ? RESET_ORANGE : "#64748B",
+            opacity: canResetHollow ? 1 : 0.45,
+            cursor: canResetHollow ? "pointer" : "default",
+          }}
+        >
+          <Icon name="reset" size={10} />
+        </button>
+      </div>
+      {!isSingleMeshSelected ? (
+        <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
+          Select a single object to Hollow.
+        </div>
+      ) : (
+        <>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
+              <button
+                type="button"
+                title="Decrease wall thickness"
+                aria-label="Decrease wall thickness"
+                onClick={() => {
+                  const next =
+                    wallThickness <= 0.05
+                      ? 0
+                      : Math.max(
+                          0,
+                          Math.round((wallThickness - 0.1) * 100) / 100
+                        )
+                  setWallInput(next.toFixed(2))
+                  beginHollowEdit(selectedObj.id)
+                  queueHollowPreview(
+                    selectedObj.id,
+                    next,
+                    openTop,
+                    openBottom
+                  )
+                }}
+                style={{
+                  ...inp,
+                  width: 32,
+                  height: 28,
+                  padding: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                  cursor: "pointer",
+                  fontSize: 16,
+                  fontWeight: 400,
+                }}
+              >
+                −
+              </button>
+              <input
+                className="adivi-num-input"
+                type="number"
+                aria-label="Wall Thickness (mm)"
+                min={0}
+                max={20}
+                step={0.1}
+                value={wallInput}
+                onFocus={() => {
+                  hollowEditSessionRef.current = selectedObj.id
+                }}
+                onChange={(event) => {
+                  const raw = limitToTwoDecimals(event.currentTarget.value)
+                  setWallInput(raw)
+                  const parsed = parseFloat(raw.replace(",", "."))
+                  if (!Number.isFinite(parsed)) return
+                  const thickness = Math.min(
+                    20,
+                    Math.max(0, Math.round(parsed * 100) / 100)
+                  )
+                  beginHollowEdit(selectedObj.id)
+                  queueHollowPreview(
+                    selectedObj.id,
+                    thickness,
+                    openTop,
+                    openBottom
+                  )
+                }}
+                onBlur={() => {
+                  hollowEditSessionRef.current = null
+                  setWallInput(wallThickness.toFixed(2))
+                }}
+                style={{
+                  ...inp,
+                  flex: 1,
+                  minWidth: 0,
+                  textAlign: "center",
+                  margin: "0 4px",
+                }}
+              />
+              <button
+                type="button"
+                title="Increase wall thickness"
+                aria-label="Increase wall thickness"
+                onClick={() => {
+                  const next = Math.min(
+                    20,
+                    wallThickness < 0.05
+                      ? 0.1
+                      : Math.round((wallThickness + 0.1) * 100) / 100
+                  )
+                  setWallInput(next.toFixed(2))
+                  beginHollowEdit(selectedObj.id)
+                  queueHollowPreview(
+                    selectedObj.id,
+                    next,
+                    openTop,
+                    openBottom
+                  )
+                }}
+                style={{
+                  ...inp,
+                  width: 32,
+                  height: 28,
+                  padding: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                  cursor: "pointer",
+                  fontSize: 16,
+                  fontWeight: 400,
+                }}
+              >
+                +
+              </button>
+            </div>
+            <button
+              type="button"
+              title="Apply hollow and keep this shell"
+              aria-label="Apply hollow"
+              disabled={
+                !isSingleMeshSelected ||
+                selectedObj.isAssembly ||
+                !hollowActive
+              }
+              onClick={() => {
+                cancelHollowPreview()
+                hollowEditSessionRef.current = null
+                const snap = hollowPendingRestoreRef.current.get(
+                  selectedObj.id
+                )
+                if (snap) {
+                  disposeMeshOpRestore(snap)
+                  hollowPendingRestoreRef.current.delete(selectedObj.id)
+                }
+                hollowSuppressedRef.current.delete(selectedObj.id)
+                patchObject(
+                  selectedObj.id,
+                  (object) => bakeHollowModifier(object),
+                  true
+                )
+                hollowAutoStartRef.current = selectedObj.id
+              }}
+              style={{
+                ...glass,
+                height: 32,
+                width: 74,
+                padding: 0,
+                borderRadius: rSm,
+                backgroundColor:
+                  isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
+                    ? accent
+                    : glass.backgroundColor,
+                border: `1px solid ${
+                  isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
+                    ? accentBorder
+                    : "rgba(255,255,255,0.12)"
+                }`,
+                fontWeight: 700,
+                fontSize: 12.5,
+                color: "#FFFFFF",
+                cursor:
+                  isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
+                    ? "pointer"
+                    : "not-allowed",
+                opacity:
+                  isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
+                    ? 1
+                    : 0.45,
+                flexShrink: 0,
+              }}
+            >
+              Hollow
+            </button>
+          </div>
+          <input
+            type="range"
+            aria-label="Wall Thickness (mm) slider"
+            min={0}
+            max={5}
+            step={0.1}
+            value={Math.min(5, wallThickness)}
+            onPointerDown={() => {
+              hollowEditSessionRef.current = selectedObj.id
+            }}
+            onPointerUp={() => {
+              hollowEditSessionRef.current = null
+            }}
+            onBlur={() => {
+              hollowEditSessionRef.current = null
+            }}
+            onInput={(event: React.FormEvent<HTMLInputElement>) => {
+              const thickness = Math.min(
+                5,
+                Math.max(0, Number(event.currentTarget.value))
+              )
+              setWallInput(thickness.toFixed(2))
+              beginHollowEdit(selectedObj.id)
+              queueHollowPreview(
+                selectedObj.id,
+                thickness,
+                openTop,
+                openBottom
+              )
+            }}
+            onChange={() => {}}
+            style={{
+              width: "100%",
+              accentColor: accent,
+              cursor: "pointer",
+              margin: 0,
+            }}
+          />
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              fontSize: 10.5,
+              color: "#64748B",
+            }}
+          >
+            <span>Off</span>
+            <span>5.00 mm</span>
+          </div>
+          {SHOW_OPEN_FACES && (
+            <>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <span style={sectionTitle}>Open Top</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={openTop}
+                  title="Cut through the top face for open boxes and trays"
+                  onClick={() => {
+                    const next = !openTop
+                    setOpenTop(next)
+                    cancelHollowPreview()
+                    hollowEditSessionRef.current = null
+                    if (hollowPreviewThickness < 0.05) return
+                    beginHollowEdit(selectedObj.id)
+                    runHollowPreview(
+                      selectedObj.id,
+                      hollowPreviewThickness,
+                      next,
+                      openBottom
+                    )
+                  }}
+                  style={{
+                    height: 28,
+                    minWidth: 52,
+                    padding: "0 10px",
+                    borderRadius: rSm,
+                    border: `1px solid ${openTop ? accentBorder : "rgba(255,255,255,0.16)"}`,
+                    background: openTop ? accent : "rgba(255,255,255,0.06)",
+                    color: openTop ? "#FFFFFF" : "#CBD5E1",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {openTop ? "On" : "Off"}
+                </button>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                }}
+              >
+                <span style={sectionTitle}>Open Bottom</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={openBottom}
+                  title="Cut through the bottom face (build-plate side)"
+                  onClick={() => {
+                    const next = !openBottom
+                    setOpenBottom(next)
+                    cancelHollowPreview()
+                    hollowEditSessionRef.current = null
+                    if (hollowPreviewThickness < 0.05) return
+                    beginHollowEdit(selectedObj.id)
+                    runHollowPreview(
+                      selectedObj.id,
+                      hollowPreviewThickness,
+                      openTop,
+                      next
+                    )
+                  }}
+                  style={{
+                    height: 28,
+                    minWidth: 52,
+                    padding: "0 10px",
+                    borderRadius: rSm,
+                    border: `1px solid ${openBottom ? accentBorder : "rgba(255,255,255,0.16)"}`,
+                    background: openBottom ? accent : "rgba(255,255,255,0.06)",
+                    color: openBottom ? "#FFFFFF" : "#CBD5E1",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {openBottom ? "On" : "Off"}
+                </button>
+              </div>
+            </>
+          )}
+          <div
+            style={{
+              height: 1,
+              background: "rgba(255,255,255,0.12)",
+              margin: "4px 0 2px",
+            }}
+          />
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            <span style={sectionTitle}>Clip preview</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={clippingPreview.enabled}
+              title="Slice the view with world X / Y / Z planes"
+              onClick={() => {
+                setClippingPreview((current) => ({
+                  ...current,
+                  enabled: !current.enabled,
+                }))
+              }}
+              style={{
+                height: 28,
+                minWidth: 52,
+                padding: "0 10px",
+                borderRadius: rSm,
+                border: `1px solid ${clippingPreview.enabled ? accentBorder : "rgba(255,255,255,0.16)"}`,
+                background: clippingPreview.enabled ? accent : "rgba(255,255,255,0.06)",
+                color: clippingPreview.enabled ? "#FFFFFF" : "#CBD5E1",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {clippingPreview.enabled ? "On" : "Off"}
+            </button>
+          </div>
+          {clippingPreview.enabled && isSingleMeshSelected && (
+            <>
+              {(["x", "y", "z"] as const).map((axis) => (
+                <div
+                  key={axis}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 4,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      fontSize: 11,
+                      color: "#94A3B8",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span>{axis.toUpperCase()} plane</span>
+                      {(() => {
+                        const clipIdle = Math.abs(clippingPreview[axis]) <= 0.01
+                        return (
+                          <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+                            <button
+                              type="button"
+                              title={`Apply ${axis.toUpperCase()} clip permanently${hollowActive ? " (hollow is applied first)" : ""}`}
+                              aria-label={`Apply ${axis.toUpperCase()} clip`}
+                              disabled={clipIdle}
+                              onClick={() => {
+                                const pct = clippingPreview[axis]
+                                const id = selectedObj.id
+                                const hadHollow = hollowActive
+                                if (hadHollow) {
+                                  cancelHollowPreview()
+                                  hollowEditSessionRef.current = null
+                                  const snap =
+                                    hollowPendingRestoreRef.current.get(id)
+                                  if (snap) {
+                                    disposeMeshOpRestore(snap)
+                                    hollowPendingRestoreRef.current.delete(id)
+                                  }
+                                  hollowSuppressedRef.current.delete(id)
+                                }
+                                patchObject(
+                                  id,
+                                  (o) =>
+                                    bakeClipPlane(
+                                      hadHollow ? bakeHollowModifier(o) : o,
+                                      axis,
+                                      pct
+                                    ),
+                                  true
+                                )
+                                setClippingPreview((current) => ({
+                                  ...current,
+                                  [axis]: 0,
+                                }))
+                                if (hadHollow) hollowAutoStartRef.current = id
+                              }}
+                              style={{
+                                ...miniChip(false),
+                                color: ACCEPT_GREEN,
+                                opacity: clipIdle ? 0.4 : 1,
+                                cursor: clipIdle ? "default" : "pointer",
+                              }}
+                            >
+                              <Icon name="check" size={10} />
+                            </button>
+                            <button
+                              type="button"
+                              title={`Reset ${axis.toUpperCase()} clip to 0%`}
+                              aria-label={`Reset ${axis.toUpperCase()} clip`}
+                              disabled={clipIdle}
+                              onClick={() =>
+                                setClippingPreview((current) => ({
+                                  ...current,
+                                  [axis]: 0,
+                                }))
+                              }
+                              style={{
+                                ...miniChip(false),
+                                color: RESET_ORANGE,
+                                opacity: clipIdle ? 0.4 : 1,
+                                cursor: clipIdle ? "default" : "pointer",
+                              }}
+                            >
+                              <Icon name="reset" size={10} />
+                            </button>
+                          </div>
+                        )
+                      })()}
+                    </div>
+                    <span>{`${Math.round(clippingPreview[axis])}%`}</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label={`${axis.toUpperCase()} clip plane`}
+                    min={-100}
+                    max={100}
+                    step={1}
+                    value={clippingPreview[axis]}
+                    onChange={(event) => {
+                      const value = Number(event.currentTarget.value)
+                      setClippingPreview((current) => ({
+                        ...current,
+                        [axis]: value,
+                      }))
+                    }}
+                    style={{
+                      width: "100%",
+                      accentColor: accent,
+                      cursor: "pointer",
+                      margin: 0,
+                    }}
+                  />
+                </div>
+              ))}
+              <div style={{ fontSize: 10.5, color: "#64748B", lineHeight: 1.35 }}>
+                0% is the full model. Positive and negative values trim from opposite sides.
+              </div>
+            </>
+          )}
+          {hollowMessage && (
+            <div
+              style={{
+                fontSize: 10.5,
+                lineHeight: 1.35,
+                color: hollowMessage.error ? "#FDBA74" : "#94A3B8",
+              }}
+            >
+              {hollowMessage.text}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

@@ -58,6 +58,37 @@ import {
   PANEL_HINT_FLASH_MS,
 } from "../utils/inspectorHintTools"
 import { Icon } from "./Icon"
+import {
+  TextMmField,
+  TextFontPicker,
+  textFieldTitle,
+} from "./inspector/TextControls"
+import {
+  MeshOpRestore,
+  captureMeshOpRestore,
+  disposeMeshOpRestore,
+  restoreFromMeshOp,
+} from "./inspector/meshOpRestore"
+import {
+  axisInk,
+  RESET_ORANGE,
+  ACCEPT_GREEN,
+  limitToTwoDecimals,
+  sectionHead,
+  sectionTitle,
+  miniChip,
+  TransformSectionActions,
+} from "./inspector/shared"
+import { AlignSection } from "./inspector/AlignSection"
+import { ScaleSection } from "./inspector/ScaleSection"
+import { PositionSection } from "./inspector/PositionSection"
+import { RotationSection } from "./inspector/RotationSection"
+import { EdgeBevelSection } from "./inspector/EdgeBevelSection"
+import { PrimitiveDimensionsSection } from "./inspector/PrimitiveDimensionsSection"
+import { InflateSection } from "./inspector/InflateSection"
+import { HollowSection, SHOW_OPEN_FACES } from "./inspector/HollowSection"
+import { RemeshAndMeshSection } from "./inspector/RemeshAndMeshSection"
+import { SnappingSection } from "./inspector/SnappingSection"
 import { StepperNumberInput } from "./StepperNumberInput"
 import {
   AppearanceAddHoleRow,
@@ -66,242 +97,6 @@ import {
   appearanceInspectorColorPopoverStyle,
   useAppearanceLiveEdit,
 } from "./AppearancePopover"
-
-const axisInk = (ax: "x" | "y" | "z") =>
-  ax === "x" ? "#EB9090" : ax === "y" ? "#78D896" : "#84B4F8"
-
-/** Open Top / Open Bottom are temporarily hidden (they damage the model). */
-const SHOW_OPEN_FACES = false
-
-const RESET_ORANGE = "#F6C09A"
-const ACCEPT_GREEN = "#9DD9B4"
-
-function limitToTwoDecimals(value: string): string {
-  const decimalIndex = value.indexOf(".")
-  return decimalIndex < 0 ? value : value.slice(0, decimalIndex + 3)
-}
-
-const textFieldTitle: React.CSSProperties = {
-  fontSize: 12.5,
-  fontWeight: 700,
-  color: "#94A3B8",
-  lineHeight: "16px",
-  textAlign: "left",
-  alignSelf: "stretch",
-}
-
-const textStepBtn: React.CSSProperties = {
-  width: 32,
-  height: 28,
-  borderRadius: 5,
-  border: "1px solid rgba(255,255,255,0.16)",
-  backgroundColor: "rgba(255,255,255,0.07)",
-  color: "#F8FAFC",
-  padding: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  flexShrink: 0,
-  cursor: "pointer",
-  fontSize: 16,
-  fontWeight: 400,
-  boxSizing: "border-box",
-}
-
-function TextMmField({
-  label,
-  valueMm,
-  lengthUnit,
-  minMm,
-  maxMm,
-  stepMm,
-  onChangeMm,
-  onBlurField,
-}: {
-  label: string
-  valueMm: number
-  lengthUnit: LengthUnit
-  minMm: number
-  maxMm?: number
-  stepMm: number
-  onChangeMm: (nextMm: number) => void
-  onBlurField?: () => void
-}) {
-  const display = fmt(lengthToDisplay(valueMm / 10, lengthUnit))
-  const clamp = (mm: number) => {
-    let next = Math.max(minMm, mm)
-    if (maxMm !== undefined) next = Math.min(maxMm, next)
-    return next
-  }
-  const bump = (direction: -1 | 1) => {
-    onChangeMm(clamp(valueMm + direction * stepMm))
-  }
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <span style={textFieldTitle}>{label}</span>
-      <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
-        <button
-          type="button"
-          title={`Decrease ${label}`}
-          aria-label={`Decrease ${label}`}
-          onClick={() => bump(-1)}
-          style={textStepBtn}
-        >
-          −
-        </button>
-        <input
-          className="adivi-num-input"
-          type="number"
-          aria-label={label}
-          min={lengthToDisplay(minMm / 10, lengthUnit)}
-          step={lengthToDisplay(stepMm / 10, lengthUnit)}
-          value={display}
-          onChange={(event) => {
-            const parsed = Number(event.target.value.replace(",", "."))
-            if (!Number.isFinite(parsed)) return
-            const mm = lengthFromDisplay(parsed, lengthUnit) * 10
-            if (mm >= minMm) onChangeMm(clamp(mm))
-          }}
-          onBlur={onBlurField}
-          style={{
-            ...inp,
-            flex: 1,
-            minWidth: 0,
-            textAlign: "center",
-            margin: "0 4px",
-          }}
-        />
-        <button
-          type="button"
-          title={`Increase ${label}`}
-          aria-label={`Increase ${label}`}
-          onClick={() => bump(1)}
-          style={textStepBtn}
-        >
-          +
-        </button>
-      </div>
-    </div>
-  )
-}
-
-function TextFontPicker({
-  value,
-  onChange,
-  rSm,
-}: {
-  value: TextFontId
-  onChange: (id: TextFontId) => void
-  rSm: number
-}) {
-  const [open, setOpen] = React.useState(false)
-  const rootRef = React.useRef<HTMLDivElement>(null)
-  React.useEffect(() => {
-    injectFontFaces()
-  }, [])
-  React.useEffect(() => {
-    if (!open) return
-    const close = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
-    }
-    window.addEventListener("mousedown", close)
-    return () => window.removeEventListener("mousedown", close)
-  }, [open])
-  const current = TEXT_FONT_OPTIONS.find((font) => font.id === value)
-
-  return (
-    <div
-      ref={rootRef}
-      className="adivi-text-font-picker"
-      style={{ position: "relative", width: "100%" }}
-    >
-      <button
-        type="button"
-        className="adivi-text-font-picker-trigger"
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          ...inp,
-          width: "100%",
-          textAlign: "left",
-          padding: "0 10px",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          cursor: "pointer",
-          backgroundColor: "#121923",
-          color: "#F8FAFC",
-        }}
-      >
-        <span style={{ fontFamily: current?.fontFamily }}>
-          {current?.label ?? "Font"}
-        </span>
-        <Icon name="chevron-down" size={12} />
-      </button>
-      {open && (
-        <div
-          role="listbox"
-          className="adivi-text-font-picker-menu"
-          style={{
-            position: "absolute",
-            top: "calc(100% + 4px)",
-            left: 0,
-            right: 0,
-            zIndex: 40,
-            padding: 4,
-            borderRadius: rSm,
-            border: "1px solid rgba(255,255,255,0.14)",
-            backgroundColor: "#121923",
-            boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 2,
-            maxHeight: 220,
-            overflowY: "auto",
-          }}
-        >
-          {TEXT_FONT_OPTIONS.map((font) => {
-            const active = font.id === value
-            return (
-              <button
-                key={font.id}
-                type="button"
-                className="adivi-text-font-picker-option"
-                role="option"
-                aria-selected={active}
-                onClick={() => {
-                  setOpen(false)
-                  void loadTextFont(font.id).then(() => onChange(font.id))
-                }}
-                style={{
-                  height: 30,
-                  borderRadius: Math.max(4, rSm - 1),
-                  border: active
-                    ? "1px solid rgba(94, 234, 212, 0.55)"
-                    : "1px solid transparent",
-                  background: active
-                    ? "rgba(13,148,136,0.22)"
-                    : "rgba(255,255,255,0.04)",
-                  color: "#F8FAFC",
-                  fontFamily: font.fontFamily,
-                  fontSize: 13.5,
-                  fontWeight: active ? 700 : 600,
-                  textAlign: "left",
-                  padding: "0 8px",
-                  cursor: "pointer",
-                }}
-              >
-                {font.label}
-              </button>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
-}
 
 function inspectorPanelToolIcon(toolMode: ToolMode): string {
   switch (toolMode) {
@@ -322,193 +117,6 @@ function inspectorPanelToolIcon(toolMode: ToolMode): string {
     default:
       return "transform"
   }
-}
-
-const REMESH_PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
-const POLISH_PRESETS = [1, 2, 3, 4, 5] as const
-
-function getNextRemeshPreset(current: number, direction: "up" | "down"): number {
-  const idx = REMESH_PRESETS.indexOf(current as typeof REMESH_PRESETS[number])
-  if (idx >= 0) {
-    // Current value is a preset; cycle to next/prev preset
-    const nextIdx = direction === "up" ? Math.min(idx + 1, REMESH_PRESETS.length - 1) : Math.max(idx - 1, 0)
-    return REMESH_PRESETS[nextIdx]
-  }
-  // Current value is custom; find nearest preset and step from there
-  if (current < REMESH_PRESETS[0]) return REMESH_PRESETS[0]
-  for (let i = 0; i < REMESH_PRESETS.length - 1; i++) {
-    if (current > REMESH_PRESETS[i] && current < REMESH_PRESETS[i + 1]) {
-      return direction === "up" ? REMESH_PRESETS[i + 1] : REMESH_PRESETS[i]
-    }
-  }
-  return REMESH_PRESETS[REMESH_PRESETS.length - 1]
-}
-
-type MeshOpRestore = {
-  objectId: string
-  geometry: THREE.BufferGeometry
-  baseDim: SceneObject["baseDim"]
-  partCount: number
-  primitiveKind?: SceneObject["primitiveKind"]
-  boxEdgeTreatment?: SceneObject["boxEdgeTreatment"]
-  boxEdgeSizeMm?: number
-  cylinderEdgeTreatment?: SceneObject["cylinderEdgeTreatment"]
-  cylinderEdgeSizeMm?: number
-  isAssembly?: boolean
-  type?: SceneObject["type"]
-  groupChildren?: SceneObject["groupChildren"]
-  groupOriginWorld?: SceneObject["groupOriginWorld"]
-  inflateBaseGeometry?: THREE.BufferGeometry
-  inflateMm?: number
-  hollowBaseGeometry?: THREE.BufferGeometry
-  hollowMm?: number
-  hollowOpenTop?: boolean
-  hollowOpenBottom?: boolean
-}
-
-function captureMeshOpRestore(o: SceneObject): MeshOpRestore {
-  return {
-    objectId: o.id,
-    geometry: o.geometry.clone(),
-    baseDim: { ...o.baseDim },
-    partCount: o.partCount,
-    primitiveKind: o.primitiveKind,
-    boxEdgeTreatment: o.boxEdgeTreatment,
-    boxEdgeSizeMm: o.boxEdgeSizeMm,
-    cylinderEdgeTreatment: o.cylinderEdgeTreatment,
-    cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
-    isAssembly: o.isAssembly,
-    type: o.type,
-    groupChildren: o.groupChildren,
-    groupOriginWorld: o.groupOriginWorld
-      ? { ...o.groupOriginWorld }
-      : undefined,
-    inflateBaseGeometry: o.inflateBaseGeometry?.clone(),
-    inflateMm: o.inflateMm,
-    hollowBaseGeometry: o.hollowBaseGeometry?.clone(),
-    hollowMm: o.hollowMm,
-    hollowOpenTop: o.hollowOpenTop,
-    hollowOpenBottom: o.hollowOpenBottom,
-  }
-}
-
-function disposeMeshOpRestore(snap: MeshOpRestore) {
-  snap.geometry.dispose()
-  snap.inflateBaseGeometry?.dispose()
-  snap.hollowBaseGeometry?.dispose()
-}
-
-function restoreFromMeshOp(o: SceneObject, snap: MeshOpRestore): SceneObject {
-  o.geometry.dispose()
-  o.inflateBaseGeometry?.dispose()
-  o.hollowBaseGeometry?.dispose()
-  return {
-    ...o,
-    geometry: snap.geometry.clone(),
-    baseDim: { ...snap.baseDim },
-    partCount: snap.partCount,
-    primitiveKind: snap.primitiveKind,
-    boxEdgeTreatment: snap.boxEdgeTreatment,
-    boxEdgeSizeMm: snap.boxEdgeSizeMm,
-    cylinderEdgeTreatment: snap.cylinderEdgeTreatment,
-    cylinderEdgeSizeMm: snap.cylinderEdgeSizeMm,
-    isAssembly: snap.isAssembly,
-    type: snap.type,
-    groupChildren: snap.groupChildren,
-    groupOriginWorld: snap.groupOriginWorld
-      ? { ...snap.groupOriginWorld }
-      : undefined,
-    inflateBaseGeometry: snap.inflateBaseGeometry?.clone(),
-    inflateMm: snap.inflateMm,
-    hollowBaseGeometry: snap.hollowBaseGeometry?.clone(),
-    hollowMm: snap.hollowMm,
-    hollowOpenTop: snap.hollowOpenTop,
-    hollowOpenBottom: snap.hollowOpenBottom,
-  }
-}
-
-function getNextPolishPreset(current: number, direction: "up" | "down"): number {
-  const idx = POLISH_PRESETS.indexOf(current as typeof POLISH_PRESETS[number])
-  if (idx >= 0) {
-    const nextIdx = direction === "up"
-      ? Math.min(idx + 1, POLISH_PRESETS.length - 1)
-      : Math.max(idx - 1, 0)
-    return POLISH_PRESETS[nextIdx]
-  }
-  if (current < POLISH_PRESETS[0]) return POLISH_PRESETS[0]
-  for (let i = 0; i < POLISH_PRESETS.length - 1; i++) {
-    if (current > POLISH_PRESETS[i] && current < POLISH_PRESETS[i + 1]) {
-      return direction === "up" ? POLISH_PRESETS[i + 1] : POLISH_PRESETS[i]
-    }
-  }
-  return POLISH_PRESETS[POLISH_PRESETS.length - 1]
-}
-
-const sectionHead: React.CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  height: 16,
-  minHeight: 16,
-}
-
-const sectionTitle: React.CSSProperties = {
-  fontSize: 12.5,
-  fontWeight: 700,
-  color: "#94A3B8",
-  lineHeight: "16px",
-}
-
-/** Same height as the section title so these controls never grow the panel. */
-const miniChip = (active = false): React.CSSProperties => ({
-  ...neutralChipBtn(active),
-  height: 16,
-  minWidth: 16,
-  padding: 0,
-  borderRadius: 4,
-  flexShrink: 0,
-})
-
-function TransformSectionActions({
-  modified,
-  acceptTitle,
-  onAccept,
-  resetTitle,
-  onReset,
-  children,
-}: {
-  modified: boolean
-  acceptTitle: string
-  onAccept: () => void
-  resetTitle: string
-  onReset: () => void
-  children?: React.ReactNode
-}) {
-  return (
-    <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
-      {modified && (
-        <>
-          <button
-            type="button"
-            title={acceptTitle}
-            onClick={onAccept}
-            style={{ ...miniChip(false), color: ACCEPT_GREEN }}
-          >
-            <Icon name="check" size={10} />
-          </button>
-          <button
-            type="button"
-            title={resetTitle}
-            onClick={onReset}
-            style={{ ...miniChip(false), color: RESET_ORANGE }}
-          >
-            <Icon name="reset" size={10} />
-          </button>
-        </>
-      )}
-      {children}
-    </div>
-  )
 }
 
 export function InspectorPanel({
@@ -1776,23 +1384,93 @@ export function InspectorPanel({
       )}
 
       {!inspectorCollapsed && !isEditingText && toolMode === "inflate" && (
+        <InflateSection
+          selectedObj={selectedObj}
+          isSingleMeshSelected={isSingleMeshSelected}
+          rSm={rSm}
+          glass={glass}
+          accent={accent}
+          accentBorder={accentBorder}
+          appearanceColor={appearanceColor}
+          appearanceOpacity={appearanceOpacity}
+          appearanceOpen={appearanceOpen}
+          setAppearanceOpen={setAppearanceOpen}
+          applyAppearanceLive={applyAppearanceLive}
+          startColorEdit={startColorEdit}
+          appearanceColorPickingRef={appearanceColorPickingRef}
+          appearanceLiveRef={appearanceLiveRef}
+          colorEditSessionRef={colorEditSessionRef}
+          inflateInput={inflateInput}
+          setInflateInput={setInflateInput}
+          inflateEditSessionRef={inflateEditSessionRef}
+          patchObject={patchObject}
+        />
+      )}
+
+      {!inspectorCollapsed && !isEditingText && toolMode === "hollow" && (
+        <HollowSection
+          selectedObj={selectedObj}
+          isSingleMeshSelected={isSingleMeshSelected}
+          rSm={rSm}
+          glass={glass}
+          accent={accent}
+          accentBorder={accentBorder}
+          canResetHollow={canResetHollow}
+          hollowActive={hollowActive}
+          wallThickness={wallThickness}
+          wallInput={wallInput}
+          setWallInput={setWallInput}
+          openTop={openTop}
+          setOpenTop={setOpenTop}
+          openBottom={openBottom}
+          setOpenBottom={setOpenBottom}
+          hollowPreviewThickness={hollowPreviewThickness}
+          hollowMessage={hollowMessage}
+          setHollowMessage={setHollowMessage}
+          cancelHollowPreview={cancelHollowPreview}
+          revertPendingHollow={revertPendingHollow}
+          beginHollowEdit={beginHollowEdit}
+          queueHollowPreview={queueHollowPreview}
+          runHollowPreview={runHollowPreview}
+          hollowEditSessionRef={hollowEditSessionRef}
+          hollowSuppressedRef={hollowSuppressedRef}
+          hollowAutoStartRef={hollowAutoStartRef}
+          hollowPendingRestoreRef={hollowPendingRestoreRef}
+          clippingPreview={clippingPreview}
+          setClippingPreview={setClippingPreview}
+          patchObject={patchObject}
+        />
+      )}
+
+      {!inspectorCollapsed && !isEditingText && toolMode !== "inflate" && toolMode !== "hollow" && (
         <>
-          <AppearanceAddHoleRow
-            rSm={rSm}
-            accentBorder={accentBorder}
-            appearanceColor={appearanceColor}
-            isAssembly={selectedObj.isAssembly}
-            isHole={selectedObj.isHole}
-            onSelectKind={(kind) => {
-              if (kind === "solid") {
-                patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
-                setAppearanceOpen((open) => !open || selectedObj.isHole)
-              } else {
-                patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
-                setAppearanceOpen(false)
-              }
-            }}
-          />
+          {selectedIds.length >= 2 && (
+            <AlignSection
+              rSm={rSm}
+              accentBorder={accentBorder}
+              handleAlignSelected={handleAlignSelected}
+            />
+          )}
+
+          {!selectedObj.vectorData && (
+            <AppearanceAddHoleRow
+              rSm={rSm}
+              accentBorder={accentBorder}
+              appearanceColor={appearanceColor}
+              isAssembly={selectedObj.isAssembly}
+              isHole={selectedObj.isHole}
+              onSelectKind={(kind) => {
+                if (kind === "solid") {
+                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
+                  setAppearanceOpen((open) => !open || selectedObj.isHole)
+                } else {
+                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
+                  setAppearanceOpen(false)
+                }
+              }}
+            />
+          )}
+
           {appearanceOpen && (
             <div
               onClick={(event) => event.stopPropagation()}
@@ -1813,2087 +1491,134 @@ export function InspectorPanel({
               />
             </div>
           )}
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={sectionHead}>
-            <span style={sectionTitle}>Inflate (mm)</span>
-            <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
-              <button
-                type="button"
-                title="Apply inflate and reset to 0.00"
-                aria-label="Apply inflate"
-                disabled={
-                  !isSingleMeshSelected ||
-                  selectedObj.isAssembly ||
-                  Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
-                }
-                onClick={() => {
-                  inflateEditSessionRef.current = null
-                  patchObject(selectedObj.id, (o) => bakeInflateModifier(o), true)
-                }}
-                style={{
-                  ...miniChip(false),
-                  color: ACCEPT_GREEN,
-                  opacity:
-                    !isSingleMeshSelected ||
-                    selectedObj.isAssembly ||
-                    Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
-                      ? 0.4
-                      : 1,
-                  cursor:
-                    !isSingleMeshSelected ||
-                    selectedObj.isAssembly ||
-                    Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
-                      ? "default"
-                      : "pointer",
-                }}
-              >
-                <Icon name="check" size={10} />
-              </button>
-              <button
-                type="button"
-                title="Reset Inflate to 0.00"
-                aria-label="Reset inflate"
-                disabled={
-                  !isSingleMeshSelected ||
-                  selectedObj.isAssembly ||
-                  Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
-                }
-                onClick={() => {
-                  inflateEditSessionRef.current = null
-                  setInflateInput("0.00")
-                  patchObject(
-                    selectedObj.id,
-                    (o) => applyInflateModifier(o, 0),
-                    true
-                  )
-                }}
-                style={{
-                  ...miniChip(false),
-                  color: RESET_ORANGE,
-                  opacity:
-                    !isSingleMeshSelected ||
-                    selectedObj.isAssembly ||
-                    Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
-                      ? 0.4
-                      : 1,
-                  cursor:
-                    !isSingleMeshSelected ||
-                    selectedObj.isAssembly ||
-                    Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
-                      ? "default"
-                      : "pointer",
-                }}
-              >
-                <Icon name="reset" size={10} />
-              </button>
-            </div>
-          </div>
 
-          {!isSingleMeshSelected ? (
-            <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
-              Select a single object to Inflate or Remesh.
-            </div>
-          ) : (
-            <>
-              <StepperNumberInput
-                className="adivi-num-input"
-                type="number"
-                aria-label="Inflate (mm)"
-                step={0.05}
-                stepBy={0.05}
-                min={-5}
-                max={5}
-                value={inflateInput}
-                onFocus={() => {
-                  inflateEditSessionRef.current = selectedObj.id
-                }}
-                onChange={(event) => {
-                  const raw = event.currentTarget.value
-                  setInflateInput(raw)
-                  const parsed = parseFloat(raw.replace(",", "."))
-                  if (!Number.isFinite(parsed)) return
-                  const firstInSession =
-                    inflateEditSessionRef.current !== `${selectedObj.id}:active`
-                  if (firstInSession) {
-                    inflateEditSessionRef.current = `${selectedObj.id}:active`
-                  }
-                  patchObject(
-                    selectedObj.id,
-                    (o) => applyInflateModifier(o, parsed),
-                    firstInSession
-                  )
-                }}
-                onBlur={(event) => {
-                  const parsed = parseFloat(
-                    event.currentTarget.value.replace(",", ".")
-                  )
-                  const val = Number.isFinite(parsed)
-                    ? Math.round(parsed * 100) / 100
-                    : selectedObj.inflateMm ?? 0
-                  const firstInSession =
-                    inflateEditSessionRef.current !== `${selectedObj.id}:active`
-                  inflateEditSessionRef.current = null
-                  setInflateInput(val.toFixed(2))
-                  if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
-                    patchObject(
-                      selectedObj.id,
-                      (o) => applyInflateModifier(o, val),
-                      firstInSession
-                    )
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault()
-                    event.currentTarget.blur()
-                  }
-                }}
-                style={inp}
-              />
-              <input
-                type="range"
-                aria-label="Inflate (mm) slider"
-                 min={-5}
-                 max={5}
-                 step={0.05}
-                value={Math.max(-5, Math.min(5, selectedObj.inflateMm ?? 0))}
-                onPointerDown={() => {
-                  inflateEditSessionRef.current = selectedObj.id
-                }}
-                onPointerUp={() => {
-                  inflateEditSessionRef.current = null
-                }}
-                onBlur={() => {
-                  inflateEditSessionRef.current = null
-                }}
-                onInput={(event: React.FormEvent<HTMLInputElement>) => {
-                  const val = Number(event.currentTarget.value)
-                  setInflateInput(val.toFixed(2))
-                  const firstInSession =
-                    inflateEditSessionRef.current !== `${selectedObj.id}:active`
-                  if (firstInSession) {
-                    inflateEditSessionRef.current = `${selectedObj.id}:active`
-                  }
-                  patchObject(
-                    selectedObj.id,
-                    (o) => applyInflateModifier(o, val),
-                    firstInSession
-                  )
-                }}
-                onChange={() => {}}
-                style={{
-                  width: "100%",
-                  accentColor: accent,
-                  cursor: "pointer",
-                  margin: 0,
-                }}
-              />
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  fontSize: 10.5,
-                  color: "#64748B",
-                }}
-              >
-                <span>-5.00 mm</span>
-                <span>0.00</span>
-                <span>+5.00 mm</span>
-              </div>
-              <div
-                style={{
-                  fontSize: 10.5,
-                  color: "#94A3B8",
-                  lineHeight: 1.35,
-                }}
-              >
-                Be carefull. Too much inflate can destroy your model
-              </div>
-            </>
-          )}
-        </div>
-        </>
-      )}
-
-      {!inspectorCollapsed && !isEditingText && toolMode === "hollow" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={sectionHead}>
-            <span style={sectionTitle}>Wall Thickness (mm)</span>
-            <button
-              type="button"
-              title="Reset hollow"
-              aria-label="Reset hollow"
-              disabled={!canResetHollow}
-              onClick={() => {
-                if (!canResetHollow) return
-                cancelHollowPreview()
-                hollowEditSessionRef.current = null
-                hollowSuppressedRef.current.add(selectedObj.id)
-                hollowAutoStartRef.current = selectedObj.id
-                setWallInput("0.00")
-                setOpenTop(true)
-                setOpenBottom(false)
-                setHollowMessage(null)
-                revertPendingHollow(selectedObj.id)
-              }}
-              style={{
-                ...miniChip(false),
-                color: canResetHollow ? RESET_ORANGE : "#64748B",
-                opacity: canResetHollow ? 1 : 0.45,
-                cursor: canResetHollow ? "pointer" : "default",
-              }}
-            >
-              <Icon name="reset" size={10} />
-            </button>
-          </div>
-          {!isSingleMeshSelected ? (
-            <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
-              Select a single object to Hollow.
-            </div>
-          ) : (
-            <>
-              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
-                <button
-                  type="button"
-                  title="Decrease wall thickness"
-                  aria-label="Decrease wall thickness"
-                  onClick={() => {
-                    const next =
-                      wallThickness <= 0.05
-                        ? 0
-                        : Math.max(
-                            0,
-                            Math.round((wallThickness - 0.1) * 100) / 100
-                          )
-                    setWallInput(next.toFixed(2))
-                    beginHollowEdit(selectedObj.id)
-                    queueHollowPreview(
-                      selectedObj.id,
-                      next,
-                      openTop,
-                      openBottom
-                    )
-                  }}
-                  style={{
-                    ...inp,
-                    width: 32,
-                    height: 28,
-                    padding: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                    cursor: "pointer",
-                    fontSize: 16,
-                    fontWeight: 400,
-                  }}
-                >
-                  −
-                </button>
-                <input
-                  className="adivi-num-input"
-                  type="number"
-                  aria-label="Wall Thickness (mm)"
-                  min={0}
-                  max={20}
-                  step={0.1}
-                  value={wallInput}
-                  onFocus={() => {
-                    hollowEditSessionRef.current = selectedObj.id
-                  }}
-                  onChange={(event) => {
-                    const raw = limitToTwoDecimals(event.currentTarget.value)
-                    setWallInput(raw)
-                    const parsed = parseFloat(raw.replace(",", "."))
-                    if (!Number.isFinite(parsed)) return
-                    const thickness = Math.min(
-                      20,
-                      Math.max(0, Math.round(parsed * 100) / 100)
-                    )
-                    beginHollowEdit(selectedObj.id)
-                    queueHollowPreview(
-                      selectedObj.id,
-                      thickness,
-                      openTop,
-                      openBottom
-                    )
-                  }}
-                  onBlur={() => {
-                    hollowEditSessionRef.current = null
-                    setWallInput(wallThickness.toFixed(2))
-                  }}
-                  style={{
-                    ...inp,
-                    flex: 1,
-                    minWidth: 0,
-                    textAlign: "center",
-                    margin: "0 4px",
-                  }}
-                />
-                <button
-                  type="button"
-                  title="Increase wall thickness"
-                  aria-label="Increase wall thickness"
-                  onClick={() => {
-                    const next = Math.min(
-                      20,
-                      wallThickness < 0.05
-                        ? 0.1
-                        : Math.round((wallThickness + 0.1) * 100) / 100
-                    )
-                    setWallInput(next.toFixed(2))
-                    beginHollowEdit(selectedObj.id)
-                    queueHollowPreview(
-                      selectedObj.id,
-                      next,
-                      openTop,
-                      openBottom
-                    )
-                  }}
-                  style={{
-                    ...inp,
-                    width: 32,
-                    height: 28,
-                    padding: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexShrink: 0,
-                    cursor: "pointer",
-                    fontSize: 16,
-                    fontWeight: 400,
-                  }}
-                >
-                  +
-                </button>
-                </div>
-                <button
-                  type="button"
-                  title="Apply hollow and keep this shell"
-                  aria-label="Apply hollow"
-                  disabled={
-                    !isSingleMeshSelected ||
-                    selectedObj.isAssembly ||
-                    !hollowActive
-                  }
-                  onClick={() => {
-                    cancelHollowPreview()
-                    hollowEditSessionRef.current = null
-                    const snap = hollowPendingRestoreRef.current.get(
-                      selectedObj.id
-                    )
-                    if (snap) {
-                      disposeMeshOpRestore(snap)
-                      hollowPendingRestoreRef.current.delete(selectedObj.id)
-                    }
-                    hollowSuppressedRef.current.delete(selectedObj.id)
-                    patchObject(
-                      selectedObj.id,
-                      (object) => bakeHollowModifier(object),
-                      true
-                    )
-                    hollowAutoStartRef.current = selectedObj.id
-                  }}
-                  style={{
-                    ...glass,
-                    height: 32,
-                    width: 74,
-                    padding: 0,
-                    borderRadius: rSm,
-                    backgroundColor:
-                      isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
-                        ? accent
-                        : glass.backgroundColor,
-                    border: `1px solid ${
-                      isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
-                        ? accentBorder
-                        : "rgba(255,255,255,0.12)"
-                    }`,
-                    fontWeight: 700,
-                    fontSize: 12.5,
-                    color: "#FFFFFF",
-                    cursor:
-                      isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
-                        ? "pointer"
-                        : "not-allowed",
-                    opacity:
-                      isSingleMeshSelected && !selectedObj.isAssembly && hollowActive
-                        ? 1
-                        : 0.45,
-                    flexShrink: 0,
-                  }}
-                >
-                  Hollow
-                </button>
-              </div>
-              <input
-                type="range"
-                aria-label="Wall Thickness (mm) slider"
-                min={0}
-                max={5}
-                step={0.1}
-                value={Math.min(5, wallThickness)}
-                onPointerDown={() => {
-                  hollowEditSessionRef.current = selectedObj.id
-                }}
-                onPointerUp={() => {
-                  hollowEditSessionRef.current = null
-                }}
-                onBlur={() => {
-                  hollowEditSessionRef.current = null
-                }}
-                onInput={(event: React.FormEvent<HTMLInputElement>) => {
-                  const thickness = Math.min(
-                    5,
-                    Math.max(0, Number(event.currentTarget.value))
-                  )
-                  setWallInput(thickness.toFixed(2))
-                  beginHollowEdit(selectedObj.id)
-                  queueHollowPreview(
-                    selectedObj.id,
-                    thickness,
-                    openTop,
-                    openBottom
-                  )
-                }}
-                onChange={() => {}}
-                style={{
-                  width: "100%",
-                  accentColor: accent,
-                  cursor: "pointer",
-                  margin: 0,
-                }}
-              />
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  fontSize: 10.5,
-                  color: "#64748B",
-                }}
-              >
-                <span>Off</span>
-                <span>5.00 mm</span>
-              </div>
-              {SHOW_OPEN_FACES && (<>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                }}
-              >
-                <span style={sectionTitle}>Open Top</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={openTop}
-                  title="Cut through the top face for open boxes and trays"
-                  onClick={() => {
-                    const next = !openTop
-                    setOpenTop(next)
-                    cancelHollowPreview()
-                    hollowEditSessionRef.current = null
-                    if (hollowPreviewThickness < 0.05) return
-                    beginHollowEdit(selectedObj.id)
-                    runHollowPreview(
-                      selectedObj.id,
-                      hollowPreviewThickness,
-                      next,
-                      openBottom
-                    )
-                  }}
-                  style={{
-                    height: 28,
-                    minWidth: 52,
-                    padding: "0 10px",
-                    borderRadius: rSm,
-                    border: `1px solid ${openTop ? accentBorder : "rgba(255,255,255,0.16)"}`,
-                    background: openTop ? accent : "rgba(255,255,255,0.06)",
-                    color: openTop ? "#FFFFFF" : "#CBD5E1",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  {openTop ? "On" : "Off"}
-                </button>
-              </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                }}
-              >
-                <span style={sectionTitle}>Open Bottom</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={openBottom}
-                  title="Cut through the bottom face (build-plate side)"
-                  onClick={() => {
-                    const next = !openBottom
-                    setOpenBottom(next)
-                    cancelHollowPreview()
-                    hollowEditSessionRef.current = null
-                    if (hollowPreviewThickness < 0.05) return
-                    beginHollowEdit(selectedObj.id)
-                    runHollowPreview(
-                      selectedObj.id,
-                      hollowPreviewThickness,
-                      openTop,
-                      next
-                    )
-                  }}
-                  style={{
-                    height: 28,
-                    minWidth: 52,
-                    padding: "0 10px",
-                    borderRadius: rSm,
-                    border: `1px solid ${openBottom ? accentBorder : "rgba(255,255,255,0.16)"}`,
-                    background: openBottom ? accent : "rgba(255,255,255,0.06)",
-                    color: openBottom ? "#FFFFFF" : "#CBD5E1",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  {openBottom ? "On" : "Off"}
-                </button>
-              </div>
-              </>)}
-              <div
-                style={{
-                  height: 1,
-                  background: "rgba(255,255,255,0.12)",
-                  margin: "4px 0 2px",
-                }}
-              />
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                }}
-              >
-                <span style={sectionTitle}>Clip preview</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={clippingPreview.enabled}
-                  title="Slice the view with world X / Y / Z planes"
-                  onClick={() => {
-                    setClippingPreview((current) => ({
-                      ...current,
-                      enabled: !current.enabled,
-                    }))
-                  }}
-                  style={{
-                    height: 28,
-                    minWidth: 52,
-                    padding: "0 10px",
-                    borderRadius: rSm,
-                    border: `1px solid ${clippingPreview.enabled ? accentBorder : "rgba(255,255,255,0.16)"}`,
-                    background: clippingPreview.enabled ? accent : "rgba(255,255,255,0.06)",
-                    color: clippingPreview.enabled ? "#FFFFFF" : "#CBD5E1",
-                    fontSize: 12,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  {clippingPreview.enabled ? "On" : "Off"}
-                </button>
-              </div>
-              {clippingPreview.enabled && isSingleMeshSelected && (
-                <>
-                  {(["x", "y", "z"] as const).map((axis) => (
-                    <div
-                      key={axis}
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 4,
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          fontSize: 11,
-                          color: "#94A3B8",
-                          fontWeight: 600,
-                        }}
-                      >
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <span>{axis.toUpperCase()} plane</span>
-                          {(() => {
-                            const clipIdle = Math.abs(clippingPreview[axis]) <= 0.01
-                            return (
-                              <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
-                                <button
-                                  type="button"
-                                  title={`Apply ${axis.toUpperCase()} clip permanently${hollowActive ? " (hollow is applied first)" : ""}`}
-                                  aria-label={`Apply ${axis.toUpperCase()} clip`}
-                                  disabled={clipIdle}
-                                  onClick={() => {
-                                    const pct = clippingPreview[axis]
-                                    const id = selectedObj.id
-                                    const hadHollow = hollowActive
-                                    if (hadHollow) {
-                                      cancelHollowPreview()
-                                      hollowEditSessionRef.current = null
-                                      const snap =
-                                        hollowPendingRestoreRef.current.get(id)
-                                      if (snap) {
-                                        disposeMeshOpRestore(snap)
-                                        hollowPendingRestoreRef.current.delete(id)
-                                      }
-                                      hollowSuppressedRef.current.delete(id)
-                                    }
-                                    patchObject(
-                                      id,
-                                      (o) =>
-                                        bakeClipPlane(
-                                          hadHollow ? bakeHollowModifier(o) : o,
-                                          axis,
-                                          pct
-                                        ),
-                                      true
-                                    )
-                                    setClippingPreview((current) => ({
-                                      ...current,
-                                      [axis]: 0,
-                                    }))
-                                    if (hadHollow) hollowAutoStartRef.current = id
-                                  }}
-                                  style={{
-                                    ...miniChip(false),
-                                    color: ACCEPT_GREEN,
-                                    opacity: clipIdle ? 0.4 : 1,
-                                    cursor: clipIdle ? "default" : "pointer",
-                                  }}
-                                >
-                                  <Icon name="check" size={10} />
-                                </button>
-                                <button
-                                  type="button"
-                                  title={`Reset ${axis.toUpperCase()} clip to 0%`}
-                                  aria-label={`Reset ${axis.toUpperCase()} clip`}
-                                  disabled={clipIdle}
-                                  onClick={() =>
-                                    setClippingPreview((current) => ({
-                                      ...current,
-                                      [axis]: 0,
-                                    }))
-                                  }
-                                  style={{
-                                    ...miniChip(false),
-                                    color: RESET_ORANGE,
-                                    opacity: clipIdle ? 0.4 : 1,
-                                    cursor: clipIdle ? "default" : "pointer",
-                                  }}
-                                >
-                                  <Icon name="reset" size={10} />
-                                </button>
-                              </div>
-                            )
-                          })()}
-                        </div>
-                        <span>{`${Math.round(clippingPreview[axis])}%`}</span>
-                      </div>
-                      <input
-                        type="range"
-                        aria-label={`${axis.toUpperCase()} clip plane`}
-                         min={-100}
-                         max={100}
-                        step={1}
-                        value={clippingPreview[axis]}
-                        onChange={(event) => {
-                          const value = Number(event.currentTarget.value)
-                          setClippingPreview((current) => ({
-                            ...current,
-                            [axis]: value,
-                          }))
-                        }}
-                        style={{
-                          width: "100%",
-                          accentColor: accent,
-                          cursor: "pointer",
-                          margin: 0,
-                        }}
-                      />
-                    </div>
-                  ))}
-                  <div style={{ fontSize: 10.5, color: "#64748B", lineHeight: 1.35 }}>
-                    0% is the full model. Positive and negative values trim from opposite sides.
-                  </div>
-                </>
-              )}
-              {hollowMessage && (
-                <div
-                  style={{
-                    fontSize: 10.5,
-                    lineHeight: 1.35,
-                    color: hollowMessage.error ? "#FDBA74" : "#94A3B8",
-                  }}
-                >
-                  {hollowMessage.text}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
-
-      {!inspectorCollapsed && !isEditingText && toolMode !== "inflate" && toolMode !== "hollow" && (
-        <>
-          {selectedIds.length >= 2 && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                paddingBottom: 10,
-                borderBottom: "1px solid rgba(255,255,255,0.12)",
-              }}
-            >
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#94A3B8" }}>
-                Align Selection
-              </span>
-              {(["x", "y", "z"] as const).map((ax) => (
-                <div
-                  key={ax}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "24px repeat(3, 1fr)",
-                    gap: 4,
-                    alignItems: "center",
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 12,
-                      fontWeight: 800,
-                      color: axisInk(ax),
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    {ax}
-                  </span>
-                  {(["min", "center", "max"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      title={`Align ${ax.toUpperCase()} ${mode}`}
-                      onClick={() => handleAlignSelected(ax, mode)}
-                      style={{
-                        height: 26,
-                        borderRadius: Math.min(4, rSm),
-                        border: "1px solid rgba(255,255,255,0.14)",
-                        backgroundColor: "rgba(255,255,255,0.06)",
-                        color: "#E2E8F0",
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        cursor: "pointer",
-                        padding: 0,
-                      }}
-                    >
-                      <Icon
-                        name={`align-${ax}-${mode}`}
-                        size={16}
-                        accent={accentBorder}
-                      />
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!inspectorCollapsed && !selectedObj.vectorData && (
-            <AppearanceAddHoleRow
-              rSm={rSm}
-              accentBorder={accentBorder}
-              appearanceColor={appearanceColor}
-              isAssembly={selectedObj.isAssembly}
-              isHole={selectedObj.isHole}
-              onSelectKind={(kind) => {
-                if (kind === "solid") {
-                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
-                  setAppearanceOpen((open) => !open || selectedObj.isHole)
-                } else {
-                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
-                  setAppearanceOpen(false)
-                }
-              }}
-            />
-          )}
-
-          {!inspectorCollapsed && appearanceOpen && (
-            <div
-              onClick={(event) => event.stopPropagation()}
-              style={appearanceInspectorColorPopoverStyle(glass, rSm)}
-            >
-              <AppearanceColorPopoverPanel
-                accent={accent}
-                accentBorder={accentBorder}
-                appearanceColor={appearanceColor}
-                appearanceOpacity={appearanceOpacity}
-                isHole={selectedObj.isHole}
-                isAssembly={selectedObj.isAssembly}
-                applyAppearanceLive={applyAppearanceLive}
-                startColorEdit={startColorEdit}
-                appearanceColorPickingRef={appearanceColorPickingRef}
-                appearanceLiveRef={appearanceLiveRef}
-                colorEditSessionRef={colorEditSessionRef}
-              />
-            </div>
-          )}
-
-          {/* SCALE SECTION */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={sectionHead}>
-              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <span style={sectionTitle}>Scale</span>
-                <button
-                  type="button"
-                  title="Lock Proportions"
-                  onClick={() => setLockProp((v) => !v)}
-                  style={{
-                    ...miniChip(false),
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: lockProp ? accentBorder : "#F0A8A8",
-                    backgroundColor: lockProp
-                      ? "rgba(94, 234, 212, 0.14)"
-                      : "rgba(248, 113, 113, 0.1)",
-                    border: lockProp
-                      ? `1px solid ${accentBorder}`
-                      : "1px solid rgba(248, 113, 113, 0.45)",
-                  }}
-                >
-                  <Icon name={lockProp ? "lock" : "unlock"} size={9} />
-                </button>
-              </div>
-              <TransformSectionActions
-                modified={isScaleModified}
-                acceptTitle="Apply scale and reset to 100%"
-                onAccept={onAcceptScale}
-                resetTitle="Reset Scale"
-                onReset={() =>
-                  patchObject(selectedObj.id, (o) => {
-                    const home = getTransformHome(o).scale
-                    return { ...o, scale: { ...home } }
-                  })
-                }
-              />
-            </div>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(3, 1fr)",
-                gap: 6,
-              }}
-            >
-              {(["x", "y", "z"] as const).map((ax) => (
-                <label key={ax} style={lbl}>
-                  <span style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    <span style={{ color: axisInk(ax) }}>{ax.toUpperCase()}</span>
-                    <span style={{ position: "relative", marginLeft: 2 }}>
-                      <button
-                        type="button"
-                        title="Cycle scale units; cm and mm also change position units"
-                        aria-label={`Scale unit for ${ax.toUpperCase()}: ${scaleUnit}. Click to change`}
-                        onClick={() => {
-                          const nextUnit =
-                            scaleUnit === "cm"
-                              ? "mm"
-                              : scaleUnit === "mm"
-                                ? "%"
-                                : "cm"
-                          setScaleUnit(nextUnit)
-                          if (nextUnit !== "%") setLengthUnit(nextUnit)
-                        }}
-                        style={{
-                          border: "none",
-                          background: "transparent",
-                          color: "#94A3B8",
-                          padding: 0,
-                          font: "inherit",
-                          fontWeight: 400,
-                          cursor: "pointer",
-                        }}
-                      >
-                        ({scaleUnit})
-                      </button>
-                    </span>
-                  </span>
-                  <StepperNumberInput
-                    className="adivi-num-input"
-                    type="number"
-                    data-transform-kind="scale"
-                    data-transform-axis={ax}
-                    stepBy={
-                      scaleUnit === "%"
-                        ? scaleBaseDim[ax] > 0
-                          ? (0.05 / scaleBaseDim[ax]) * 100
-                          : 1
-                        : lengthToDisplay(0.05, scaleUnit)
-                    }
-                    step={
-                      scaleUnit === "%"
-                        ? scaleBaseDim[ax] > 0
-                          ? (0.05 / scaleBaseDim[ax]) * 100
-                          : "any"
-                        : lengthToDisplay(0.05, scaleUnit)
-                    }
-                    value={dimInputs[ax]}
-                    onChange={(e) => {
-                      const raw = e.target.value
-                      const num = parseFloat(raw)
-                      const k = `s${ax}` as "sx" | "sy" | "sz"
-                      if (!lockProp || isNaN(num) || num <= 0) {
-                        setDimInputs((p) => ({
-                          ...p,
-                          [ax]: raw,
-                        }))
-                        if (!isNaN(num) && num > 0) {
-                          const s = scaleFactorFromDisplay(
-                            num,
-                            scaleBaseDim[ax],
-                            scaleUnit
-                          )
-                          patchObject(
-                            selectedObj.id,
-                            (o) => ({
-                              ...o,
-                              scale: { ...o.scale, [k]: s },
-                            }),
-                            false
-                          )
-                        }
-                      } else {
-                        const targetScale = scaleFactorFromDisplay(
-                          num,
-                          scaleBaseDim[ax],
-                          scaleUnit
-                        )
-                        const startScale = getScaleEditStart()
-                        const factor = targetScale / startScale[k]
-                        const nextScale = {
-                          sx: startScale.sx * factor,
-                          sy: startScale.sy * factor,
-                          sz: startScale.sz * factor,
-                        }
-                        setDimInputs({
-                          x:
-                            ax === "x"
-                              ? raw
-                              : fmtTransform(
-                                  scaleSizeToDisplay(
-                                    scaleBaseDim.x * nextScale.sx,
-                                    scaleBaseDim.x,
-                                    scaleUnit
-                                  )
-                                ),
-                          y:
-                            ax === "y"
-                              ? raw
-                              : fmtTransform(
-                                  scaleSizeToDisplay(
-                                    scaleBaseDim.y * nextScale.sy,
-                                    scaleBaseDim.y,
-                                    scaleUnit
-                                  )
-                                ),
-                          z:
-                            ax === "z"
-                              ? raw
-                              : fmtTransform(
-                                  scaleSizeToDisplay(
-                                    scaleBaseDim.z * nextScale.sz,
-                                    scaleBaseDim.z,
-                                    scaleUnit
-                                  )
-                                ),
-                        })
-                        patchObject(
-                          selectedObj.id,
-                          (o) => ({
-                            ...o,
-                            scale: nextScale,
-                          }),
-                          false
-                        )
-                      }
-                    }}
-                    onFocus={() => {
-                      scaleEditStartRef.current = {
-                        objectId: selectedObj.id,
-                        scale: { ...selectedObj.scale },
-                      }
-                      fineScaleCommitRef.current = false
-                    }}
-                    onBlur={(e) => {
-                      commitScaleAxis(
-                        ax,
-                        e.currentTarget.value,
-                        fineScaleCommitRef.current
-                      )
-                      fineScaleCommitRef.current = false
-                      scaleEditStartRef.current = null
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault()
-                        fineScaleCommitRef.current = e.altKey || e.ctrlKey
-                        e.currentTarget.blur()
-                      }
-                    }}
-                    style={inp}
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
+          <ScaleSection
+            selectedObj={selectedObj}
+            lockProp={lockProp}
+            setLockProp={setLockProp}
+            accentBorder={accentBorder}
+            isScaleModified={isScaleModified}
+            onAcceptScale={onAcceptScale}
+            scaleUnit={scaleUnit}
+            setScaleUnit={setScaleUnit}
+            setLengthUnit={setLengthUnit}
+            scaleBaseDim={scaleBaseDim}
+            dimInputs={dimInputs}
+            setDimInputs={setDimInputs}
+            getScaleEditStart={getScaleEditStart}
+            scaleEditStartRef={scaleEditStartRef}
+            fineScaleCommitRef={fineScaleCommitRef}
+            commitScaleAxis={commitScaleAxis}
+            patchObject={patchObject}
+          />
 
           {!selectedObj.vectorData && (
-          <>
-          {/* POSITION SECTION */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              paddingTop: 10,
-              borderTop: "1px solid rgba(255,255,255,0.12)",
-            }}
-          >
-            <div style={sectionHead}>
-              <span style={sectionTitle}>Position</span>
-              <TransformSectionActions
-                modified={isPosModified}
-                acceptTitle="Apply position and reset to X=0, Y=0, Z=0"
-                onAccept={onAcceptPos}
-                resetTitle="Reset Position"
-                onReset={() =>
-                  patchObject(selectedObj.id, (o) => ({
-                    ...o,
-                    pos: { ...getTransformHome(o).pos },
-                  }))
-                }
+            <>
+              <PositionSection
+                selectedObj={selectedObj}
+                lengthUnit={lengthUnit}
+                posInputs={posInputs}
+                setPosInputs={setPosInputs}
+                isPosModified={isPosModified}
+                onAcceptPos={onAcceptPos}
+                commitPosAxis={commitPosAxis}
+                finePosCommitRef={finePosCommitRef}
+                patchObject={patchObject}
               />
-            </div>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(3, 1fr)",
-                gap: 6,
-              }}
-            >
-              {(["x", "y", "z"] as const).map((ax) => (
-                <label key={ax} style={lbl}>
-                  <span>
-                    <span style={{ color: axisInk(ax) }}>{ax.toUpperCase()}</span> (
-                    {lengthUnit})
-                  </span>
-                  <StepperNumberInput
-                    className="adivi-num-input"
-                    type="number"
-                    data-transform-kind="position"
-                    data-transform-axis={ax}
-                    stepBy={lengthToDisplay(0.05, lengthUnit)}
-                    step={lengthToDisplay(0.05, lengthUnit)}
-                    value={posInputs[ax]}
-                    onChange={(e) => {
-                      const raw = e.target.value
-                      const num = parseFloat(raw)
-                      setPosInputs((p) => ({
-                        ...p,
-                        [ax]: raw,
-                      }))
-                      if (!isNaN(num)) {
-                        patchObject(
-                          selectedObj.id,
-                          (o) => ({
-                            ...o,
-                            pos: {
-                              ...o.pos,
-                              [ax]: lengthFromDisplay(num, lengthUnit),
-                            },
-                          }),
-                          false
-                        )
-                      }
-                    }}
-                    onBlur={(e) => {
-                      commitPosAxis(
-                        ax,
-                        e.currentTarget.value,
-                        finePosCommitRef.current
-                      )
-                      finePosCommitRef.current = false
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault()
-                        finePosCommitRef.current = e.altKey || e.ctrlKey
-                        e.currentTarget.blur()
-                      }
-                    }}
-                    style={inp}
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
-
-          {/* ROTATION SECTION */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              paddingTop: 10,
-              borderTop: "1px solid rgba(255,255,255,0.12)",
-            }}
-          >
-            <div style={sectionHead}>
-              <span style={sectionTitle}>Rotation</span>
-              <TransformSectionActions
-                modified={isRotModified}
-                acceptTitle="Apply rotation and reset to X=0°, Y=0°, Z=0°"
-                onAccept={onAcceptRot}
-                resetTitle="Reset Rotation"
-                onReset={() =>
-                  patchObject(selectedObj.id, (o) => ({
-                    ...o,
-                    rot: { ...getTransformHome(o).rot },
-                  }))
-                }
+              <RotationSection
+                selectedObj={selectedObj}
+                rotInputs={rotInputs}
+                setRotInputs={setRotInputs}
+                isRotModified={isRotModified}
+                onAcceptRot={onAcceptRot}
+                commitRotAxis={commitRotAxis}
+                patchObject={patchObject}
               />
-            </div>
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "repeat(3, 1fr)",
-                gap: 6,
-              }}
-            >
-              {(["x", "y", "z"] as const).map((ax) => (
-                <label key={ax} style={lbl}>
-                  <span>
-                    <span style={{ color: axisInk(ax) }}>{ax.toUpperCase()}</span> (°)
-                  </span>
-                  <StepperNumberInput
-                    className="adivi-num-input"
-                    type="number"
-                    data-transform-kind="rotation"
-                    data-transform-axis={ax}
-                    stepBy={SNAP_ROTATION_DEG_STEP}
-                    step={SNAP_ROTATION_DEG_STEP}
-                    value={rotInputs[ax]}
-                    onChange={(e) => {
-                      const raw = e.target.value
-                      const num = parseFloat(raw.replace(",", "."))
-                      setRotInputs((p) => ({
-                        ...p,
-                        [ax]: Number.isFinite(num) ? fmt(num) : raw,
-                      }))
-                    }}
-                    onBlur={(e) => commitRotAxis(ax, e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault()
-                        e.currentTarget.blur()
-                      }
-                    }}
-                    style={inp}
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
-
-          </>
+            </>
           )}
 
           {edgeKind && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                paddingTop: 10,
-                borderTop: "1px solid rgba(255,255,255,0.12)",
-              }}
-            >
-              <div style={sectionHead}>
-                <span style={sectionTitle}>
-                  {PRIMITIVE_EDGE_SECTION_LABELS[edgeKind]} edges
-                </span>
-                <TransformSectionActions
-                  modified={edgeTreatment !== "none"}
-                  acceptTitle="Accept edge treatment as mesh"
-                  onAccept={() =>
-                    patchObject(selectedObj.id, (object) => ({
-                      ...object,
-                      primitiveKind: undefined,
-                      ...clearedPrimitiveEdgeFields(),
-                    }))
-                  }
-                  resetTitle="Reset edge treatment"
-                  onReset={() => updateEdgeTreatment("none")}
-                />
-              </div>
-              <div style={{ display: "flex", gap: 5 }}>
-                {(
-                  [
-                    { value: "none", label: "None" },
-                    { value: "chamfer", label: "Chamfer" },
-                    { value: "fillet", label: "Fillet" },
-                  ] as const
-                ).map(({ value, label }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={edgeTreatment === value}
-                    onClick={() => updateEdgeTreatment(value)}
-                    style={{
-                      ...neutralChipBtn(edgeTreatment === value),
-                      height: 25,
-                      flex: 1,
-                      fontSize: 11.5,
-                      fontWeight: 700,
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              {edgeTreatment !== "none" && (
-                <label style={lbl}>
-                  <span>Edge size ({lengthUnit})</span>
-                  <StepperNumberInput
-                    segmented
-                    className="adivi-num-input"
-                    type="number"
-                    aria-label={`Edge size (${lengthUnit})`}
-                    min={lengthUnit === "mm" ? 0.5 : 0.05}
-                    max={lengthToDisplay(
-                      Math.max(
-                        0.1,
-                        Math.min(
-                          edgeDimensionsMm.x,
-                          edgeDimensionsMm.y,
-                          edgeDimensionsMm.z
-                        ) /
-                          2 -
-                          0.1
-                      ) / 10,
-                      lengthUnit
-                    )}
-                    step={lengthUnit === "mm" ? 0.5 : 0.05}
-                    stepBy={lengthUnit === "mm" ? 0.5 : 0.05}
-                    value={edgeSizeInput}
-                    onChange={(event) => {
-                      event.currentTarget.setCustomValidity("")
-                      const value = limitToTwoDecimals(event.currentTarget.value)
-                      const parsed = Number(value.replace(",", "."))
-                      const formatted = Number.isFinite(parsed) ? fmt(parsed) : value
-                      event.currentTarget.value = formatted
-                      setEdgeSizeInput(formatted)
-                      updateEdgeSize(event.currentTarget)
-                    }}
-                    onBlur={(event) => {
-                      const valid = updateEdgeSize(event.currentTarget, true)
-                      edgeEditSessionRef.current = null
-                      if (valid) {
-                        const parsed = Number(event.currentTarget.value.replace(",", "."))
-                        setEdgeSizeInput(fmt(parsed))
-                      } else {
-                        event.currentTarget.setCustomValidity("")
-                        setEdgeSizeInput(
-                          fmt(lengthToDisplay(edgeSizeMm / 10, lengthUnit))
-                        )
-                      }
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault()
-                        event.currentTarget.blur()
-                      }
-                    }}
-                    style={inp}
-                  />
-                </label>
-              )}
-            </div>
+            <EdgeBevelSection
+              selectedObj={selectedObj}
+              edgeKind={edgeKind}
+              edgeTreatment={edgeTreatment}
+              edgeSizeMm={edgeSizeMm}
+              edgeDimensionsMm={edgeDimensionsMm}
+              lengthUnit={lengthUnit}
+              edgeSizeInput={edgeSizeInput}
+              setEdgeSizeInput={setEdgeSizeInput}
+              edgeEditSessionRef={edgeEditSessionRef}
+              updateEdgeTreatment={updateEdgeTreatment}
+              updateEdgeSize={updateEdgeSize}
+              patchObject={patchObject}
+            />
           )}
 
-          {selectedObj.primitiveKind === "prism" && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                paddingTop: 10,
-                borderTop: "1px solid rgba(255,255,255,0.12)",
-              }}
-            >
-              <span style={sectionTitle}>Hex Prism</span>
-              <label style={lbl}>
-                <span>Walls</span>
-                <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
-                  <button
-                    type="button"
-                    title="Decrease walls"
-                    disabled={prismWalls <= 3}
-                    onClick={() => updatePrismWalls(Math.max(3, prismWalls - 1))}
-                    style={{
-                      ...inp,
-                      width: 32,
-                      height: 28,
-                      padding: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                      cursor: prismWalls <= 3 ? "default" : "pointer",
-                      fontSize: 16,
-                      fontWeight: 400,
-                    }}
-                  >
-                    −
-                  </button>
-                  <input
-                    className="adivi-num-input"
-                    type="number"
-                    aria-label="Hex prism walls"
-                    min={3}
-                    max={64}
-                    step={1}
-                    value={prismWallsInput}
-                    onChange={(event) => {
-                      event.currentTarget.setCustomValidity("")
-                      setPrismWallsInput(event.target.value)
-                      updatePrismWalls(event.currentTarget)
-                    }}
-                    onBlur={(event) => {
-                      const valid = updatePrismWalls(event.currentTarget, true)
-                      prismEditSessionRef.current = null
-                      if (!valid) {
-                        event.currentTarget.setCustomValidity("")
-                        setPrismWallsInput(String(prismWalls))
-                      }
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault()
-                        event.currentTarget.blur()
-                      }
-                    }}
-                    style={{ ...inp, flex: 1, minWidth: 0, margin: "0 4px" }}
-                  />
-                  <button
-                    type="button"
-                    title="Increase walls"
-                    disabled={prismWalls >= 64}
-                    onClick={() => updatePrismWalls(Math.min(64, prismWalls + 1))}
-                    style={{
-                      ...inp,
-                      width: 32,
-                      height: 28,
-                      padding: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                      cursor: prismWalls >= 64 ? "default" : "pointer",
-                      fontSize: 16,
-                      fontWeight: 400,
-                    }}
-                  >
-                    +
-                  </button>
-                </div>
-              </label>
-            </div>
-          )}
-
-          {ringKind && (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                paddingTop: 10,
-                borderTop: "1px solid rgba(255,255,255,0.12)",
-              }}
-            >
-              <span style={sectionTitle}>
-                {ringKind === "pipe" ? "Pipe" : "Torus"} dimensions
-              </span>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                  gap: 6,
-                }}
-              >
-                {(
-                  [
-                    {
-                      key: "outerDiameter" as const,
-                      dimension: "outerDiameterMm" as const,
-                      label: "Outer",
-                    },
-                    {
-                      key: "holeDiameter" as const,
-                      dimension: "holeDiameterMm" as const,
-                      label: "Hole",
-                    },
-                  ] as const
-                ).map(({ key, dimension, label }) => {
-                  const minMm =
-                    dimension === "outerDiameterMm"
-                      ? ringDimensions.holeDiameterMm + 1
-                      : 1
-                  const maxMm =
-                    dimension === "holeDiameterMm"
-                      ? ringDimensions.outerDiameterMm - 1
-                      : undefined
-                  const minDisplay = lengthToDisplay(minMm / 10, lengthUnit)
-                  const maxDisplay =
-                    maxMm === undefined
-                      ? undefined
-                      : lengthToDisplay(maxMm / 10, lengthUnit)
-                  return (
-                    <label key={key} style={lbl}>
-                      <span>
-                        {label} ({lengthUnit})
-                      </span>
-                      <StepperNumberInput
-                        className="adivi-num-input"
-                        type="number"
-                        aria-label={`${label} (${lengthUnit})`}
-                        min={
-                          dimension === "outerDiameterMm"
-                            ? minDisplay
-                            : 0
-                        }
-                        max={maxDisplay}
-                        step={1}
-                        stepBy={1}
-                        value={ringInputs[key]}
-                        onChange={(event) => {
-                          event.currentTarget.setCustomValidity("")
-                          const value = limitToTwoDecimals(
-                            event.currentTarget.value
-                          )
-                          const parsed = Number(value.replace(",", "."))
-                          const formatted = Number.isFinite(parsed) ? fmt(parsed) : value
-                          event.currentTarget.value = formatted
-                          setRingInputs((current) => ({
-                            ...current,
-                            [key]: formatted,
-                          }))
-                          updateRingDimension(dimension, event.currentTarget)
-                        }}
-                        onBlur={(event) => {
-                          const valid = updateRingDimension(
-                            dimension,
-                            event.currentTarget,
-                            true
-                          )
-                          ringEditSessionRef.current = null
-                          if (valid) {
-                            const parsed = Number(
-                              event.currentTarget.value.replace(",", ".")
-                            )
-                            setRingInputs((current) => ({
-                              ...current,
-                              [key]: fmt(parsed),
-                            }))
-                          } else {
-                            event.currentTarget.setCustomValidity("")
-                            setRingInputs((current) => ({
-                              ...current,
-                              [key]: fmt(
-                                lengthToDisplay(
-                                  ringDimensions[dimension] / 10,
-                                  lengthUnit
-                                )
-                              ),
-                            }))
-                          }
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") {
-                            event.preventDefault()
-                            event.currentTarget.blur()
-                          }
-                        }}
-                        style={inp}
-                      />
-                    </label>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
+          <PrimitiveDimensionsSection
+            selectedObj={selectedObj}
+            lengthUnit={lengthUnit}
+            prismWalls={prismWalls}
+            prismWallsInput={prismWallsInput}
+            setPrismWallsInput={setPrismWallsInput}
+            prismEditSessionRef={prismEditSessionRef}
+            updatePrismWalls={updatePrismWalls}
+            ringKind={ringKind}
+            ringDimensions={ringDimensions}
+            ringInputs={ringInputs}
+            setRingInputs={setRingInputs}
+            ringEditSessionRef={ringEditSessionRef}
+            updateRingDimension={updateRingDimension}
+          />
         </>
       )}
 
       {!inspectorCollapsed && !isEditingText && toolMode === "inflate" && (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              paddingTop: 10,
-              borderTop: "1px solid rgba(255,255,255,0.12)",
-            }}
-          >
-            {isSingleMeshSelected && (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                  paddingBottom: 10,
-                  borderBottom: "1px solid rgba(255,255,255,0.12)",
-                }}
-              >
-                <div style={sectionHead}>
-                  <span style={sectionTitle}>Remesh resolution</span>
-                  {showRemeshReset && (
-                    <button
-                      type="button"
-                      title="Revert last Remesh on this object"
-                      aria-label="Reset remesh"
-                      onClick={() => {
-                        const snap = remeshRestoreRef.current
-                        if (!snap || snap.objectId !== selectedObj.id) return
-                        inflateEditSessionRef.current = null
-                        patchObject(
-                          selectedObj.id,
-                          (object) => restoreFromMeshOp(object, snap),
-                          true
-                        )
-                        disposeMeshOpRestore(snap)
-                        remeshRestoreRef.current = null
-                        setShowRemeshReset(false)
-                      }}
-                      style={{
-                        ...miniChip(false),
-                        color: RESET_ORANGE,
-                      }}
-                    >
-                      <Icon name="reset" size={10} />
-                    </button>
-                  )}
-                </div>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
-                    <button
-                      type="button"
-                      title="Decrease remesh level"
-                      onClick={() => setRemeshInput(String(getNextRemeshPreset(remeshValue, "down")))}
-                      style={{
-                        ...inp,
-                        width: 32,
-                        height: 28,
-                        padding: 0,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                        cursor: "pointer",
-                        fontSize: 16,
-                        fontWeight: 400,
-                      }}
-                    >
-                      −
-                    </button>
-                    <input
-                      className="adivi-num-input"
-                      type="number"
-                      aria-label="Remesh resolution"
-                      min={1}
-                      max={10}
-                      value={remeshInput}
-                      onChange={(event) => {
-                        const parsed = parseInt(event.currentTarget.value, 10)
-                        if (Number.isFinite(parsed)) {
-                          setRemeshInput(String(Math.max(1, Math.min(10, parsed))))
-                        }
-                      }}
-                      onBlur={() => {
-                        const parsed = parseInt(remeshInput, 10)
-                        setRemeshInput(
-                          Number.isFinite(parsed)
-                            ? String(Math.max(1, Math.min(10, parsed)))
-                            : "1"
-                        )
-                      }}
-                      style={{ ...inp, flex: 1, minWidth: 0, textAlign: "center", margin: "0 4px" }}
-                    />
-                    <button
-                      type="button"
-                      title="Increase remesh level"
-                      onClick={() => setRemeshInput(String(getNextRemeshPreset(remeshValue, "up")))}
-                      style={{
-                        ...inp,
-                        width: 32,
-                        height: 28,
-                        padding: 0,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                        cursor: "pointer",
-                        fontSize: 16,
-                        fontWeight: 400,
-                      }}
-                    >
-                      +
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    title="Rebuild the mesh at this level"
-                    disabled={!canRemesh}
-                    onClick={() => {
-                      inflateEditSessionRef.current = null
-                      if (remeshRestoreRef.current) {
-                        disposeMeshOpRestore(remeshRestoreRef.current)
-                      }
-                      remeshRestoreRef.current = captureMeshOpRestore(selectedObj)
-                      setShowRemeshReset(true)
-                      patchObject(
-                        selectedObj.id,
-                        (o) => remeshObject(o, remeshValue, false),
-                        true
-                      )
-                    }}
-                    style={{
-                      ...glass,
-                      height: 32,
-                      width: 74,
-                      padding: 0,
-                      borderRadius: rSm,
-                      backgroundColor: canRemesh ? accent : glass.backgroundColor,
-                      border: `1px solid ${canRemesh ? accentBorder : "rgba(255,255,255,0.12)"}`,
-                      fontWeight: 700,
-                      fontSize: 12.5,
-                      cursor: canRemesh ? "pointer" : "not-allowed",
-                      opacity: canRemesh ? 1 : 0.45,
-                      flexShrink: 0,
-                    }}
-                  >
-                    Remesh
-                  </button>
-                </div>
-                <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-                  Remesh the model. Try to keep it as low as possible.
-                </div>
-                {remeshValue >= 8 && (
-                  <div
-                    style={{
-                      fontSize: 10.5,
-                      lineHeight: 1.35,
-                      color: "#FDBA74",
-                      borderRadius: 4,
-                      border: "1px solid rgba(251,146,60,0.35)",
-                      backgroundColor: "rgba(251,146,60,0.08)",
-                      padding: "6px 7px",
-                    }}
-                  >
-                    High resolution may use a lot of memory and could freeze or crash the app/device.
-                  </div>
-                )}
-              </div>
-            )}
-            {isSingleMeshSelected && (
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                  paddingBottom: 10,
-                  borderBottom: "1px solid rgba(255,255,255,0.12)",
-                }}
-              >
-                <div style={sectionHead}>
-                  <span style={sectionTitle}>Clay Polish</span>
-                  {showPolishReset && (
-                    <button
-                      type="button"
-                      title="Revert last Clay Polish on this object"
-                      aria-label="Reset polish"
-                      onClick={() => {
-                        const snap = polishRestoreRef.current
-                        if (!snap || snap.objectId !== selectedObj.id) return
-                        inflateEditSessionRef.current = null
-                        patchObject(
-                          selectedObj.id,
-                          (object) => restoreFromMeshOp(object, snap),
-                          true
-                        )
-                        disposeMeshOpRestore(snap)
-                        polishRestoreRef.current = null
-                        setShowPolishReset(false)
-                      }}
-                      style={{
-                        ...miniChip(false),
-                        color: RESET_ORANGE,
-                      }}
-                    >
-                      <Icon name="reset" size={10} />
-                    </button>
-                  )}
-                </div>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
-                    <button
-                      type="button"
-                      title="Decrease clay polish level"
-                      onClick={() => setPolishInput(String(getNextPolishPreset(polishValue, "down")))}
-                      style={{
-                        ...inp,
-                        width: 32,
-                        height: 28,
-                        padding: 0,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                        cursor: "pointer",
-                        fontSize: 16,
-                        fontWeight: 400,
-                      }}
-                    >
-                      −
-                    </button>
-                    <input
-                      className="adivi-num-input"
-                      type="number"
-                      aria-label="Clay Polish level"
-                      min={1}
-                      max={5}
-                      value={polishInput}
-                      onChange={(event) => {
-                        const parsed = parseInt(event.currentTarget.value, 10)
-                        if (Number.isFinite(parsed)) {
-                          setPolishInput(String(Math.max(1, Math.min(5, parsed))))
-                        }
-                      }}
-                      onBlur={() => {
-                        const parsed = parseInt(polishInput, 10)
-                        setPolishInput(
-                          Number.isFinite(parsed)
-                            ? String(Math.max(1, Math.min(5, parsed)))
-                            : "1"
-                        )
-                      }}
-                      style={{ ...inp, flex: 1, minWidth: 0, textAlign: "center", margin: "0 4px" }}
-                    />
-                    <button
-                      type="button"
-                      title="Increase clay polish level"
-                      onClick={() => setPolishInput(String(getNextPolishPreset(polishValue, "up")))}
-                      style={{
-                        ...inp,
-                        width: 32,
-                        height: 28,
-                        padding: 0,
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                        cursor: "pointer",
-                        fontSize: 16,
-                        fontWeight: 400,
-                      }}
-                    >
-                      +
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    title="Polish the selected mesh"
-                    disabled={!canPolish}
-                    onClick={() => {
-                      inflateEditSessionRef.current = null
-                      if (polishRestoreRef.current) {
-                        disposeMeshOpRestore(polishRestoreRef.current)
-                      }
-                      polishRestoreRef.current = captureMeshOpRestore(selectedObj)
-                      setShowPolishReset(true)
-                      patchObject(
-                        selectedObj.id,
-                        (o) => clayPolishObject(o, polishValue),
-                        true
-                      )
-                    }}
-                    style={{
-                      ...glass,
-                      height: 32,
-                      width: 74,
-                      padding: 0,
-                      borderRadius: rSm,
-                      backgroundColor: canPolish ? accent : glass.backgroundColor,
-                      border: `1px solid ${canPolish ? accentBorder : "rgba(255,255,255,0.12)"}`,
-                      fontWeight: 700,
-                      fontSize: 12.5,
-                      cursor: canPolish ? "pointer" : "not-allowed",
-                      opacity: canPolish ? 1 : 0.45,
-                      flexShrink: 0,
-                    }}
-                  >
-                    Polish
-                  </button>
-                </div>
-                <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-                  Smooth voxel bumps while preserving edges and volume.
-                </div>
-              </div>
-            )}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "88px 26px 1fr",
-                gap: 6,
-                alignItems: "stretch",
-              }}
-            >
-              <span
-                title={`${selectedTriCount.toLocaleString()} triangles`}
-                style={{
-                  height: 26,
-                  minWidth: 0,
-                  borderRadius: Math.min(5, rSm),
-                  border: "1px solid rgba(255,255,255,0.14)",
-                  backgroundColor: "rgba(255,255,255,0.04)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: "0 4px",
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  fontVariantNumeric: "tabular-nums",
-                  color: accentBorder,
-                  whiteSpace: "nowrap",
-                  cursor: "help",
-                }}
-              >
-                {selectedTriCount.toLocaleString()}
-              </span>
-              <div
-                style={{
-                  height: 26,
-                  display: "grid",
-                  gridTemplateColumns: "1fr",
-                }}
-              >
-                <button
-                  type="button"
-                  title="Show triangle wireframe"
-                  aria-label="Show triangle wireframe"
-                  onClick={() => {
-                    setShowQuads(false)
-                    setShowWireframe((value) => !value)
-                  }}
-                  style={{
-                    height: 26,
-                    minWidth: 0,
-                    padding: 0,
-                    borderRadius: Math.min(5, rSm),
-                    border: `1px solid ${showWireframe ? accentBorder : "rgba(255,255,255,0.14)"}`,
-                    backgroundColor: showWireframe ? accent : "rgba(255,255,255,0.06)",
-                    color: "#FFF",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                  }}
-                >
-                  <Icon name="tris" size={12} />
-                </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSimplifyOpen((v) => !v)}
-                style={{
-                  height: 26,
-                  width: "100%",
-                  minWidth: 0,
-                  boxSizing: "border-box",
-                  borderRadius: Math.min(5, rSm),
-                  border: `1px solid ${simplifyOpen ? accentBorder : "rgba(255,255,255,0.14)"}`,
-                  backgroundColor: simplifyOpen
-                    ? accent
-                    : "rgba(255,255,255,0.06)",
-                  color: "#FFF",
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 5,
-                  cursor: "pointer",
-                }}
-              >
-                <Icon name="simplify" size={13} />
-                <span>Simplify</span>
-              </button>
-            </div>
-
-            {simplifyOpen && (
-              <div
-                style={{
-                  padding: 8,
-                  borderRadius: Math.min(5, rSm),
-                  backgroundColor: "rgba(0, 0, 0, 0.55)",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontSize: 11.5,
-                    color: "#CBD5E1",
-                  }}
-                >
-                  <span>Reduce Triangles</span>
-                  <strong style={{ color: accentBorder }}>{simplifyPercent}%</strong>
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={50}
-                  step={5}
-                  value={simplifyPercent}
-                  onChange={(e) => setSimplifyPercent(Number(e.target.value))}
-                  style={{ width: "100%", accentColor: accent, cursor: "pointer" }}
-                />
-                <button
-                  type="button"
-                  onClick={handleSimplifySelected}
-                  style={{
-                    height: 26,
-                    borderRadius: 4,
-                    border: "none",
-                    backgroundColor: accent,
-                    color: "#FFF",
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  Apply Decimation
-                </button>
-              </div>
-            )}
-          </div>
+        <RemeshAndMeshSection
+          selectedObj={selectedObj}
+          isSingleMeshSelected={isSingleMeshSelected}
+          selectedTriCount={selectedTriCount}
+          rSm={rSm}
+          glass={glass}
+          accent={accent}
+          accentBorder={accentBorder}
+          remeshValue={remeshValue}
+          remeshInput={remeshInput}
+          setRemeshInput={setRemeshInput}
+          canRemesh={canRemesh}
+          showRemeshReset={showRemeshReset}
+          setShowRemeshReset={setShowRemeshReset}
+          remeshRestoreRef={remeshRestoreRef}
+          polishValue={polishValue}
+          polishInput={polishInput}
+          setPolishInput={setPolishInput}
+          canPolish={canPolish}
+          showPolishReset={showPolishReset}
+          setShowPolishReset={setShowPolishReset}
+          polishRestoreRef={polishRestoreRef}
+          inflateEditSessionRef={inflateEditSessionRef}
+          showWireframe={showWireframe}
+          setShowWireframe={setShowWireframe}
+          setShowQuads={setShowQuads}
+          simplifyOpen={simplifyOpen}
+          setSimplifyOpen={setSimplifyOpen}
+          simplifyPercent={simplifyPercent}
+          setSimplifyPercent={setSimplifyPercent}
+          handleSimplifySelected={handleSimplifySelected}
+          patchObject={patchObject}
+        />
       )}
 
       {!inspectorCollapsed && !isEditingText && toolMode !== "inflate" && toolMode !== "hollow" && (
-        <>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "auto auto minmax(0, 1fr) auto",
-              alignItems: "center",
-              gap: 7,
-              width: "100%",
-              paddingTop: 8,
-              borderTop: "1px solid rgba(255,255,255,0.12)",
-            }}
-          >
-            <span style={sectionTitle}>Snapping:</span>
-            <input
-              type="checkbox"
-              checked={snapEnabled}
-              onChange={(event) =>
-                setSnapEnabled(event.currentTarget.checked)
-              }
-              aria-label="Enable snapping"
-              title="Snap position and scale"
-              style={{
-                margin: 0,
-                accentColor: accentBorder,
-                cursor: "pointer",
-              }}
-            />
-            <StepperNumberInput
-              className="adivi-num-input"
-              type="number"
-              min={lengthToDisplay(0.001, lengthUnit)}
-              step={lengthToDisplay(0.05, lengthUnit)}
-              stepBy={lengthToDisplay(0.05, lengthUnit)}
-              value={snapStepInput}
-              aria-label={`Snap interval in ${lengthUnit}`}
-              title={`Snap interval in ${lengthUnit}`}
-              onChange={(event) => {
-                const raw = limitToTwoDecimals(event.currentTarget.value)
-                const value = Number(raw.replace(",", "."))
-                const formatted = Number.isFinite(value) ? fmt(value) : raw
-                event.currentTarget.value = formatted
-                setSnapStepInput(formatted)
-                const valueMm = lengthFromDisplay(value, lengthUnit) * 10
-                if (Number.isFinite(valueMm) && valueMm >= 0.01) {
-                  setSnapStepMm(Math.round(valueMm * 100) / 100)
-                }
-              }}
-              onBlur={(event) => {
-                const value = Number(
-                  event.currentTarget.value.replace(",", ".")
-                )
-                const valueMm = lengthFromDisplay(value, lengthUnit) * 10
-                if (!Number.isFinite(valueMm) || valueMm < 0.01) {
-                  setSnapStepInput(
-                    fmt(lengthToDisplay(snapStepMm / 10, lengthUnit))
-                  )
-                  return
-                }
-                const normalizedMm = Math.max(
-                  0.01,
-                  Math.round(valueMm * 100) / 100
-                )
-                setSnapStepMm(normalizedMm)
-                setSnapStepInput(
-                  fmt(lengthToDisplay(normalizedMm / 10, lengthUnit))
-                )
-              }}
-              style={{ ...inp, minWidth: 0 }}
-            />
-            <span
-              style={{
-                color: "#CBD5E1",
-                fontSize: 12,
-                fontWeight: 400,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {lengthUnit}
-            </span>
-          </div>
-        </>
+        <SnappingSection
+          snapEnabled={snapEnabled}
+          setSnapEnabled={setSnapEnabled}
+          snapStepMm={snapStepMm}
+          setSnapStepMm={setSnapStepMm}
+          snapStepInput={snapStepInput}
+          setSnapStepInput={setSnapStepInput}
+          lengthUnit={lengthUnit}
+          accentBorder={accentBorder}
+        />
       )}
 
       {!inspectorCollapsed && (

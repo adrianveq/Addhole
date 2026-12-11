@@ -1,6 +1,8 @@
 import * as React from "react"
 import * as THREE from "three"
 import { getTransformHome } from "./utils/transformHome"
+import { useUndoRedo } from "./hooks/useUndoRedo"
+import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js"
 import {
@@ -842,8 +844,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     return () => clearTimeout(timer)
   }, [objects, gridSizeCm, gridStepCm, plateName, plateAxes, editingGroupState])
 
-  // One linear history. Each step is the full editor status, including an open group.
-  const historyRef = React.useRef<HistoryStacks>({ past: [], future: [] })
   const objectsRef = React.useRef(objects)
   const selectedIdsRef = React.useRef(selectedIds)
   const editingGroupStateRef = React.useRef<EditingGroupState | null>(null)
@@ -863,39 +863,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       currentFolderIdRef.current
     )
 
-  const [histFlags, setHistFlags] = React.useState({
-    canUndo: false,
-    canRedo: false,
-  })
-  const syncHistFlags = React.useCallback(() => {
-    setHistFlags({
-      canUndo: historyRef.current.past.length > 0,
-      canRedo: historyRef.current.future.length > 0,
-    })
-  }, [])
-
-  const pushPast = React.useCallback(
-    (snapshot: EditorSnapshot) => {
-      historyRef.current.past.push(snapshot)
-      evictPastOverCap(historyRef.current.past, HISTORY_CAP)
-      disposeFutureStack(historyRef.current.future)
-      historyRef.current.future = []
-      setTimeout(syncHistFlags, 0)
-    },
-    [syncHistFlags]
-  )
-
-  const beginHistorySession = React.useCallback(() => {
-    pushPast(
-      makeSnapshot(
-        objectsRef.current,
-        editingGroupStateRef.current,
-        selectedIdsRef.current,
-        currentFolderIdRef.current
-      )
-    )
-  }, [pushPast])
-
   const applySnapshot = React.useCallback((snapshot: EditorSnapshot) => {
     objectsRef.current = snapshot.objects
     selectedIdsRef.current = snapshot.selectedIds
@@ -907,6 +874,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setEditingGroupState(snapshot.editingGroup)
     setCurrentFolderId(snapshot.currentFolderId ?? null)
   }, [])
+
+  const {
+    historyRef,
+    histFlags,
+    syncHistFlags,
+    pushPast,
+    beginHistorySession,
+    handleUndo,
+    handleRedo,
+    clearHistory,
+  } = useUndoRedo({
+    historyCap: HISTORY_CAP,
+    captureSnapshot: () => captureHistoryRef.current(),
+    applySnapshot,
+  })
 
   const navigateFolderBack = React.useCallback(() => {
     const fid = currentFolderIdRef.current
@@ -1021,22 +1003,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     })
   }, [commitObjects])
 
-  const handleUndo = React.useCallback(() => {
-    if (!historyRef.current.past.length) return
-    const previous = historyRef.current.past.pop()!
-    historyRef.current.future.push(captureHistoryRef.current())
-    applySnapshot(previous)
-    setTimeout(syncHistFlags, 0)
-  }, [applySnapshot, syncHistFlags])
-
-  const handleRedo = React.useCallback(() => {
-    if (!historyRef.current.future.length) return
-    const next = historyRef.current.future.pop()!
-    historyRef.current.past.push(captureHistoryRef.current())
-    evictPastOverCap(historyRef.current.past, HISTORY_CAP)
-    applySnapshot(next)
-    setTimeout(syncHistFlags, 0)
-  }, [applySnapshot, syncHistFlags])
+  // Undo/Redo handlers provided by useUndoRedo above
 
   // ========================================================================
   // GROUP ISOLATE MODE (NEVER TOUCHES CAMERA)
@@ -2368,182 +2335,40 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     )
   }
 
-  // Keyboard shortcuts
-  React.useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName
-      if (
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        svgModal ||
+  useKeyboardShortcuts({
+    objects,
+    selectedIds,
+    primarySelectedId,
+    isModalOpen: Boolean(
+      svgModal ||
         confirmDialog ||
         plateSettingsOpen ||
         roundedBoxModalOpen ||
         snapshotModalOpen ||
         aboutModalOpen
-      ) {
-        return
-      }
-
-      const ctrl = e.ctrlKey || e.metaKey
-      const key = e.key.toLowerCase()
-
-      if (key === "escape") {
-        if (contextMenu) setContextMenu(null)
-        else if (layOnFaceMode) setLayOnFaceMode(false)
-        else if (addMenuOpen) setAddMenuOpen(false)
-        else if (marqueeSelectMode) setMarqueeSelectMode(false)
-        else if (editingVectorId) {
-          const target = objects.find((object) => object.id === editingVectorId)
-          setVectorDraftPoints(
-            target?.vectorData?.points.map((point) => ({ ...point })) ?? []
-          )
-          setEditingVectorId(null)
-          setVectorDraftClosed(false)
-          setToolMode("transform")
-          setPlacementPreview(null)
-          setIsOrtho(vectorPreviousIsOrtho)
-          sceneRef.current?.setOrthoMode(vectorPreviousIsOrtho)
-        }
-        else if (currentFolderId) navigateFolderBack()
-        else if (editingGroupState) exitGroupIsolation()
-        else if (editingTextId) exitTextEditor()
-        return
-      }
-      if (ctrl && key === "a") {
-        e.preventDefault()
-        setSelectedIds(
-          directChildrenInFolder(objects, currentFolderId).map((o) => o.id)
-        )
-        return
-      }
-      if (ctrl && key === "c" && selectedIds.length > 0) {
-        e.preventDefault()
-        copySelected()
-        return
-      }
-      if (ctrl && key === "x" && selectedIds.length > 0) {
-        e.preventDefault()
-        cutSelected()
-        return
-      }
-      if (ctrl && key === "v" && clipboardRef.current.length > 0) {
-        e.preventDefault()
-        pasteSelected()
-        return
-      }
-      if (ctrl && key === "z" && !e.shiftKey) {
-        e.preventDefault()
-        handleUndo()
-        return
-      }
-      if ((ctrl && key === "y") || (ctrl && e.shiftKey && key === "z")) {
-        e.preventDefault()
-        handleRedo()
-        return
-      }
-      if (!ctrl && key === "m" && selectedIds.length > 0) {
-        selectToolMode("move")
-        return
-      }
-      if (!ctrl && key === "t" && selectedIds.length > 0) {
-        selectToolMode("transform")
-        return
-      }
-      if (!ctrl && key === "r" && selectedIds.length > 0) {
-        selectToolMode("rotate")
-        return
-      }
-      if (!ctrl && key === "s" && selectedIds.length > 0) {
-        selectToolMode("scale")
-        return
-      }
-      if (!ctrl && key === "i" && selectedIds.length > 0) {
-        selectToolMode("inflate")
-        return
-      }
-      if (ctrl && key === "d" && selectedIds.length > 0) {
-        e.preventDefault()
-        duplicateSelected()
-        return
-      }
-      if (
-        (e.key === "Delete" || e.key === "Backspace") &&
-        selectedIds.length > 0
-      ) {
-        e.preventDefault()
-        requestDeleteObjects(selectedIds)
-        return
-      }
-      if (key === "d" && !ctrl && selectedIds.length > 0) {
-        e.preventDefault()
-        handleDropToPlate()
-        return
-      }
-      if (key === "f" && !ctrl) {
-        e.preventDefault()
-        sceneRef.current?.focusObject(primarySelectedId)
-        return
-      }
-      if (key === "h" && !ctrl && selectedIds.length > 0) {
-        e.preventDefault()
-        patchSelected((o) => ({ ...o, visible: !o.visible }))
-        return
-      }
-      if (
-        ["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) &&
-        selectedIds.length > 0
-      ) {
-        e.preventDefault()
-        const step = e.shiftKey ? 0.5 : snapEnabled ? snapStepMm / 10 : 0.1
-        const screenRight =
-          key === "arrowleft" ? -step : key === "arrowright" ? step : 0
-        const screenUp =
-          key === "arrowup" ? step : key === "arrowdown" ? -step : 0
-        if (ctrl && (key === "arrowup" || key === "arrowdown")) {
-          patchSelected((o) => ({
-            ...o,
-            pos: {
-              ...o.pos,
-              z: snapPositionValue(
-                o.pos.z + (key === "arrowup" ? step : -step)
-              ),
-            },
-          }))
-        } else {
-          const { dx, dy } =
-            sceneRef.current?.planarNudgeDelta(screenRight, screenUp) ?? {
-              dx: screenRight,
-              dy: screenUp,
-            }
-          patchSelected((o) => ({
-            ...o,
-            pos: {
-              ...o.pos,
-              x: snapPositionValue(o.pos.x + dx),
-              y: snapPositionValue(o.pos.y + dy),
-            },
-          }))
-        }
-      }
-    }
-
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [
-    objects,
-    selectedIds,
-    primarySelectedId,
-    svgModal,
-    confirmDialog,
-    plateSettingsOpen,
-    roundedBoxModalOpen,
-    snapshotModalOpen,
-    aboutModalOpen,
-    addMenuOpen,
+    ),
+    contextMenuOpen: Boolean(contextMenu),
+    closeContextMenu: () => setContextMenu(null),
     layOnFaceMode,
+    closeLayOnFaceMode: () => setLayOnFaceMode(false),
+    addMenuOpen,
+    closeAddMenu: () => setAddMenuOpen(false),
     marqueeSelectMode,
-    contextMenu,
+    closeMarqueeSelectMode: () => setMarqueeSelectMode(false),
+    editingVectorId,
+    vectorPreviousIsOrtho,
+    cancelVectorShortcut: () => {
+      const target = objects.find((object) => object.id === editingVectorId)
+      setVectorDraftPoints(
+        target?.vectorData?.points.map((point) => ({ ...point })) ?? []
+      )
+      setEditingVectorId(null)
+      setVectorDraftClosed(false)
+      setToolMode("transform")
+      setPlacementPreview(null)
+      setIsOrtho(vectorPreviousIsOrtho)
+      sceneRef.current?.setOrthoMode(vectorPreviousIsOrtho)
+    },
     currentFolderId,
     navigateFolderBack,
     editingGroupState,
@@ -2551,22 +2376,22 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     editingTextId,
     exitTextEditor,
     selectToolMode,
-    editingVectorId,
-    vectorPreviousIsOrtho,
-    handleUndo,
-    handleRedo,
-    commitObjects,
-    patchSelected,
+    setSelectedIds,
+    clipboardCount: clipboardRef.current.length,
     copySelected,
     cutSelected,
     pasteSelected,
-    requestDeleteObjects,
+    handleUndo,
+    handleRedo,
     duplicateSelected,
+    requestDeleteObjects,
     handleDropToPlate,
+    patchSelected,
     snapEnabled,
     snapStepMm,
     snapPositionValue,
-  ])
+    sceneRef,
+  })
 
   const handleImportRefModel = async (file: File) => {
     const ext = file.name.split(".").pop()?.toLowerCase() || ""

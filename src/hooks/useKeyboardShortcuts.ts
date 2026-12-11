@@ -1,0 +1,275 @@
+import * as React from "react"
+import type {
+  EditingGroupState,
+  SceneControllerHandle,
+  SceneObject,
+  ToolMode,
+  VectorPoint,
+} from "../types/editor"
+import { directChildrenInFolder } from "../utils/objectGroups"
+
+export interface UseKeyboardShortcutsOptions {
+  objects: SceneObject[]
+  selectedIds: string[]
+  primarySelectedId: string | null
+  isModalOpen: boolean
+  contextMenuOpen: boolean
+  closeContextMenu: () => void
+  layOnFaceMode: boolean
+  closeLayOnFaceMode: () => void
+  addMenuOpen: boolean
+  closeAddMenu: () => void
+  marqueeSelectMode: boolean
+  closeMarqueeSelectMode: () => void
+  editingVectorId: string | null
+  vectorPreviousIsOrtho: boolean
+  cancelVectorShortcut: () => void
+  currentFolderId: string | null
+  navigateFolderBack: () => void
+  editingGroupState: EditingGroupState | null
+  exitGroupIsolation: () => void
+  editingTextId: string | null
+  exitTextEditor: () => void
+  selectToolMode: (mode: ToolMode) => void
+  setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
+  clipboardCount: number
+  copySelected: () => void
+  cutSelected: () => void
+  pasteSelected: () => void
+  handleUndo: () => void
+  handleRedo: () => void
+  duplicateSelected: () => void
+  requestDeleteObjects: (ids: string[]) => void
+  handleDropToPlate: () => void
+  patchSelected: (updater: (o: SceneObject) => SceneObject) => void
+  snapEnabled: boolean
+  snapStepMm: number
+  snapPositionValue: (val: number) => number
+  sceneRef: React.RefObject<SceneControllerHandle | null>
+  setVectorDraftPoints?: React.Dispatch<React.SetStateAction<VectorPoint[]>>
+}
+
+/**
+ * Registers global keyboard shortcuts for the 3D editor (selection, clipboard,
+ * undo/redo, tool modes, nudging, and Escape dismissal).
+ */
+export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
+  const {
+    objects,
+    selectedIds,
+    primarySelectedId,
+    isModalOpen,
+    contextMenuOpen,
+    closeContextMenu,
+    layOnFaceMode,
+    closeLayOnFaceMode,
+    addMenuOpen,
+    closeAddMenu,
+    marqueeSelectMode,
+    closeMarqueeSelectMode,
+    editingVectorId,
+    cancelVectorShortcut,
+    currentFolderId,
+    navigateFolderBack,
+    editingGroupState,
+    exitGroupIsolation,
+    editingTextId,
+    exitTextEditor,
+    selectToolMode,
+    setSelectedIds,
+    clipboardCount,
+    copySelected,
+    cutSelected,
+    pasteSelected,
+    handleUndo,
+    handleRedo,
+    duplicateSelected,
+    requestDeleteObjects,
+    handleDropToPlate,
+    patchSelected,
+    snapEnabled,
+    snapStepMm,
+    snapPositionValue,
+    sceneRef,
+  } = opts
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === "INPUT" || tag === "TEXTAREA" || isModalOpen) {
+        return
+      }
+
+      const ctrl = e.ctrlKey || e.metaKey
+      const key = e.key.toLowerCase()
+
+      if (key === "escape") {
+        if (contextMenuOpen) closeContextMenu()
+        else if (layOnFaceMode) closeLayOnFaceMode()
+        else if (addMenuOpen) closeAddMenu()
+        else if (marqueeSelectMode) closeMarqueeSelectMode()
+        else if (editingVectorId) cancelVectorShortcut()
+        else if (currentFolderId) navigateFolderBack()
+        else if (editingGroupState) exitGroupIsolation()
+        else if (editingTextId) exitTextEditor()
+        return
+      }
+      if (ctrl && key === "a") {
+        e.preventDefault()
+        setSelectedIds(
+          directChildrenInFolder(objects, currentFolderId).map((o) => o.id)
+        )
+        return
+      }
+      if (ctrl && key === "c" && selectedIds.length > 0) {
+        e.preventDefault()
+        copySelected()
+        return
+      }
+      if (ctrl && key === "x" && selectedIds.length > 0) {
+        e.preventDefault()
+        cutSelected()
+        return
+      }
+      if (ctrl && key === "v" && clipboardCount > 0) {
+        e.preventDefault()
+        pasteSelected()
+        return
+      }
+      if (ctrl && key === "z" && !e.shiftKey) {
+        e.preventDefault()
+        handleUndo()
+        return
+      }
+      if ((ctrl && key === "y") || (ctrl && e.shiftKey && key === "z")) {
+        e.preventDefault()
+        handleRedo()
+        return
+      }
+      if (!ctrl && key === "m" && selectedIds.length > 0) {
+        selectToolMode("move")
+        return
+      }
+      if (!ctrl && key === "t" && selectedIds.length > 0) {
+        selectToolMode("transform")
+        return
+      }
+      if (!ctrl && key === "r" && selectedIds.length > 0) {
+        selectToolMode("rotate")
+        return
+      }
+      if (!ctrl && key === "s" && selectedIds.length > 0) {
+        selectToolMode("scale")
+        return
+      }
+      if (!ctrl && key === "i" && selectedIds.length > 0) {
+        selectToolMode("inflate")
+        return
+      }
+      if (ctrl && key === "d" && selectedIds.length > 0) {
+        e.preventDefault()
+        duplicateSelected()
+        return
+      }
+      if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        selectedIds.length > 0
+      ) {
+        e.preventDefault()
+        requestDeleteObjects(selectedIds)
+        return
+      }
+      if (key === "d" && !ctrl && selectedIds.length > 0) {
+        e.preventDefault()
+        handleDropToPlate()
+        return
+      }
+      if (key === "f" && !ctrl) {
+        e.preventDefault()
+        sceneRef.current?.focusObject(primarySelectedId)
+        return
+      }
+      if (key === "h" && !ctrl && selectedIds.length > 0) {
+        e.preventDefault()
+        patchSelected((o) => ({ ...o, visible: !o.visible }))
+        return
+      }
+      if (
+        ["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) &&
+        selectedIds.length > 0
+      ) {
+        e.preventDefault()
+        const step = e.shiftKey ? 0.5 : snapEnabled ? snapStepMm / 10 : 0.1
+        const screenRight =
+          key === "arrowleft" ? -step : key === "arrowright" ? step : 0
+        const screenUp =
+          key === "arrowup" ? step : key === "arrowdown" ? -step : 0
+        if (ctrl && (key === "arrowup" || key === "arrowdown")) {
+          patchSelected((o) => ({
+            ...o,
+            pos: {
+              ...o.pos,
+              z: snapPositionValue(
+                o.pos.z + (key === "arrowup" ? step : -step)
+              ),
+            },
+          }))
+        } else {
+          const { dx, dy } =
+            sceneRef.current?.planarNudgeDelta(screenRight, screenUp) ?? {
+              dx: screenRight,
+              dy: screenUp,
+            }
+          patchSelected((o) => ({
+            ...o,
+            pos: {
+              ...o.pos,
+              x: snapPositionValue(o.pos.x + dx),
+              y: snapPositionValue(o.pos.y + dy),
+            },
+          }))
+        }
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [
+    objects,
+    selectedIds,
+    primarySelectedId,
+    isModalOpen,
+    contextMenuOpen,
+    closeContextMenu,
+    layOnFaceMode,
+    closeLayOnFaceMode,
+    addMenuOpen,
+    closeAddMenu,
+    marqueeSelectMode,
+    closeMarqueeSelectMode,
+    editingVectorId,
+    cancelVectorShortcut,
+    currentFolderId,
+    navigateFolderBack,
+    editingGroupState,
+    exitGroupIsolation,
+    editingTextId,
+    exitTextEditor,
+    selectToolMode,
+    setSelectedIds,
+    clipboardCount,
+    copySelected,
+    cutSelected,
+    pasteSelected,
+    handleUndo,
+    handleRedo,
+    duplicateSelected,
+    requestDeleteObjects,
+    handleDropToPlate,
+    patchSelected,
+    snapEnabled,
+    snapStepMm,
+    snapPositionValue,
+    sceneRef,
+  ])
+}
