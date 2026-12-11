@@ -1,4 +1,6 @@
-export const APP_VERSION = "v0.1.67"
+import pkg from "../../package.json"
+
+export const APP_VERSION = `v${pkg.version}`
 export const OCCT_CDN = "https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist"
 
 /** Assembly-only: show each child with its own color instead of one unified mesh. */
