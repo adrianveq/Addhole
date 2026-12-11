@@ -27,6 +27,7 @@ import {
 import {
   applyInflateModifier,
   applyHollowModifier,
+  baseDimCmFromGeometry,
   remeshObject,
   clayPolishObject,
   bakeInflateModifier,
@@ -35,7 +36,9 @@ import {
   createVectorShapeGeometry,
   createScaledEdgeGeometry,
   findConnectedComponents,
+  getTriangleCount,
 } from "../three/geometryOps"
+import { createGroupCsgTask, packGeometry } from "../three/groupCsgWorker"
 import { bakeClipPlane } from "../three/clipBake"
 import { injectFontFaces, loadTextFont } from "../three/textShape"
 import { fmt, fmtTransform } from "../utils/format"
@@ -281,7 +284,14 @@ export function InspectorPanel({
     openBottom: boolean
   } | null>(null)
   const hollowFrameRef = React.useRef<number | null>(null)
+  const hollowWorkerTaskRef = React.useRef<ReturnType<
+    typeof createGroupCsgTask
+  > | null>(null)
   const hollowAutoStartRef = React.useRef<string | null>(null)
+  const [hollowBusy, setHollowBusy] = React.useState<{
+    progress: number
+    startedAt: number
+  } | null>(null)
   const hollowPendingRestoreRef = React.useRef<Map<string, MeshOpRestore>>(
     new Map()
   )
@@ -456,7 +466,10 @@ export function InspectorPanel({
       window.cancelAnimationFrame(hollowFrameRef.current)
       hollowFrameRef.current = null
     }
+    hollowWorkerTaskRef.current?.cancel()
+    hollowWorkerTaskRef.current = null
     hollowJobRef.current = null
+    setHollowBusy(null)
   }
 
   const revertPendingHollow = React.useCallback(
@@ -486,6 +499,9 @@ export function InspectorPanel({
     cutTop: boolean,
     cutBottom: boolean
   ) => {
+    hollowWorkerTaskRef.current?.cancel()
+    hollowWorkerTaskRef.current = null
+
     if (thickness < 0.05) {
       const pending = hollowPendingRestoreRef.current
       const snap = pending.get(id)
@@ -502,6 +518,72 @@ export function InspectorPanel({
         pending.delete(id)
       }
       setHollowMessage(null)
+      return
+    }
+
+    const baseGeom = selectedObj.hollowBaseGeometry ?? selectedObj.geometry
+    const isDense = getTriangleCount(baseGeom) >= 10000
+    if (isDense && selectedObj.id === id) {
+      const pending = hollowPendingRestoreRef.current
+      if (!pending.has(id)) {
+        pending.set(id, captureMeshOpRestore(selectedObj))
+      }
+      const roundedThickness = Math.round(thickness * 100) / 100
+      setHollowMessage(null)
+      const startedAt = performance.now()
+      setHollowBusy({ progress: 0.05, startedAt })
+      const task = createGroupCsgTask(
+        {
+          type: "hollow",
+          geometry: packGeometry(baseGeom),
+          scale: { ...selectedObj.scale },
+          thicknessMm: roundedThickness,
+          openTop: SHOW_OPEN_FACES && cutTop,
+          openBottom: SHOW_OPEN_FACES && cutBottom,
+        },
+        (progress) =>
+          setHollowBusy((cur) =>
+            cur && cur.startedAt === startedAt
+              ? { ...cur, progress: Math.max(cur.progress, progress) }
+              : cur
+          )
+      )
+      hollowWorkerTaskRef.current = task
+      task.promise
+        .then(({ geometry, partCount }) => {
+          if (hollowWorkerTaskRef.current !== task) {
+            geometry.dispose()
+            return
+          }
+          hollowWorkerTaskRef.current = null
+          setHollowBusy(null)
+          patchObject(
+            id,
+            (object) => ({
+              ...object,
+              geometry,
+              hollowBaseGeometry: baseGeom,
+              hollowMm: roundedThickness,
+              hollowOpenTop: SHOW_OPEN_FACES && cutTop,
+              hollowOpenBottom: SHOW_OPEN_FACES && cutBottom,
+              partCount,
+              baseDim: baseDimCmFromGeometry(geometry),
+            }),
+            false
+          )
+          setHollowMessage(null)
+        })
+        .catch((err: unknown) => {
+          if (hollowWorkerTaskRef.current === task) {
+            hollowWorkerTaskRef.current = null
+            setHollowBusy(null)
+          }
+          if (err instanceof Error && err.name === "AbortError") return
+          setHollowMessage({
+            text: err instanceof Error ? err.message : "Hollow failed.",
+            error: true,
+          })
+        })
       return
     }
 
@@ -1426,6 +1508,7 @@ export function InspectorPanel({
           setOpenBottom={setOpenBottom}
           hollowPreviewThickness={hollowPreviewThickness}
           hollowMessage={hollowMessage}
+          hollowBusy={hollowBusy}
           setHollowMessage={setHollowMessage}
           cancelHollowPreview={cancelHollowPreview}
           revertPendingHollow={revertPendingHollow}

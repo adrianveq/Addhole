@@ -6,24 +6,131 @@ import {
   TEXT_FONT_IDS,
   TextFontId,
 } from "../types/editor"
-import { findConnectedComponents } from "../three/geometryOps"
+import { connectedComponentCount } from "../three/geometryOps"
+import { compactIndexedGeometry } from "../three/meshTopology"
 import { uid } from "./format"
 
-export function serializeGeometry(geom: THREE.BufferGeometry, binary = false): number[] | Float32Array {
-  const ni = geom.index ? geom.toNonIndexed() : geom
-  const arr = ni.attributes.position.array as Float32Array
-  const res = binary ? new Float32Array(arr) : Array.from(arr)
-  if (ni !== geom) ni.dispose()
-  return res
+export type StoredGeometryBlob = {
+  position: Float32Array
+  index?: Uint16Array | Uint32Array
+  colors?: Float32Array
 }
 
-export function deserializeGeometry(coords: number[] | Float32Array): THREE.BufferGeometry {
+const idbBlobCache = new WeakMap<THREE.BufferGeometry, StoredGeometryBlob>()
+const persistedIdbGeomKeys = new Set<string>()
+
+function geomIdbKey(uuid: string): string {
+  return `geom:${uuid}`
+}
+
+function getOrCreateGeometryBlob(
+  geom: THREE.BufferGeometry
+): StoredGeometryBlob {
+  const cached = idbBlobCache.get(geom)
+  if (cached) return cached
+
+  const posAttr = geom.getAttribute("position")
+  const position = posAttr
+    ? posAttr.array instanceof Float32Array
+      ? new Float32Array(posAttr.array)
+      : Float32Array.from(posAttr.array as ArrayLike<number>)
+    : new Float32Array(0)
+
+  const rawIndex = geom.index?.array
+  const index = rawIndex
+    ? rawIndex instanceof Uint16Array
+      ? new Uint16Array(rawIndex)
+      : rawIndex instanceof Uint32Array
+        ? new Uint32Array(rawIndex)
+        : Uint32Array.from(rawIndex as ArrayLike<number>)
+    : undefined
+
+  const colorAttr = geom.getAttribute("color")
+  const colors = colorAttr
+    ? colorAttr.array instanceof Float32Array
+      ? new Float32Array(colorAttr.array)
+      : Float32Array.from(colorAttr.array as ArrayLike<number>)
+    : undefined
+
+  const blob: StoredGeometryBlob = {
+    position,
+    ...(index ? { index } : {}),
+    ...(colors ? { colors } : {}),
+  }
+  idbBlobCache.set(geom, blob)
+  return blob
+}
+
+function deserializeStoredGeometryBlob(
+  blob: StoredGeometryBlob
+): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry()
+  g.setAttribute("position", new THREE.BufferAttribute(blob.position, 3))
+  if (blob.index) {
+    g.setIndex(new THREE.BufferAttribute(blob.index, 1))
+  }
+  if (blob.colors && blob.colors.length >= g.attributes.position.count * 3) {
+    g.setAttribute("color", new THREE.BufferAttribute(blob.colors, 3))
+  }
+  g.computeVertexNormals()
+  const out = blob.index ? g : compactIndexedGeometry(g, true)
+  idbBlobCache.set(out, {
+    position:
+      (out.getAttribute("position").array as Float32Array) ?? blob.position,
+    ...(out.index
+      ? { index: out.index.array as Uint16Array | Uint32Array }
+      : {}),
+    ...(out.getAttribute("color")
+      ? { colors: out.getAttribute("color").array as Float32Array }
+      : {}),
+  })
+  return out
+}
+
+export function serializeGeometry(
+  geom: THREE.BufferGeometry,
+  binary = false
+): number[] | Float32Array {
+  const pos = geom.getAttribute("position")
+  if (!pos) return binary ? new Float32Array(0) : []
+  const index = geom.index
+  if (!index) {
+    const arr = pos.array as Float32Array
+    return binary ? new Float32Array(arr) : Array.from(arr)
+  }
+  const vertCount = index.count
+  if (binary) {
+    const out = new Float32Array(vertCount * 3)
+    for (let i = 0; i < vertCount; i++) {
+      const vi = index.getX(i)
+      const o = i * 3
+      out[o] = pos.getX(vi)
+      out[o + 1] = pos.getY(vi)
+      out[o + 2] = pos.getZ(vi)
+    }
+    return out
+  }
+  const out = new Array<number>(vertCount * 3)
+  for (let i = 0; i < vertCount; i++) {
+    const vi = index.getX(i)
+    const o = i * 3
+    out[o] = pos.getX(vi)
+    out[o + 1] = pos.getY(vi)
+    out[o + 2] = pos.getZ(vi)
+  }
+  return out
+}
+
+export function deserializeGeometry(
+  coords: number[] | Float32Array
+): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry()
   const safeCoords = coords.length - (coords.length % 3)
-  const arr = coords.length === safeCoords ? coords : coords.slice(0, safeCoords)
+  const arr =
+    coords.length === safeCoords ? coords : coords.slice(0, safeCoords)
   g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3))
   g.computeVertexNormals()
-  return g
+  return compactIndexedGeometry(g, true)
 }
 
 function sanitizeObjectTree(objects: SceneObject[]): SceneObject[] {
@@ -79,27 +186,59 @@ function sanitizeObjectTree(objects: SceneObject[]): SceneObject[] {
   return uniqueObjects
 }
 
-function serializeVertexColors(geom: THREE.BufferGeometry, binary = false): number[] | Float32Array | undefined {
-  const nonIndexed = geom.index ? geom.toNonIndexed() : geom
-  const colors = nonIndexed.getAttribute("color")
-  const result = colors
-    ? binary
+function serializeVertexColors(
+  geom: THREE.BufferGeometry,
+  binary = false
+): number[] | Float32Array | undefined {
+  const colors = geom.getAttribute("color")
+  if (!colors) return undefined
+  const index = geom.index
+  if (!index) {
+    return binary
       ? new Float32Array(colors.array as Float32Array)
       : Array.from(colors.array)
-    : undefined
-  if (nonIndexed !== geom) nonIndexed.dispose()
-  return result
+  }
+  const vertCount = index.count
+  if (binary) {
+    const out = new Float32Array(vertCount * 3)
+    for (let i = 0; i < vertCount; i++) {
+      const vi = index.getX(i)
+      const o = i * 3
+      out[o] = colors.getX(vi)
+      out[o + 1] = colors.getY(vi)
+      out[o + 2] = colors.getZ(vi)
+    }
+    return out
+  }
+  const out = new Array<number>(vertCount * 3)
+  for (let i = 0; i < vertCount; i++) {
+    const vi = index.getX(i)
+    const o = i * 3
+    out[o] = colors.getX(vi)
+    out[o + 1] = colors.getY(vi)
+    out[o + 2] = colors.getZ(vi)
+  }
+  return out
 }
 
 function deserializeGeometryWithColors(
   coords: number[] | Float32Array,
   colors?: number[] | Float32Array
 ): THREE.BufferGeometry {
-  const geometry = deserializeGeometry(coords)
-  if (colors && colors.length >= geometry.attributes.position.count * 3) {
-    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+  const g = new THREE.BufferGeometry()
+  const safeCoords = coords.length - (coords.length % 3)
+  const arr =
+    coords.length === safeCoords ? coords : coords.slice(0, safeCoords)
+  g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3))
+  if (colors && colors.length >= g.attributes.position.count * 3) {
+    const colorSlice =
+      colors.length === g.attributes.position.count * 3
+        ? colors
+        : colors.slice(0, g.attributes.position.count * 3)
+    g.setAttribute("color", new THREE.Float32BufferAttribute(colorSlice, 3))
   }
-  return geometry
+  g.computeVertexNormals()
+  return compactIndexedGeometry(g, true)
 }
 
 export function serializeProjectPayload(
@@ -215,9 +354,41 @@ export function deserializeProjectPayload(data: any): {
   if (!data || !Array.isArray(data.objects)) {
     throw new Error("Invalid .adiv project file")
   }
+  const geomBlobs: Map<string, StoredGeometryBlob> | undefined =
+    data.__geomBlobs instanceof Map ? data.__geomBlobs : undefined
+  const resolvedByRef = new Map<string, THREE.BufferGeometry>()
+
+  const resolveGeometry = (
+    geomRef: unknown,
+    coords: unknown,
+    vertexColors: unknown
+  ): THREE.BufferGeometry => {
+    if (typeof geomRef === "string" && geomBlobs?.has(geomRef)) {
+      const existing = resolvedByRef.get(geomRef)
+      if (existing) return existing
+      const restored = deserializeStoredGeometryBlob(geomBlobs.get(geomRef)!)
+      restored.uuid = geomRef
+      resolvedByRef.set(geomRef, restored)
+      return restored
+    }
+    if (Array.isArray(coords) || coords instanceof Float32Array) {
+      return deserializeGeometryWithColors(
+        coords,
+        Array.isArray(vertexColors) || vertexColors instanceof Float32Array
+          ? vertexColors
+          : undefined
+      )
+    }
+    if (typeof geomRef === "string") {
+      throw new Error(`Missing cached geometry blob: ${geomRef}`)
+    }
+    return deserializeGeometryWithColors([])
+  }
+
   const objects = data.objects.map((raw: any) => {
-    const geometry = deserializeGeometryWithColors(
-      raw.coords || [],
+    const geometry = resolveGeometry(
+      raw.geomRef,
+      raw.coords,
       raw.vertexColors
     )
     return {
@@ -226,7 +397,7 @@ export function deserializeProjectPayload(data: any): {
       color: raw.color || "#E2E8F0",
       opacity: raw.opacity ?? 1,
       isHole: Boolean(raw.isHole),
-      partCount: raw.partCount || findConnectedComponents(geometry).length,
+      partCount: raw.partCount || connectedComponentCount(geometry),
       visible: raw.visible !== false,
       geometry,
       primitiveKind: raw.primitiveKind,
@@ -284,8 +455,11 @@ export function deserializeProjectPayload(data: any): {
           ? raw.inflateMm
           : undefined,
       inflateBaseGeometry:
-        Array.isArray(raw.inflateBaseCoords) || raw.inflateBaseCoords instanceof Float32Array
-          ? deserializeGeometryWithColors(
+        typeof raw.inflateBaseGeomRef === "string" ||
+        Array.isArray(raw.inflateBaseCoords) ||
+        raw.inflateBaseCoords instanceof Float32Array
+          ? resolveGeometry(
+              raw.inflateBaseGeomRef,
               raw.inflateBaseCoords,
               raw.inflateBaseVertexColors
             )
@@ -297,8 +471,11 @@ export function deserializeProjectPayload(data: any): {
       hollowOpenTop: raw.hollowOpenTop ? true : undefined,
       hollowOpenBottom: raw.hollowOpenBottom ? true : undefined,
       hollowBaseGeometry:
-        Array.isArray(raw.hollowBaseCoords) || raw.hollowBaseCoords instanceof Float32Array
-          ? deserializeGeometryWithColors(
+        typeof raw.hollowBaseGeomRef === "string" ||
+        Array.isArray(raw.hollowBaseCoords) ||
+        raw.hollowBaseCoords instanceof Float32Array
+          ? resolveGeometry(
+              raw.hollowBaseGeomRef,
               raw.hollowBaseCoords,
               raw.hollowBaseVertexColors
             )
@@ -329,10 +506,7 @@ export function deserializeProjectPayload(data: any): {
             opacity: c.opacity ?? 1,
             isHole: Boolean(c.isHole),
             visible: c.visible !== false,
-            geometry: deserializeGeometryWithColors(
-              c.coords || [],
-              c.vertexColors
-            ),
+            geometry: resolveGeometry(c.geomRef, c.coords, c.vertexColors),
           }))
         : undefined,
     }
@@ -364,6 +538,166 @@ async function openIdb(): Promise<IDBDatabase> {
   })
 }
 
+export function buildIncrementalAutosaveManifest(
+  objects: SceneObject[],
+  gridSizeCm: number,
+  gridStepCm: number,
+  plateName = "Plate",
+  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true }
+): {
+  manifest: any
+  geometriesByUuid: Map<string, THREE.BufferGeometry>
+} {
+  const geometriesByUuid = new Map<string, THREE.BufferGeometry>()
+  const register = (geom: THREE.BufferGeometry): string => {
+    geometriesByUuid.set(geom.uuid, geom)
+    return geom.uuid
+  }
+
+  const manifest = {
+    format: "adivi-3d-project",
+    version: 2,
+    incrementalGeometries: true,
+    savedAt: new Date().toISOString(),
+    plate: { name: plateName, gridSizeCm, gridStepCm, axes: plateAxes },
+    objects: objects.map((o) => ({
+      id: o.id,
+      name: o.name,
+      color: o.color,
+      opacity: o.opacity ?? 1,
+      isHole: Boolean(o.isHole),
+      partCount: o.partCount || 1,
+      visible: o.visible !== false,
+      scale: { ...o.scale },
+      pos: { ...o.pos },
+      rot: { ...o.rot },
+      transformHome: o.transformHome
+        ? {
+            ...o.transformHome,
+            scale: { ...o.transformHome.scale },
+            pos: { ...o.transformHome.pos },
+            rot: { ...o.transformHome.rot },
+          }
+        : undefined,
+      baseDim: { ...o.baseDim },
+      primitiveKind: o.primitiveKind,
+      pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
+      torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
+      prismWalls: o.prismWalls,
+      vectorData: o.vectorData
+        ? {
+            ...o.vectorData,
+            points: o.vectorData.points.map((point) => ({ ...point })),
+          }
+        : undefined,
+      textData: o.textData ? { ...o.textData } : undefined,
+      edgeTreatment: o.edgeTreatment,
+      edgeSizeMm: o.edgeSizeMm,
+      boxEdgeTreatment: o.boxEdgeTreatment,
+      boxEdgeSizeMm: o.boxEdgeSizeMm,
+      cylinderEdgeTreatment: o.cylinderEdgeTreatment,
+      cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
+      inflateMm: o.inflateMm,
+      inflateBaseGeomRef: o.inflateBaseGeometry
+        ? register(o.inflateBaseGeometry)
+        : undefined,
+      hollowMm: o.hollowMm,
+      hollowOpenTop: o.hollowOpenTop,
+      hollowOpenBottom: o.hollowOpenBottom,
+      hollowBaseGeomRef: o.hollowBaseGeometry
+        ? register(o.hollowBaseGeometry)
+        : undefined,
+      parentId: o.parentId ?? null,
+      isAssembly: o.isAssembly || undefined,
+      type: o.type,
+      groupOriginWorld: o.groupOriginWorld
+        ? { ...o.groupOriginWorld }
+        : undefined,
+      geomRef: register(o.geometry),
+      groupChildren: o.groupChildren
+        ? o.groupChildren.map((c) => ({
+            name: c.name,
+            color: c.color,
+            opacity: c.opacity ?? 1,
+            isHole: Boolean(c.isHole),
+            visible: c.visible !== false,
+            geomRef: register(c.geometry),
+          }))
+        : undefined,
+    })),
+  }
+
+  return { manifest, geometriesByUuid }
+}
+
+export async function saveIncrementalAutosaveToIdb(
+  objects: SceneObject[],
+  gridSizeCm: number,
+  gridStepCm: number,
+  plateName = "Plate",
+  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true }
+): Promise<void> {
+  try {
+    const { manifest, geometriesByUuid } = buildIncrementalAutosaveManifest(
+      objects,
+      gridSizeCm,
+      gridStepCm,
+      plateName,
+      plateAxes
+    )
+    const activeIdbKeys = new Set<string>()
+    for (const uuid of geometriesByUuid.keys()) {
+      activeIdbKeys.add(geomIdbKey(uuid))
+    }
+
+    const db = await openIdb()
+    const newlyPersisted: string[] = []
+    const removedKeys: string[] = []
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, "readwrite")
+      const store = tx.objectStore(IDB_STORE)
+
+      const keysReq = store.getAllKeys()
+      keysReq.onsuccess = () => {
+        const existingKeys = new Set<string>(
+          (keysReq.result || []).filter(
+            (key): key is string => typeof key === "string"
+          )
+        )
+
+        for (const [uuid, geom] of geometriesByUuid) {
+          const key = geomIdbKey(uuid)
+          if (!persistedIdbGeomKeys.has(key) || !existingKeys.has(key)) {
+            store.put(getOrCreateGeometryBlob(geom), key)
+            newlyPersisted.push(key)
+          }
+        }
+
+        for (const existingKey of existingKeys) {
+          if (
+            existingKey.startsWith("geom:") &&
+            !activeIdbKeys.has(existingKey)
+          ) {
+            store.delete(existingKey)
+            removedKeys.push(existingKey)
+          }
+        }
+
+        store.put(manifest, "latest")
+      }
+      keysReq.onerror = () => reject(keysReq.error)
+
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    for (const key of newlyPersisted) persistedIdbGeomKeys.add(key)
+    for (const key of removedKeys) persistedIdbGeomKeys.delete(key)
+    db.close()
+  } catch {
+    // Ignore storage quota or private mode failures
+  }
+}
+
 export async function saveAutosaveToIdb(payload: any): Promise<void> {
   try {
     const db = await openIdb()
@@ -379,13 +713,62 @@ export async function saveAutosaveToIdb(payload: any): Promise<void> {
   }
 }
 
+function collectManifestGeomRefs(data: any): Set<string> {
+  const refs = new Set<string>()
+  if (!data || !Array.isArray(data.objects)) return refs
+  for (const obj of data.objects) {
+    if (typeof obj?.geomRef === "string") refs.add(obj.geomRef)
+    if (typeof obj?.inflateBaseGeomRef === "string") {
+      refs.add(obj.inflateBaseGeomRef)
+    }
+    if (typeof obj?.hollowBaseGeomRef === "string") {
+      refs.add(obj.hollowBaseGeomRef)
+    }
+    if (Array.isArray(obj?.groupChildren)) {
+      for (const child of obj.groupChildren) {
+        if (typeof child?.geomRef === "string") refs.add(child.geomRef)
+      }
+    }
+  }
+  return refs
+}
+
 export async function loadAutosaveFromIdb(): Promise<any | null> {
   try {
     const db = await openIdb()
     const res = await new Promise<any>((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, "readonly")
-      const getReq = tx.objectStore(IDB_STORE).get("latest")
-      getReq.onsuccess = () => resolve(getReq.result || null)
+      const store = tx.objectStore(IDB_STORE)
+      const getReq = store.get("latest")
+      getReq.onsuccess = () => {
+        const latest = getReq.result || null
+        if (!latest) {
+          resolve(null)
+          return
+        }
+        const refs = collectManifestGeomRefs(latest)
+        if (refs.size === 0) {
+          resolve(latest)
+          return
+        }
+        const geomBlobs = new Map<string, StoredGeometryBlob>()
+        let remaining = refs.size
+        for (const uuid of refs) {
+          const key = geomIdbKey(uuid)
+          const blobReq = store.get(key)
+          blobReq.onsuccess = () => {
+            if (blobReq.result) {
+              geomBlobs.set(uuid, blobReq.result as StoredGeometryBlob)
+              persistedIdbGeomKeys.add(key)
+            }
+            remaining--
+            if (remaining === 0) {
+              resolve({ ...latest, __geomBlobs: geomBlobs })
+            }
+          }
+          blobReq.onerror = () => reject(blobReq.error)
+        }
+      }
       getReq.onerror = () => reject(getReq.error)
     })
     db.close()

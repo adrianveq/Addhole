@@ -43,6 +43,14 @@ export type GroupCsgRequest =
       geometry: GeometryData
       ratio: number
     }
+  | {
+      type: "hollow"
+      geometry: GeometryData
+      scale: { sx: number; sy: number; sz: number }
+      thicknessMm: number
+      openTop: boolean
+      openBottom: boolean
+    }
 
 export type GroupCsgWorkerMessage = {
   id: number
@@ -323,7 +331,7 @@ function transferables(request: GroupCsgRequest): Transferable[] {
   const geometries =
     request.type === "update"
       ? [...request.solids, ...request.holes].map((item) => item.geometry)
-      : request.type === "simplify"
+      : request.type === "simplify" || request.type === "hollow"
         ? [request.geometry]
         : request.objects.flatMap((object) => [
             object.geometry,

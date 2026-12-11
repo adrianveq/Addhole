@@ -6,6 +6,7 @@ import {
   PackedSceneObject,
 } from "./groupCsgWorker"
 import {
+  applyHollowModifier,
   buildBakedExportParts,
   buildCleanSolidGeometry,
   evaluateAssemblyCsg,
@@ -113,6 +114,37 @@ workerScope.onmessage = async (event) => {
       postProgress(id, 0.9)
       postGeometry(id, simplified)
       simplified.dispose()
+      return
+    }
+    if (request.type === "hollow") {
+      postProgress(id, 0.2)
+      const unpacked = unpackGeometry(request.geometry)
+      const result = applyHollowModifier(
+        {
+          id: "hollow_worker",
+          name: "hollow_worker",
+          color: "#E2E8F0",
+          opacity: 1,
+          isHole: false,
+          partCount: 1,
+          visible: true,
+          geometry: unpacked,
+          baseDim: { x: 2, y: 2, z: 2 },
+          scale: request.scale,
+          pos: { x: 0, y: 0, z: 0 },
+          rot: { x: 0, y: 0, z: 0 },
+        },
+        request.thicknessMm,
+        request.openTop,
+        request.openBottom
+      )
+      unpacked.dispose()
+      if (result.error) {
+        throw new Error(result.error)
+      }
+      postProgress(id, 0.9)
+      postGeometry(id, result.object.geometry)
+      result.object.geometry.dispose()
       return
     }
     if (request.type === "update") {

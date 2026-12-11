@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { ensureBoundingBox } from "./meshBvh"
 import { AXIS_COLORS } from "./transformBoxRig"
 import { PlateAxisVisibility, SceneObject } from "../types/editor"
 import { assemblySolidDisplayColor } from "../utils/objectGroups"
@@ -67,36 +68,59 @@ export function buildCornerBracketsGeometry(
 export function buildBottomContactGeometry(
   rawGeom: THREE.BufferGeometry
 ): THREE.BufferGeometry {
-  const geom = rawGeom.index ? rawGeom.toNonIndexed() : rawGeom
-  const pos = geom.attributes.position
+  const pos = rawGeom.getAttribute("position")
   if (!pos) return new THREE.BufferGeometry()
-  geom.computeBoundingBox()
-  const minZ = geom.boundingBox?.min.z ?? 0
-  const coords: number[] = []
-  for (let i = 0; i < pos.count; i += 3) {
-    const z0 = pos.getZ(i)
-    const z1 = pos.getZ(i + 1)
-    const z2 = pos.getZ(i + 2)
+  const bb = ensureBoundingBox(rawGeom)
+  const minZ = bb?.min.z ?? 0
+  const index = rawGeom.index
+  const triCount = index
+    ? Math.floor(index.count / 3)
+    : Math.floor(pos.count / 3)
+
+  let hitCount = 0
+  for (let t = 0; t < triCount; t++) {
+    const t3 = t * 3
+    const ia = index ? index.getX(t3) : t3
+    const ib = index ? index.getX(t3 + 1) : t3 + 1
+    const ic = index ? index.getX(t3 + 2) : t3 + 2
+    if (
+      Math.abs(pos.getZ(ia) - minZ) <= 0.18 &&
+      Math.abs(pos.getZ(ib) - minZ) <= 0.18 &&
+      Math.abs(pos.getZ(ic) - minZ) <= 0.18
+    ) {
+      hitCount++
+    }
+  }
+
+  const coords = new Float32Array(hitCount * 9)
+  let off = 0
+  for (let t = 0; t < triCount && off < coords.length; t++) {
+    const t3 = t * 3
+    const ia = index ? index.getX(t3) : t3
+    const ib = index ? index.getX(t3 + 1) : t3 + 1
+    const ic = index ? index.getX(t3 + 2) : t3 + 2
+    const z0 = pos.getZ(ia)
+    const z1 = pos.getZ(ib)
+    const z2 = pos.getZ(ic)
     if (
       Math.abs(z0 - minZ) <= 0.18 &&
       Math.abs(z1 - minZ) <= 0.18 &&
       Math.abs(z2 - minZ) <= 0.18
     ) {
-      coords.push(
-        pos.getX(i),
-        pos.getY(i),
-        z0 - 0.06,
-        pos.getX(i + 1),
-        pos.getY(i + 1),
-        z1 - 0.06,
-        pos.getX(i + 2),
-        pos.getY(i + 2),
-        z2 - 0.06
-      )
+      coords[off++] = pos.getX(ia)
+      coords[off++] = pos.getY(ia)
+      coords[off++] = z0 - 0.06
+      coords[off++] = pos.getX(ib)
+      coords[off++] = pos.getY(ib)
+      coords[off++] = z1 - 0.06
+      coords[off++] = pos.getX(ic)
+      coords[off++] = pos.getY(ic)
+      coords[off++] = z2 - 0.06
     }
   }
+
   const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(coords, 3))
+  g.setAttribute("position", new THREE.BufferAttribute(coords, 3))
   return g
 }
 

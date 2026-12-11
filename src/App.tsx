@@ -73,9 +73,11 @@ import {
 } from "./utils/objectGroups"
 import {
   cloneSceneObject,
+  createEditorSnapshot,
   disposeFutureStack,
   evictPastOverCap,
   assignSceneObjectGeometry,
+  reconcileLiveGeometries,
   releaseSceneObjectGeometrySlots,
 } from "./utils/geometryLifecycle"
 import { snapCm, wrapRotationDegrees } from "./utils/transformSnap"
@@ -90,7 +92,7 @@ import {
 import {
   deserializeProjectPayload,
   loadAutosaveFromIdb,
-  saveAutosaveToIdb,
+  saveIncrementalAutosaveToIdb,
   serializeProjectPayload,
 } from "./utils/projectStorage"
 import {
@@ -104,9 +106,9 @@ import {
   createScaledEdgeGeometry,
   createPrimitiveGeometry,
   buildCleanSolidGeometry,
+  connectedComponentCount,
   evaluateAssemblyCsg,
   evaluateCsgUnion,
-  findConnectedComponents,
   getTriangleCount,
   applyHollowModifier,
   inflateGeometry,
@@ -117,7 +119,9 @@ import {
   simplifyBufferGeometry,
   splitGeometryIntoParts,
 } from "./three/geometryOps"
+import { compactIndexedGeometry } from "./three/meshTopology"
 import { createTextShapeGeometry } from "./three/textShape"
+import { computeMinWorldZForGeometry } from "./three/meshBvh"
 import {
   createGroupCsgExportTask,
   createGroupCsgTask,
@@ -224,33 +228,18 @@ function isPrimitiveKind(value: string): value is PrimitiveKind {
   return Object.prototype.hasOwnProperty.call(PRIMITIVE_LABELS, value)
 }
 
-function cloneEditingGroup(
-  state: EditingGroupState | null
-): EditingGroupState | null {
-  if (!state) return null
-  return {
-    groupId: state.groupId,
-    groupName: state.groupName,
-    groupIndex: state.groupIndex,
-    isHole: state.isHole,
-    originalGroup: cloneSceneObject(state.originalGroup, true),
-    children: state.children.map((o) => cloneSceneObject(o, true)),
-    otherObjects: state.otherObjects.map((o) => cloneSceneObject(o, true)),
-  }
-}
-
 function makeSnapshot(
   objects: SceneObject[],
   editingGroup: EditingGroupState | null,
   selectedIds: string[],
   currentFolderId: string | null = null
 ): EditorSnapshot {
-  return {
-    objects: objects.map((o) => cloneSceneObject(o, true)),
-    editingGroup: cloneEditingGroup(editingGroup),
-    currentFolderId,
-    selectedIds: [...selectedIds],
-  }
+  return createEditorSnapshot(
+    objects,
+    editingGroup,
+    selectedIds,
+    currentFolderId
+  )
 }
 
 export function Adivi3DModelViewer(props: AdiviEditorProps) {
@@ -812,6 +801,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setPlateSizeText(String(restoredGridSizeCm))
           setPlateStepText(String(restored.gridStepCm))
           setPlateName(restored.plateName)
+          syncLiveGeometries(restored.objects, null)
           setObjects(restored.objects)
           setSceneStructureRevision((revision) => revision + 1)
           setSelectedIds(
@@ -824,30 +814,79 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     })()
   }, [initialModel?.file])
 
-  // Debounced autosave
+  // Debounced incremental autosave (writes only changed geometry blobs + lightweight manifest)
   React.useEffect(() => {
     if (editingGroupState) return
-    const timer = setTimeout(
-      () =>
-        saveAutosaveToIdb(
-          serializeProjectPayload(
-            objects,
-            gridSizeCm,
-            gridStepCm,
-            plateName,
-            plateAxes,
-            true
-          )
-        ),
-      650
-    )
-    return () => clearTimeout(timer)
+    let idleHandle: number | null = null
+    const ric = (
+      window as Window & {
+        requestIdleCallback?: (
+          cb: () => void,
+          opts?: { timeout: number }
+        ) => number
+        cancelIdleCallback?: (id: number) => void
+      }
+    ).requestIdleCallback
+    const cic = (
+      window as Window & {
+        cancelIdleCallback?: (id: number) => void
+      }
+    ).cancelIdleCallback
+
+    const timer = window.setTimeout(() => {
+      const runSave = () => {
+        idleHandle = null
+        void saveIncrementalAutosaveToIdb(
+          objects,
+          gridSizeCm,
+          gridStepCm,
+          plateName,
+          plateAxes
+        )
+      }
+      if (typeof ric === "function") {
+        idleHandle = ric(runSave, { timeout: 1500 })
+      } else {
+        runSave()
+      }
+    }, 650)
+    return () => {
+      window.clearTimeout(timer)
+      if (idleHandle !== null && typeof cic === "function") {
+        cic(idleHandle)
+      }
+    }
   }, [objects, gridSizeCm, gridStepCm, plateName, plateAxes, editingGroupState])
 
   const objectsRef = React.useRef(objects)
   const selectedIdsRef = React.useRef(selectedIds)
   const editingGroupStateRef = React.useRef<EditingGroupState | null>(null)
   const currentFolderIdRef = React.useRef<string | null>(null)
+  const liveHeldGeometriesRef = React.useRef<Set<THREE.BufferGeometry>>(
+    new Set()
+  )
+  const syncLiveGeometries = React.useCallback(
+    (
+      nextObjects: SceneObject[],
+      nextEditingGroup: EditingGroupState | null
+    ) => {
+      liveHeldGeometriesRef.current = reconcileLiveGeometries(
+        liveHeldGeometriesRef.current,
+        nextObjects,
+        nextEditingGroup
+      )
+    },
+    []
+  )
+  React.useLayoutEffect(() => {
+    syncLiveGeometries(objects, editingGroupState)
+  }, [objects, editingGroupState, syncLiveGeometries])
+  React.useEffect(
+    () => () => {
+      syncLiveGeometries([], null)
+    },
+    [syncLiveGeometries]
+  )
   objectsRef.current = objects
   selectedIdsRef.current = selectedIds
   editingGroupStateRef.current = editingGroupState
@@ -863,17 +902,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       currentFolderIdRef.current
     )
 
-  const applySnapshot = React.useCallback((snapshot: EditorSnapshot) => {
-    objectsRef.current = snapshot.objects
-    selectedIdsRef.current = snapshot.selectedIds
-    editingGroupStateRef.current = snapshot.editingGroup
-    currentFolderIdRef.current = snapshot.currentFolderId ?? null
-    setObjects(snapshot.objects)
-    setSceneStructureRevision((revision) => revision + 1)
-    setSelectedIds(snapshot.selectedIds)
-    setEditingGroupState(snapshot.editingGroup)
-    setCurrentFolderId(snapshot.currentFolderId ?? null)
-  }, [])
+  const applySnapshot = React.useCallback(
+    (snapshot: EditorSnapshot) => {
+      syncLiveGeometries(snapshot.objects, snapshot.editingGroup)
+      objectsRef.current = snapshot.objects
+      selectedIdsRef.current = snapshot.selectedIds
+      editingGroupStateRef.current = snapshot.editingGroup
+      currentFolderIdRef.current = snapshot.currentFolderId ?? null
+      setObjects(snapshot.objects)
+      setSceneStructureRevision((revision) => revision + 1)
+      setSelectedIds(snapshot.selectedIds)
+      setEditingGroupState(snapshot.editingGroup)
+      setCurrentFolderId(snapshot.currentFolderId ?? null)
+    },
+    [syncLiveGeometries]
+  )
 
   const {
     historyRef,
@@ -946,7 +989,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               }
             : { geometry: edgeGeom }),
         }
-        releaseSceneObjectGeometrySlots(object)
         if (!object.hollowMm) return regenerated
         return applyHollowModifier(
           regenerated,
@@ -966,6 +1008,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         )
       }
       objectsRef.current = next
+      syncLiveGeometries(next, editingGroupStateRef.current)
       const transformOnly = isSceneObjectsTransformOnlyChange(prev, next)
       if (transformOnly) {
         sceneRef.current?.syncSceneTransforms?.(next)
@@ -977,7 +1020,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setObjects(next)
       setSceneStructureRevision((revision) => revision + 1)
     },
-    [pushPast]
+    [pushPast, syncLiveGeometries]
   )
 
   React.useEffect(() => {
@@ -990,12 +1033,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             const textData = object.textData ?? DEFAULT_TEXT_SHAPE_DATA
             if (textData.fontId !== loadedFontId) return object
             const geometry = createTextShapeGeometry(textData)
-            releaseSceneObjectGeometrySlots(object)
             return {
               ...object,
               geometry,
               baseDim: baseDimCmFromGeometry(geometry),
-              partCount: findConnectedComponents(geometry).length,
+              partCount: connectedComponentCount(geometry),
             }
           }),
         false
@@ -1037,7 +1079,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           color: c.color,
           opacity: c.opacity ?? 1,
           isHole: Boolean(c.isHole),
-          partCount: findConnectedComponents(g).length,
+          partCount: connectedComponentCount(g),
           visible: c.visible !== false,
           isGroupMember: true,
           geometry: g,
@@ -1403,7 +1445,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     () =>
       selectedObj?.groupChildren?.reduce(
         (count, child) =>
-          count + Math.max(1, findConnectedComponents(child.geometry).length),
+          count + Math.max(1, connectedComponentCount(child.geometry)),
         0
       ) || 0,
     [selectedObj]
@@ -1483,11 +1525,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           .filter((child) => !visibleChildren.includes(child))
           .reduce(
             (count, child) =>
-              count +
-              Math.max(1, findConnectedComponents(child.geometry).length),
+              count + Math.max(1, connectedComponentCount(child.geometry)),
             0
           )
-        return findConnectedComponents(result).length + hiddenCount
+        return connectedComponentCount(result) + hiddenCount
       }
     } catch {
       return null
@@ -1664,14 +1705,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         objectId,
         (object) => {
           const geometry = createTextShapeGeometry(textData)
-          releaseSceneObjectGeometrySlots(object)
           return {
             ...object,
             primitiveKind: object.primitiveKind ?? "text",
             textData,
             geometry,
             baseDim: baseDimCmFromGeometry(geometry),
-            partCount: findConnectedComponents(geometry).length,
+            partCount: connectedComponentCount(geometry),
           }
         },
         recordHistory
@@ -2028,6 +2068,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         .filter((root) => !root.isGhostContext)
         .map((root) => root.id)
     )
+    for (const obj of clipboardRef.current) {
+      releaseSceneObjectGeometrySlots(obj)
+    }
     clipboardRef.current = objects
       .filter((object) => copyIds.has(object.id) && !object.isGhostContext)
       .map((object) => ({
@@ -2261,15 +2304,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       })
 
       let minZ = Infinity
-      const point = new THREE.Vector3()
+      const transformedMesh = new THREE.Matrix4()
       for (const mesh of meshes) {
-        const position = mesh.geometry.getAttribute("position")
-        if (!position) continue
-        const transformedMesh = rotationDelta.clone().multiply(mesh.matrixWorld)
-        for (let i = 0; i < position.count; i++) {
-          point.fromBufferAttribute(position, i).applyMatrix4(transformedMesh)
-          minZ = Math.min(minZ, point.z)
-        }
+        transformedMesh.multiplyMatrices(rotationDelta, mesh.matrixWorld)
+        const meshMinZ = computeMinWorldZForGeometry(
+          mesh.geometry,
+          transformedMesh
+        )
+        if (meshMinZ < minZ) minZ = meshMinZ
       }
       if (!Number.isFinite(minZ)) return
 
@@ -2401,13 +2443,20 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
     setLoadingText(`Loading reference ${file.name}...`)
     try {
+      const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
+      if (isMeshImport) {
+        setLoadingText(`Loading ${file.name}...`)
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => setTimeout(resolve, 0))
+        )
+      }
       const buf = await file.arrayBuffer()
       const geom =
         ext === "step" || ext === "stp"
           ? await parseStepToGeometry(buf)
           : ext === "3mf"
             ? await parse3mfToGeometry(buf)
-            : new STLLoader().parse(buf)
+            : compactIndexedGeometry(new STLLoader().parse(buf), true)
       geom.computeBoundingBox()
       const bb = geom.boundingBox!
       geom.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -bb.min.z)
@@ -2444,7 +2493,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         isHole: false,
         parentId: editingGroupState ? undefined : currentFolderId,
         isGroupMember: Boolean(editingGroupState),
-        partCount: findConnectedComponents(rawGeom).length,
+        partCount: connectedComponentCount(rawGeom),
         visible: true,
         geometry: rawGeom,
         primitiveKind,
@@ -2599,7 +2648,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         color: c.color,
         opacity: c.opacity ?? 1,
         isHole: c.isHole,
-        partCount: findConnectedComponents(g).length,
+        partCount: connectedComponentCount(g),
         visible: c.visible !== false,
         geometry: g,
         baseDim: {
@@ -3123,15 +3172,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     disposeFutureStack(historyRef.current.past)
     disposeFutureStack(historyRef.current.future)
     historyRef.current = { past: [], future: [] }
-    for (const obj of objectsRef.current) {
-      releaseSceneObjectGeometrySlots(obj)
-    }
     for (const obj of clipboardRef.current) {
       releaseSceneObjectGeometrySlots(obj)
     }
     objectsRef.current = []
     selectedIdsRef.current = []
     editingGroupStateRef.current = null
+    syncLiveGeometries([], null)
     setObjects([])
     setSceneStructureRevision((revision) => revision + 1)
     setSelectedIds([])
@@ -3144,9 +3191,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setRenamingId(null)
     syncHistFlags()
     setPlateName("Plate")
-    saveAutosaveToIdb(
-      serializeProjectPayload([], gridSizeCm, gridStepCm, "Plate", plateAxes)
-    )
+    void saveIncrementalAutosaveToIdb([], gridSizeCm, gridStepCm, "Plate", plateAxes)
   }, [gridSizeCm, gridStepCm, plateAxes, syncHistFlags])
 
   const requestNewProject = React.useCallback(() => {
@@ -3205,7 +3250,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               ? await parseStepToGeometry(buf)
               : ext === "3mf"
                 ? await parse3mfToGeometry(buf)
-                : new STLLoader().parse(buf)
+                : compactIndexedGeometry(new STLLoader().parse(buf), true)
           if (!dead) addSceneObject(geom, name)
         }
       } catch {
@@ -3263,6 +3308,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       ) {
         alert(`Unsupported format: ${file.name}`)
         continue
+      }
+      const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
+      if (isMeshImport) {
+        setLoadingText(`Loading ${file.name}...`)
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => setTimeout(resolve, 0))
+        )
       }
       const buf = await file.arrayBuffer()
 
@@ -3326,15 +3378,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         continue
       }
 
-      setLoadingText(`Loading ${file.name}...`)
       try {
-        await new Promise((r) => setTimeout(r, 20))
         const geom =
           ext === "step" || ext === "stp"
             ? await parseStepToGeometry(buf)
             : ext === "3mf"
               ? await parse3mfToGeometry(buf)
-              : new STLLoader().parse(buf)
+              : compactIndexedGeometry(new STLLoader().parse(buf), true)
         addSceneObject(
           geom,
           file.name,
@@ -3657,7 +3707,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
               },
               scale: { sx: 1, sy: 1, sz: 1 },
-              partCount: findConnectedComponents(geometry).length,
+              partCount: connectedComponentCount(geometry),
             }
           : object
       )
@@ -3716,7 +3766,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           z: Math.max(0.01, (bounds.max.z - bounds.min.z) / 10),
         },
         scale: { sx: 1, sy: 1, sz: 1 },
-        partCount: findConnectedComponents(geometry).length,
+        partCount: connectedComponentCount(geometry),
       }
     }, false)
   }, [

@@ -30,7 +30,7 @@ function compute(
   if (!hp || !bp) return null
   const tol = Math.max(0.05, thickness * 0.5)
 
-  base.computeBoundingBox()
+  if (!base.boundingBox) base.computeBoundingBox()
   const bb = base.boundingBox
   if (!bb) return null
   const size = bb.getSize(new THREE.Vector3())

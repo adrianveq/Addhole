@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import type { SceneObject } from "../../types/editor"
+import { releaseGeometry, retainGeometry } from "../../utils/geometryLifecycle"
 
 export type MeshOpRestore = {
   objectId: string
@@ -24,9 +25,17 @@ export type MeshOpRestore = {
 }
 
 export function captureMeshOpRestore(o: SceneObject): MeshOpRestore {
+  const held = new Set<THREE.BufferGeometry>()
+  const hold = (g?: THREE.BufferGeometry) => {
+    if (g && !held.has(g)) {
+      held.add(g)
+      retainGeometry(g)
+    }
+    return g
+  }
   return {
     objectId: o.id,
-    geometry: o.geometry.clone(),
+    geometry: hold(o.geometry)!,
     baseDim: { ...o.baseDim },
     partCount: o.partCount,
     primitiveKind: o.primitiveKind,
@@ -40,9 +49,9 @@ export function captureMeshOpRestore(o: SceneObject): MeshOpRestore {
     groupOriginWorld: o.groupOriginWorld
       ? { ...o.groupOriginWorld }
       : undefined,
-    inflateBaseGeometry: o.inflateBaseGeometry?.clone(),
+    inflateBaseGeometry: hold(o.inflateBaseGeometry),
     inflateMm: o.inflateMm,
-    hollowBaseGeometry: o.hollowBaseGeometry?.clone(),
+    hollowBaseGeometry: hold(o.hollowBaseGeometry),
     hollowMm: o.hollowMm,
     hollowOpenTop: o.hollowOpenTop,
     hollowOpenBottom: o.hollowOpenBottom,
@@ -50,21 +59,25 @@ export function captureMeshOpRestore(o: SceneObject): MeshOpRestore {
 }
 
 export function disposeMeshOpRestore(snap: MeshOpRestore) {
-  snap.geometry.dispose()
-  snap.inflateBaseGeometry?.dispose()
-  snap.hollowBaseGeometry?.dispose()
+  const seen = new Set<THREE.BufferGeometry>()
+  const drop = (g?: THREE.BufferGeometry) => {
+    if (g && !seen.has(g)) {
+      seen.add(g)
+      releaseGeometry(g)
+    }
+  }
+  drop(snap.geometry)
+  drop(snap.inflateBaseGeometry)
+  drop(snap.hollowBaseGeometry)
 }
 
 export function restoreFromMeshOp(
   o: SceneObject,
   snap: MeshOpRestore
 ): SceneObject {
-  o.geometry.dispose()
-  o.inflateBaseGeometry?.dispose()
-  o.hollowBaseGeometry?.dispose()
   return {
     ...o,
-    geometry: snap.geometry.clone(),
+    geometry: snap.geometry,
     baseDim: { ...snap.baseDim },
     partCount: snap.partCount,
     primitiveKind: snap.primitiveKind,
@@ -78,9 +91,9 @@ export function restoreFromMeshOp(
     groupOriginWorld: snap.groupOriginWorld
       ? { ...snap.groupOriginWorld }
       : undefined,
-    inflateBaseGeometry: snap.inflateBaseGeometry?.clone(),
+    inflateBaseGeometry: snap.inflateBaseGeometry,
     inflateMm: snap.inflateMm,
-    hollowBaseGeometry: snap.hollowBaseGeometry?.clone(),
+    hollowBaseGeometry: snap.hollowBaseGeometry,
     hollowMm: snap.hollowMm,
     hollowOpenTop: snap.hollowOpenTop,
     hollowOpenBottom: snap.hollowOpenBottom,

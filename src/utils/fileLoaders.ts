@@ -3,6 +3,7 @@ import { ThreeMFLoader } from "three/examples/jsm/loaders/3MFLoader.js"
 import { SVGLoader } from "three/examples/jsm/loaders/SVGLoader.js"
 import { strToU8, unzipSync, zipSync } from "fflate"
 import { OCCT_CDN } from "../constants/editorConfig"
+import { compactIndexedGeometry } from "../three/meshTopology"
 import { SvgAnalysis, SvgLayerInfo } from "../types/editor"
 
 function getMaterialColor(material: THREE.Material | undefined): THREE.Color {
@@ -455,7 +456,7 @@ function parse3mfMeshData(buffer: ArrayBuffer): THREE.BufferGeometry {
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
   geometry.computeVertexNormals()
-  return geometry
+  return compactIndexedGeometry(geometry, true)
 }
 
 export async function parse3mfToGeometry(
@@ -508,7 +509,7 @@ export async function parse3mfToGeometry(
     result.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
     result.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
     result.computeVertexNormals()
-    return result
+    return compactIndexedGeometry(result, true)
   } catch {
     return parse3mfMeshData(buffer)
   }
@@ -676,5 +677,5 @@ export async function parseStepToGeometry(
   const geom = new THREE.BufferGeometry()
   geom.setAttribute("position", new THREE.Float32BufferAttribute(coords, 3))
   geom.computeVertexNormals()
-  return geom
+  return compactIndexedGeometry(geom, true)
 }

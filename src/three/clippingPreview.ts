@@ -138,7 +138,7 @@ function attachSolidSection(
   section.name = CLIP_SECTION_NAME
   const geometry = mesh.geometry
 
-  geometry.computeBoundingBox()
+  if (!geometry.boundingBox) geometry.computeBoundingBox()
   const bounds = geometry.boundingBox
   const size = new THREE.Vector3()
   bounds?.getSize(size)

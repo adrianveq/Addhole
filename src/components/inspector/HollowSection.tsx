@@ -35,6 +35,7 @@ export interface HollowSectionProps {
   setOpenBottom: React.Dispatch<React.SetStateAction<boolean>>
   hollowPreviewThickness: number
   hollowMessage: { text: string; error: boolean } | null
+  hollowBusy: { progress: number; startedAt: number } | null
   setHollowMessage: React.Dispatch<
     React.SetStateAction<{ text: string; error: boolean } | null>
   >
@@ -66,6 +67,133 @@ export interface HollowSectionProps {
   ) => void
 }
 
+function HollowBusyIndicator({
+  progress,
+  startedAt,
+  accent,
+  accentBorder,
+  rSm,
+  onCancel,
+}: {
+  progress: number
+  startedAt: number
+  accent: string
+  accentBorder: string
+  rSm: number
+  onCancel: () => void
+}) {
+  const [elapsed, setElapsed] = React.useState(0)
+  React.useEffect(() => {
+    const timer = window.setInterval(
+      () => setElapsed((performance.now() - startedAt) / 1000),
+      200
+    )
+    return () => window.clearInterval(timer)
+  }, [startedAt])
+  const pct = Math.round(Math.min(0.95, Math.max(0.05, progress)) * 100)
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        gap: 5,
+        padding: "8px 10px",
+        borderRadius: rSm,
+        border: `1px solid ${accentBorder}`,
+        background: "rgba(255,255,255,0.05)",
+      }}
+    >
+      <style>{`
+        @keyframes adivi-hollow-shimmer { 0% { transform: translateX(-100%) } 100% { transform: translateX(250%) } }
+        @keyframes adivi-hollow-spin { to { transform: rotate(360deg) } }
+      `}</style>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          fontSize: 12,
+          fontWeight: 700,
+          color: "#F8FAFC",
+        }}
+      >
+        <span style={{ display: "flex", alignItems: "center", gap: 7 }}>
+          <span
+            style={{
+              width: 12,
+              height: 12,
+              borderRadius: "50%",
+              border: `2px solid ${accentBorder}`,
+              borderTopColor: "transparent",
+              animation: "adivi-hollow-spin 0.8s linear infinite",
+            }}
+          />
+          Computing hollow…
+        </span>
+        <span style={{ fontVariantNumeric: "tabular-nums", color: "#CBD5E1" }}>
+          {elapsed.toFixed(1)} s
+        </span>
+      </div>
+      <div
+        style={{
+          position: "relative",
+          height: 6,
+          borderRadius: 999,
+          background: "rgba(255,255,255,0.14)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            width: `${pct}%`,
+            height: "100%",
+            borderRadius: 999,
+            background: accent,
+            transition: "width 200ms ease-out",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            width: "40%",
+            height: "100%",
+            background:
+              "linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent)",
+            animation: "adivi-hollow-shimmer 1.2s ease-in-out infinite",
+          }}
+        />
+      </div>
+      <div style={{ fontSize: 10.5, color: "#94A3B8" }}>
+        Dense mesh. This may take a while.
+        <br />
+        Try simplifying the model first; it can make Hollow faster.
+      </div>
+      <button
+        type="button"
+        onClick={onCancel}
+        style={{
+          alignSelf: "flex-end",
+          height: 26,
+          padding: "0 12px",
+          borderRadius: rSm,
+          border: "1px solid rgba(255,255,255,0.22)",
+          background: "rgba(255,255,255,0.08)",
+          color: "#F8FAFC",
+          fontSize: 12,
+          fontWeight: 700,
+          cursor: "pointer",
+        }}
+      >
+        Cancel
+      </button>
+    </div>
+  )
+}
+
 export function HollowSection({
   selectedObj,
   isSingleMeshSelected,
@@ -84,6 +212,7 @@ export function HollowSection({
   setOpenBottom,
   hollowPreviewThickness,
   hollowMessage,
+  hollowBusy,
   setHollowMessage,
   cancelHollowPreview,
   revertPendingHollow,
@@ -359,6 +488,23 @@ export function HollowSection({
             <span>Off</span>
             <span>5.00 mm</span>
           </div>
+          {hollowBusy && (
+            <HollowBusyIndicator
+              progress={hollowBusy.progress}
+              startedAt={hollowBusy.startedAt}
+              accent={accent}
+              accentBorder={accentBorder}
+              rSm={rSm}
+              onCancel={() => {
+                cancelHollowPreview()
+                hollowEditSessionRef.current = null
+                hollowSuppressedRef.current.add(selectedObj.id)
+                setWallInput("0.00")
+                setHollowMessage(null)
+                revertPendingHollow(selectedObj.id)
+              }}
+            />
+          )}
           {SHOW_OPEN_FACES && (
             <>
               <div

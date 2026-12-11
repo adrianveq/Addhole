@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.79] - 2026-12-11
+### Changed
+- Hollow tool now shows a prominent busy card directly under the thickness slider (spinner, animated progress bar, elapsed seconds) while a dense mesh is computed in the background worker.
+
+## [0.1.78] - 2026-12-11
+### Changed
+- Offloaded `Hollow` preview computation for dense meshes (>= 10k triangles) to the background `groupCsg.worker` Web Worker with automatic cancellation of superseded jobs so the UI stays responsive.
+- Show the `Loading...` overlay immediately on 3D file drop/selection before `file.arrayBuffer()` and mesh parsing begin, preventing duplicate drops.
+
+## [0.1.77] - 2026-12-11
+### Changed
+- Accelerated 3D raycasting (`Measure`, `Lay on Face`, selection, context picking) with lazy indirect `MeshBVH` trees (`three-mesh-bvh`) and `firstHitOnly` traversal for dense meshes.
+- Switched Undo/Redo snapshots and inspector mesh-op restore states to reference-counted `BufferGeometry` sharing (Copy-on-Write) instead of cloning vertex buffers on every click/edit, and fixed unused drag snapshot disposal on stationary clicks.
+- Replaced linear per-vertex scans in `lowestSolidWorldZ` and `applyLayOnFace` with exact `O(1)` bounding-box and `O(log N)` BVH branch-and-bound queries, and cached bounding boxes via `ensureBoundingBox`.
+- Added lossless bit-exact `Float32` vertex indexing on STL/3MF/STEP/project loads (~3x smaller VRAM footprint and ~6x fewer GPU vertex shader invocations under `flatShading`) alongside typed-array topology caches for `Lay on Face` coplanar patches, `partCount`, and `bed_contact`.
+- Tightened `ViewportCanvas` on-demand rendering to skip redundant WebGL redraws and pointer-up raycasts when 3D hover visuals do not change.
+- Implemented incremental IndexedDB autosave keyed by `geometry.uuid` with `requestIdleCallback` scheduling so transform/appearance edits persist lightweight manifests without re-copying mesh buffers.
+
+## [0.1.76] - 2026-12-11
+### Added
+- Added **Retopology** (`Retopo`) tool in the Inflate & Remesh panel with 5 density levels (1–5) and reset support, rebuilding surface triangles evenly while preserving sharp edges.
+
+## [0.1.75] - 2026-12-11
+### Changed
+- Moved the initial viewport camera closer to the build plate on startup.
+
 ## [0.1.74] - 2026-12-11
 ### Changed
 - Extracted `geometryUtils.ts` (`normalizeBottomCenter`, `sealCoincidentVertices`, `baseDimCmFromGeometry`, `cloneGeometryWithScale`) from `geometryOps.ts` with re-exports.

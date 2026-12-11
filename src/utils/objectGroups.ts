@@ -3,6 +3,10 @@ import {
   GROUP_COLOR_TRANSPARENT,
   isGroupColorTransparent,
 } from "../constants/editorConfig"
+import {
+  computeMinWorldZForGeometry,
+  ensureBoundingBox,
+} from "../three/meshBvh"
 import { SceneObject } from "../types/editor"
 
 const GROUP_NUMBERED = /^Group (\d+)$/
@@ -414,7 +418,6 @@ export function lowestSolidWorldZ(
   objects: SceneObject[]
 ): number {
   const solidIds = new Set(objects.filter((o) => !o.isHole).map((o) => o.id))
-  const point = new THREE.Vector3()
   let minZ = Infinity
 
   node.updateMatrixWorld(true)
@@ -436,12 +439,8 @@ export function lowestSolidWorldZ(
     }
     if (ancestor !== node) return
 
-    const position = mesh.geometry.getAttribute("position")
-    if (!position) return
-    for (let i = 0; i < position.count; i++) {
-      point.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
-      minZ = Math.min(minZ, point.z)
-    }
+    const meshMinZ = computeMinWorldZForGeometry(mesh.geometry, mesh.matrixWorld)
+    if (meshMinZ < minZ) minZ = meshMinZ
   })
 
   return minZ
@@ -595,8 +594,7 @@ export function selectionBBoxCenterInParent(
   for (const id of expandedIds) {
     const o = objects.find((item) => item.id === id)
     if (!o || o.isAssembly) continue
-    o.geometry.computeBoundingBox()
-    const bb = o.geometry.boundingBox
+    const bb = ensureBoundingBox(o.geometry)
     if (!bb) continue
     const w = worldMatrixOf(objects, o)
     const b = bb.clone().applyMatrix4(w)
@@ -638,12 +636,12 @@ export function measureAssemblyDimensions(
     }
     if (!visible || !ancestor) continue
 
-    child.geometry.computeBoundingBox()
-    if (!child.geometry.boundingBox) continue
+    const childBox = ensureBoundingBox(child.geometry)
+    if (!childBox) continue
     const childToGroup = groupWorldInverse
       .clone()
       .multiply(worldMatrixOf(objects, child))
-    bounds.union(child.geometry.boundingBox.clone().applyMatrix4(childToGroup))
+    bounds.union(childBox.clone().applyMatrix4(childToGroup))
   }
   if (bounds.isEmpty()) return null
 

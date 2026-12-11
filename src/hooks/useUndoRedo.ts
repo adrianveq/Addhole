@@ -1,6 +1,10 @@
 import * as React from "react"
 import type { EditorSnapshot } from "../types/editor"
-import { disposeFutureStack, evictPastOverCap } from "../utils/geometryLifecycle"
+import {
+  disposeEditorSnapshot,
+  disposeFutureStack,
+  evictPastOverCap,
+} from "../utils/geometryLifecycle"
 
 export interface UseUndoRedoOptions {
   historyCap: number
@@ -56,6 +60,7 @@ export function useUndoRedo({
     const previous = historyRef.current.past.pop()!
     historyRef.current.future.push(captureSnapshotRef.current())
     applySnapshot(previous)
+    disposeEditorSnapshot(previous)
     setTimeout(syncHistFlags, 0)
   }, [applySnapshot, syncHistFlags])
 
@@ -65,6 +70,7 @@ export function useUndoRedo({
     historyRef.current.past.push(captureSnapshotRef.current())
     evictPastOverCap(historyRef.current.past, historyCap)
     applySnapshot(next)
+    disposeEditorSnapshot(next)
     setTimeout(syncHistFlags, 0)
   }, [applySnapshot, historyCap, syncHistFlags])
 

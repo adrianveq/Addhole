@@ -9,6 +9,12 @@ import Module from "manifold-3d"
 import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
 import { unshrinkWeldedVertices } from "./hardEdgeUnshrink"
 import {
+  compactIndexedGeometry,
+  fastConnectedComponentCount,
+  fastExtractCoplanarPatchGeometry,
+  fastFindConnectedComponents,
+} from "./meshTopology"
+import {
   BevelMode,
   DEFAULT_PIPE_DIMENSIONS,
   DEFAULT_PRISM_WALLS,
@@ -640,106 +646,14 @@ function withNonIndexedGeometry<T>(
 }
 
 export function connectedComponentCount(rawGeom: THREE.BufferGeometry): number {
-  return findConnectedComponents(rawGeom).length
+  return fastConnectedComponentCount(rawGeom)
 }
 
 export function extractCoplanarPatchGeometry(
   rawGeom: THREE.BufferGeometry,
   seedFaceIndex: number
 ): THREE.BufferGeometry {
-  return withNonIndexedGeometry(rawGeom, (geom) => {
-  const pos = geom.attributes.position
-  if (!pos) return new THREE.BufferGeometry()
-  const triCount = Math.floor(pos.count / 3)
-  if (seedFaceIndex < 0 || seedFaceIndex >= triCount) return new THREE.BufferGeometry()
-
-  const normals = new Float32Array(triCount * 3)
-  const vA = new THREE.Vector3()
-  const vB = new THREE.Vector3()
-  const vC = new THREE.Vector3()
-  const cb = new THREE.Vector3()
-  const ab = new THREE.Vector3()
-
-  for (let t = 0; t < triCount; t++) {
-    vA.fromBufferAttribute(pos, t * 3)
-    vB.fromBufferAttribute(pos, t * 3 + 1)
-    vC.fromBufferAttribute(pos, t * 3 + 2)
-    cb.subVectors(vC, vB).cross(ab.subVectors(vA, vB)).normalize()
-    normals[t * 3] = cb.x
-    normals[t * 3 + 1] = cb.y
-    normals[t * 3 + 2] = cb.z
-  }
-
-  const seedN = new THREE.Vector3(
-    normals[seedFaceIndex * 3],
-    normals[seedFaceIndex * 3 + 1],
-    normals[seedFaceIndex * 3 + 2]
-  )
-  if (seedN.lengthSq() < 0.5) return new THREE.BufferGeometry()
-
-  const vertMap = new Map<string, number>()
-  const triVerts = new Int32Array(triCount * 3)
-  for (let t = 0; t < triCount; t++) {
-    for (let k = 0; k < 3; k++) {
-      const idx = t * 3 + k
-      const ix = Math.round(pos.getX(idx) * 1000)
-      const iy = Math.round(pos.getY(idx) * 1000)
-      const iz = Math.round(pos.getZ(idx) * 1000)
-      const key = `${ix},${iy},${iz}`
-      let vid = vertMap.get(key)
-      if (vid === undefined) {
-        vid = vertMap.size
-        vertMap.set(key, vid)
-      }
-      triVerts[idx] = vid
-    }
-  }
-
-  const vertToTris: number[][] = Array.from({ length: vertMap.size }, () => [])
-  for (let t = 0; t < triCount; t++) {
-    vertToTris[triVerts[t * 3]].push(t)
-    vertToTris[triVerts[t * 3 + 1]].push(t)
-    vertToTris[triVerts[t * 3 + 2]].push(t)
-  }
-
-  const visited = new Uint8Array(triCount)
-  const patch: number[] = []
-  const queue = [seedFaceIndex]
-  visited[seedFaceIndex] = 1
-  while (queue.length > 0) {
-    const cur = queue.pop()!
-    patch.push(cur)
-    for (let k = 0; k < 3; k++) {
-      for (const nb of vertToTris[triVerts[cur * 3 + k]]) {
-        if (
-          !visited[nb] &&
-          seedN.x * normals[nb * 3] +
-            seedN.y * normals[nb * 3 + 1] +
-            seedN.z * normals[nb * 3 + 2] >=
-            0.996
-        ) {
-          visited[nb] = 1
-          queue.push(nb)
-        }
-      }
-    }
-  }
-
-  const coords = new Float32Array(patch.length * 9)
-  let off = 0
-  for (const t of patch) {
-    for (let k = 0; k < 3; k++) {
-      const vi = t * 3 + k
-      coords[off++] = pos.getX(vi) + seedN.x * 0.08
-      coords[off++] = pos.getY(vi) + seedN.y * 0.08
-      coords[off++] = pos.getZ(vi) + seedN.z * 0.08
-    }
-  }
-  const out = new THREE.BufferGeometry()
-  out.setAttribute("position", new THREE.BufferAttribute(coords, 3))
-  out.computeVertexNormals()
-  return out
-  })
+  return fastExtractCoplanarPatchGeometry(rawGeom, seedFaceIndex)
 }
 
 export function buildValidCsgBrush(rawGeom: THREE.BufferGeometry): Brush {
@@ -758,86 +672,30 @@ export function buildValidCsgBrush(rawGeom: THREE.BufferGeometry): Brush {
   return brush
 }
 
-function findConnectedComponentsNonIndexed(geom: THREE.BufferGeometry): number[][] {
-  const pos = geom.attributes.position
-  if (!pos) return []
-  const triCount = Math.floor(pos.count / 3)
-  if (triCount <= 1) return triCount === 1 ? [[0]] : []
-
-  const vertMap = new Map<string, number>()
-  const triVerts = new Int32Array(triCount * 3)
-  for (let t = 0; t < triCount; t++) {
-    for (let k = 0; k < 3; k++) {
-      const idx = t * 3 + k
-      const ix = Math.round(pos.getX(idx) * 1000)
-      const iy = Math.round(pos.getY(idx) * 1000)
-      const iz = Math.round(pos.getZ(idx) * 1000)
-      const key = `${ix},${iy},${iz}`
-      let vid = vertMap.get(key)
-      if (vid === undefined) {
-        vid = vertMap.size
-        vertMap.set(key, vid)
-      }
-      triVerts[idx] = vid
-    }
-  }
-
-  const vertToTris: number[][] = Array.from({ length: vertMap.size }, () => [])
-  for (let t = 0; t < triCount; t++) {
-    vertToTris[triVerts[t * 3]].push(t)
-    vertToTris[triVerts[t * 3 + 1]].push(t)
-    vertToTris[triVerts[t * 3 + 2]].push(t)
-  }
-
-  const visited = new Uint8Array(triCount)
-  const components: number[][] = []
-  const queue = new Int32Array(triCount)
-  for (let t = 0; t < triCount; t++) {
-    if (visited[t]) continue
-    visited[t] = 1
-    let head = 0
-    let tail = 0
-    queue[tail++] = t
-    const comp: number[] = []
-    while (head < tail) {
-      const cur = queue[head++]
-      comp.push(cur)
-      for (let k = 0; k < 3; k++) {
-        for (const nb of vertToTris[triVerts[cur * 3 + k]]) {
-          if (!visited[nb]) {
-            visited[nb] = 1
-            queue[tail++] = nb
-          }
-        }
-      }
-    }
-    components.push(comp)
-  }
-  return components
-}
-
 export function findConnectedComponents(rawGeom: THREE.BufferGeometry): number[][] {
-  return withNonIndexedGeometry(rawGeom, findConnectedComponentsNonIndexed)
+  return fastFindConnectedComponents(rawGeom)
 }
 
 export function splitGeometryIntoParts(rawGeom: THREE.BufferGeometry): THREE.BufferGeometry[] {
-  return withNonIndexedGeometry(rawGeom, (geom) => {
-  const pos = geom.attributes.position
-  const color = geom.attributes.color
-  const components = findConnectedComponentsNonIndexed(geom)
+  const pos = rawGeom.getAttribute("position")
+  if (!pos) return [rawGeom]
+  const color = rawGeom.getAttribute("color")
+  const index = rawGeom.index
+  const components = fastFindConnectedComponents(rawGeom)
   if (components.length <= 1) return [rawGeom]
   return components.map((tris) => {
     const arr = new Float32Array(tris.length * 9)
     const colorArr = color ? new Float32Array(tris.length * 9) : null
     let off = 0
     for (const t of tris) {
+      const t3 = t * 3
       for (let k = 0; k < 3; k++) {
-        const vi = t * 3 + k
+        const vi = index ? index.getX(t3 + k) : t3 + k
         arr[off++] = pos.getX(vi)
         arr[off++] = pos.getY(vi)
         arr[off++] = pos.getZ(vi)
         if (colorArr && color) {
-          const colorOffset = (off - 3)
+          const colorOffset = off - 3
           colorArr[colorOffset] = color.getX(vi)
           colorArr[colorOffset + 1] = color.getY(vi)
           colorArr[colorOffset + 2] = color.getZ(vi)
@@ -848,8 +706,7 @@ export function splitGeometryIntoParts(rawGeom: THREE.BufferGeometry): THREE.Buf
     g.setAttribute("position", new THREE.BufferAttribute(arr, 3))
     if (colorArr) g.setAttribute("color", new THREE.BufferAttribute(colorArr, 3))
     g.computeVertexNormals()
-    return g
-  })
+    return compactIndexedGeometry(g, true)
   })
 }
 
@@ -1020,6 +877,9 @@ export function evaluateCsgGroup(
 }
 
 let manifoldApi: any = null
+export function getManifoldApi(): any {
+  return manifoldApi
+}
 export const manifoldReady: Promise<void> = Module({
   locateFile: () => manifoldWasmUrl,
 })
@@ -2602,5 +2462,6 @@ export function bakeInflateModifier(obj: SceneObject): SceneObject {
 }
 
 export { applyHollowModifier, bakeHollowModifier } from "./hollowOps"
+export { retopologyObject } from "./retopologyOps"
 
 

@@ -98,6 +98,139 @@ export function cloneSceneObject(o: SceneObject, retain = false): SceneObject {
   }
 }
 
+/**
+ * Shallow-clone a scene object while sharing immutable BufferGeometry instances
+ * for an undo/redo snapshot. Each unique geometry in `retained` is retained once,
+ * matching `disposeEditorSnapshot`'s per-snapshot deduplicated release.
+ */
+function snapshotSceneObject(
+  o: SceneObject,
+  retained: Set<THREE.BufferGeometry>
+): SceneObject {
+  const holdGeom = (g: THREE.BufferGeometry) => {
+    if (!retained.has(g)) {
+      retained.add(g)
+      retainGeometry(g)
+    }
+    return g
+  }
+
+  return {
+    ...o,
+    scale: { ...o.scale },
+    pos: { ...o.pos },
+    rot: { ...o.rot },
+    baseDim: { ...o.baseDim },
+    pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
+    torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
+    transformHome: o.transformHome
+      ? {
+          scale: { ...o.transformHome.scale },
+          pos: { ...o.transformHome.pos },
+          rot: { ...o.transformHome.rot },
+        }
+      : undefined,
+    geometry: holdGeom(o.geometry),
+    inflateMm: o.inflateMm,
+    inflateBaseGeometry: o.inflateBaseGeometry
+      ? holdGeom(o.inflateBaseGeometry)
+      : undefined,
+    hollowMm: o.hollowMm,
+    hollowOpenTop: o.hollowOpenTop,
+    hollowOpenBottom: o.hollowOpenBottom,
+    hollowBaseGeometry: o.hollowBaseGeometry
+      ? holdGeom(o.hollowBaseGeometry)
+      : undefined,
+    groupChildren: o.groupChildren?.map((c) => ({
+      ...c,
+      geometry: holdGeom(c.geometry),
+    })),
+    groupOriginWorld: o.groupOriginWorld
+      ? { ...o.groupOriginWorld }
+      : undefined,
+    vectorData: o.vectorData
+      ? {
+          ...o.vectorData,
+          points: o.vectorData.points.map((point) => ({ ...point })),
+        }
+      : undefined,
+    textData: o.textData ? { ...o.textData } : undefined,
+  }
+}
+
+export function createEditorSnapshot(
+  objects: SceneObject[],
+  editingGroup: EditingGroupState | null,
+  selectedIds: string[],
+  currentFolderId: string | null = null
+): EditorSnapshot {
+  const retained = new Set<THREE.BufferGeometry>()
+  return {
+    objects: objects.map((o) => snapshotSceneObject(o, retained)),
+    editingGroup: editingGroup
+      ? {
+          groupId: editingGroup.groupId,
+          groupName: editingGroup.groupName,
+          groupIndex: editingGroup.groupIndex,
+          isHole: editingGroup.isHole,
+          originalGroup: snapshotSceneObject(editingGroup.originalGroup, retained),
+          children: editingGroup.children.map((o) =>
+            snapshotSceneObject(o, retained)
+          ),
+          otherObjects: editingGroup.otherObjects.map((o) =>
+            snapshotSceneObject(o, retained)
+          ),
+        }
+      : null,
+    currentFolderId,
+    selectedIds: [...selectedIds],
+  }
+}
+
+export function collectLiveGeometries(
+  objects: SceneObject[],
+  editingGroup: EditingGroupState | null
+): Set<THREE.BufferGeometry> {
+  const into = new Set<THREE.BufferGeometry>()
+  for (const object of objects) {
+    collectSceneObjectGeometries(object, into)
+  }
+  if (editingGroup) {
+    collectSceneObjectGeometries(editingGroup.originalGroup, into)
+    for (const child of editingGroup.children) {
+      collectSceneObjectGeometries(child, into)
+    }
+    for (const other of editingGroup.otherObjects) {
+      collectSceneObjectGeometries(other, into)
+    }
+  }
+  return into
+}
+
+/**
+ * Updates the active scene's reference-count holds so shared geometries stay alive
+ * while in `objects` or `editingGroup`, and dispose cleanly once dropped from both
+ * live state and undo/redo history.
+ */
+export function reconcileLiveGeometries(
+  prevHeld: Set<THREE.BufferGeometry>,
+  objects: SceneObject[],
+  editingGroup: EditingGroupState | null
+): Set<THREE.BufferGeometry> {
+  const nextHeld = collectLiveGeometries(objects, editingGroup)
+  for (const geom of nextHeld) {
+    if (!prevHeld.has(geom)) {
+      retainGeometry(geom)
+    }
+  }
+  for (const geom of prevHeld) {
+    if (!nextHeld.has(geom)) {
+      releaseGeometry(geom)
+    }
+  }
+  return nextHeld
+}
+
 export function collectSceneObjectGeometries(
   o: SceneObject,
   into: Set<THREE.BufferGeometry>

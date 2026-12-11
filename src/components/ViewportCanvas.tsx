@@ -50,6 +50,7 @@ import {
   disposeFutureStack,
   evictPastOverCap,
   releaseGeometry,
+  retainGeometry,
 } from "../utils/geometryLifecycle"
 import {
   applySceneObjectMeshAppearance,
@@ -66,7 +67,15 @@ import {
   clearClippingOnMeshes,
 } from "../three/clippingPreview"
 import { buildCavityGeometry } from "../three/hollowCavity"
+import {
+  ensureBoundingBox,
+  installMeshBvhRaycast,
+  withFirstHitOnly,
+} from "../three/meshBvh"
+import { compactIndexedGeometry } from "../three/meshTopology"
 import { buildModeGizmo } from "../three/gizmo"
+
+installMeshBvhRaycast()
 import {
   applyMeasureAxisLock,
   createMeasureRig,
@@ -1198,6 +1207,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const dom = st.renderer.domElement
     const raycaster = new THREE.Raycaster()
+    raycaster.firstHitOnly = true
     const platePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
     let downPos: { x: number; y: number } | null = null
 
@@ -1456,13 +1466,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const w = Math.max(1, container.clientWidth)
     const h = Math.max(1, container.clientHeight)
     const aspect = w / h
-    const dist = 25 * 14.5
+    const dist = 25 * 7.5
 
     const perspCam = new THREE.PerspectiveCamera(36, aspect, 1, 5000)
     perspCam.up.set(0, 0, 1)
     perspCam.position.set(dist * 0.85, -dist * 1.15, dist * 0.88)
 
-    const halfH = 25 * 8.5
+    const halfH = 25 * 5.0
     const orthoCam = new THREE.OrthographicCamera(
       -halfH * aspect,
       halfH * aspect,
@@ -1620,13 +1630,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     scene.add(faceHighlightMesh)
 
     let lastHighlightedSig = ""
-    const clearFaceHighlight = () => {
+    let lastRigHoveredId: string | null = null
+    let lastGizmoHoveredId: string | null = null
+    let leftPointerDownInfo: { x: number; y: number; onCanvas: boolean } | null =
+      null
+    const clearFaceHighlight = (): boolean => {
       if (faceHighlightMesh.visible) {
         faceHighlightMesh.visible = false
         faceHighlightMesh.geometry.dispose()
         faceHighlightMesh.geometry = new THREE.BufferGeometry()
         lastHighlightedSig = ""
+        return true
       }
+      return false
     }
 
     const meshMap = new Map<string, THREE.Mesh>()
@@ -1829,7 +1845,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const openContextMenuAt = (clientX: number, clientY: number) => {
       updateRayFromClient(clientX, clientY)
-      const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
+      const mHits = withFirstHitOnly(raycaster, () =>
+        raycaster.intersectObjects(getInteractiveMeshes(), false)
+      )
       if (mHits.length > 0) {
         const rawHitId = mHits[0].object.userData?.objId as string
         const objs = sceneRef.current?.latestObjects || []
@@ -1871,6 +1889,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         marqueeState = null
         setMarqueeBox(null)
         if (activeDrag) {
+          disposeEditorSnapshot(activeDrag.snapshot)
           restoreScaleBevelSwaps()
           activeDrag = null
           activeDragRef.current = null
@@ -2005,7 +2024,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         })
         return
       }
-      const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
+      const mHits = withFirstHitOnly(raycaster, () =>
+        raycaster.intersectObjects(getInteractiveMeshes(), false)
+      )
       const objs = sceneRef.current?.latestObjects || []
       const folderId = sceneRef.current?.currentFolderId ?? null
       const hitObjId = mHits.length > 0
@@ -2137,6 +2158,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         return
       }
       if (e.button !== 0) return
+      leftPointerDownInfo = {
+        x: e.clientX,
+        y: e.clientY,
+        onCanvas: e.target === renderer.domElement,
+      }
       updateRay(e)
 
       if (sceneRef.current?.isEditingVector && sceneRef.current.toolMode === "pen") {
@@ -2208,7 +2234,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
           return false
         })
-        const mHits = raycaster.intersectObjects(faceTargets, false)
+        const mHits = withFirstHitOnly(raycaster, () =>
+          raycaster.intersectObjects(faceTargets, false)
+        )
         clearFaceHighlight()
         if (mHits.length > 0 && mHits[0].face) {
           const hitMesh = mHits[0].object as THREE.Mesh
@@ -2726,7 +2754,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       }
 
-      const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
+      const mHits = withFirstHitOnly(raycaster, () =>
+        raycaster.intersectObjects(getInteractiveMeshes(), false)
+      )
       if (mHits.length > 0) {
         const rawHitId = mHits[0].object.userData?.objId as string
         if (!rawHitId) return
@@ -2948,15 +2978,45 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               hitIds.add(selectTargetInFolder(objs, id, folderId))
             }
           }
-          applySelectedIds(Array.from(hitIds))
+          const nextSelected = Array.from(hitIds)
+          const curSelected = selectedIdsLiveRef.current
+          if (
+            nextSelected.length !== curSelected.length ||
+            nextSelected.some((id, index) => id !== curSelected[index])
+          ) {
+            applySelectedIds(nextSelected)
+          }
         }
         return
       }
 
       if (!activeDrag) {
+        const overCanvas = e.target === renderer.domElement
+        if (!overCanvas && !nearCallout(e.clientX, e.clientY)) {
+          let clearedAny = clearFaceHighlight()
+          if (cornerUiRef.current.hoverId !== null) {
+            cornerUiRef.current.hoverId = null
+            clearedAny = true
+          }
+          if (lastRigHoveredId !== null) {
+            lastRigHoveredId = null
+            transformRig.setHovered(null)
+            clearedAny = true
+          }
+          if (lastGizmoHoveredId !== null) {
+            lastGizmoHoveredId = null
+            gizmoCtrl.setHovered(null)
+            clearedAny = true
+          }
+          if (clearedAny) requestSceneRender()
+          return
+        }
+
         if (sceneRef.current?.layOnFaceMode) {
           renderer.domElement.style.cursor = "crosshair"
-          const mHits = raycaster.intersectObjects(getInteractiveMeshes(), false)
+          const mHits = withFirstHitOnly(raycaster, () =>
+            raycaster.intersectObjects(getInteractiveMeshes(), false)
+          )
           if (
             mHits.length > 0 &&
             mHits[0].faceIndex !== undefined &&
@@ -2975,21 +3035,27 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               faceHighlightMesh.geometry.dispose()
               faceHighlightMesh.geometry = patchGeom
               faceHighlightMesh.visible = true
+              requestSceneRender()
             }
-          } else {
-            clearFaceHighlight()
+          } else if (clearFaceHighlight()) {
+            requestSceneRender()
           }
           return
-        } else {
-          clearFaceHighlight()
         }
+        const faceHighlightCleared = clearFaceHighlight()
 
+        const prevCornerHoverId = cornerUiRef.current.hoverId
+        let nextRigHoverId: string | null = null
+        let nextGizmoHoverId: string | null = null
         let hov: string | null = null
         const mode = sceneRef.current?.toolMode || "move"
         if (mode === "transform" && transformRig.root.visible) {
-          const gHits = raycaster.intersectObjects(transformRig.getHitTargets(), false)
+          const gHits = overCanvas
+            ? raycaster.intersectObjects(transformRig.getHitTargets(), false)
+            : []
           const hitUd = gHits.find((h) => h.object.userData?.handleId)?.object.userData
           hov = hitUd?.handleId || null
+          nextRigHoverId = hov
           if (
             hov &&
             (hov === "move-x" || hov === "move-y" || hov === "move-z" || showsDimensionCallout(hitUd))
@@ -2998,12 +3064,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           } else if (!hov && nearCallout(e.clientX, e.clientY)) {
             /* Keep the hovered corner while the pointer moves onto its inputs. */
           } else cornerUiRef.current.hoverId = null
-          transformRig.setHovered(hov)
-          gizmoCtrl.setHovered(null)
+          if (nextRigHoverId !== lastRigHoveredId) {
+            transformRig.setHovered(nextRigHoverId)
+          }
+          if (lastGizmoHoveredId !== null) {
+            gizmoCtrl.setHovered(null)
+          }
         } else {
           cornerUiRef.current.hoverId = null
-          transformRig.setHovered(null)
-          if (gizmoCtrl.root.visible) {
+          if (lastRigHoveredId !== null) {
+            transformRig.setHovered(null)
+          }
+          if (gizmoCtrl.root.visible && overCanvas) {
             const gHits = raycaster.intersectObjects(
               gizmoCtrl.getActiveHitTargets(mode),
               true
@@ -3016,10 +3088,22 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               gizmoCtrl.root.scale.x
             )
             hov = hoverHit?.object.userData?.gizmoAxis || null
-            gizmoCtrl.setHovered(hov)
+            nextGizmoHoverId = hov
+          }
+          if (nextGizmoHoverId !== lastGizmoHoveredId) {
+            gizmoCtrl.setHovered(nextGizmoHoverId)
           }
         }
+        const hoverVisualChanged =
+          faceHighlightCleared ||
+          nextRigHoverId !== lastRigHoveredId ||
+          nextGizmoHoverId !== lastGizmoHoveredId ||
+          cornerUiRef.current.hoverId !== prevCornerHoverId
+        lastRigHoveredId = nextRigHoverId
+        lastGizmoHoveredId = nextGizmoHoverId
+
         const tabHover =
+          overCanvas &&
           plateObj.group.visible &&
           raycaster.intersectObject(plateObj.gearTab, false).length > 0
         renderer.domElement.style.cursor =
@@ -3030,7 +3114,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             : sceneRef.current?.marqueeSelectMode
               ? "crosshair"
               : "default"
-        requestSceneRender()
+        if (hoverVisualChanged) {
+          requestSceneRender()
+        }
         return
       }
 
@@ -3425,6 +3511,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (endedTouchLongPress) {
         controls.enabled = true
         if (activeDrag) {
+          disposeEditorSnapshot(activeDrag.snapshot)
           restoreScaleBevelSwaps()
           activeDrag = null
           activeDragRef.current = null
@@ -3480,14 +3567,35 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       }
 
+      const downSnapshot = leftPointerDownInfo
+      if (e.button === 0) leftPointerDownInfo = null
+      const wasCanvasClick =
+        Boolean(downSnapshot?.onCanvas) &&
+        Math.hypot(
+          e.clientX - (downSnapshot?.x ?? 0),
+          e.clientY - (downSnapshot?.y ?? 0)
+        ) <= 8
+      const hasDoubleClickEditable = (
+        sceneRef.current?.latestObjects || []
+      ).some(
+        (object) =>
+          Boolean(object.vectorData) ||
+          Boolean(object.textData) ||
+          object.primitiveKind === "text"
+      )
+
       if (
         e.button === 0 &&
+        wasCanvasClick &&
+        hasDoubleClickEditable &&
         !sceneRef.current?.isEditingVector &&
         !sceneRef.current?.isEditingGroup &&
         !sceneRef.current?.layOnFaceMode
       ) {
         updateRay(e)
-        const hits = raycaster.intersectObjects(getInteractiveMeshes(), false)
+        const hits = withFirstHitOnly(raycaster, () =>
+          raycaster.intersectObjects(getInteractiveMeshes(), false)
+        )
         const rawHitId = hits[0]?.object.userData?.objId as string | undefined
         const objs = sceneRef.current?.latestObjects || []
         const folderId = sceneRef.current?.currentFolderId ?? null
@@ -3588,6 +3696,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           disposeFutureStack(historyRef.current.future)
           historyRef.current.future = []
           syncHistFlags()
+        } else {
+          disposeEditorSnapshot(activeDrag.snapshot)
         }
         if (cornerUiRef.current.proportionalDrag) {
           cornerUiRef.current.proportionalPin = true
@@ -4641,6 +4751,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     return () => {
       publishCalloutRef.current = null
       flushDragCommit()
+      if (activeDrag) {
+        disposeEditorSnapshot(activeDrag.snapshot)
+        activeDrag = null
+        activeDragRef.current = null
+      }
       restoreScaleBevelSwaps()
       if (dragPreviewActiveRef.current) {
         const latestObjects = sceneRef.current?.latestObjects
@@ -4672,6 +4787,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       for (const snapshot of historyRef.current.future) {
         for (const geometry of collectEditorSnapshotGeometries(snapshot)) {
           protectedGeometries.add(geometry)
+        }
+      }
+      for (const mesh of meshMap.values()) {
+        if (mesh.userData?.retainedGeometry) {
+          releaseGeometry(mesh.userData.retainedGeometry)
+          mesh.userData.retainedGeometry = null
         }
       }
       const disposedGeometries = new Set<THREE.BufferGeometry>()
@@ -4800,7 +4921,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             ? await parseStepToGeometry(buf)
             : ext === "3mf"
               ? await parse3mfToGeometry(buf)
-              : new STLLoader().parse(buf)
+              : compactIndexedGeometry(new STLLoader().parse(buf), true)
         if (dead || !sceneRef.current) return
         geom.computeBoundingBox()
         const bb = geom.boundingBox!
@@ -4930,7 +5051,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
           if (child !== mesh && child.material) child.material.dispose()
         })
-        releaseGeometry(mesh.geometry)
+        releaseGeometry(
+          (mesh.userData?.retainedGeometry as THREE.BufferGeometry | undefined) ??
+            mesh.geometry
+        )
+        mesh.userData.retainedGeometry = null
         if (mesh.material) {
           const materials = Array.isArray(mesh.material)
             ? mesh.material
@@ -5004,12 +5129,22 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             flatShading: true,
           })
         )
-        mesh.userData = { objId: obj.id, lastTransformSig: "" }
+        retainGeometry(obj.geometry)
+        mesh.userData = {
+          objId: obj.id,
+          lastTransformSig: "",
+          retainedGeometry: obj.geometry,
+        }
         st.meshMap.set(obj.id, mesh)
         st.objectMap.set(obj.id, mesh)
       } else if (mesh.geometry !== obj.geometry) {
-        releaseGeometry(mesh.geometry)
+        releaseGeometry(
+          (mesh.userData?.retainedGeometry as THREE.BufferGeometry | undefined) ??
+            mesh.geometry
+        )
+        retainGeometry(obj.geometry)
         mesh.geometry = obj.geometry
+        mesh.userData.retainedGeometry = obj.geometry
         mesh.userData.lastTransformSig = ""
         for (const childName of [
           "sel_brackets",
@@ -5160,8 +5295,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (isSel && obj.visible && toolMode !== "transform") {
         const bracketScaleKey = `${obj.geometry.uuid}_${mesh.scale.x}_${mesh.scale.y}_${mesh.scale.z}`
         if (!brackets || brackets.userData.scaleKey !== bracketScaleKey) {
-          obj.geometry.computeBoundingBox()
-          const bb = obj.geometry.boundingBox!
+          const bb = ensureBoundingBox(obj.geometry)!
           const bracketKey = [
             bb.min.x,
             bb.max.x,
@@ -5284,16 +5418,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const tmpPt = new THREE.Vector3()
         const csgPreview = st.csgPreviewMap.get(obj.id)?.mesh
         if (csgPreview?.visible) {
-          csgPreview.geometry.computeBoundingBox()
-          const bb = csgPreview.geometry.boundingBox
+          const bb = ensureBoundingBox(csgPreview.geometry)
           if (bb && !bb.isEmpty()) localBox.copy(bb)
         } else {
           for (const did of descendantMeshIds(objectsToSync, obj.id)) {
             const dm = st.meshMap.get(did)
             const dObj = objectsToSync.find((item) => item.id === did)
             if (!dm || !dObj?.visible || dObj.isHole) continue
-            dObj.geometry.computeBoundingBox()
-            const bb = dObj.geometry.boundingBox
+            const bb = ensureBoundingBox(dObj.geometry)
             if (!bb || bb.isEmpty()) continue
             const toGroup = new THREE.Matrix4().multiplyMatrices(
               invGroup,
