@@ -4705,11 +4705,18 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               alt="Addhole"
               style={{ width: 36, height: 36, display: "block" }}
             />
-            <div style={{ textAlign: "left", lineHeight: 1.15 }}>
+            <div style={{ textAlign: "left", lineHeight: 1.05 }}>
               <div style={{ fontSize: 18, fontWeight: 800, color: "#F8FAFC" }}>
                 Addhole
               </div>
-              <div style={{ fontSize: 12, fontWeight: 400 }}>
+              <div
+                style={{
+                  fontSize: 10,
+                  fontWeight: 500,
+                  fontFamily: '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif',
+                  letterSpacing: "0.02em",
+                }}
+              >
                 <span style={{ color: "#CBD5E1" }}>Polish</span>{" "}
                 <span style={{ color: "#F87171" }}>DziurCAD</span>
               </div>
