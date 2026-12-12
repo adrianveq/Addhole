@@ -3164,7 +3164,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ],
         { type: "application/json" }
       ),
-      `addhole_project_${new Date().toISOString().slice(0, 10)}.aho`
+      `addhole_project_${new Date().toISOString().slice(0, 10)}.ah3d`
     )
     setSavedBadge(true)
     setTimeout(() => setSavedBadge(false), 1600)
@@ -3302,6 +3302,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           "jpg",
           "jpeg",
           "webp",
+          "ah3d",
           "aho",
           "adiv",
           "adivi",
@@ -3320,7 +3321,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       const buf = await file.arrayBuffer()
 
-      if (ext === "aho" || ext === "adiv" || ext === "adivi" || ext === "json") {
+      if (ext === "ah3d" || ext === "aho" || ext === "adiv" || ext === "adivi" || ext === "json") {
         try {
           const restored = deserializeProjectPayload(
             JSON.parse(new TextDecoder().decode(buf))
@@ -4740,7 +4741,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             {texts?.emptyTitle || "Drop 3D, SVG or Image"}
           </div>
           <div style={{ fontSize: 13, color: "#94A3B8", marginTop: 4 }}>
-            STL, 3MF, STEP, SVG, PNG, JPG, .AHO or click to add shapes
+            STL, 3MF, STEP, SVG, PNG, JPG, .ah3d
+            <br />
+            or click to add shapes
           </div>
         </div>
       )}
