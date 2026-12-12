@@ -109,6 +109,7 @@ import {
   connectedComponentCount,
   evaluateAssemblyCsg,
   evaluateCsgUnion,
+  findConnectedComponents,
   getTriangleCount,
   applyHollowModifier,
   inflateGeometry,

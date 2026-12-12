@@ -48,7 +48,7 @@ export function ensureMeshBvh(
 
   const pos = geometry.getAttribute("position")
   if (!pos || pos.count < 3) return null
-  if (geometry.index && (geometry.index as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) {
+  if (geometry.index && (geometry.index as unknown as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute) {
     return null
   }
 
