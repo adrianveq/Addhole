@@ -803,12 +803,13 @@ export function createTransformBoxRig(): TransformBoxRig {
     updateArrow(arrowZ, arrowZMats, "z", AXIS_COLORS.z)
     for (const arc of arcs) {
       const hot = hoveredId === `rot-${arc.axis}`
-      const color = hot ? 0xffffff : AXIS_COLORS[arc.letter]
+      const axisColor = AXIS_COLORS[arc.letter]
+      const color = hot ? brightenAxis(axisColor) : axisColor
       arc.mats.front.color.set(color)
       arc.mats.back.color.set(color)
       arc.headMats.front.color.set(color)
       arc.headMats.back.color.set(color)
-      arc.group.scale.setScalar(hs * (hot ? 1.18 : 1))
+      arc.group.scale.setScalar(hs)
     }
   }
 

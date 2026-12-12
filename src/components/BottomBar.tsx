@@ -16,6 +16,8 @@ export function BottomBar({
   onTriggerRefModelInput,
   showGrid,
   setShowGrid,
+  showWireframe,
+  setShowWireframe,
   sceneRef,
   isTurntable,
   setIsTurntable,
@@ -44,6 +46,8 @@ export function BottomBar({
   onTriggerRefModelInput: () => void
   showGrid: boolean
   setShowGrid: React.Dispatch<React.SetStateAction<boolean>>
+  showWireframe: boolean
+  setShowWireframe: React.Dispatch<React.SetStateAction<boolean>>
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   isTurntable: boolean
   setIsTurntable: React.Dispatch<React.SetStateAction<boolean>>
@@ -121,6 +125,16 @@ export function BottomBar({
             style={subtleSqBtn(showGrid)}
           >
             <Icon name="grid" size={18} />
+          </button>
+
+          <button
+            type="button"
+            title="Show triangle wireframe"
+            aria-label="Show triangle wireframe"
+            onClick={() => setShowWireframe((v) => !v)}
+            style={subtleSqBtn(showWireframe)}
+          >
+            <Icon name="tris" size={18} />
           </button>
         </div>
 

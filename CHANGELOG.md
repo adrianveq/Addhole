@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.80] - 2026-12-12
+### Fixed
+- Undo/Redo (`Ctrl+Z` / `Ctrl+Y`) now immediately updates object transforms in the 3D viewport instead of keeping stale interactive transform state until the next edit.
+- Rotation inputs in the Transform inspector now update the viewport in real time as you type or step values, matching Position and Scale.
+- Viewport rotation gizmo now uses full quaternion composition for `x`/`y`/`z` Euler angles and no longer snaps object position to the grid during rotation.
+
 ## [0.1.79] - 2026-12-11
 ### Changed
 - Hollow tool now shows a prominent busy card directly under the thickness slider (spinner, animated progress bar, elapsed seconds) while a dense mesh is computed in the background worker.

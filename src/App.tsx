@@ -909,6 +909,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       selectedIdsRef.current = snapshot.selectedIds
       editingGroupStateRef.current = snapshot.editingGroup
       currentFolderIdRef.current = snapshot.currentFolderId ?? null
+      sceneRef.current?.syncSceneTransforms?.(snapshot.objects)
       setObjects(snapshot.objects)
       setSceneStructureRevision((revision) => revision + 1)
       setSelectedIds(snapshot.selectedIds)
@@ -4904,6 +4905,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onTriggerRefModelInput={() => refModelInputRef.current?.click()}
         showGrid={showGrid}
         setShowGrid={setShowGrid}
+        showWireframe={showWireframe}
+        setShowWireframe={setShowWireframe}
         sceneRef={sceneRef}
         isTurntable={isTurntable}
         setIsTurntable={setIsTurntable}

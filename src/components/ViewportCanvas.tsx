@@ -3459,14 +3459,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const rawDeltaDeg = THREE.MathUtils.radToDeg(
           activeDrag.accumulatedRotateAngle
         )
-        const rotSnap = rotationDragSnap(e)
-        const snappedDeltaDeg = snapRotationDeltaDeg(
-          rawDeltaDeg,
-          rotSnap.enabled,
-          rotSnap.stepDeg
-        )
         const rotationAxis =
           axis === "rx" ? "x" : axis === "ry" ? "y" : "z"
+        const rotSnap = rotationDragSnap(e)
+        const primaryStartDeg =
+          startTransforms[activeDrag.ids[activeDrag.ids.length - 1]]?.rot[
+            rotationAxis
+          ] ?? 0
+        const snappedDeltaDeg = rotSnap.enabled
+          ? snapToStep(primaryStartDeg + rawDeltaDeg, rotSnap.stepDeg) -
+            primaryStartDeg
+          : rawDeltaDeg
         doCommit(
           (prev) =>
             prev.map((o) =>
@@ -6582,18 +6585,33 @@ function applyRotationAxisDeltaToObject(
     y: nextLocalPosition.y / 10,
     z: nextLocalPosition.z / 10,
   }
+  const localAxis =
+    st.parentId && st.parentWorldInv
+      ? rotAxisVec.clone().transformDirection(st.parentWorldInv).normalize()
+      : rotAxisVec
+  const localDeltaQuat = new THREE.Quaternion().setFromAxisAngle(
+    localAxis,
+    deltaRad
+  )
+  const startLocalQuat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(
+      THREE.MathUtils.degToRad(st.rot.x),
+      THREE.MathUtils.degToRad(st.rot.y),
+      THREE.MathUtils.degToRad(st.rot.z),
+      "ZYX"
+    )
+  )
+  const nextEuler = new THREE.Euler().setFromQuaternion(
+    localDeltaQuat.multiply(startLocalQuat),
+    "ZYX"
+  )
   return {
     ...obj,
-    pos: {
-      x: snapPosition ? snapCm(position.x, snapStepCm) : position.x,
-      y: snapPosition ? snapCm(position.y, snapStepCm) : position.y,
-      z: snapPosition ? snapCm(position.z, snapStepCm) : position.z,
-    },
+    pos: position,
     rot: {
-      ...st.rot,
-      [axis]: wrapRotationDegrees(
-        wrapRotationDegrees(st.rot[axis]) + deltaDeg
-      ),
+      x: wrapRotationDegrees(THREE.MathUtils.radToDeg(nextEuler.x)),
+      y: wrapRotationDegrees(THREE.MathUtils.radToDeg(nextEuler.y)),
+      z: wrapRotationDegrees(THREE.MathUtils.radToDeg(nextEuler.z)),
     },
   }
 }

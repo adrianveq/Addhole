@@ -85,7 +85,7 @@ import {
 import { AlignSection } from "./inspector/AlignSection"
 import { ScaleSection } from "./inspector/ScaleSection"
 import { PositionSection } from "./inspector/PositionSection"
-import { RotationSection } from "./inspector/RotationSection"
+import { RotationSection, rotateObjectAroundCenter } from "./inspector/RotationSection"
 import { EdgeBevelSection } from "./inspector/EdgeBevelSection"
 import { PrimitiveDimensionsSection } from "./inspector/PrimitiveDimensionsSection"
 import { InflateSection } from "./inspector/InflateSection"
@@ -1032,10 +1032,9 @@ export function InspectorPanel({
     }
     const rotation = wrapRotationDegrees(num)
     setRotInputs((p) => ({ ...p, [ax]: fmt(rotation) }))
-    patchObject(selectedObj.id, (o) => ({
-      ...o,
-      rot: { ...o.rot, [ax]: rotation },
-    }))
+    patchObject(selectedObj.id, (o) =>
+      rotateObjectAroundCenter(o, { ...o.rot, [ax]: rotation })
+    )
   }
 
   return (
