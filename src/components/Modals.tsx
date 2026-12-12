@@ -248,6 +248,8 @@ export function EditorModals({
     }
   }, [])
 
+  const [copiedEmail, setCopiedEmail] = React.useState(false)
+
   return (
     <>
       {/* ABOUT MODAL */}
@@ -258,7 +260,7 @@ export function EditorModals({
             style={{
               ...glass,
               width: "100%",
-              maxWidth: 360,
+              maxWidth: 400,
               borderRadius: radius,
               padding: 20,
               display: "flex",
@@ -270,7 +272,7 @@ export function EditorModals({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                alignItems: "center",
+                alignItems: "flex-start",
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -318,18 +320,26 @@ export function EditorModals({
                 <Icon name="x" size={16} />
               </button>
             </div>
-            <p
+            <div
               style={{
-                margin: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
                 fontSize: 13,
                 color: "#CBD5E1",
                 lineHeight: 1.55,
               }}
             >
-              Lightweight browser CAD &amp; 3D print preparation studio with
-              boolean CSG operations, multi-color SVG extrusion, and binary STL
-              export.
-            </p>
+              <div style={{ color: "#F1F5F9", fontWeight: 600 }}>
+                W-hole new possibilities for fast 3D creation.
+              </div>
+              <div>
+                Add holes, group, hollow and extrude SVGs or Images. Everything
+                runs locally on your PC, tablet or mobile with print-ready STL
+                and 3MF export.
+              </div>
+              <div>Time to be a complete Addhole.</div>
+            </div>
             <div
               style={{
                 padding: "10px 12px",
@@ -347,7 +357,64 @@ export function EditorModals({
                 Adrian Fałkowski - Adivi Studio
               </div>
             </div>
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: "#94A3B8",
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: 4,
+                }}
+              >
+                <span>Report a bug or suggestion:</span>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  <a
+                    href="mailto:adrian@adivi.pl"
+                    style={{
+                      color: "#CBD5E1",
+                      textDecoration: "none",
+                      fontWeight: 500,
+                    }}
+                  >
+                    adrian@adivi.pl
+                  </a>
+                  <button
+                    type="button"
+                    title={copiedEmail ? "Copied" : "Copy email"}
+                    onClick={() => {
+                      navigator.clipboard?.writeText("adrian@adivi.pl")
+                      setCopiedEmail(true)
+                      setTimeout(() => setCopiedEmail(false), 1800)
+                    }}
+                    style={{
+                      padding: 2,
+                      border: "none",
+                      background: "transparent",
+                      color: copiedEmail ? accentBorder : "#94A3B8",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Icon name={copiedEmail ? "check" : "copy"} size={13} />
+                  </button>
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setAboutModalOpen(false)}
@@ -402,7 +469,7 @@ export function EditorModals({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                alignItems: "center",
+                alignItems: "flex-start",
               }}
             >
               <strong style={{ fontSize: 15.5 }}>Add Shape or SVG</strong>
@@ -548,7 +615,7 @@ export function EditorModals({
             style={{
               ...glass,
               width: "100%",
-              maxWidth: 440,
+              maxWidth: 400,
               borderRadius: radius,
               padding: 18,
               display: "flex",
@@ -560,7 +627,7 @@ export function EditorModals({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                alignItems: "center",
+                alignItems: "flex-start",
               }}
             >
               <strong style={{ fontSize: 15.5 }}>Configure Rounded Box</strong>
@@ -793,7 +860,7 @@ export function EditorModals({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                alignItems: "center",
+                alignItems: "flex-start",
               }}
             >
               <strong style={{ fontSize: 15 }}>Snapshot Settings</strong>
@@ -942,7 +1009,7 @@ export function EditorModals({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                alignItems: "center",
+                alignItems: "flex-start",
               }}
             >
               <strong style={{ fontSize: 15 }}>Build Plate Settings</strong>
@@ -1150,7 +1217,7 @@ export function EditorModals({
             style={{
               ...glass,
               width: "100%",
-              maxWidth: 440,
+              maxWidth: 400,
               maxHeight: "88%",
               borderRadius: radius,
               padding: 18,
@@ -1164,7 +1231,7 @@ export function EditorModals({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                alignItems: "center",
+                alignItems: "flex-start",
               }}
             >
               <strong style={{ fontSize: 15.5 }}>
@@ -1182,7 +1249,7 @@ export function EditorModals({
               style={{
                 display: "flex",
                 justifyContent: "space-between",
-                alignItems: "center",
+                alignItems: "flex-start",
               }}
             >
               <span

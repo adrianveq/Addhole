@@ -24,6 +24,7 @@ Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vit
 - Project is on Google Drive (`G:\Mój dysk\AddHole`); `run_command` sandbox has no access to `G:\` — ask the user to run `npm run build` / `npm run dev` locally.
 
 ## Versioning & Changelog
-- Maintain `CHANGELOG.md` (Keep a Changelog format) for user-facing changes.
-- **PATCH** (`0.1.x`): Bump `package.json` `"version"` automatically for small bugfixes or minor improvements, and move/record the entry under the new version in `CHANGELOG.md`.
+- Maintain `CHANGELOG.md` (Keep a Changelog format) under `[Unreleased]` for user-facing changes, or wait until release.
+- **Do NOT** bump `package.json` `"version"` or create a new version section in `CHANGELOG.md` for individual bugfixes or minor tweaks (multiple fixes should batch into one version).
+- **Only** bump `package.json` `"version"` and finalize the `CHANGELOG.md` entry when preparing a commit/push or when the user explicitly asks for a version bump.
 - **MINOR** / **MAJOR**: Suggest a version bump to the user before changing `package.json` when adding major features or making breaking changes.

@@ -558,7 +558,7 @@ export function ImageImportModal({
           gap: isMobile ? 12 : 14,
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
           <strong
             style={{
               fontSize: 15,

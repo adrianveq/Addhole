@@ -565,7 +565,7 @@ export function resolveSceneObjectOpacity(
 
 /** Ids rendered as x-ray (semi-transparent, double-sided), e.g. in Hollow tool. */
 export const xrayObjectIds = new Set<string>()
-export const XRAY_OPACITY = 0.4
+export const XRAY_OPACITY = 0.68
 
 export function applySceneObjectMeshAppearance(
   mat: THREE.MeshStandardMaterial,
@@ -630,8 +630,8 @@ export function applySceneObjectMeshAppearance(
   )
   mat.emissiveIntensity = obj.isHole ? (isSel ? 0.16 : 0.12) : 0
   if (xray) {
-    // Lift the pale skin so it stays readable over the darker build plate.
+    // Lift the pale skin slightly so it stays readable without washing out shading.
     mat.emissive.set("#CBD5E1")
-    mat.emissiveIntensity = 0.22
+    mat.emissiveIntensity = 0.1
   }
 }

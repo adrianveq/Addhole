@@ -443,9 +443,9 @@ export function HollowSection({
             type="range"
             aria-label="Wall Thickness (mm) slider"
             min={0}
-            max={5}
+            max={3}
             step={0.1}
-            value={Math.min(5, wallThickness)}
+            value={Math.min(3, wallThickness)}
             onPointerDown={() => {
               hollowEditSessionRef.current = selectedObj.id
             }}
@@ -457,7 +457,7 @@ export function HollowSection({
             }}
             onInput={(event: React.FormEvent<HTMLInputElement>) => {
               const thickness = Math.min(
-                5,
+                3,
                 Math.max(0, Number(event.currentTarget.value))
               )
               setWallInput(thickness.toFixed(2))
@@ -486,7 +486,7 @@ export function HollowSection({
             }}
           >
             <span>Off</span>
-            <span>5.00 mm</span>
+            <span>3.00 mm</span>
           </div>
           {hollowBusy && (
             <HollowBusyIndicator
