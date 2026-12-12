@@ -4697,6 +4697,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               justifyContent: "center",
               gap: 10,
               marginBottom: 14,
+              transform: "translateX(-8px)",
             }}
           >
             <img
@@ -4705,11 +4706,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               style={{ width: 36, height: 36, display: "block" }}
             />
             <div style={{ textAlign: "left", lineHeight: 1.15 }}>
-              <div style={{ fontSize: 16, fontWeight: 800, color: "#F8FAFC" }}>
+              <div style={{ fontSize: 18, fontWeight: 800, color: "#F8FAFC" }}>
                 Addhole
               </div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: accentBorder }}>
-                {APP_VERSION}
+              <div style={{ fontSize: 12, fontWeight: 400 }}>
+                <span style={{ color: "#CBD5E1" }}>Polish</span>{" "}
+                <span style={{ color: "#F87171" }}>DziurCAD</span>
               </div>
             </div>
           </div>
