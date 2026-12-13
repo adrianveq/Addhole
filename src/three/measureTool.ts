@@ -11,6 +11,7 @@ export interface MeasurePoint {
   objectId: string | null
   snapKind: MeasureSnapKind
   edgePoints?: [THREE.Vector3, THREE.Vector3]
+  normal?: THREE.Vector3
 }
 
 const _vA = new THREE.Vector3()
@@ -56,6 +57,11 @@ export function snapMeasureHit(
     return { point: hit.point.clone(), objectId, snapKind: "surface" }
   }
 
+  const worldNormal = face.normal
+    .clone()
+    .transformDirection(mesh.matrixWorld)
+    .normalize()
+
   _vA.fromBufferAttribute(posAttr, face.a).applyMatrix4(mesh.matrixWorld)
   _vB.fromBufferAttribute(posAttr, face.b).applyMatrix4(mesh.matrixWorld)
   _vC.fromBufferAttribute(posAttr, face.c).applyMatrix4(mesh.matrixWorld)
@@ -73,7 +79,7 @@ export function snapMeasureHit(
     }
   }
   if (bestVert) {
-    return { point: bestVert.clone(), objectId, snapKind: "vertex" }
+    return { point: bestVert.clone(), objectId, snapKind: "vertex", normal: worldNormal }
   }
 
   // 2. Edge midpoint snap
@@ -95,7 +101,7 @@ export function snapMeasureHit(
     }
   }
   if (bestMid) {
-    return { point: bestMid, objectId, snapKind: "midpoint", edgePoints: bestMidEdge }
+    return { point: bestMid, objectId, snapKind: "midpoint", edgePoints: bestMidEdge, normal: worldNormal }
   }
 
   // 3. Edge snap

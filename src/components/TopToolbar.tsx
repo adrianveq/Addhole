@@ -89,6 +89,7 @@ export function TopToolbar({
   renameText,
   setRenameText,
   patchObject,
+  onRequestUnlinkInstance,
   beginHistorySession,
   sceneRef,
   moveObjectInList,
@@ -165,6 +166,7 @@ export function TopToolbar({
   renameText: string
   setRenameText: React.Dispatch<React.SetStateAction<string>>
   patchObject: (id: string, fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
+  onRequestUnlinkInstance?: (id: string) => void
   beginHistorySession: () => void
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   moveObjectInList: (id: string, direction: -1 | 1) => void
@@ -417,6 +419,12 @@ export function TopToolbar({
     parentId: string
   ): React.ReactNode {
     const selected = selectedIds.includes(object.id)
+    const isLinkedSibling =
+      !selected &&
+      Boolean(
+        selectedObj?.instanceGroupId &&
+          object.instanceGroupId === selectedObj.instanceGroupId
+      )
     const directChildren = object.isAssembly
       ? childrenOf(allObjects, object.id)
       : []
@@ -505,15 +513,19 @@ export function TopToolbar({
             borderRadius: Math.min(5, rSm),
             backgroundColor: selected
               ? "rgba(13,148,136,0.26)"
-              : isGroup
-                ? "rgba(255, 255, 255, 0.08)"
-                : "rgba(255,255,255,0.04)",
+              : isLinkedSibling
+                ? "rgba(56, 189, 248, 0.09)"
+                : isGroup
+                  ? "rgba(255, 255, 255, 0.08)"
+                  : "rgba(255,255,255,0.04)",
             border: `1px solid ${
               selected
                 ? accentBorder
-                : isGroup
-                  ? "rgba(255,255,255,0.14)"
-                  : "transparent"
+                : isLinkedSibling
+                  ? "rgba(56, 189, 248, 0.45)"
+                  : isGroup
+                    ? "rgba(255,255,255,0.14)"
+                    : "transparent"
             }`,
             cursor: draggingObjectId === object.id ? "grabbing" : "grab",
             touchAction: "none",
@@ -726,35 +738,30 @@ export function TopToolbar({
           >
             <button
               type="button"
-              title="Move up"
-              disabled={index <= 0}
+              title={
+                object.instanceGroupId
+                  ? "Linked Instance (click to unlink)"
+                  : "Link as Instance (duplicates share geometry & edits)"
+              }
               onClick={(event) => {
                 event.stopPropagation()
-                moveObjectInList(object.id, -1)
+                if (object.instanceGroupId && onRequestUnlinkInstance) {
+                  onRequestUnlinkInstance(object.id)
+                  return
+                }
+                patchObject(object.id, (item) => ({
+                  ...item,
+                  instanceGroupId: item.instanceGroupId
+                    ? undefined
+                    : `inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                }))
               }}
               style={{
-                ...iconBtn(index <= 0 ? "#475569" : "#94A3B8"),
-                opacity: index <= 0 ? 0.35 : 1,
+                ...iconBtn(object.instanceGroupId ? "#38BDF8" : "#64748B"),
+                opacity: object.instanceGroupId ? 1 : 0.75,
               }}
             >
-              <Icon name="arrow-up" size={12} />
-            </button>
-            <button
-              type="button"
-              title="Move down"
-              disabled={index === siblings.length - 1}
-              onClick={(event) => {
-                event.stopPropagation()
-                moveObjectInList(object.id, 1)
-              }}
-              style={{
-                ...iconBtn(
-                  index === siblings.length - 1 ? "#475569" : "#94A3B8"
-                ),
-                opacity: index === siblings.length - 1 ? 0.35 : 1,
-              }}
-            >
-              <Icon name="arrow-down" size={12} />
+              <Icon name="link" size={12} />
             </button>
             <button
               type="button"
@@ -1490,6 +1497,12 @@ export function TopToolbar({
               >
                 {visibleListObjects.map((o, idx) => {
                   const sel = selectedIds.includes(o.id)
+                  const isLinkedSibling =
+                    !sel &&
+                    Boolean(
+                      selectedObj?.instanceGroupId &&
+                        o.instanceGroupId === selectedObj.instanceGroupId
+                    )
                   const directKids = o.isAssembly ? childrenOf(allObjects, o.id) : []
                   const isLegacyGroup = Boolean((o.groupChildren?.length || 0) > 1)
                   const isGroup =
@@ -1579,15 +1592,19 @@ export function TopToolbar({
                           borderRadius: Math.min(5, rSm),
                           backgroundColor: sel
                             ? "rgba(13,148,136,0.26)"
-                            : isGroup
-                              ? "rgba(255, 255, 255, 0.08)"
-                              : "rgba(255,255,255,0.04)",
+                            : isLinkedSibling
+                              ? "rgba(56, 189, 248, 0.09)"
+                              : isGroup
+                                ? "rgba(255, 255, 255, 0.08)"
+                                : "rgba(255,255,255,0.04)",
                           border: `1px solid ${
                             sel
                               ? accentBorder
-                              : isGroup
-                                ? "rgba(255,255,255,0.14)"
-                                : "transparent"
+                              : isLinkedSibling
+                                ? "rgba(56, 189, 248, 0.45)"
+                                : isGroup
+                                  ? "rgba(255,255,255,0.14)"
+                                  : "transparent"
                           }`,
                           cursor: draggingObjectId === o.id ? "grabbing" : "grab",
                           touchAction: "none",
@@ -1827,38 +1844,32 @@ export function TopToolbar({
                         >
                           <button
                             type="button"
-                            title="Move up"
-                            disabled={idx === 0}
+                            title={
+                              o.instanceGroupId
+                                ? "Linked Instance (click to unlink)"
+                                : "Link as Instance (duplicates share geometry & edits)"
+                            }
                             onClick={(e) => {
                               e.stopPropagation()
-                              moveObjectInList(o.id, -1)
-                            }}
-                            style={{
-                              ...iconBtn(idx === 0 ? "#475569" : "#94A3B8"),
-                              opacity: idx === 0 ? 0.35 : 1,
-                            }}
-                          >
-                            <Icon name="arrow-up" size={12} />
-                          </button>
-                          <button
-                            type="button"
-                            title="Move down"
-                            disabled={idx === visibleListObjects.length - 1}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              moveObjectInList(o.id, 1)
+                              if (o.instanceGroupId && onRequestUnlinkInstance) {
+                                onRequestUnlinkInstance(o.id)
+                                return
+                              }
+                              patchObject(o.id, (item) => ({
+                                ...item,
+                                instanceGroupId: item.instanceGroupId
+                                  ? undefined
+                                  : `inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                              }))
                             }}
                             style={{
                               ...iconBtn(
-                                idx === visibleListObjects.length - 1
-                                  ? "#475569"
-                                  : "#94A3B8"
+                                o.instanceGroupId ? "#38BDF8" : "#64748B"
                               ),
-                              opacity:
-                                idx === visibleListObjects.length - 1 ? 0.35 : 1,
+                              opacity: o.instanceGroupId ? 1 : 0.75,
                             }}
                           >
-                            <Icon name="arrow-down" size={12} />
+                            <Icon name="link" size={12} />
                           </button>
                           <button
                             type="button"

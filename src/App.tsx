@@ -89,9 +89,9 @@ import {
   isRotAwayFromHome,
   isScaleAwayFromHome,
 } from "./utils/transformHome"
+import { useAutosave } from "./hooks/useAutosave"
 import {
   deserializeProjectPayload,
-  loadAutosaveFromIdb,
   saveIncrementalAutosaveToIdb,
   serializeProjectPayload,
 } from "./utils/projectStorage"
@@ -785,79 +785,27 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [lockProp, setLockProp] = React.useState(true)
   const [copiedShot, setCopiedShot] = React.useState(false)
 
-  // Restore autosaved project from IndexedDB
-  React.useEffect(() => {
-    if (hydratedRef.current || initialModel?.file) return
-    hydratedRef.current = true
-    ;(async () => {
-      const saved = await loadAutosaveFromIdb()
-      if (saved) {
-        try {
-          const restored = deserializeProjectPayload(saved)
-          const restoredGridSizeCm =
-            restored.gridSizeCm === 25 ? 20 : restored.gridSizeCm
-          setPlateAxes(restored.plateAxes)
-          setGridSizeCm(restoredGridSizeCm)
-          setGridStepCm(restored.gridStepCm)
-          setPlateSizeText(String(restoredGridSizeCm))
-          setPlateStepText(String(restored.gridStepCm))
-          setPlateName(restored.plateName)
-          syncLiveGeometries(restored.objects, null)
-          setObjects(restored.objects)
-          setSceneStructureRevision((revision) => revision + 1)
-          setSelectedIds(
-            restored.objects[0] ? [restored.objects[0].id] : []
-          )
-        } catch {
-          // Ignore corrupted autosave
-        }
-      }
-    })()
-  }, [initialModel?.file])
-
-  // Debounced incremental autosave (writes only changed geometry blobs + lightweight manifest)
-  React.useEffect(() => {
-    if (editingGroupState) return
-    let idleHandle: number | null = null
-    const ric = (
-      window as Window & {
-        requestIdleCallback?: (
-          cb: () => void,
-          opts?: { timeout: number }
-        ) => number
-        cancelIdleCallback?: (id: number) => void
-      }
-    ).requestIdleCallback
-    const cic = (
-      window as Window & {
-        cancelIdleCallback?: (id: number) => void
-      }
-    ).cancelIdleCallback
-
-    const timer = window.setTimeout(() => {
-      const runSave = () => {
-        idleHandle = null
-        void saveIncrementalAutosaveToIdb(
-          objects,
-          gridSizeCm,
-          gridStepCm,
-          plateName,
-          plateAxes
-        )
-      }
-      if (typeof ric === "function") {
-        idleHandle = ric(runSave, { timeout: 1500 })
-      } else {
-        runSave()
-      }
-    }, 650)
-    return () => {
-      window.clearTimeout(timer)
-      if (idleHandle !== null && typeof cic === "function") {
-        cic(idleHandle)
-      }
-    }
-  }, [objects, gridSizeCm, gridStepCm, plateName, plateAxes, editingGroupState])
+  useAutosave({
+    hydratedRef,
+    initialModelFile: initialModel?.file,
+    editingGroupState,
+    objects,
+    gridSizeCm,
+    gridStepCm,
+    plateName,
+    plateAxes,
+    setPlateAxes,
+    setGridSizeCm,
+    setGridStepCm,
+    setPlateSizeText,
+    setPlateStepText,
+    setPlateName,
+    syncLiveGeometries: (nextObjects, nextEditingGroup) =>
+      syncLiveGeometries(nextObjects, nextEditingGroup),
+    setObjects,
+    setSceneStructureRevision,
+    setSelectedIds,
+  })
 
   const objectsRef = React.useRef(objects)
   const selectedIdsRef = React.useRef(selectedIds)
@@ -950,7 +898,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const updated = updater(prev)
       if (updated === prev) return
       const previousById = new Map(prev.map((object) => [object.id, object]))
-      const next = updated.map((object) => {
+      let next = updated.map((object) => {
         const previous = previousById.get(object.id)
         if (
           !previous ||
@@ -999,6 +947,60 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           Boolean(object.hollowOpenBottom)
         ).object
       })
+
+      // Sync shared model properties (including scale) across linked instances
+      const syncedSources = new Map<string, SceneObject>()
+      for (const obj of next) {
+        const groupId = obj.instanceGroupId
+        if (!groupId) continue
+        const previous = previousById.get(obj.id)
+        if (!previous || previous.instanceGroupId !== groupId) continue
+        const changed =
+          obj.scale.sx !== previous.scale.sx ||
+          obj.scale.sy !== previous.scale.sy ||
+          obj.scale.sz !== previous.scale.sz ||
+          SHARED_INSTANCE_KEYS.some((key) => obj[key] !== previous[key])
+        if (changed && !syncedSources.has(groupId)) {
+          syncedSources.set(groupId, obj)
+        }
+      }
+      if (syncedSources.size > 0) {
+        next = next.map((o) => {
+          const src = o.instanceGroupId
+            ? syncedSources.get(o.instanceGroupId)
+            : undefined
+          if (!src || src.id === o.id) return o
+          return {
+            ...o,
+            geometry: src.geometry,
+            scale: { ...src.scale },
+            color: src.color,
+            opacity: src.opacity,
+            isHole: src.isHole,
+            partCount: src.partCount,
+            baseDim: { ...src.baseDim },
+            primitiveKind: src.primitiveKind,
+            pipeDimensions: src.pipeDimensions,
+            torusDimensions: src.torusDimensions,
+            prismWalls: src.prismWalls,
+            vectorData: src.vectorData,
+            textData: src.textData,
+            boxEdgeTreatment: src.boxEdgeTreatment,
+            boxEdgeSizeMm: src.boxEdgeSizeMm,
+            cylinderEdgeTreatment: src.cylinderEdgeTreatment,
+            cylinderEdgeSizeMm: src.cylinderEdgeSizeMm,
+            edgeTreatment: src.edgeTreatment,
+            edgeSizeMm: src.edgeSizeMm,
+            inflateMm: src.inflateMm,
+            inflateBaseGeometry: src.inflateBaseGeometry,
+            hollowMm: src.hollowMm,
+            hollowOpenTop: src.hollowOpenTop,
+            hollowOpenBottom: src.hollowOpenBottom,
+            hollowBaseGeometry: src.hollowBaseGeometry,
+          }
+        })
+      }
+
       if (recordHistory) {
         pushPast(
           makeSnapshot(
@@ -1282,7 +1284,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         if (!(err instanceof Error && err.name === "AbortError")) {
           console.error(err)
           alert(
-            "Boolean update failed — ensure solid and hole parts overlap properly."
+            "Boolean update failed â€” ensure solid and hole parts overlap properly."
           )
         }
       } finally {
@@ -1683,6 +1685,34 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
   }, [toolMode])
 
+  const SHARED_INSTANCE_KEYS = [
+    "geometry",
+    "scale",
+    "color",
+    "opacity",
+    "isHole",
+    "partCount",
+    "baseDim",
+    "primitiveKind",
+    "pipeDimensions",
+    "torusDimensions",
+    "prismWalls",
+    "vectorData",
+    "textData",
+    "boxEdgeTreatment",
+    "boxEdgeSizeMm",
+    "cylinderEdgeTreatment",
+    "cylinderEdgeSizeMm",
+    "edgeTreatment",
+    "edgeSizeMm",
+    "inflateMm",
+    "inflateBaseGeometry",
+    "hollowMm",
+    "hollowOpenTop",
+    "hollowOpenBottom",
+    "hollowBaseGeometry",
+  ] as const
+
   const patchObject = React.useCallback(
     (
       id: string,
@@ -1966,6 +1996,29 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setLoadingText("")
     }
   }
+
+  const [unlinkPrompt, setUnlinkPrompt] = React.useState<{
+    objectId: string
+    groupId: string
+    count: number
+  } | null>(null)
+
+  const requestUnlinkInstance = React.useCallback(
+    (objectId: string) => {
+      const target = objectsRef.current.find((o) => o.id === objectId)
+      if (!target?.instanceGroupId) return
+      const groupId = target.instanceGroupId
+      const count = objectsRef.current.filter(
+        (o) => o.instanceGroupId === groupId
+      ).length
+      if (count <= 1) {
+        patchObject(objectId, (o) => ({ ...o, instanceGroupId: undefined }))
+      } else {
+        setUnlinkPrompt({ objectId, groupId, count })
+      }
+    },
+    [patchObject]
+  )
 
   const requestDeleteObjects = React.useCallback(
     (idsToDelete: string[]) => {
@@ -3011,7 +3064,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       if (!(error instanceof Error && error.name === "AbortError")) {
         console.error(error)
         alert(
-          `Unify failed — ${error instanceof Error ? error.message : "ensure the solid and hole meshes are valid."}`
+          `Unify failed â€” ${error instanceof Error ? error.message : "ensure the solid and hole meshes are valid."}`
         )
       }
     } finally {
@@ -3834,7 +3887,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     ? `Scale Reference: ${customRefModel.name} (Right-click to replace)`
     : scaleRefModel?.file
       ? `Scale Reference: ${scaleRefModel.name || "Custom"} (${fmt(scaleRefLength)} ${lengthUnit})`
-      : `Scale Reference: Banana (${fmt(scaleRefLength)} ${lengthUnit}) — Right-click to import custom model`
+      : `Scale Reference: Banana (${fmt(scaleRefLength)} ${lengthUnit}) â€” Right-click to import custom model`
 
   return (
     <div
@@ -4051,10 +4104,122 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
           patchSelected={patchSelected}
+          onRequestUnlinkInstance={requestUnlinkInstance}
           requestDeleteObjects={requestDeleteObjects}
           setAddMenuOpen={setAddMenuOpen}
           onTriggerFileInput={() => triggerFileInput()}
         />
+      )}
+
+      {unlinkPrompt && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            backgroundColor: "rgba(2, 6, 23, 0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+          onClick={() => setUnlinkPrompt(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              ...glass,
+              borderRadius: rSm + 4,
+              padding: "18px 20px",
+              width: 340,
+              maxWidth: "90vw",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+              boxShadow: "0 20px 40px rgba(0,0,0,0.45)",
+            }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#F8FAFC" }}>
+              Unlink Instance ({unlinkPrompt.count} linked)
+            </div>
+            <div style={{ fontSize: 12.5, color: "#CBD5E1", lineHeight: 1.45 }}>
+              Do you want to unlink only this object, or unlink all{" "}
+              {unlinkPrompt.count} instances in this group?
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+                marginTop: 4,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  const { objectId } = unlinkPrompt
+                  setUnlinkPrompt(null)
+                  patchObject(objectId, (o) => ({
+                    ...o,
+                    instanceGroupId: undefined,
+                  }))
+                }}
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: rSm,
+                  border: "1px solid rgba(56, 189, 248, 0.5)",
+                  backgroundColor: "rgba(56, 189, 248, 0.16)",
+                  color: "#E0F2FE",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Unlink only this one
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { groupId } = unlinkPrompt
+                  setUnlinkPrompt(null)
+                  commitObjects((prev) =>
+                    prev.map((o) =>
+                      o.instanceGroupId === groupId
+                        ? { ...o, instanceGroupId: undefined }
+                        : o
+                    )
+                  )
+                }}
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: rSm,
+                  border: "1px solid rgba(248, 113, 113, 0.45)",
+                  backgroundColor: "rgba(248, 113, 113, 0.14)",
+                  color: "#FEE2E2",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Unlink all ({unlinkPrompt.count})
+              </button>
+              <button
+                type="button"
+                onClick={() => setUnlinkPrompt(null)}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: rSm,
+                  border: "1px solid rgba(148, 163, 184, 0.25)",
+                  backgroundColor: "transparent",
+                  color: "#94A3B8",
+                  fontSize: 12,
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* MARQUEE SELECTION RECTANGLE */}
@@ -4834,6 +4999,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         renameText={renameText}
         setRenameText={setRenameText}
         patchObject={patchObject}
+        onRequestUnlinkInstance={requestUnlinkInstance}
         beginHistorySession={beginHistorySession}
         sceneRef={sceneRef}
         moveObjectInList={moveObjectInList}
@@ -4883,6 +5049,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           rotInputs={rotInputs}
           setRotInputs={setRotInputs}
           patchObject={patchObject}
+        onRequestUnlinkInstance={requestUnlinkInstance}
           beginHistorySession={beginHistorySession}
           sceneRef={sceneRef}
           applyTextShapeData={applyTextShapeData}

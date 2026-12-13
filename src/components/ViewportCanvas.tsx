@@ -1,5 +1,8 @@
 import * as React from "react"
 import * as THREE from "three"
+
+const _marqueeBox3 = new THREE.Box3()
+const _marqueeCorners = Array.from({ length: 8 }, () => new THREE.Vector3())
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import {
@@ -84,7 +87,7 @@ import {
   snapMeasureHit,
   snapMeasurePlatePoint,
 } from "../three/measureTool"
-import { MeasureOverlay } from "./MeasureOverlay"
+import { MeasureOverlayHost, type MeasureOverlayState } from "./MeasureOverlay"
 import {
   createTransformBoxRig,
   dimensionEditScale,
@@ -1082,12 +1085,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const st = sceneRef.current
     if (!st) return
     const meshMap = st.meshMap as Map<string, THREE.Mesh>
-    const touched = new Set<string>([...prev, ...xrayObjectIds])
-    for (const id of touched) {
-      const mesh = meshMap.get(id)
+    for (const o of list) {
+      const mesh = meshMap.get(o.id)
       const mat = mesh?.material
-      const o = list.find((item) => item.id === id)
-      if (!mesh || !o || !(mat instanceof THREE.MeshStandardMaterial)) continue
+      if (!mesh || !(mat instanceof THREE.MeshStandardMaterial)) continue
       applySceneObjectMeshAppearance(mat, mesh.geometry, o, list, selectedIds)
     }
     requestViewportRender()
@@ -1100,25 +1101,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   )
 
   // Measure tool: 2-point snapping (vertices, edge midpoints, edges, grid) + proportional scaling
-  const [measureOverlay, setMeasureOverlay] = React.useState<{
-    active: boolean
-    hoverScreen: { x: number; y: number } | null
-    hoverEdgeScreen: [{ x: number; y: number }, { x: number; y: number }] | null
-    pointAScreen: { x: number; y: number } | null
-    pointBScreen: { x: number; y: number } | null
-    labelScreen: { x: number; y: number } | null
-    distanceCm: number
-    canScale: boolean
-  }>({
-    active: false,
-    hoverScreen: null,
-    hoverEdgeScreen: null,
-    pointAScreen: null,
-    pointBScreen: null,
-    labelScreen: null,
-    distanceCm: 0,
-    canScale: false,
-  })
+  const measureOverlayUpdaterRef = React.useRef<((next: MeasureOverlayState) => void) | null>(null)
   const measureCameraRef = React.useRef<{
     getCamera: () => THREE.Camera
     controls: OrbitControls
@@ -1127,8 +1110,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     hover: MeasurePoint | null
     pointA: MeasurePoint | null
     pointB: MeasurePoint | null
+    offset: THREE.Vector3
+    confirmed: boolean
     rig: MeasureRig | null
-  }>({ hover: null, pointA: null, pointB: null, rig: null })
+  }>({ hover: null, pointA: null, pointB: null, offset: new THREE.Vector3(), confirmed: false, rig: null })
 
   const updateMeasureOverlayAndRig = React.useCallback(() => {
     const st = sceneRef.current as {
@@ -1149,6 +1134,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     requestViewportRender()
     const endPt = ms.pointB?.point ?? (ms.pointA && ms.hover ? ms.hover.point : null)
     const rect = st.renderer.domElement.getBoundingClientRect()
+    cam.updateMatrixWorld()
     const projectPt = (pt: THREE.Vector3 | null | undefined) => {
       if (!pt) return null
       const p = pt.clone().project(cam)
@@ -1159,29 +1145,48 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
     }
     if (!active) {
-      setMeasureOverlay((prev) => (prev.active ? { ...prev, active: false } : prev))
+      measureOverlayUpdaterRef.current?.({
+        active: false,
+        hoverScreen: null,
+        hoverEdgeScreen: null,
+        pointAScreen: null,
+        pointBScreen: null,
+        dimAScreen: null,
+        dimBScreen: null,
+        labelScreen: null,
+        distanceCm: 0,
+        confirmed: false,
+        canScale: false,
+      })
       return
     }
     const distanceCm = ms.pointA && endPt ? ms.pointA.point.distanceTo(endPt) / 10 : 0
+    const dimA = ms.pointA && ms.pointB ? ms.pointA.point.clone().add(ms.offset) : null
+    const dimB = ms.pointA && ms.pointB ? ms.pointB.point.clone().add(ms.offset) : null
     const mid =
-      ms.pointA && endPt
-        ? new THREE.Vector3().addVectors(ms.pointA.point, endPt).multiplyScalar(0.5)
-        : null
+      dimA && dimB
+        ? new THREE.Vector3().addVectors(dimA, dimB).multiplyScalar(0.5)
+        : ms.pointA && endPt
+          ? new THREE.Vector3().addVectors(ms.pointA.point, endPt).multiplyScalar(0.5)
+          : null
     const sameObj =
       !!ms.pointA?.objectId &&
       !!ms.pointB?.objectId &&
       ms.pointA.objectId === ms.pointB.objectId
-    const canScale = !!ms.pointB && (sameObj || selectedIds.length > 0)
+    const canScale = !!ms.pointB && ms.confirmed && (sameObj || selectedIds.length > 0)
     const e0 = ms.hover?.edgePoints ? projectPt(ms.hover.edgePoints[0]) : null
     const e1 = ms.hover?.edgePoints ? projectPt(ms.hover.edgePoints[1]) : null
-    setMeasureOverlay({
+    measureOverlayUpdaterRef.current?.({
       active: true,
       hoverScreen: projectPt(ms.hover?.point),
       hoverEdgeScreen: e0 && e1 ? [e0, e1] : null,
       pointAScreen: projectPt(ms.pointA?.point),
       pointBScreen: projectPt(ms.pointB?.point),
+      dimAScreen: projectPt(dimA),
+      dimBScreen: projectPt(dimB),
       labelScreen: projectPt(mid),
       distanceCm,
+      confirmed: ms.confirmed,
       canScale,
     })
   }, [toolMode, selectedIds, sceneRef, requestViewportRender])
@@ -1243,8 +1248,66 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       return snapped
     }
 
+    const computeOffsetFromCursor = (clientX: number, clientY: number) => {
+      const ms = measureStateRef.current
+      const cam = mc.getCamera()
+      if (!cam || !ms.pointA || !ms.pointB) return
+      const dir = new THREE.Vector3().subVectors(ms.pointB.point, ms.pointA.point)
+      if (dir.lengthSq() < 1e-8) {
+        ms.offset.set(0, 0, 0)
+        return
+      }
+      dir.normalize()
+      const mid = new THREE.Vector3().addVectors(ms.pointA.point, ms.pointB.point).multiplyScalar(0.5)
+      const camDir = new THREE.Vector3()
+      cam.getWorldDirection(camDir)
+      const faceNormal = ms.pointA.normal ?? ms.pointB.normal
+      let planeNormal: THREE.Vector3 | null = null
+      if (faceNormal && Math.abs(faceNormal.dot(dir)) < 0.95) {
+        planeNormal = faceNormal
+      } else {
+        const axes = [
+          new THREE.Vector3(0, 0, 1),
+          new THREE.Vector3(0, 1, 0),
+          new THREE.Vector3(1, 0, 0),
+        ]
+        let bestScore = -1
+        for (const ax of axes) {
+          if (Math.abs(ax.dot(dir)) < 0.9) {
+            const score = Math.abs(ax.dot(camDir))
+            if (score > bestScore) {
+              bestScore = score
+              planeNormal = ax
+            }
+          }
+        }
+      }
+      const offsetPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+        planeNormal ?? camDir,
+        mid
+      )
+      const rect = dom.getBoundingClientRect()
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      )
+      raycaster.setFromCamera(ndc, cam)
+      const hit = new THREE.Vector3()
+      if (raycaster.ray.intersectPlane(offsetPlane, hit)) {
+        const delta = hit.sub(mid)
+        delta.addScaledVector(dir, -delta.dot(dir))
+        ms.offset.copy(delta)
+      }
+    }
+
     const onPointerMove = (e: PointerEvent) => {
-      measureStateRef.current.hover = pickSnapPoint(e.clientX, e.clientY, e.shiftKey)
+      const ms = measureStateRef.current
+      if (ms.pointA && ms.pointB && !ms.confirmed) {
+        computeOffsetFromCursor(e.clientX, e.clientY)
+        ms.hover = null
+      } else {
+        ms.hover = pickSnapPoint(e.clientX, e.clientY, e.shiftKey)
+      }
       updateMeasureOverlayAndRig()
     }
 
@@ -1261,19 +1324,31 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y)
       downPos = null
       if (moved >= 5) return
-      const snapped = pickSnapPoint(e.clientX, e.clientY, e.shiftKey)
-      if (!snapped || snapped.objectId === null) {
-        measureStateRef.current.pointA = null
-        measureStateRef.current.pointB = null
+      const ms = measureStateRef.current
+      if (ms.pointA && ms.pointB && !ms.confirmed) {
+        computeOffsetFromCursor(e.clientX, e.clientY)
+        ms.confirmed = true
         updateMeasureOverlayAndRig()
         return
       }
-      const ms = measureStateRef.current
+      const snapped = pickSnapPoint(e.clientX, e.clientY, e.shiftKey)
+      if (!snapped || snapped.objectId === null) {
+        ms.pointA = null
+        ms.pointB = null
+        ms.offset.set(0, 0, 0)
+        ms.confirmed = false
+        updateMeasureOverlayAndRig()
+        return
+      }
       if (!ms.pointA || ms.pointB) {
         ms.pointA = snapped
         ms.pointB = null
+        ms.offset.set(0, 0, 0)
+        ms.confirmed = false
       } else {
         ms.pointB = snapped
+        ms.offset.set(0, 0, 0)
+        ms.confirmed = false
       }
       updateMeasureOverlayAndRig()
     }
@@ -1282,6 +1357,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (e.key === "Escape") {
         measureStateRef.current.pointA = null
         measureStateRef.current.pointB = null
+        measureStateRef.current.offset.set(0, 0, 0)
+        measureStateRef.current.confirmed = false
         updateMeasureOverlayAndRig()
       }
     }
@@ -2945,8 +3022,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
         if (maxX - minX > 4 || maxY - minY > 4) {
           const hitIds = new Set<string>(marqueeState.baseSelection)
-          const box3 = new THREE.Box3()
-          const corners = Array.from({ length: 8 }, () => new THREE.Vector3())
+          const box3 = _marqueeBox3
+          const corners = _marqueeCorners
           for (const mesh of getInteractiveMeshes()) {
             const id = mesh.userData.objId
             mesh.updateMatrixWorld(true)
@@ -6496,16 +6573,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           />
         )
       )}
-      <MeasureOverlay
-        active={measureOverlay.active}
-        hoverScreen={measureOverlay.hoverScreen}
-        hoverEdgeScreen={measureOverlay.hoverEdgeScreen}
-        pointAScreen={measureOverlay.pointAScreen}
-        pointBScreen={measureOverlay.pointBScreen}
-        labelScreen={measureOverlay.labelScreen}
-        distanceCm={measureOverlay.distanceCm}
+      <MeasureOverlayHost
+        updaterRef={measureOverlayUpdaterRef}
         lengthUnit={lengthUnit}
-        canScale={measureOverlay.canScale}
         onScaleByFactor={(factor) => {
           const ms = measureStateRef.current
           const targetIds =
@@ -6585,10 +6655,20 @@ function applyRotationAxisDeltaToObject(
     y: nextLocalPosition.y / 10,
     z: nextLocalPosition.z / 10,
   }
-  const localAxis =
-    st.parentId && st.parentWorldInv
-      ? rotAxisVec.clone().transformDirection(st.parentWorldInv).normalize()
-      : rotAxisVec
+  if (!st.parentId || !st.parentWorldInv) {
+    return {
+      ...obj,
+      pos: position,
+      rot: {
+        ...st.rot,
+        [axis]: wrapRotationDegrees(st.rot[axis] + deltaDeg),
+      },
+    }
+  }
+  const localAxis = rotAxisVec
+    .clone()
+    .transformDirection(st.parentWorldInv)
+    .normalize()
   const localDeltaQuat = new THREE.Quaternion().setFromAxisAngle(
     localAxis,
     deltaRad

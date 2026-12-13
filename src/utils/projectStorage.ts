@@ -267,6 +267,7 @@ export function serializeProjectPayload(
       rot: { ...o.rot },
       transformHome: o.transformHome ? { ...o.transformHome, scale: { ...o.transformHome.scale }, pos: { ...o.transformHome.pos }, rot: { ...o.transformHome.rot } } : undefined,
       baseDim: { ...o.baseDim },
+      instanceGroupId: o.instanceGroupId,
       primitiveKind: o.primitiveKind,
       pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
       torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
@@ -400,6 +401,7 @@ export function deserializeProjectPayload(data: any): {
       partCount: raw.partCount || connectedComponentCount(geometry),
       visible: raw.visible !== false,
       geometry,
+      instanceGroupId: raw.instanceGroupId,
       primitiveKind: raw.primitiveKind,
       pipeDimensions: raw.pipeDimensions
         ? {
@@ -580,6 +582,7 @@ export function buildIncrementalAutosaveManifest(
           }
         : undefined,
       baseDim: { ...o.baseDim },
+      instanceGroupId: o.instanceGroupId,
       primitiveKind: o.primitiveKind,
       pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
       torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,

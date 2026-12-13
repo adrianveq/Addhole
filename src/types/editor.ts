@@ -305,6 +305,8 @@ export interface SceneObject {
   transformHome?: TransformHome
   /** Local parent in the scene tree (`null` = scene root). */
   parentId?: string | null
+  /** Shared ID for linked instances (edits to model/geometry sync across all members). */
+  instanceGroupId?: string
   /** Pure transform container (no visible shell mesh). */
   isAssembly?: boolean
   type?: "group" | "mesh"

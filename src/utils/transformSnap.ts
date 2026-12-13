@@ -40,9 +40,7 @@ export const snapRotationDeg = (v: number) => snapToStep(v, SNAP_ROTATION_DEG_ST
 export function wrapRotationDegrees(value: number) {
   if (!Number.isFinite(value)) return value
   const wrapped = value % ROTATION_PERIOD_DEG
-  if (wrapped === 0 && value > 0) return ROTATION_PERIOD_DEG
-  if (wrapped === 0 && value < 0) return -ROTATION_PERIOD_DEG
-  return wrapped
+  return wrapped === 0 ? 0 : wrapped
 }
 
 /** After position drag: `startCm + deltaCm`, snapped once to the grid. */

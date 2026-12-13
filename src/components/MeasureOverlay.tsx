@@ -3,6 +3,7 @@ import { LengthUnit } from "../types/editor"
 import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
 import { fmtTransform } from "../utils/format"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
+import { dimensionArrow } from "./viewport/CalloutOverlays"
 
 export interface MeasureOverlayProps {
   active: boolean
@@ -10,11 +11,69 @@ export interface MeasureOverlayProps {
   hoverEdgeScreen?: [{ x: number; y: number }, { x: number; y: number }] | null
   pointAScreen: { x: number; y: number } | null
   pointBScreen: { x: number; y: number } | null
+  dimAScreen?: { x: number; y: number } | null
+  dimBScreen?: { x: number; y: number } | null
   labelScreen: { x: number; y: number } | null
   distanceCm: number
+  confirmed?: boolean
   lengthUnit: LengthUnit
   canScale: boolean
   onScaleByFactor: (factor: number) => void
+}
+
+export interface MeasureOverlayState {
+  active: boolean
+  hoverScreen: { x: number; y: number } | null
+  hoverEdgeScreen: [{ x: number; y: number }, { x: number; y: number }] | null
+  pointAScreen: { x: number; y: number } | null
+  pointBScreen: { x: number; y: number } | null
+  dimAScreen: { x: number; y: number } | null
+  dimBScreen: { x: number; y: number } | null
+  labelScreen: { x: number; y: number } | null
+  distanceCm: number
+  confirmed: boolean
+  canScale: boolean
+}
+
+export function MeasureOverlayHost({
+  updaterRef,
+  lengthUnit,
+  onScaleByFactor,
+}: {
+  updaterRef: React.MutableRefObject<((next: MeasureOverlayState) => void) | null>
+  lengthUnit: LengthUnit
+  onScaleByFactor: (factor: number) => void
+}) {
+  const [state, setState] = React.useState<MeasureOverlayState>({
+    active: false,
+    hoverScreen: null,
+    hoverEdgeScreen: null,
+    pointAScreen: null,
+    pointBScreen: null,
+    dimAScreen: null,
+    dimBScreen: null,
+    labelScreen: null,
+    distanceCm: 0,
+    confirmed: false,
+    canScale: false,
+  })
+
+  React.useEffect(() => {
+    updaterRef.current = setState
+    return () => {
+      if (updaterRef.current === setState) {
+        updaterRef.current = null
+      }
+    }
+  }, [updaterRef])
+
+  return (
+    <MeasureOverlay
+      {...state}
+      lengthUnit={lengthUnit}
+      onScaleByFactor={onScaleByFactor}
+    />
+  )
 }
 
 export function MeasureOverlay({
@@ -23,8 +82,11 @@ export function MeasureOverlay({
   hoverEdgeScreen,
   pointAScreen,
   pointBScreen,
+  dimAScreen,
+  dimBScreen,
   labelScreen,
   distanceCm,
+  confirmed = false,
   lengthUnit,
   canScale,
   onScaleByFactor,
@@ -49,7 +111,9 @@ export function MeasureOverlay({
   if (!active) return null
 
   const endScreen = pointBScreen ?? (pointAScreen ? hoverScreen : null)
-  const showLabel = !!labelScreen && !!pointAScreen && !!endScreen && distanceCm > 0
+  const lineA = pointBScreen ? (dimAScreen ?? pointAScreen) : pointAScreen
+  const lineB = pointBScreen ? (dimBScreen ?? pointBScreen) : endScreen
+  const showLabel = !!labelScreen && !!lineA && !!lineB && distanceCm > 0
   const displayVal = lengthToDisplay(distanceCm, lengthUnit)
   const formatted = fmtTransform(displayVal)
 
@@ -81,17 +145,56 @@ export function MeasureOverlay({
           zIndex: 24,
         }}
       >
-        {pointAScreen && endScreen && (
-          <line
-            x1={pointAScreen.x}
-            y1={pointAScreen.y}
-            x2={endScreen.x}
-            y2={endScreen.y}
-            stroke={MEASURE_COLOR_CSS}
-            strokeWidth={2.5}
-            strokeDasharray={pointBScreen ? undefined : "5 4"}
-            strokeLinecap="round"
-          />
+        {pointAScreen && pointBScreen && dimAScreen && dimBScreen && (
+          <>
+            <line
+              x1={pointAScreen.x}
+              y1={pointAScreen.y}
+              x2={dimAScreen.x}
+              y2={dimAScreen.y}
+              stroke="#94A3B8"
+              strokeWidth={1}
+              opacity={0.45}
+            />
+            <line
+              x1={pointBScreen.x}
+              y1={pointBScreen.y}
+              x2={dimBScreen.x}
+              y2={dimBScreen.y}
+              stroke="#94A3B8"
+              strokeWidth={1}
+              opacity={0.45}
+            />
+          </>
+        )}
+        {lineA && lineB && (
+          <>
+            <line
+              x1={lineA.x}
+              y1={lineA.y}
+              x2={lineB.x}
+              y2={lineB.y}
+              stroke={MEASURE_COLOR_CSS}
+              strokeWidth={1.5}
+              strokeDasharray={pointBScreen ? undefined : "5 4"}
+              strokeLinecap="round"
+              opacity={0.9}
+            />
+            {pointBScreen && (
+              <>
+                <path
+                  d={dimensionArrow(lineA.x, lineA.y, lineB.x, lineB.y, true)}
+                  fill={MEASURE_COLOR_CSS}
+                  opacity={0.9}
+                />
+                <path
+                  d={dimensionArrow(lineA.x, lineA.y, lineB.x, lineB.y, false)}
+                  fill={MEASURE_COLOR_CSS}
+                  opacity={0.9}
+                />
+              </>
+            )}
+          </>
         )}
         {hoverEdgeScreen && (
           <line
@@ -105,7 +208,7 @@ export function MeasureOverlay({
             strokeLinecap="round"
           />
         )}
-        {hoverScreen && !pointBScreen && (
+        {hoverScreen && (!pointBScreen || confirmed) && (
           <circle
             cx={hoverScreen.x}
             cy={hoverScreen.y}
@@ -143,9 +246,9 @@ export function MeasureOverlay({
             position: "absolute",
             left: labelScreen.x,
             top: labelScreen.y,
-            transform: "translate(-50%, calc(-100% - 10px))",
+            transform: "translate(-50%, -50%)",
             zIndex: 25,
-            pointerEvents: "auto",
+            pointerEvents: pointBScreen && !confirmed ? "none" : "auto",
           }}
           onPointerDown={block}
           onPointerUp={block}

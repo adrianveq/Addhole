@@ -621,14 +621,31 @@ export function applySceneObjectMeshAppearance(
     mat.depthWrite = false
   }
 
+  const isLinkedSibling =
+    !isSel &&
+    !obj.isGhostContext &&
+    Boolean(obj.instanceGroupId) &&
+    objects.some(
+      (o) =>
+        selectedIds.includes(o.id) && o.instanceGroupId === obj.instanceGroupId
+    )
+
   mat.emissive.set(
     obj.isHole
       ? isSel
         ? "#EF4444"
         : "#7F1D1D"
-      : "#000000"
+      : isLinkedSibling
+        ? "#38BDF8"
+        : "#000000"
   )
-  mat.emissiveIntensity = obj.isHole ? (isSel ? 0.16 : 0.12) : 0
+  mat.emissiveIntensity = obj.isHole
+    ? isSel
+      ? 0.16
+      : 0.12
+    : isLinkedSibling
+      ? 0.65
+      : 0
   if (xray) {
     // Lift the pale skin slightly so it stays readable without washing out shading.
     mat.emissive.set("#CBD5E1")

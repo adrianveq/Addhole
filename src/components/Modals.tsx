@@ -1,4 +1,4 @@
-import * as React from "react"
+﻿import * as React from "react"
 import { APP_VERSION } from "../constants/editorConfig"
 import {
   BevelMode,

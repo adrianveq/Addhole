@@ -27,6 +27,7 @@ export function ContextMenu({
   handleDropToPlate,
   handleCenterOnPlate,
   patchSelected,
+  onRequestUnlinkInstance,
   requestDeleteObjects,
   setAddMenuOpen,
   onTriggerFileInput,
@@ -55,6 +56,7 @@ export function ContextMenu({
   handleDropToPlate: () => void
   handleCenterOnPlate: () => void
   patchSelected: (fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
+  onRequestUnlinkInstance?: (id: string) => void
   requestDeleteObjects: (ids: string[]) => void
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
   onTriggerFileInput: () => void
@@ -213,6 +215,43 @@ export function ContextMenu({
             </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+D</span>
           </button>
+          {selectedIds.length > 0 && !selectedObj?.instanceGroupId && (
+            <button
+              type="button"
+              className="adivi-ctx-btn"
+              onClick={() => {
+                setContextMenu(null)
+                const groupId = `inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+                patchSelected((o) => ({ ...o, instanceGroupId: groupId }))
+              }}
+              style={ctxMenuItemStyle}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <Icon name="link" size={13} />
+                <span>Convert to Instance</span>
+              </span>
+            </button>
+          )}
+          {selectedIds.length > 0 && Boolean(selectedObj?.instanceGroupId) && (
+            <button
+              type="button"
+              className="adivi-ctx-btn"
+              onClick={() => {
+                setContextMenu(null)
+                if (selectedObj?.id && onRequestUnlinkInstance) {
+                  onRequestUnlinkInstance(selectedObj.id)
+                } else {
+                  patchSelected((o) => ({ ...o, instanceGroupId: undefined }))
+                }
+              }}
+              style={ctxMenuItemStyle}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <Icon name="link" size={13} />
+                <span>Apply Instance</span>
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="adivi-ctx-btn"
