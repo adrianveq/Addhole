@@ -1229,7 +1229,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       for (const m of st.meshMap.values()) {
         if (m.visible) meshes.push(m)
       }
-      const hits = raycaster.intersectObjects(meshes, false)
+      const hits = raycaster.intersectObjects(meshes, true)
       let snapped: MeasurePoint | null = null
       if (hits.length > 0) {
         snapped = snapMeasureHit(hits[0], cam, rect.height)

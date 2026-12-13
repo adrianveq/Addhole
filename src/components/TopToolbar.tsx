@@ -89,6 +89,7 @@ export function TopToolbar({
   renameText,
   setRenameText,
   patchObject,
+  onLinkInstances,
   onRequestUnlinkInstance,
   beginHistorySession,
   sceneRef,
@@ -166,6 +167,7 @@ export function TopToolbar({
   renameText: string
   setRenameText: React.Dispatch<React.SetStateAction<string>>
   patchObject: (id: string, fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
+  onLinkInstances?: (ids: string[]) => void
   onRequestUnlinkInstance?: (id: string) => void
   beginHistorySession: () => void
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
@@ -738,6 +740,7 @@ export function TopToolbar({
           >
             <button
               type="button"
+              onPointerDown={(event) => event.stopPropagation()}
               title={
                 object.instanceGroupId
                   ? "Linked Instance (click to unlink)"
@@ -745,8 +748,26 @@ export function TopToolbar({
               }
               onClick={(event) => {
                 event.stopPropagation()
-                if (object.instanceGroupId && onRequestUnlinkInstance) {
+                if (
+                  object.instanceGroupId &&
+                  onRequestUnlinkInstance &&
+                  (selectedIds.length <= 1 ||
+                    !selectedIds.includes(object.id) ||
+                    allObjects
+                      .filter((item) => selectedIds.includes(item.id))
+                      .every(
+                        (item) => item.instanceGroupId === object.instanceGroupId
+                      ))
+                ) {
                   onRequestUnlinkInstance(object.id)
+                  return
+                }
+                if (
+                  selectedIds.length > 1 &&
+                  selectedIds.includes(object.id) &&
+                  onLinkInstances
+                ) {
+                  onLinkInstances(selectedIds)
                   return
                 }
                 patchObject(object.id, (item) => ({
@@ -1217,6 +1238,7 @@ export function TopToolbar({
           >
             <button
               type="button"
+              onPointerDown={(event) => event.stopPropagation()}
               title={objectsCollapsed ? "Expand Objects panel" : "Collapse Objects panel"}
               aria-label={objectsCollapsed ? "Expand Objects panel" : "Collapse Objects panel"}
               onClick={() => setObjectsCollapsed((v) => !v)}
@@ -1844,6 +1866,7 @@ export function TopToolbar({
                         >
                           <button
                             type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
                             title={
                               o.instanceGroupId
                                 ? "Linked Instance (click to unlink)"
@@ -1851,8 +1874,30 @@ export function TopToolbar({
                             }
                             onClick={(e) => {
                               e.stopPropagation()
-                              if (o.instanceGroupId && onRequestUnlinkInstance) {
+                              if (
+                                o.instanceGroupId &&
+                                onRequestUnlinkInstance &&
+                                (selectedIds.length <= 1 ||
+                                  !selectedIds.includes(o.id) ||
+                                  allObjects
+                                    .filter((item) =>
+                                      selectedIds.includes(item.id)
+                                    )
+                                    .every(
+                                      (item) =>
+                                        item.instanceGroupId ===
+                                        o.instanceGroupId
+                                    ))
+                              ) {
                                 onRequestUnlinkInstance(o.id)
+                                return
+                              }
+                              if (
+                                selectedIds.length > 1 &&
+                                selectedIds.includes(o.id) &&
+                                onLinkInstances
+                              ) {
+                                onLinkInstances(selectedIds)
                                 return
                               }
                               patchObject(o.id, (item) => ({

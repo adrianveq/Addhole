@@ -47,8 +47,16 @@ export function snapMeasureHit(
   camera: THREE.Camera,
   viewportHeightPx: number
 ): MeasurePoint {
-  const objectId: string | null =
-    hit.object?.userData?.objId ?? hit.object?.userData?.objectId ?? null
+  let objectId: string | null = null
+  let cur: THREE.Object3D | null = hit.object
+  while (cur) {
+    const id = cur.userData?.objId ?? cur.userData?.objectId
+    if (typeof id === "string" && id.length > 0) {
+      objectId = id
+      break
+    }
+    cur = cur.parent
+  }
   const mesh = hit.object as THREE.Mesh
   const posAttr = mesh?.geometry?.getAttribute?.("position")
   const face = hit.face

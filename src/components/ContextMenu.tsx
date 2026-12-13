@@ -27,6 +27,7 @@ export function ContextMenu({
   handleDropToPlate,
   handleCenterOnPlate,
   patchSelected,
+  onLinkInstances,
   onRequestUnlinkInstance,
   requestDeleteObjects,
   setAddMenuOpen,
@@ -56,6 +57,7 @@ export function ContextMenu({
   handleDropToPlate: () => void
   handleCenterOnPlate: () => void
   patchSelected: (fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
+  onLinkInstances?: (ids: string[]) => void
   onRequestUnlinkInstance?: (id: string) => void
   requestDeleteObjects: (ids: string[]) => void
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
@@ -221,8 +223,12 @@ export function ContextMenu({
               className="adivi-ctx-btn"
               onClick={() => {
                 setContextMenu(null)
-                const groupId = `inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-                patchSelected((o) => ({ ...o, instanceGroupId: groupId }))
+                if (onLinkInstances) {
+                  onLinkInstances(selectedIds)
+                } else {
+                  const groupId = `inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+                  patchSelected((o) => ({ ...o, instanceGroupId: groupId }))
+                }
               }}
               style={ctxMenuItemStyle}
             >

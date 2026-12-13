@@ -2003,6 +2003,90 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     count: number
   } | null>(null)
 
+  const [linkConfirmPrompt, setLinkConfirmPrompt] = React.useState<{
+    targetIds: string[]
+    masterName: string
+  } | null>(null)
+
+  const applyLinkInstances = React.useCallback(
+    (targetIds: string[]) => {
+      if (targetIds.length === 0) return
+      const idSet = new Set(targetIds)
+      commitObjects((prev) => {
+        const master = prev.find((o) => idSet.has(o.id))
+        if (!master) return prev
+        const groupId =
+          master.instanceGroupId ||
+          `inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+        return prev.map((o) => {
+          if (!idSet.has(o.id)) return o
+          if (o.id === master.id) {
+            return { ...o, instanceGroupId: groupId }
+          }
+          return {
+            ...o,
+            instanceGroupId: groupId,
+            geometry: master.geometry,
+            scale: { ...master.scale },
+            color: master.color,
+            opacity: master.opacity,
+            isHole: master.isHole,
+            partCount: master.partCount,
+            baseDim: { ...master.baseDim },
+            primitiveKind: master.primitiveKind,
+            pipeDimensions: master.pipeDimensions,
+            torusDimensions: master.torusDimensions,
+            prismWalls: master.prismWalls,
+            vectorData: master.vectorData,
+            textData: master.textData,
+            boxEdgeTreatment: master.boxEdgeTreatment,
+            boxEdgeSizeMm: master.boxEdgeSizeMm,
+            cylinderEdgeTreatment: master.cylinderEdgeTreatment,
+            cylinderEdgeSizeMm: master.cylinderEdgeSizeMm,
+            edgeTreatment: master.edgeTreatment,
+            edgeSizeMm: master.edgeSizeMm,
+            inflateMm: master.inflateMm,
+            inflateBaseGeometry: master.inflateBaseGeometry,
+            hollowMm: master.hollowMm,
+            hollowOpenTop: master.hollowOpenTop,
+            hollowOpenBottom: master.hollowOpenBottom,
+            hollowBaseGeometry: master.hollowBaseGeometry,
+          }
+        })
+      })
+    },
+    [commitObjects]
+  )
+
+  const linkSelectedAsInstances = React.useCallback(
+    (targetIds: string[]) => {
+      if (targetIds.length === 0) return
+      const idSet = new Set(targetIds)
+      const list = objectsRef.current
+      const master = list.find((o) => idSet.has(o.id))
+      if (!master) return
+      const hasDifferentShape = list.some(
+        (o) =>
+          idSet.has(o.id) &&
+          o.id !== master.id &&
+          (o.primitiveKind !== master.primitiveKind ||
+            o.scale.sx !== master.scale.sx ||
+            o.scale.sy !== master.scale.sy ||
+            o.scale.sz !== master.scale.sz ||
+            o.baseDim.w !== master.baseDim.w ||
+            o.baseDim.d !== master.baseDim.d ||
+            o.baseDim.h !== master.baseDim.h ||
+            (!o.primitiveKind && o.geometry !== master.geometry))
+      )
+      if (hasDifferentShape) {
+        setLinkConfirmPrompt({ targetIds, masterName: master.name })
+        return
+      }
+      applyLinkInstances(targetIds)
+    },
+    [applyLinkInstances]
+  )
+
   const requestUnlinkInstance = React.useCallback(
     (objectId: string) => {
       const target = objectsRef.current.find((o) => o.id === objectId)
@@ -4104,11 +4188,98 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
           patchSelected={patchSelected}
+          onLinkInstances={linkSelectedAsInstances}
           onRequestUnlinkInstance={requestUnlinkInstance}
           requestDeleteObjects={requestDeleteObjects}
           setAddMenuOpen={setAddMenuOpen}
           onTriggerFileInput={() => triggerFileInput()}
         />
+      )}
+
+      {linkConfirmPrompt && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 10000,
+            backgroundColor: "rgba(2, 6, 23, 0.65)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+          onClick={() => setLinkConfirmPrompt(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              ...glass,
+              borderRadius: rSm + 4,
+              padding: "18px 20px",
+              width: 360,
+              maxWidth: "90vw",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+              boxShadow: "0 20px 40px rgba(0,0,0,0.45)",
+            }}
+          >
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#F8FAFC" }}>
+              Convert to Instances?
+            </div>
+            <div style={{ fontSize: 12.5, color: "#CBD5E1", lineHeight: 1.45 }}>
+              Selected models have different shapes. Replace all of them with
+              identical instances based on{" "}
+              <strong style={{ color: "#38BDF8" }}>
+                {linkConfirmPrompt.masterName}
+              </strong>{" "}
+              (highest in Objects)?
+            </div>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: 8,
+                marginTop: 4,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setLinkConfirmPrompt(null)}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: rSm,
+                  border: "1px solid rgba(148, 163, 184, 0.25)",
+                  backgroundColor: "transparent",
+                  color: "#94A3B8",
+                  fontSize: 12,
+                  cursor: "pointer",
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const { targetIds } = linkConfirmPrompt
+                  setLinkConfirmPrompt(null)
+                  applyLinkInstances(targetIds)
+                }}
+                style={{
+                  padding: "7px 14px",
+                  borderRadius: rSm,
+                  border: "1px solid rgba(56, 189, 248, 0.5)",
+                  backgroundColor: "rgba(56, 189, 248, 0.2)",
+                  color: "#E0F2FE",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Convert
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {unlinkPrompt && (
@@ -4999,6 +5170,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         renameText={renameText}
         setRenameText={setRenameText}
         patchObject={patchObject}
+        onLinkInstances={linkSelectedAsInstances}
         onRequestUnlinkInstance={requestUnlinkInstance}
         beginHistorySession={beginHistorySession}
         sceneRef={sceneRef}
@@ -5049,6 +5221,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           rotInputs={rotInputs}
           setRotInputs={setRotInputs}
           patchObject={patchObject}
+        onLinkInstances={linkSelectedAsInstances}
         onRequestUnlinkInstance={requestUnlinkInstance}
           beginHistorySession={beginHistorySession}
           sceneRef={sceneRef}

@@ -621,13 +621,34 @@ export function applySceneObjectMeshAppearance(
     mat.depthWrite = false
   }
 
+  const resolveInstanceGroupId = (item: SceneObject): string | undefined => {
+    let cur: SceneObject | undefined = item
+    while (cur) {
+      if (cur.instanceGroupId) return cur.instanceGroupId
+      cur = cur.parentId
+        ? objects.find((p) => p.id === cur!.parentId)
+        : undefined
+    }
+    return undefined
+  }
+  const isSelfOrAncestorSelected = (item: SceneObject): boolean => {
+    let cur: SceneObject | undefined = item
+    while (cur) {
+      if (selectedIds.includes(cur.id)) return true
+      cur = cur.parentId
+        ? objects.find((p) => p.id === cur!.parentId)
+        : undefined
+    }
+    return false
+  }
+  const objGroupId = resolveInstanceGroupId(obj)
   const isLinkedSibling =
-    !isSel &&
+    !isSelfOrAncestorSelected(obj) &&
     !obj.isGhostContext &&
-    Boolean(obj.instanceGroupId) &&
+    Boolean(objGroupId) &&
     objects.some(
       (o) =>
-        selectedIds.includes(o.id) && o.instanceGroupId === obj.instanceGroupId
+        selectedIds.includes(o.id) && resolveInstanceGroupId(o) === objGroupId
     )
 
   mat.emissive.set(
