@@ -1,5 +1,5 @@
-﻿import * as THREE from "three"
-import { SimplifyModifier } from "three/examples/jsm/modifiers/SimplifyModifier.js"
+import * as THREE from "three"
+import { simplifyMeshQEM } from "./meshSimplify"
 import {
   mergeVertices,
   toCreasedNormals,
@@ -76,18 +76,7 @@ export function simplifyBufferGeometry(
   rawGeom: THREE.BufferGeometry,
   reductionRatio: number
 ): THREE.BufferGeometry {
-  let welded = rawGeom.clone()
-  for (const key of Object.keys(welded.attributes)) {
-    if (key !== "position") welded.deleteAttribute(key)
-  }
-  welded = mergeVertices(welded, 1e-4)
-  const curTris = getTriangleCount(welded)
-  if (curTris <= 12) return rawGeom.clone()
-  const removeCount = Math.min(curTris - 12, Math.max(1, Math.floor(curTris * reductionRatio)))
-  const simplified = new SimplifyModifier().modify(welded, removeCount)
-  const out = simplified.index ? simplified.toNonIndexed() : simplified
-  out.computeVertexNormals()
-  return out
+  return simplifyMeshQEM(rawGeom, reductionRatio)
 }
 
 function withNonIndexedGeometry<T>(
@@ -265,26 +254,51 @@ export function evaluateCsgGroup(
   solids: Array<{ geometry: THREE.BufferGeometry; color: string }>,
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
-  const evaluator = new Evaluator()
-  evaluator.useGroups = false
-  const holeBrushes = holes.map((h) => buildValidCsgBrush(h.geometry))
+  let evaluator: Evaluator | null = null
+  let holeBrushes: Brush[] | null = null
+  const getFallback = () => {
+    if (!evaluator) {
+      evaluator = new Evaluator()
+      evaluator.useGroups = false
+      holeBrushes = holes.map((h) => buildValidCsgBrush(h.geometry))
+    }
+    return { evaluator, holeBrushes: holeBrushes! }
+  }
   const coloredGeoms: THREE.BufferGeometry[] = []
 
   for (const s of solids) {
     let partGeom: THREE.BufferGeometry
-    if (holeBrushes.length === 0) {
+    if (holes.length === 0) {
       partGeom = s.geometry.index ? s.geometry.toNonIndexed() : s.geometry.clone()
+    } else if (manifoldApi) {
+      try {
+        partGeom = evaluateManifoldUnion([{ geometry: s.geometry }], holes)
+      } catch (error) {
+        console.warn("Manifold group subtraction failed, using CSG fallback.", error)
+        const fb = getFallback()
+        let accBrush = buildValidCsgBrush(s.geometry)
+        for (const hb of fb.holeBrushes) {
+          accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
+        }
+        partGeom = accBrush.geometry.index
+          ? accBrush.geometry.toNonIndexed()
+          : accBrush.geometry
+      }
     } else {
+      const fb = getFallback()
       let accBrush = buildValidCsgBrush(s.geometry)
-      for (const hb of holeBrushes) {
-        accBrush = evaluator.evaluate(accBrush, hb, SUBTRACTION)
+      for (const hb of fb.holeBrushes) {
+        accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
       }
       partGeom = accBrush.geometry.index
         ? accBrush.geometry.toNonIndexed()
         : accBrush.geometry
     }
     const posCount = partGeom.attributes.position.count
-    if (posCount === 0) continue
+    if (posCount === 0) {
+      partGeom.dispose()
+      continue
+    }
     const col = new THREE.Color(s.color || "#E2E8F0")
     const colArr = new Float32Array(posCount * 3)
     for (let i = 0; i < posCount; i++) {
@@ -298,20 +312,24 @@ export function evaluateCsgGroup(
   }
 
   if (!coloredGeoms.length) {
+    if (manifoldApi && solids.length) {
+      try {
+        return evaluateManifoldUnion(solids, holes)
+      } catch {
+        // Fall through to three-bvh-csg fallback
+      }
+    }
+    const fb = getFallback()
     let accBrush = buildValidCsgBrush(solids[0].geometry)
     for (let i = 1; i < solids.length; i++) {
-      accBrush = evaluator.evaluate(
+      accBrush = fb.evaluator.evaluate(
         accBrush,
         buildValidCsgBrush(solids[i].geometry),
         ADDITION
       )
     }
-    for (const h of holes) {
-      accBrush = evaluator.evaluate(
-        accBrush,
-        buildValidCsgBrush(h.geometry),
-        SUBTRACTION
-      )
+    for (const hb of fb.holeBrushes) {
+      accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
     }
     accBrush.geometry.computeVertexNormals()
     return accBrush.geometry
@@ -879,6 +897,26 @@ export function buildCleanSolidGeometry(
     geometry = null
   }
   if (!geometry) throw new Error("Group has no visible solid geometry.")
+
+  if (manifoldApi) {
+    const parts = splitGeometryIntoParts(geometry)
+    if (parts.length > 1) {
+      try {
+        const unioned = evaluateCsgUnion(
+          parts.map((part) => ({ geometry: part })),
+          []
+        )
+        geometry.dispose()
+        geometry = unioned
+      } catch (error) {
+        console.warn("Manifold unify union failed, keeping parts.", error)
+      } finally {
+        for (const part of parts) {
+          if (part !== geometry) part.dispose()
+        }
+      }
+    }
+  }
 
   if (group.isAssembly || !group.groupChildren?.some((child) => child.isHole && child.visible !== false)) {
     for (const name of Object.keys(geometry.attributes)) {

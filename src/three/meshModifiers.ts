@@ -17,79 +17,101 @@ export function inflateGeometry(
   minCosOverride?: number
 ): THREE.BufferGeometry {
   const sealedBase = sealCoincidentVertices(baseGeometry)
-  let src = sealedBase.index ? sealedBase.toNonIndexed() : sealedBase
-  if (src !== sealedBase) sealedBase.dispose()
-  const pos = src.getAttribute("position")
-  if (!pos || pos.count < 3 || Math.abs(offsetMm) < 1e-6) {
-    const out = src === baseGeometry ? baseGeometry.clone() : src
+  const pos = sealedBase.getAttribute("position")
+  const index = sealedBase.getIndex()
+  const triVertCount = index ? index.count : (pos ? pos.count : 0)
+  if (!pos || triVertCount < 3 || Math.abs(offsetMm) < 1e-6) {
+    const out = sealedBase.index ? sealedBase.toNonIndexed() : sealedBase.clone()
+    sealedBase.dispose()
+    out.computeVertexNormals()
     out.computeBoundingBox()
     out.computeBoundingSphere()
     return out
   }
-  const groups = new Map<string, {
-    vertices: number[]
-    vecSum: THREE.Vector3
-    angleSum: number
-  }>()
-  const keyByIndex = new Map<number, string>()
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i)
-    const key = `${Math.round(x * 1e4)}_${Math.round(y * 1e4)}_${Math.round(z * 1e4)}`
-    let group = groups.get(key)
-    if (!group) {
-      group = { vertices: [], vecSum: new THREE.Vector3(), angleSum: 0 }
-      groups.set(key, group)
-    }
-    group.vertices.push(i)
-    keyByIndex.set(i, key)
-  }
+
+  const vertCount = pos.count
+  const vecSumX = new Float64Array(vertCount)
+  const vecSumY = new Float64Array(vertCount)
+  const vecSumZ = new Float64Array(vertCount)
+  const angleSum = new Float64Array(vertCount)
+
   const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
-  for (let i = 0; i + 2 < pos.count; i += 3) {
-    p[0].fromBufferAttribute(pos, i)
-    p[1].fromBufferAttribute(pos, i + 1)
-    p[2].fromBufferAttribute(pos, i + 2)
-    const e1 = p[1].clone().sub(p[0])
-    const e2 = p[2].clone().sub(p[0])
-    const faceNormal = e1.clone().cross(e2)
-    if (e1.length() === 0 || e2.length() === 0 || faceNormal.lengthSq() <= 1e-10) continue
+  const e1 = new THREE.Vector3()
+  const e2 = new THREE.Vector3()
+  const faceNormal = new THREE.Vector3()
+  const eCorner1 = new THREE.Vector3()
+  const eCorner2 = new THREE.Vector3()
+  const vertIdx = [0, 0, 0]
+
+  for (let t = 0; t + 2 < triVertCount; t += 3) {
+    for (let c = 0; c < 3; c++) {
+      const vi = index ? index.getX(t + c) : t + c
+      vertIdx[c] = vi
+      p[c].fromBufferAttribute(pos, vi)
+    }
+    e1.subVectors(p[1], p[0])
+    e2.subVectors(p[2], p[0])
+    faceNormal.crossVectors(e1, e2)
+    if (e1.lengthSq() === 0 || e2.lengthSq() === 0 || faceNormal.lengthSq() <= 1e-10) {
+      continue
+    }
     faceNormal.normalize()
     for (let c = 0; c < 3; c++) {
-      const key = keyByIndex.get(i + c)!
-      const group = groups.get(key)!
-      const a = p[c].clone()
-      const eCorner1 = p[(c + 1) % 3].clone().sub(a)
-      const eCorner2 = p[(c + 2) % 3].clone().sub(a)
-      if (eCorner1.length() === 0 || eCorner2.length() === 0) continue
+      const vi = vertIdx[c]
+      const pNext = p[(c + 1) % 3]
+      const pPrev = p[(c + 2) % 3]
+      eCorner1.subVectors(pNext, p[c])
+      eCorner2.subVectors(pPrev, p[c])
+      if (eCorner1.lengthSq() === 0 || eCorner2.lengthSq() === 0) continue
       const angle = eCorner1.angleTo(eCorner2)
-      group.vecSum.add(faceNormal.clone().multiplyScalar(angle))
-      group.angleSum += angle
-    }
-  }
-  const outPos = new Float32Array(pos.array as ArrayLike<number>)
-  for (const group of groups.values()) {
-    if (group.vecSum.lengthSq() <= 1e-12 || group.angleSum <= 1e-12) continue
-    const dir = group.vecSum.clone().normalize()
-    const cosFactor = group.vecSum.length() / group.angleSum
-    const minCos = minCosOverride ?? (offsetMm < 0 ? 0.85 : 0.58)
-    const scale = 1 / Math.max(cosFactor, minCos)
-    for (const i of group.vertices) {
-      const o = i * 3
-      outPos[o] += dir.x * offsetMm * scale
-      outPos[o + 1] += dir.y * offsetMm * scale
-      outPos[o + 2] += dir.z * offsetMm * scale
+      vecSumX[vi] += faceNormal.x * angle
+      vecSumY[vi] += faceNormal.y * angle
+      vecSumZ[vi] += faceNormal.z * angle
+      angleSum[vi] += angle
     }
   }
 
+  const minCos = minCosOverride ?? (offsetMm < 0 ? 0.85 : 0.58)
+  const displaced = new Float32Array(vertCount * 3)
+  for (let v = 0; v < vertCount; v++) {
+    const o = v * 3
+    let x = pos.getX(v)
+    let y = pos.getY(v)
+    let z = pos.getZ(v)
+    const sx = vecSumX[v]
+    const sy = vecSumY[v]
+    const sz = vecSumZ[v]
+    const len = Math.hypot(sx, sy, sz)
+    const aSum = angleSum[v]
+    if (len > 1e-6 && aSum > 1e-12) {
+      const cosFactor = len / aSum
+      const scale = 1 / Math.max(cosFactor, minCos)
+      const invLen = (offsetMm * scale) / len
+      x += sx * invLen
+      y += sy * invLen
+      z += sz * invLen
+    }
+    displaced[o] = x
+    displaced[o + 1] = y
+    displaced[o + 2] = z
+  }
+
+  const outPos = new Float32Array(triVertCount * 3)
+  for (let t = 0; t < triVertCount; t++) {
+    const vi = index ? index.getX(t) : t
+    const srcO = vi * 3
+    const dstO = t * 3
+    outPos[dstO] = displaced[srcO]
+    outPos[dstO + 1] = displaced[srcO + 1]
+    outPos[dstO + 2] = displaced[srcO + 2]
+  }
+  sealedBase.dispose()
+
   const out = new THREE.BufferGeometry()
   out.setAttribute("position", new THREE.BufferAttribute(outPos, 3))
-  const colorAttr = src.getAttribute("color")
-  if (colorAttr) {
-    out.setAttribute("color", colorAttr.clone())
-  }
   out.computeVertexNormals()
   out.computeBoundingBox()
   out.computeBoundingSphere()
-  if (src !== baseGeometry) src.dispose()
   return out
 }
 
@@ -274,9 +296,57 @@ export function remeshOffsetGeometry(
     }
   }
 
+  const castRayColumn = (rayY: number, rayZ: number): number[] => {
+    const hits: number[] = []
+    const a = pos.array as ArrayLike<number>
+    for (let t = 0; t < triCount; t++) {
+      const o = t * 9
+      const ay = a[o + 1], az = a[o + 2]
+      const by = a[o + 4], bz = a[o + 5]
+      const cy = a[o + 7], cz = a[o + 8]
+      if (
+        rayY < Math.min(ay, by, cy) ||
+        rayY > Math.max(ay, by, cy) ||
+        rayZ < Math.min(az, bz, cz) ||
+        rayZ > Math.max(az, bz, cz)
+      ) {
+        continue
+      }
+      const det = (by - ay) * (cz - az) - (bz - az) * (cy - ay)
+      if (Math.abs(det) < 1e-12) continue
+      const qy = rayY - ay
+      const qz = rayZ - az
+      const u = (qy * (cz - az) - qz * (cy - ay)) / det
+      const v = ((by - ay) * qz - (bz - az) * qy) / det
+      if (u < 0 || v < 0 || u + v >= 1) continue
+      const ax = a[o], bx = a[o + 3], cx = a[o + 6]
+      hits.push(ax + u * (bx - ax) + v * (cx - ax))
+    }
+    return hits
+  }
+
+  const fallbackJitters = [
+    [0.0137 * res, -0.0293 * res],
+    [-0.0191 * res, 0.0317 * res],
+    [0.0271 * res, 0.0149 * res],
+    [-0.0313 * res, -0.0173 * res],
+  ]
+
   for (let k = 0; k < nz; k++) {
     for (let j = 0; j < ny; j++) {
-      const xs = columns[k * ny + j]
+      let xs = columns[k * ny + j]
+      if (xs && (xs.length & 1) !== 0) {
+        const baseY = oy + j * res
+        const baseZ = oz + k * res
+        for (const [dy, dz] of fallbackJitters) {
+          const retry = castRayColumn(baseY + dy, baseZ + dz)
+          if ((retry.length & 1) === 0) {
+            xs = retry
+            break
+          }
+        }
+      }
+      if (xs && (xs.length & 1) !== 0) continue
       if (xs) xs.sort((p, q) => p - q)
       let crossed = 0
       let ptr = 0
@@ -327,7 +397,7 @@ export function remeshOffsetGeometry(
     const remeshIndices = Uint32Array.from(mesh.triVerts)
     out.setIndex(new THREE.BufferAttribute(remeshIndices, 1))
 
-    const cleaned = cleanRemeshGeometry(out, Math.max(1e-5, res * 0.12))
+    const cleaned = cleanRemeshGeometry(out, Math.max(1e-5, res * 0.01))
     out.dispose()
     if (preserveHardEdges) unshrinkWeldedVertices(cleaned, res)
     const withPreservedEdges = cleaned.toNonIndexed()

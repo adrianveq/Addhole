@@ -317,6 +317,8 @@ export function buildSdfInnerCore(
   const strideZ = nx * ny
   const hits: number[] = []
 
+  const rayJitterX = 1.37e-4 * voxelSize
+  const rayJitterY = 2.93e-4 * voxelSize
   for (let iy = 0; iy < ny; iy++) {
     const py = minY + iy * voxelSize
     for (let ix = 0; ix < nx; ix++) {
@@ -324,7 +326,7 @@ export function buildSdfInnerCore(
       hits.length = 0
       const list = colTris[iy * nx + ix]
       for (let k = 0; k < list.length; k++) {
-        const zHit = rayTriangleZHit(px, py, tris[list[k]])
+        const zHit = rayTriangleZHit(px + rayJitterX, py + rayJitterY, tris[list[k]])
         if (zHit !== null) hits.push(zHit)
       }
       hits.sort((a, b) => a - b)

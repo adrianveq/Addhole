@@ -17,6 +17,29 @@ export function isMultiPartGroup(o: SceneObject): boolean {
   return (o.groupChildren?.length || 0) > 1
 }
 
+export function nextCopyName(name: string, objects: SceneObject[]): string {
+  const trimmed = (name || "").trim() || "Object"
+  const withoutCopy = trimmed.replace(/ \(Copy\)$/i, "").trim() || "Object"
+  const baseMatch = /^(.*?)(?:\s+(\d+))$/.exec(withoutCopy)
+  const base = baseMatch && baseMatch[1] ? baseMatch[1].trim() : withoutCopy
+  const used = new Set<number>()
+  for (const o of objects) {
+    const oName = (o.name || "").trim()
+    if (oName === base) {
+      used.add(1)
+    } else if (oName.startsWith(`${base} `)) {
+      const suffix = oName.slice(base.length + 1)
+      if (/^\d+$/.test(suffix)) {
+        const num = Number(suffix)
+        if (Number.isInteger(num) && num >= 1) used.add(num)
+      }
+    }
+  }
+  let n = 1
+  while (used.has(n)) n += 1
+  return n === 1 ? base : `${base} ${n}`
+}
+
 export function nextGroupName(objects: SceneObject[]): string {
   const used = new Set<number>()
   const visit = (name: string | undefined) => {
@@ -867,7 +890,7 @@ export function duplicateSelectionTree(
     const nextName = isRoot
       ? src.isAssembly
         ? nextGroupName(namePool)
-        : `${src.name.replace(/ \(Copy\)$/, "")} (Copy)`
+        : nextCopyName(src.name, namePool)
       : src.name
     const cloned: SceneObject = {
       ...src,

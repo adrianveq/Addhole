@@ -229,20 +229,23 @@ function hollowScaledBase(
   let hollowed: THREE.BufferGeometry | null = null
   let finalThickness = requested
 
-  // Fast path: vertex-normal inset (exact sharp corners for simple shapes).
-  const fastCore = buildInnerCore(scaled, requested)
-  if (fastCore) {
-    hollowed = subtractCore(
-      scaled,
-      fastCore.geometry,
-      fastCore.thickness,
-      up,
-      openTop,
-      openBottom,
-      false
-    )
-    finalThickness = fastCore.thickness
-    fastCore.geometry.dispose()
+  // Fast path: vertex-normal inset (exact sharp corners for simple primitives).
+  // Skip for CSG-cut / imported / custom meshes where concave corners self-intersect.
+  if (obj.primitiveKind) {
+    const fastCore = buildInnerCore(scaled, requested)
+    if (fastCore) {
+      hollowed = subtractCore(
+        scaled,
+        fastCore.geometry,
+        fastCore.thickness,
+        up,
+        openTop,
+        openBottom,
+        false
+      )
+      finalThickness = fastCore.thickness
+      fastCore.geometry.dispose()
+    }
   }
 
   // Fallback: SDF + Surface Nets for wavy, irregular, or self-intersecting meshes.

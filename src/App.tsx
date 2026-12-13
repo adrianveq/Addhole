@@ -51,6 +51,7 @@ import {
   directChildrenInFolder,
   descendantsOf,
   duplicateSelectionTree,
+  nextCopyName,
   folderBreadcrumbs,
   groupDepth,
   groupSelectionAtCenter,
@@ -970,8 +971,23 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             ? syncedSources.get(o.instanceGroupId)
             : undefined
           if (!src || src.id === o.id) return o
+          const prevSrc = previousById.get(src.id)
+          const scaleChanged =
+            prevSrc &&
+            (src.scale.sx !== prevSrc.scale.sx ||
+              src.scale.sy !== prevSrc.scale.sy ||
+              src.scale.sz !== prevSrc.scale.sz)
+          const nextPos =
+            scaleChanged && prevSrc
+              ? {
+                  x: o.pos.x + (src.pos.x - prevSrc.pos.x),
+                  y: o.pos.y + (src.pos.y - prevSrc.pos.y),
+                  z: o.pos.z + (src.pos.z - prevSrc.pos.z),
+                }
+              : o.pos
           return {
             ...o,
+            pos: nextPos,
             geometry: src.geometry,
             scale: { ...src.scale },
             color: src.color,
@@ -2182,18 +2198,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       (o) => selectedIds.includes(o.id) && !o.isGhostContext
     )
     if (!sources.length) return
-    const clones = sources.map((o, i) => ({
-      ...o,
-      id: uid(`dup_${i}`),
-      name: `${o.name} (Copy)`,
-      geometry: o.geometry.clone(),
-      scale: { ...o.scale },
-      pos: { ...o.pos },
-      rot: { ...o.rot },
-      isGroupMember: inGroup ? true : o.isGroupMember,
-      isGhostContext: false,
-      groupChildren: inGroup ? undefined : o.groupChildren,
-    }))
+    const namePool = [...objects]
+    const clones = sources.map((o, i) => {
+      const nextName = nextCopyName(o.name, namePool)
+      const cloned: SceneObject = {
+        ...o,
+        id: uid(`dup_${i}`),
+        name: nextName,
+        geometry: o.geometry.clone(),
+        scale: { ...o.scale },
+        pos: { ...o.pos },
+        rot: { ...o.rot },
+        isGroupMember: inGroup ? true : o.isGroupMember,
+        isGhostContext: false,
+        groupChildren: inGroup ? undefined : o.groupChildren,
+      }
+      namePool.push(cloned)
+      return cloned
+    })
     commitObjects((prev) => [...prev, ...clones])
     setSelectedIds(clones.map((c) => c.id))
     revealDuplicate(clones.map((c) => c.id))
@@ -2291,18 +2313,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       })
       return
     }
-    const pasted = clipboardRef.current.map((o, i) => ({
-      ...o,
-      id: uid(`paste_${i}`),
-      name: `${o.name.replace(/ \(Copy\)$/, "")} (Copy)`,
-      geometry: o.geometry.clone(),
-      scale: { ...o.scale },
-      pos: { ...o.pos },
-      rot: { ...o.rot },
-      isGroupMember: true,
-      isGhostContext: false,
-      groupChildren: undefined,
-    }))
+    const namePool = [...objects]
+    const pasted = clipboardRef.current.map((o, i) => {
+      const nextName = nextCopyName(o.name, namePool)
+      const cloned: SceneObject = {
+        ...o,
+        id: uid(`paste_${i}`),
+        name: nextName,
+        geometry: o.geometry.clone(),
+        scale: { ...o.scale },
+        pos: { ...o.pos },
+        rot: { ...o.rot },
+        isGroupMember: true,
+        isGhostContext: false,
+        groupChildren: undefined,
+      }
+      namePool.push(cloned)
+      return cloned
+    })
     commitObjects((prev) => [...prev, ...pasted])
     setSelectedIds(pasted.map((c) => c.id))
     setDuplicatePulseNonce((nonce) => nonce + 1)
