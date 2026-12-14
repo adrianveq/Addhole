@@ -2206,7 +2206,7 @@ export function TopToolbar({
                                 e.stopPropagation()
                                 onToggleMeasureProportional()
                               }}
-                              style={iconBtn(measureProportional ? "#A855F7" : "#FCA5A5")}
+                              style={iconBtn(measureProportional ? accentBorder : "#F87171")}
                             >
                               <Icon name={measureProportional ? "lock" : "unlock"} size={12} />
                             </button>
