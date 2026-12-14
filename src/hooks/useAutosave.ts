@@ -1,5 +1,10 @@
 import * as React from "react"
-import { EditingGroupState, PlateAxisVisibility, SceneObject } from "../types/editor"
+import {
+  EditingGroupState,
+  PlateAxisVisibility,
+  SavedMeasurement,
+  SceneObject,
+} from "../types/editor"
 import {
   deserializeProjectPayload,
   loadAutosaveFromIdb,
@@ -25,6 +30,8 @@ interface UseAutosaveOptions {
   setObjects: React.Dispatch<React.SetStateAction<SceneObject[]>>
   setSceneStructureRevision: React.Dispatch<React.SetStateAction<number>>
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
+  measurements?: SavedMeasurement[]
+  setMeasurements?: React.Dispatch<React.SetStateAction<SavedMeasurement[]>>
 }
 
 export function useAutosave({
@@ -46,6 +53,8 @@ export function useAutosave({
   setObjects,
   setSceneStructureRevision,
   setSelectedIds,
+  measurements = [],
+  setMeasurements,
 }: UseAutosaveOptions) {
   // Restore autosaved project from IndexedDB
   React.useEffect(() => {
@@ -64,6 +73,7 @@ export function useAutosave({
           setPlateSizeText(String(restoredGridSizeCm))
           setPlateStepText(String(restored.gridStepCm))
           setPlateName(restored.plateName)
+          setMeasurements?.(restored.measurements)
           syncLiveGeometries(restored.objects, null)
           setObjects(restored.objects)
           setSceneStructureRevision((revision) => revision + 1)
@@ -104,7 +114,8 @@ export function useAutosave({
           gridSizeCm,
           gridStepCm,
           plateName,
-          plateAxes
+          plateAxes,
+          measurements
         )
       }
       if (typeof ric === "function") {
@@ -119,5 +130,5 @@ export function useAutosave({
         cic(idleHandle)
       }
     }
-  }, [objects, gridSizeCm, gridStepCm, plateName, plateAxes, editingGroupState])
+  }, [objects, measurements, gridSizeCm, gridStepCm, plateName, plateAxes, editingGroupState])
 }

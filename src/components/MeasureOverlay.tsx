@@ -5,10 +5,23 @@ import { fmtTransform } from "../utils/format"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
 import { dimensionArrow } from "./viewport/CalloutOverlays"
 
+export interface SavedMeasurementScreenItem {
+  id: string
+  pointAScreen: { x: number; y: number }
+  pointBScreen: { x: number; y: number }
+  dimAScreen: { x: number; y: number }
+  dimBScreen: { x: number; y: number }
+  labelScreen: { x: number; y: number }
+  distanceCm: number
+  label?: string
+}
+
 export interface MeasureOverlayProps {
   active: boolean
   hoverScreen: { x: number; y: number } | null
   hoverEdgeScreen?: [{ x: number; y: number }, { x: number; y: number }] | null
+  hoverEdgeLabelScreen?: { x: number; y: number } | null
+  hoverEdgeDistanceCm?: number
   pointAScreen: { x: number; y: number } | null
   pointBScreen: { x: number; y: number } | null
   dimAScreen?: { x: number; y: number } | null
@@ -19,12 +32,16 @@ export interface MeasureOverlayProps {
   lengthUnit: LengthUnit
   canScale: boolean
   onScaleByFactor: (factor: number) => void
+  onScaleSavedMeasurement?: (id: string, factor: number) => void
+  savedItems?: SavedMeasurementScreenItem[]
 }
 
 export interface MeasureOverlayState {
   active: boolean
   hoverScreen: { x: number; y: number } | null
   hoverEdgeScreen: [{ x: number; y: number }, { x: number; y: number }] | null
+  hoverEdgeLabelScreen?: { x: number; y: number } | null
+  hoverEdgeDistanceCm?: number
   pointAScreen: { x: number; y: number } | null
   pointBScreen: { x: number; y: number } | null
   dimAScreen: { x: number; y: number } | null
@@ -33,16 +50,19 @@ export interface MeasureOverlayState {
   distanceCm: number
   confirmed: boolean
   canScale: boolean
+  savedItems?: SavedMeasurementScreenItem[]
 }
 
 export function MeasureOverlayHost({
   updaterRef,
   lengthUnit,
   onScaleByFactor,
+  onScaleSavedMeasurement,
 }: {
   updaterRef: React.MutableRefObject<((next: MeasureOverlayState) => void) | null>
   lengthUnit: LengthUnit
   onScaleByFactor: (factor: number) => void
+  onScaleSavedMeasurement?: (id: string, factor: number) => void
 }) {
   const [state, setState] = React.useState<MeasureOverlayState>({
     active: false,
@@ -72,6 +92,7 @@ export function MeasureOverlayHost({
       {...state}
       lengthUnit={lengthUnit}
       onScaleByFactor={onScaleByFactor}
+      onScaleSavedMeasurement={onScaleSavedMeasurement}
     />
   )
 }
@@ -80,6 +101,8 @@ export function MeasureOverlay({
   active,
   hoverScreen,
   hoverEdgeScreen,
+  hoverEdgeLabelScreen,
+  hoverEdgeDistanceCm = 0,
   pointAScreen,
   pointBScreen,
   dimAScreen,
@@ -90,10 +113,15 @@ export function MeasureOverlay({
   lengthUnit,
   canScale,
   onScaleByFactor,
+  onScaleSavedMeasurement,
+  savedItems = [],
 }: MeasureOverlayProps) {
   const [editing, setEditing] = React.useState(false)
   const [draft, setDraft] = React.useState("")
   const inputRef = React.useRef<HTMLInputElement | null>(null)
+  const [editingSavedId, setEditingSavedId] = React.useState<string | null>(null)
+  const [savedDraft, setSavedDraft] = React.useState("")
+  const savedInputRef = React.useRef<HTMLInputElement | null>(null)
 
   React.useEffect(() => {
     if (!active || !pointBScreen) setEditing(false)
@@ -108,7 +136,7 @@ export function MeasureOverlay({
     }
   }, [editing])
 
-  if (!active) return null
+  if (!active && savedItems.length === 0) return null
 
   const endScreen = pointBScreen ?? (pointAScreen ? hoverScreen : null)
   const lineA = pointBScreen ? (dimAScreen ?? pointAScreen) : pointAScreen
@@ -142,10 +170,80 @@ export function MeasureOverlay({
           width: "100%",
           height: "100%",
           pointerEvents: "none",
-          zIndex: 24,
+          zIndex: 5,
         }}
       >
-        {pointAScreen && pointBScreen && dimAScreen && dimBScreen && (
+        {savedItems.map((item) => (
+          <React.Fragment key={item.id}>
+            <line
+              x1={item.pointAScreen.x}
+              y1={item.pointAScreen.y}
+              x2={item.dimAScreen.x}
+              y2={item.dimAScreen.y}
+              stroke="#94A3B8"
+              strokeWidth={1}
+              opacity={0.45}
+            />
+            <line
+              x1={item.pointBScreen.x}
+              y1={item.pointBScreen.y}
+              x2={item.dimBScreen.x}
+              y2={item.dimBScreen.y}
+              stroke="#94A3B8"
+              strokeWidth={1}
+              opacity={0.45}
+            />
+            <line
+              x1={item.dimAScreen.x}
+              y1={item.dimAScreen.y}
+              x2={item.dimBScreen.x}
+              y2={item.dimBScreen.y}
+              stroke={MEASURE_COLOR_CSS}
+              strokeWidth={1.5}
+              strokeLinecap="round"
+              opacity={0.9}
+            />
+            <path
+              d={dimensionArrow(
+                item.dimAScreen.x,
+                item.dimAScreen.y,
+                item.dimBScreen.x,
+                item.dimBScreen.y,
+                true
+              )}
+              fill={MEASURE_COLOR_CSS}
+              opacity={0.9}
+            />
+            <path
+              d={dimensionArrow(
+                item.dimAScreen.x,
+                item.dimAScreen.y,
+                item.dimBScreen.x,
+                item.dimBScreen.y,
+                false
+              )}
+              fill={MEASURE_COLOR_CSS}
+              opacity={0.9}
+            />
+            <circle
+              cx={item.pointAScreen.x}
+              cy={item.pointAScreen.y}
+              r={3.5}
+              fill={MEASURE_COLOR_CSS}
+              stroke="#F8FAFC"
+              strokeWidth={1.25}
+            />
+            <circle
+              cx={item.pointBScreen.x}
+              cy={item.pointBScreen.y}
+              r={3.5}
+              fill={MEASURE_COLOR_CSS}
+              stroke="#F8FAFC"
+              strokeWidth={1.25}
+            />
+          </React.Fragment>
+        ))}
+        {active && pointAScreen && pointBScreen && dimAScreen && dimBScreen && (
           <>
             <line
               x1={pointAScreen.x}
@@ -240,14 +338,147 @@ export function MeasureOverlay({
         )}
       </svg>
 
-      {showLabel && (
+      {savedItems.map((item) => {
+        const displaySaved = lengthToDisplay(item.distanceCm, lengthUnit)
+        const itemText = item.label || fmtTransform(displaySaved)
+        const isEditingThis = editingSavedId === item.id
+        const commitSaved = () => {
+          const parsed = parseFloat(savedDraft.replace(",", "."))
+          setEditingSavedId(null)
+          if (!Number.isFinite(parsed) || parsed <= 0) return
+          const targetCm = lengthFromDisplay(parsed, lengthUnit)
+          if (targetCm <= 0 || item.distanceCm <= 0) return
+          const factor = targetCm / item.distanceCm
+          if (Math.abs(factor - 1) > 1e-6) {
+            onScaleSavedMeasurement?.(item.id, factor)
+          }
+        }
+        return (
+          <div
+            key={`lbl-${item.id}`}
+            style={{
+              position: "absolute",
+              left: item.labelScreen.x,
+              top: item.labelScreen.y,
+              transform: "translate(-50%, -50%)",
+              zIndex: 6,
+              pointerEvents: "auto",
+            }}
+            onPointerDown={block}
+            onPointerUp={block}
+            onClick={block}
+          >
+            {isEditingThis ? (
+              <input
+                ref={savedInputRef}
+                className="adivi-num-input"
+                type="text"
+                inputMode="decimal"
+                value={savedDraft}
+                onChange={(e) => setSavedDraft(e.target.value)}
+                onBlur={commitSaved}
+                onKeyDown={(e) => {
+                  e.stopPropagation()
+                  if (e.key === "Enter") {
+                    e.preventDefault()
+                    commitSaved()
+                  } else if (e.key === "Escape") {
+                    e.preventDefault()
+                    setEditingSavedId(null)
+                  }
+                }}
+                style={{
+                  width: 78,
+                  height: 24,
+                  borderRadius: 6,
+                  border: `1px solid ${MEASURE_COLOR_CSS}`,
+                  backgroundColor: "rgba(26, 32, 40, 0.96)",
+                  color: "#F8FAFC",
+                  padding: "0 6px",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  textAlign: "center",
+                  outline: "none",
+                  boxSizing: "border-box",
+                  boxShadow: `0 0 0 1px ${MEASURE_COLOR_CSS}, 0 4px 14px rgba(0,0,0,0.4)`,
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                title="Click to scale model to target length"
+                onClick={() => {
+                  setSavedDraft(fmtTransform(displaySaved))
+                  setEditingSavedId(item.id)
+                  requestAnimationFrame(() => {
+                    savedInputRef.current?.focus()
+                    savedInputRef.current?.select()
+                  })
+                }}
+                style={{
+                  height: 24,
+                  borderRadius: 6,
+                  border: `1px solid ${MEASURE_COLOR_CSS}`,
+                  backgroundColor: "rgba(26, 32, 40, 0.92)",
+                  color: "#F8FAFC",
+                  padding: "0 8px",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  boxShadow: `0 0 0 1px ${MEASURE_COLOR_CSS}, 0 4px 14px rgba(0,0,0,0.35)`,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {itemText}
+              </button>
+            )}
+          </div>
+        )
+      })}
+      {active &&
+        !showLabel &&
+        hoverEdgeScreen &&
+        hoverEdgeLabelScreen &&
+        hoverEdgeDistanceCm > 0 && (
+          <div
+            style={{
+              position: "absolute",
+              left: hoverEdgeLabelScreen.x,
+              top: hoverEdgeLabelScreen.y,
+              transform: "translate(-50%, -50%)",
+              zIndex: 6,
+              pointerEvents: "none",
+              opacity: 0.88,
+            }}
+          >
+            <div
+              style={{
+                height: 20,
+                display: "inline-flex",
+                alignItems: "center",
+                borderRadius: 5,
+                border: "1px solid rgba(168, 85, 247, 0.72)",
+                backgroundColor: "rgba(26, 32, 40, 0.85)",
+                color: "#E9D5FF",
+                padding: "0 6px",
+                fontSize: 11,
+                fontWeight: 600,
+                boxShadow: "0 2px 8px rgba(0,0,0,0.3)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {fmtTransform(lengthToDisplay(hoverEdgeDistanceCm, lengthUnit))}
+            </div>
+          </div>
+        )}
+      {active && showLabel && (
         <div
           style={{
             position: "absolute",
             left: labelScreen.x,
             top: labelScreen.y,
             transform: "translate(-50%, -50%)",
-            zIndex: 25,
+            zIndex: 6,
             pointerEvents: pointBScreen && !confirmed ? "none" : "auto",
           }}
           onPointerDown={block}

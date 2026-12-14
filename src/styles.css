@@ -226,7 +226,8 @@ button:not(:disabled):active {
 }
 
 .adivi-panel-resize-handle {
-  display: none !important;
+  display: flex;
+  flex-shrink: 0;
 }
 
 .adivi-panel-width-resize-handle {
@@ -269,23 +270,27 @@ button:not(:disabled):active {
 }
 
 .adivi-objects-scroll,
+.adivi-inspector-scroll,
 .adivi-inspector-panel {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }
 
 .adivi-objects-scroll::-webkit-scrollbar,
+.adivi-inspector-scroll::-webkit-scrollbar,
 .adivi-inspector-panel::-webkit-scrollbar {
   width: 4px;
   height: 4px;
 }
 
 .adivi-objects-scroll::-webkit-scrollbar-track,
+.adivi-inspector-scroll::-webkit-scrollbar-track,
 .adivi-inspector-panel::-webkit-scrollbar-track {
   background: transparent;
 }
 
 .adivi-objects-scroll::-webkit-scrollbar-thumb,
+.adivi-inspector-scroll::-webkit-scrollbar-thumb,
 .adivi-inspector-panel::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.35);
   border-radius: 99px;
@@ -386,10 +391,9 @@ button:not(:disabled):active {
     width: calc(50% - 6px) !important;
     max-width: calc(50% - 6px) !important;
     height: 40px;
-    max-height: 70dvh;
+    max-height: 70dvh !important;
     padding-top: 0 !important;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    overflow: hidden;
   }
 
   .adivi-inspector-panel.adivi-inspector-panel-collapsed {
@@ -412,9 +416,6 @@ button:not(:disabled):active {
   }
 
   .adivi-inspector-panel.adivi-inspector-panel-expanded .adivi-panel-resize-handle {
-    position: sticky;
-    bottom: -11px;
-    z-index: 2;
     margin-top: auto;
     flex-shrink: 0;
   }
@@ -531,9 +532,7 @@ button:not(:disabled):active {
 
 @media (max-height: 520px) and (min-width: 701px) and (max-width: 900px) {
   .adivi-inspector-panel {
-    max-height: calc(100dvh - 130px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    max-height: calc(100dvh - 130px) !important;
   }
 
   .adivi-objects-scroll {

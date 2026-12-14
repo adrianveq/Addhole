@@ -330,11 +330,27 @@ export interface EditingGroupState {
 }
 
 /** One undo step: objects plus folder navigation. */
+export interface SavedMeasurement {
+  id: string
+  pointA: [number, number, number]
+  pointB: [number, number, number]
+  objectIdA?: string
+  localPointA?: [number, number, number]
+  objectIdB?: string
+  localPointB?: [number, number, number]
+  offset: [number, number, number]
+  axis?: "x" | "y" | "z" | null
+  distanceCm: number
+  visible: boolean
+  label?: string
+}
+
 export interface EditorSnapshot {
   objects: SceneObject[]
   editingGroup: EditingGroupState | null
   currentFolderId?: string | null
   selectedIds: string[]
+  measurements?: SavedMeasurement[]
 }
 
 export interface SvgLayerInfo {

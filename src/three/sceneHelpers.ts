@@ -506,6 +506,63 @@ export function createBananaMesh(lengthCm: number): THREE.Mesh {
   }
 
   const geom = raw.toNonIndexed()
+  geom.deleteAttribute("uv")
+  geom.deleteAttribute("normal")
+
+  // Close both ends of the open TubeGeometry with outward-facing cap triangles
+  const ringStride = radialSegments + 1
+  const readRing = (ringIdx: number) => {
+    const pts: THREE.Vector3[] = []
+    const center = new THREE.Vector3()
+    for (let j = 0; j < radialSegments; j++) {
+      const idx = ringIdx * ringStride + j
+      const p = new THREE.Vector3(pos.getX(idx), pos.getY(idx), pos.getZ(idx))
+      pts.push(p)
+      center.add(p)
+    }
+    center.divideScalar(radialSegments)
+    return { pts, center }
+  }
+
+  const startRing = readRing(0)
+  const secondRing = readRing(1)
+  const endRing = readRing(tubularSegments)
+  const prevRing = readRing(tubularSegments - 1)
+
+  const capPositions: number[] = []
+  const pushCap = (
+    ring: { pts: THREE.Vector3[]; center: THREE.Vector3 },
+    outwardDir: THREE.Vector3
+  ) => {
+    const e1 = new THREE.Vector3()
+    const e2 = new THREE.Vector3()
+    const n = new THREE.Vector3()
+    for (let j = 0; j < radialSegments; j++) {
+      const pA = ring.pts[j]
+      const pB = ring.pts[(j + 1) % radialSegments]
+      e1.subVectors(pA, ring.center)
+      e2.subVectors(pB, ring.center)
+      n.crossVectors(e1, e2)
+      const flip = n.dot(outwardDir) < 0
+      const a = flip ? pB : pA
+      const b = flip ? pA : pB
+      capPositions.push(
+        ring.center.x, ring.center.y, ring.center.z,
+        a.x, a.y, a.z,
+        b.x, b.y, b.z
+      )
+    }
+  }
+
+  pushCap(startRing, startRing.center.clone().sub(secondRing.center))
+  pushCap(endRing, endRing.center.clone().sub(prevRing.center))
+
+  const basePos = geom.attributes.position.array as Float32Array
+  const mergedPos = new Float32Array(basePos.length + capPositions.length)
+  mergedPos.set(basePos, 0)
+  mergedPos.set(capPositions, basePos.length)
+  geom.setAttribute("position", new THREE.BufferAttribute(mergedPos, 3))
+
   geom.computeBoundingBox()
   const bb = geom.boundingBox!
   const currentSpan = Math.max(1e-3, Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y))
@@ -516,12 +573,20 @@ export function createBananaMesh(lengthCm: number): THREE.Mesh {
   const b2 = geom.boundingBox!
   geom.translate(-(b2.min.x + b2.max.x) / 2, -(b2.min.y + b2.max.y) / 2, -b2.min.z)
 
+  const baseVertexCount = basePos.length / 3
   const p2 = geom.attributes.position
   const colors = new Float32Array(p2.count * 3)
   const minX = b2.min.x
   const spanX = Math.max(1e-3, b2.max.x - b2.min.x)
+  const capColor = new THREE.Color("#2b1c10")
 
   for (let i = 0; i < p2.count; i++) {
+    if (i >= baseVertexCount) {
+      colors[i * 3] = capColor.r
+      colors[i * 3 + 1] = capColor.g
+      colors[i * 3 + 2] = capColor.b
+      continue
+    }
     const tx = THREE.MathUtils.clamp((p2.getX(i) - minX) / spanX, 0, 1)
     const isStemOrTip = tx < 0.055 || tx > 0.955
     colors[i * 3] = isStemOrTip ? 0.56 : 0.93

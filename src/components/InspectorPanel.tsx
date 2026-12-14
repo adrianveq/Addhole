@@ -251,6 +251,7 @@ export function InspectorPanel({
     const saved = Number(window.localStorage.getItem("adivi-inspector-panel-height"))
     return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
   })
+  const [inspectorDesktopHeight, setInspectorDesktopHeight] = React.useState<number | null>(null)
   React.useEffect(() => {
     try {
       window.localStorage.setItem("adivi-inspector-panel-height", String(inspectorListHeight))
@@ -316,6 +317,7 @@ export function InspectorPanel({
   const canResetHollow = isSingleMeshSelected && hollowActive
   const showRemeshWarning = false
   const panelRef = React.useRef<HTMLDivElement>(null)
+  const scrollRef = React.useRef<HTMLDivElement>(null)
   React.useEffect(() => {
     setShowQuads(false)
   }, [setShowQuads])
@@ -1048,8 +1050,12 @@ export function InspectorPanel({
         right: 14,
         width: inspectorCollapsed ? undefined : inspectorPanelWidth,
         maxWidth: "calc(100vw - 28px)",
+        maxHeight:
+          inspectorDesktopHeight !== null
+            ? `min(${inspectorDesktopHeight}px, calc(100dvh - ${topOffset + 62}px))`
+            : `calc(100dvh - ${topOffset + 62}px)`,
         borderRadius: radius,
-        padding: 11,
+        padding: inspectorCollapsed ? 11 : "11px 3px 4px 11px",
         display: "flex",
         flexDirection: "column",
         gap: inspectorCollapsed ? 0 : 10,
@@ -1063,6 +1069,8 @@ export function InspectorPanel({
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          flexShrink: 0,
+          paddingRight: inspectorCollapsed ? 0 : 8,
         }}
       >
         <button
@@ -1121,7 +1129,22 @@ export function InspectorPanel({
         </button>
       </div>
 
-      {!inspectorCollapsed && isEditingText && textSettings && (
+      {!inspectorCollapsed && (
+        <div
+          ref={scrollRef}
+          className="adivi-inspector-scroll"
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            flex: "1 1 auto",
+            minHeight: 0,
+            overflowY: "auto",
+            overscrollBehavior: "contain",
+            paddingRight: 6,
+          }}
+        >
+      {isEditingText && textSettings && (
         <div
           style={{
             display: "flex",
@@ -1703,18 +1726,62 @@ export function InspectorPanel({
           accentBorder={accentBorder}
         />
       )}
+        </div>
+      )}
 
       {!inspectorCollapsed && (
         <div
           className="adivi-panel-resize-handle"
-          title="Drag vertically to resize Mesh panel"
+          title="Drag vertically to resize Mesh panel (double-click to auto-fit)"
+          onDoubleClick={(event) => {
+            event.stopPropagation()
+            if (!window.matchMedia("(max-width: 900px)").matches) {
+              setInspectorDesktopHeight(null)
+            }
+          }}
           onPointerDown={(event) => {
             event.stopPropagation()
+            const isMobile = window.matchMedia("(max-width: 900px)").matches
             const startY = event.clientY
-            const startHeight = inspectorListHeight
+            if (isMobile) {
+              const startHeight = inspectorListHeight
+              const onMove = (moveEvent: PointerEvent) => {
+                const next = startHeight + (moveEvent.clientY - startY)
+                setInspectorListHeight(Math.max(88, Math.min(520, next)))
+              }
+              const onUp = () => {
+                window.removeEventListener("pointermove", onMove)
+                window.removeEventListener("pointerup", onUp)
+              }
+              window.addEventListener("pointermove", onMove)
+              window.addEventListener("pointerup", onUp)
+              return
+            }
+
+            const panelEl = panelRef.current
+            const scrollEl = scrollRef.current
+            const startHeight = panelEl
+              ? panelEl.getBoundingClientRect().height
+              : inspectorListHeight
+            const naturalHeight =
+              panelEl && scrollEl
+                ? panelEl.getBoundingClientRect().height -
+                  scrollEl.clientHeight +
+                  scrollEl.scrollHeight
+                : Number.POSITIVE_INFINITY
+            const maxViewportHeight = Math.max(
+              140,
+              window.innerHeight - topOffset - 14
+            )
             const onMove = (moveEvent: PointerEvent) => {
               const next = startHeight + (moveEvent.clientY - startY)
-              setInspectorListHeight(Math.max(88, Math.min(520, next)))
+              if (next >= naturalHeight - 4 && next <= maxViewportHeight) {
+                setInspectorDesktopHeight(null)
+                return
+              }
+              setInspectorDesktopHeight(
+                Math.max(120, Math.min(maxViewportHeight, Math.round(next)))
+              )
             }
             const onUp = () => {
               window.removeEventListener("pointermove", onMove)
@@ -1726,6 +1793,7 @@ export function InspectorPanel({
           style={{
             height: 11,
             minHeight: 11,
+            marginTop: -4,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

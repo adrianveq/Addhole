@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { IDB_NAME, IDB_STORE } from "../constants/editorConfig"
 import {
   PlateAxisVisibility,
+  SavedMeasurement,
   SceneObject,
   TEXT_FONT_IDS,
   TextFontId,
@@ -247,13 +248,28 @@ export function serializeProjectPayload(
   gridStepCm: number,
   plateName = "Plate",
   plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
-  binary = false
+  binary = false,
+  measurements: SavedMeasurement[] = []
 ) {
   return {
     format: "adivi-3d-project",
     version: 2,
     savedAt: new Date().toISOString(),
     plate: { name: plateName, gridSizeCm, gridStepCm, axes: plateAxes },
+    measurements: measurements.map((m) => ({
+      id: m.id,
+      pointA: [...m.pointA],
+      pointB: [...m.pointB],
+      objectIdA: m.objectIdA,
+      localPointA: m.localPointA ? [...m.localPointA] : undefined,
+      objectIdB: m.objectIdB,
+      localPointB: m.localPointB ? [...m.localPointB] : undefined,
+      offset: [...m.offset],
+      axis: m.axis ?? null,
+      distanceCm: m.distanceCm,
+      visible: m.visible !== false,
+      label: m.label,
+    })),
     objects: objects.map((o) => ({
       id: o.id,
       name: o.name,
@@ -353,6 +369,7 @@ export function deserializeProjectPayload(data: any): {
   gridStepCm: number
   plateName: string
   plateAxes: PlateAxisVisibility
+  measurements: SavedMeasurement[]
 } {
   if (!data || !Array.isArray(data.objects)) {
     throw new Error("Invalid .adiv project file")
@@ -526,6 +543,63 @@ export function deserializeProjectPayload(data: any): {
       y: data.plate?.axes?.y !== false,
       z: data.plate?.axes?.z !== false,
     },
+    measurements: Array.isArray(data.measurements)
+      ? data.measurements
+          .filter(
+            (m: any) =>
+              m &&
+              Array.isArray(m.pointA) &&
+              m.pointA.length === 3 &&
+              Array.isArray(m.pointB) &&
+              m.pointB.length === 3
+          )
+          .map((m: any) => ({
+            id: typeof m.id === "string" && m.id ? m.id : uid(),
+            pointA: [
+              finiteNum(m.pointA[0], 0),
+              finiteNum(m.pointA[1], 0),
+              finiteNum(m.pointA[2], 0),
+            ] as [number, number, number],
+            pointB: [
+              finiteNum(m.pointB[0], 0),
+              finiteNum(m.pointB[1], 0),
+              finiteNum(m.pointB[2], 0),
+            ] as [number, number, number],
+            objectIdA: typeof m.objectIdA === "string" ? m.objectIdA : undefined,
+            localPointA:
+              Array.isArray(m.localPointA) && m.localPointA.length === 3
+                ? ([
+                    finiteNum(m.localPointA[0], 0),
+                    finiteNum(m.localPointA[1], 0),
+                    finiteNum(m.localPointA[2], 0),
+                  ] as [number, number, number])
+                : undefined,
+            objectIdB: typeof m.objectIdB === "string" ? m.objectIdB : undefined,
+            localPointB:
+              Array.isArray(m.localPointB) && m.localPointB.length === 3
+                ? ([
+                    finiteNum(m.localPointB[0], 0),
+                    finiteNum(m.localPointB[1], 0),
+                    finiteNum(m.localPointB[2], 0),
+                  ] as [number, number, number])
+                : undefined,
+            offset:
+              Array.isArray(m.offset) && m.offset.length === 3
+                ? ([
+                    finiteNum(m.offset[0], 0),
+                    finiteNum(m.offset[1], 0),
+                    finiteNum(m.offset[2], 0),
+                  ] as [number, number, number])
+                : ([0, 0, 0] as [number, number, number]),
+            axis:
+              m.axis === "x" || m.axis === "y" || m.axis === "z"
+                ? m.axis
+                : null,
+            distanceCm: finiteNum(m.distanceCm, 0),
+            visible: m.visible !== false,
+            label: typeof m.label === "string" ? m.label : undefined,
+          }))
+      : [],
     plateName:
       typeof data.plate?.name === "string" && data.plate.name.trim()
         ? data.plate.name.trim() === "Plate 1"
@@ -549,7 +623,8 @@ export function buildIncrementalAutosaveManifest(
   gridSizeCm: number,
   gridStepCm: number,
   plateName = "Plate",
-  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true }
+  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
+  measurements: SavedMeasurement[] = []
 ): {
   manifest: any
   geometriesByUuid: Map<string, THREE.BufferGeometry>
@@ -566,6 +641,20 @@ export function buildIncrementalAutosaveManifest(
     incrementalGeometries: true,
     savedAt: new Date().toISOString(),
     plate: { name: plateName, gridSizeCm, gridStepCm, axes: plateAxes },
+    measurements: measurements.map((m) => ({
+      id: m.id,
+      pointA: [...m.pointA],
+      pointB: [...m.pointB],
+      objectIdA: m.objectIdA,
+      localPointA: m.localPointA ? [...m.localPointA] : undefined,
+      objectIdB: m.objectIdB,
+      localPointB: m.localPointB ? [...m.localPointB] : undefined,
+      offset: [...m.offset],
+      axis: m.axis ?? null,
+      distanceCm: m.distanceCm,
+      visible: m.visible !== false,
+      label: m.label,
+    })),
     objects: objects.map((o) => ({
       id: o.id,
       name: o.name,
@@ -644,7 +733,8 @@ export async function saveIncrementalAutosaveToIdb(
   gridSizeCm: number,
   gridStepCm: number,
   plateName = "Plate",
-  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true }
+  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
+  measurements: SavedMeasurement[] = []
 ): Promise<void> {
   try {
     const { manifest, geometriesByUuid } = buildIncrementalAutosaveManifest(
@@ -652,7 +742,8 @@ export async function saveIncrementalAutosaveToIdb(
       gridSizeCm,
       gridStepCm,
       plateName,
-      plateAxes
+      plateAxes,
+      measurements
     )
     const activeIdbKeys = new Set<string>()
     for (const uuid of geometriesByUuid.keys()) {

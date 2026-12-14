@@ -96,6 +96,13 @@ export function TopToolbar({
   moveObjectInList,
   moveObjectInHierarchy,
   requestDeleteObjects,
+  measurements = [],
+  measureProportional = true,
+  onToggleMeasureProportional,
+  onScaleMeasurement,
+  onToggleMeasurementVisible,
+  onDeleteMeasurement,
+  onClearMeasurements,
 }: {
   topOffset: number
   glass: React.CSSProperties
@@ -178,8 +185,18 @@ export function TopToolbar({
     placement: "before" | "after" | "inside"
   ) => void
   requestDeleteObjects: (ids: string[]) => void
+  measurements?: import("../types/editor").SavedMeasurement[]
+  measureProportional?: boolean
+  onToggleMeasureProportional?: () => void
+  onScaleMeasurement?: (id: string, factor: number) => void
+  onToggleMeasurementVisible?: (id: string) => void
+  onDeleteMeasurement?: (id: string) => void
+  onClearMeasurements?: () => void
 }) {
   const [mainMenuOpen, setMainMenuOpen] = React.useState(false)
+  const [measurementsExpanded, setMeasurementsExpanded] = React.useState(true)
+  const [editingMeasureId, setEditingMeasureId] = React.useState<string | null>(null)
+  const [editingMeasureText, setEditingMeasureText] = React.useState("")
   const mainMenuRef = React.useRef<HTMLDivElement>(null)
   const [draggingObjectId, setDraggingObjectId] = React.useState<string | null>(
     null
@@ -262,6 +279,14 @@ export function TopToolbar({
     event: React.PointerEvent<HTMLDivElement>
   ) => {
     if (event.button !== 0 || !event.isPrimary) return
+    if (
+      event.pointerType === "touch" &&
+      (event.target === event.currentTarget ||
+        (event.target instanceof Element &&
+          event.target.hasAttribute("data-hierarchy-row-spacer")))
+    ) {
+      return
+    }
     if (
       event.target instanceof Element &&
       event.target.closest("button, input, textarea, select")
@@ -530,7 +555,7 @@ export function TopToolbar({
                     : "transparent"
             }`,
             cursor: draggingObjectId === object.id ? "grabbing" : "grab",
-            touchAction: "none",
+            touchAction: "pan-y",
             fontSize: 12.5,
             fontWeight: isGroup ? 700 : 400,
             opacity: draggingObjectId === object.id ? 0.55 : 1,
@@ -538,6 +563,7 @@ export function TopToolbar({
           }}
         >
           <span
+            data-hierarchy-row-spacer="true"
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -710,6 +736,7 @@ export function TopToolbar({
                   textOverflow: "ellipsis",
                   whiteSpace: "nowrap",
                   opacity: object.visible ? 1 : 0.45,
+                  touchAction: "none",
                 }}
               >
                 {object.name}
@@ -1215,7 +1242,7 @@ export function TopToolbar({
             minWidth: objectsCollapsed ? undefined : "fit-content",
             maxWidth: "calc(100vw - 28px)",
             borderRadius: radius,
-            padding: "8px 8px 4px 8px",
+            padding: objectsCollapsed ? "8px 8px 4px 8px" : "8px 3px 4px 8px",
             position: "relative",
             display: "flex",
             flexDirection: "column",
@@ -1234,6 +1261,7 @@ export function TopToolbar({
               fontWeight: 700,
               minHeight: 24,
               gap: 6,
+              paddingRight: objectsCollapsed ? 0 : 5,
             }}
           >
             <button
@@ -1510,8 +1538,10 @@ export function TopToolbar({
                   height: objectsListHeight,
                   maxHeight: 540,
                   overflowY: "auto",
+                  overscrollBehavior: "contain",
+                  touchAction: "pan-y",
                   contain: "inline-size",
-                  paddingRight: 2,
+                  paddingRight: 5,
                   display: "flex",
                   flexDirection: "column",
                   gap: 4,
@@ -1629,7 +1659,7 @@ export function TopToolbar({
                                   : "transparent"
                           }`,
                           cursor: draggingObjectId === o.id ? "grabbing" : "grab",
-                          touchAction: "none",
+                          touchAction: "pan-y",
                           fontSize: 12.5,
                           fontWeight: isGroup ? 700 : 400,
                           opacity: draggingObjectId === o.id ? 0.55 : 1,
@@ -1637,6 +1667,7 @@ export function TopToolbar({
                         }}
                       >
                         <span
+                          data-hierarchy-row-spacer="true"
                           onDoubleClick={(e) => {
                             if (o.vectorData) {
                               e.stopPropagation()
@@ -1836,6 +1867,7 @@ export function TopToolbar({
                                 textOverflow: "ellipsis",
                                 whiteSpace: "nowrap",
                                 opacity: o.visible ? 1 : 0.45,
+                                touchAction: "none",
                               }}
                             >
                               {o.name}
@@ -2029,6 +2061,281 @@ export function TopToolbar({
                     </div>
                   )
                 })}
+                {measurements.length > 0 && (() => {
+                  const anyVisible = measurements.some((m) => m.visible)
+                  return (
+                    <div
+                      style={{
+                        position: "relative",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 3,
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 6,
+                          padding: "6px 7px",
+                          borderRadius: Math.min(5, rSm),
+                          backgroundColor: "rgba(255, 255, 255, 0.08)",
+                          border: "1px solid rgba(255,255,255,0.14)",
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setMeasurementsExpanded((v) => !v)}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            flex: 1,
+                            minWidth: 0,
+                            border: "none",
+                            background: "transparent",
+                            color: "inherit",
+                            font: "inherit",
+                            cursor: "pointer",
+                            padding: 0,
+                            textAlign: "left",
+                          }}
+                        >
+                          <span
+                            style={{
+                              color: "#A855F7",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Icon
+                              name={measurementsExpanded ? "chevron-down" : "chevron-right"}
+                              size={14}
+                            />
+                          </span>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              color: "#A855F7",
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Icon name="measure" size={14} />
+                          </span>
+                          <span
+                            style={{
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            Measurements{" "}
+                            <span style={{ color: "#A855F7", fontWeight: 700 }}>
+                              ({measurements.length})
+                            </span>
+                          </span>
+                        </button>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
+                          {onToggleMeasureProportional && (
+                            <button
+                              type="button"
+                              title={
+                                measureProportional
+                                  ? "Proportional scaling ON (click to scale single axis)"
+                                  : "Proportional scaling OFF (scales only measured axis)"
+                              }
+                              aria-label="Toggle proportional measurement scaling"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onToggleMeasureProportional()
+                              }}
+                              style={iconBtn(measureProportional ? "#A855F7" : "#FCA5A5")}
+                            >
+                              <Icon name={measureProportional ? "lock" : "unlock"} size={12} />
+                            </button>
+                          )}
+                          {onToggleMeasurementVisible && (
+                            <button
+                              type="button"
+                              title={anyVisible ? "Hide all measurements" : "Show all measurements"}
+                              aria-label={anyVisible ? "Hide all measurements" : "Show all measurements"}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                const target = !anyVisible
+                                for (const m of measurements) {
+                                  if (m.visible !== target) onToggleMeasurementVisible(m.id)
+                                }
+                              }}
+                              style={iconBtn("#94A3B8")}
+                            >
+                              <Icon name={anyVisible ? "eye" : "eye-off"} size={13} />
+                            </button>
+                          )}
+                          {onClearMeasurements && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onClearMeasurements()
+                              }}
+                              title="Delete all measurements"
+                              aria-label="Delete all measurements"
+                              style={iconBtn("#FCA5A5")}
+                            >
+                              <Icon name="trash" size={13} />
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                      {measurementsExpanded && (
+                        <div
+                          style={{
+                            marginLeft: 14,
+                            paddingLeft: 8,
+                            borderLeft: "1.5px solid rgba(168, 85, 247, 0.38)",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 3,
+                          }}
+                        >
+                          {measurements.map((m, i) => (
+                            <div
+                              key={m.id}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 6,
+                                padding: "4px 7px",
+                                borderRadius: Math.min(5, rSm),
+                                backgroundColor: "rgba(255,255,255,0.04)",
+                                border: "1px solid transparent",
+                                fontSize: 12,
+                                opacity: m.visible ? 1 : 0.5,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  minWidth: 0,
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                                title={`Measurement ${i + 1}: ${m.distanceCm.toFixed(2)} mm`}
+                              >
+                                <span
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    color: "#A855F7",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <Icon name="measure" size={12} />
+                                </span>
+                                {editingMeasureId === m.id ? (
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    autoFocus
+                                    value={editingMeasureText}
+                                    onChange={(e) => setEditingMeasureText(e.target.value)}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onKeyDown={(e) => {
+                                      e.stopPropagation()
+                                      if (e.key === "Enter") {
+                                        const parsed = parseFloat(editingMeasureText.replace(",", "."))
+                                        setEditingMeasureId(null)
+                                        if (Number.isFinite(parsed) && parsed > 0 && m.distanceCm > 0) {
+                                          onScaleMeasurement?.(m.id, parsed / m.distanceCm)
+                                        }
+                                      } else if (e.key === "Escape") {
+                                        setEditingMeasureId(null)
+                                      }
+                                    }}
+                                    onBlur={() => {
+                                      const parsed = parseFloat(editingMeasureText.replace(",", "."))
+                                      setEditingMeasureId(null)
+                                      if (Number.isFinite(parsed) && parsed > 0 && m.distanceCm > 0) {
+                                        onScaleMeasurement?.(m.id, parsed / m.distanceCm)
+                                      }
+                                    }}
+                                    style={{
+                                      width: 64,
+                                      height: 18,
+                                      borderRadius: 4,
+                                      border: "1px solid #A855F7",
+                                      backgroundColor: "rgba(15, 23, 42, 0.9)",
+                                      color: "#F8FAFC",
+                                      padding: "0 4px",
+                                      fontSize: 11.5,
+                                      fontWeight: 600,
+                                      outline: "none",
+                                      fontVariantNumeric: "tabular-nums",
+                                    }}
+                                  />
+                                ) : (
+                                  <span
+                                    onDoubleClick={(e) => {
+                                      e.stopPropagation()
+                                      setEditingMeasureId(m.id)
+                                      setEditingMeasureText(m.distanceCm.toFixed(2))
+                                    }}
+                                    title="Double-click to edit dimension"
+                                    style={{
+                                      fontVariantNumeric: "tabular-nums",
+                                      cursor: "text",
+                                    }}
+                                  >
+                                    {m.label || `${m.distanceCm.toFixed(2)} mm`}
+                                  </span>
+                                )}
+                              </span>
+                              <span style={{ display: "flex", alignItems: "center", gap: 2, flexShrink: 0 }}>
+                                {onToggleMeasurementVisible && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      onToggleMeasurementVisible(m.id)
+                                    }}
+                                    title={m.visible ? "Hide measurement" : "Show measurement"}
+                                    aria-label={m.visible ? "Hide measurement" : "Show measurement"}
+                                    style={iconBtn("#94A3B8")}
+                                  >
+                                    <Icon name={m.visible ? "eye" : "eye-off"} size={13} />
+                                  </button>
+                                )}
+                                {onDeleteMeasurement && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      onDeleteMeasurement(m.id)
+                                    }}
+                                    title="Delete measurement"
+                                    aria-label="Delete measurement"
+                                    style={iconBtn("#FCA5A5")}
+                                  >
+                                    <Icon name="trash" size={13} />
+                                  </button>
+                                )}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
               </div>
 
               <div

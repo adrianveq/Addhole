@@ -165,10 +165,10 @@ export function Icon({
         <path
           fill="none"
           stroke="currentColor"
-          strokeWidth="3"
+          strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
-          d="M8.5 11V7.85a3.75 3.75 0 0 1 6.35-1.85l2.2 2.2"
+          d="M7 11V6.5a4.5 4.5 0 0 1 8.5-2.2"
         />
       </>
     ),

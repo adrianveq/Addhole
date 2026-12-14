@@ -74,20 +74,17 @@ export function ScaleSection({
             title="Lock Proportions"
             onClick={() => setLockProp((v) => !v)}
             style={{
-              ...miniChip(false),
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
-              color: lockProp ? accentBorder : "#F0A8A8",
-              backgroundColor: lockProp
-                ? "rgba(94, 234, 212, 0.14)"
-                : "rgba(248, 113, 113, 0.1)",
-              border: lockProp
-                ? `1px solid ${accentBorder}`
-                : "1px solid rgba(248, 113, 113, 0.45)",
+              padding: 2,
+              background: "transparent",
+              border: "none",
+              cursor: "pointer",
+              color: lockProp ? accentBorder : "#F87171",
             }}
           >
-            <Icon name={lockProp ? "lock" : "unlock"} size={9} />
+            <Icon name={lockProp ? "lock" : "unlock"} size={12} />
           </button>
         </div>
         <TransformSectionActions

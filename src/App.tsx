@@ -24,6 +24,7 @@ import {
   EditorSnapshot,
   PrimitiveKind,
   PlateAxisVisibility,
+  SavedMeasurement,
   SceneControllerHandle,
   SceneObject,
   SnapAction,
@@ -234,14 +235,19 @@ function makeSnapshot(
   objects: SceneObject[],
   editingGroup: EditingGroupState | null,
   selectedIds: string[],
-  currentFolderId: string | null = null
+  currentFolderId: string | null = null,
+  measurements?: SavedMeasurement[]
 ): EditorSnapshot {
-  return createEditorSnapshot(
+  const snap = createEditorSnapshot(
     objects,
     editingGroup,
     selectedIds,
     currentFolderId
   )
+  if (measurements) {
+    snap.measurements = measurements.map((m) => ({ ...m }))
+  }
+  return snap
 }
 
 export function Adivi3DModelViewer(props: AdiviEditorProps) {
@@ -374,6 +380,264 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     z: true,
   })
   const [plateSettingsOpen, setPlateSettingsOpen] = React.useState(false)
+  const [measurements, setMeasurements] = React.useState<SavedMeasurement[]>([])
+  const [measureProportional, setMeasureProportional] = React.useState(true)
+  const measurementsRef = React.useRef<SavedMeasurement[]>([])
+  measurementsRef.current = measurements
+  const commitObjectsRef = React.useRef<
+    ((updater: (prev: SceneObject[]) => SceneObject[], recordHistory?: boolean) => void) | null
+  >(null)
+
+  const handleSaveMeasurement = React.useCallback(
+    (entry: Omit<SavedMeasurement, "id" | "visible"> & { id?: string }) => {
+      pushPastRef.current?.(
+        makeSnapshot(
+          objectsRef.current,
+          editingGroupStateRef.current,
+          selectedIdsRef.current,
+          currentFolderIdRef.current,
+          measurementsRef.current
+        )
+      )
+      setMeasurements((prev) => [
+        ...prev,
+        {
+          ...entry,
+          id: entry.id || uid(),
+          visible: true,
+        },
+      ])
+    },
+    []
+  )
+
+  const handleUpdateMeasurementOffset = React.useCallback(
+    (
+      id: string,
+      offset: [number, number, number],
+      axis: "x" | "y" | "z" | null,
+      distanceCm: number
+    ) => {
+      setMeasurements((prev) =>
+        prev.map((m) => (m.id === id ? { ...m, offset, axis, distanceCm } : m))
+      )
+    },
+    []
+  )
+
+  const handleSyncMeasurementDistances = React.useCallback(
+    (updates: Array<{ id: string; distanceCm: number }>) => {
+      if (updates.length === 0) return
+      const map = new Map(updates.map((u) => [u.id, u.distanceCm]))
+      setMeasurements((prev) => {
+        let changed = false
+        const next = prev.map((m) => {
+          const d = map.get(m.id)
+          if (d !== undefined && Math.abs(d - m.distanceCm) > 1e-3) {
+            changed = true
+            return { ...m, distanceCm: d }
+          }
+          return m
+        })
+        return changed ? next : prev
+      })
+    },
+    []
+  )
+
+  const handleToggleMeasurementVisible = React.useCallback((id: string) => {
+    setMeasurements((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, visible: !m.visible } : m))
+    )
+  }, [])
+
+  const handleDeleteMeasurement = React.useCallback((id: string) => {
+    pushPastRef.current?.(
+      makeSnapshot(
+        objectsRef.current,
+        editingGroupStateRef.current,
+        selectedIdsRef.current,
+        currentFolderIdRef.current,
+        measurementsRef.current
+      )
+    )
+    setMeasurements((prev) => prev.filter((m) => m.id !== id))
+  }, [])
+
+  const handleClearMeasurements = React.useCallback(() => {
+    const count = measurementsRef.current.length
+    if (count === 0) return
+    if (count === 1) {
+      pushPastRef.current?.(
+        makeSnapshot(
+          objectsRef.current,
+          editingGroupStateRef.current,
+          selectedIdsRef.current,
+          currentFolderIdRef.current,
+          measurementsRef.current
+        )
+      )
+      setMeasurements([])
+      return
+    }
+    setConfirmDialog({
+      title: "Delete Measurements",
+      message: `Delete all ${count} measurements?`,
+      confirmLabel: "Delete All",
+      onConfirm: () => {
+        pushPastRef.current?.(
+          makeSnapshot(
+            objectsRef.current,
+            editingGroupStateRef.current,
+            selectedIdsRef.current,
+            currentFolderIdRef.current,
+            measurementsRef.current
+          )
+        )
+        setMeasurements([])
+        setConfirmDialog(null)
+      },
+    })
+  }, [])
+
+  const handleScaleMeasurement = React.useCallback(
+    (id: string, factor: number) => {
+      if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) <= 1e-6) return
+      const m = measurementsRef.current.find((item) => item.id === id)
+      if (!m) return
+      const targetLen = m.distanceCm * factor
+
+      commitObjectsRef.current?.((prev) => {
+        const byId = new Map(prev.map((o) => [o.id, o]))
+        const findRootAssembly = (objId: string): string | null => {
+          let cur = byId.get(objId)
+          let topAsm: string | null = cur?.isAssembly ? cur.id : null
+          while (cur?.parentId) {
+            const p = byId.get(cur.parentId)
+            if (!p) break
+            if (p.isAssembly) topAsm = p.id
+            cur = p
+          }
+          return topAsm
+        }
+
+        let targetIds: string[] = []
+        if (m.objectIdA && m.objectIdB) {
+          const rootA = findRootAssembly(m.objectIdA)
+          const rootB = findRootAssembly(m.objectIdB)
+          if (rootA && rootA === rootB) {
+            const collectKids = (pid: string): string[] => {
+              const out: string[] = []
+              for (const o of prev) {
+                if (o.parentId === pid) {
+                  if (o.isAssembly) out.push(...collectKids(o.id))
+                  else out.push(o.id)
+                }
+              }
+              return out
+            }
+            const kids = collectKids(rootA)
+            targetIds = kids.length > 0 ? kids : [rootA]
+          } else if (m.objectIdA === m.objectIdB) {
+            targetIds = [m.objectIdA]
+          } else {
+            targetIds = selectedIdsRef.current
+          }
+        } else {
+          targetIds = selectedIdsRef.current
+        }
+
+        if (targetIds.length === 0) return prev
+        const targetSet = new Set(targetIds)
+
+        // Compute scale factors per axis (uniform if proportional or diagonal, single-axis if axial & unlocked)
+        let fx = factor
+        let fy = factor
+        let fz = factor
+        if (!measureProportional) {
+          if (m.axis === "x" || m.axis === "y" || m.axis === "z") {
+            fx = m.axis === "x" ? factor : 1
+            fy = m.axis === "y" ? factor : 1
+            fz = m.axis === "z" ? factor : 1
+          } else {
+            const singleObj = targetIds.length === 1 ? byId.get(targetIds[0]) : undefined
+            const dx =
+              singleObj &&
+              m.localPointA &&
+              m.localPointB &&
+              m.objectIdA === singleObj.id &&
+              m.objectIdB === singleObj.id
+                ? Math.abs(m.localPointB[0] - m.localPointA[0]) * Math.abs(singleObj.scale.sx)
+                : Math.abs(m.pointB[0] - m.pointA[0])
+            const dy =
+              singleObj &&
+              m.localPointA &&
+              m.localPointB &&
+              m.objectIdA === singleObj.id &&
+              m.objectIdB === singleObj.id
+                ? Math.abs(m.localPointB[1] - m.localPointA[1]) * Math.abs(singleObj.scale.sy)
+                : Math.abs(m.pointB[1] - m.pointA[1])
+            const dz =
+              singleObj &&
+              m.localPointA &&
+              m.localPointB &&
+              m.objectIdA === singleObj.id &&
+              m.objectIdB === singleObj.id
+                ? Math.abs(m.localPointB[2] - m.localPointA[2]) * Math.abs(singleObj.scale.sz)
+                : Math.abs(m.pointB[2] - m.pointA[2])
+            const len = Math.hypot(dx, dy, dz)
+            const dom: "x" | "y" | "z" =
+              dx >= dy && dx >= dz ? "x" : dy >= dx && dy >= dz ? "y" : "z"
+            const domVal = dom === "x" ? dx : dom === "y" ? dy : dz
+            if (len > 1e-6 && domVal >= len * 0.95) {
+              fx = dom === "x" ? factor : 1
+              fy = dom === "y" ? factor : 1
+              fz = dom === "z" ? factor : 1
+            }
+          }
+        }
+
+        let px = 0
+        let py = 0
+        let pz = 0
+        if (targetIds.length > 1) {
+          for (const tid of targetIds) {
+            const o = byId.get(tid)
+            if (o) {
+              px += o.pos.x
+              py += o.pos.y
+              pz += o.pos.z
+            }
+          }
+          px /= targetIds.length
+          py /= targetIds.length
+          pz /= targetIds.length
+        }
+
+        return prev.map((obj) => {
+          if (!targetSet.has(obj.id)) return obj
+          return {
+            ...obj,
+            ...(targetIds.length > 1
+              ? {
+                  pos: {
+                    x: px + (obj.pos.x - px) * fx,
+                    y: py + (obj.pos.y - py) * fy,
+                    z: pz + (obj.pos.z - pz) * fz,
+                  },
+                }
+              : {}),
+            scale: {
+              sx: obj.scale.sx * fx,
+              sy: obj.scale.sy * fy,
+              sz: obj.scale.sz * fz,
+            },
+          }
+        })
+      }, true)
+    },
+    [measureProportional]
+  )
 
   // Custom Scale Reference Model
   const [customRefModel, setCustomRefModel] = React.useState<{
@@ -516,6 +780,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const hydratedRef = React.useRef(false)
 
   const [objects, setObjects] = React.useState<SceneObject[]>([])
+
+  React.useEffect(() => {
+    commitObjectsRef.current = commitObjects
+  })
+
+  React.useEffect(() => {
+    if (objects.length === 0 && measurementsRef.current.length > 0) {
+      setMeasurements([])
+    }
+  }, [objects.length])
   const [sceneStructureRevision, setSceneStructureRevision] = React.useState(0)
   const [transformPreview, setTransformPreview] = React.useState<{
     id: string
@@ -808,6 +1082,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setObjects,
     setSceneStructureRevision,
     setSelectedIds,
+    measurements,
+    setMeasurements,
   })
 
   const objectsRef = React.useRef(objects)
@@ -846,12 +1122,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const captureHistoryRef = React.useRef<() => EditorSnapshot>(() =>
     makeSnapshot([], null, [], null)
   )
+  const pushPastRef = React.useRef<((snap: EditorSnapshot) => void) | null>(null)
   captureHistoryRef.current = () =>
     makeSnapshot(
       objectsRef.current,
       editingGroupStateRef.current,
       selectedIdsRef.current,
-      currentFolderIdRef.current
+      currentFolderIdRef.current,
+      measurementsRef.current
     )
 
   const applySnapshot = React.useCallback(
@@ -867,6 +1145,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setSelectedIds(snapshot.selectedIds)
       setEditingGroupState(snapshot.editingGroup)
       setCurrentFolderId(snapshot.currentFolderId ?? null)
+      if (snapshot.measurements !== undefined) {
+        setMeasurements(snapshot.measurements)
+      }
     },
     [syncLiveGeometries]
   )
@@ -885,6 +1166,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     captureSnapshot: () => captureHistoryRef.current(),
     applySnapshot,
   })
+  pushPastRef.current = pushPast
 
   const navigateFolderBack = React.useCallback(() => {
     const fid = currentFolderIdRef.current
@@ -1025,7 +1307,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             prev,
             editingGroupStateRef.current,
             selectedIdsRef.current,
-            currentFolderIdRef.current
+            currentFolderIdRef.current,
+            measurementsRef.current
           )
         )
       }
@@ -3356,7 +3639,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               gridSizeCm,
               gridStepCm,
               plateName,
-              plateAxes
+              plateAxes,
+              false,
+              measurements
             )
           ),
         ],
@@ -3389,6 +3674,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setContextMenu(null)
     setLayOnFaceMode(false)
     setRenamingId(null)
+    setMeasurements([])
     syncHistFlags()
     setPlateName("Plate")
     void saveIncrementalAutosaveToIdb([], gridSizeCm, gridStepCm, "Plate", plateAxes)
@@ -3532,6 +3818,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setPlateSizeText(String(restored.gridSizeCm))
           setPlateStepText(String(restored.gridStepCm))
           setPlateName(restored.plateName)
+          setMeasurements(restored.measurements)
           commitObjects(() => restored.objects)
           setSelectedIds(restored.objects[0] ? [restored.objects[0].id] : [])
         } catch (e: any) {
@@ -4057,7 +4344,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     ? `Scale Reference: ${customRefModel.name} (Right-click to replace)`
     : scaleRefModel?.file
       ? `Scale Reference: ${scaleRefModel.name || "Custom"} (${fmt(scaleRefLength)} ${lengthUnit})`
-      : `Scale Reference: Banana (${fmt(scaleRefLength)} ${lengthUnit}) â€” Right-click to import custom model`
+      : `Banana for scale (${fmt(scaleRefLength)} ${lengthUnit}). Right-click to import a custom model.`
 
   return (
     <div
@@ -4150,6 +4437,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     >
       <ViewportCanvas
         sceneRef={sceneRef}
+        measurements={measurements}
+        onSaveMeasurement={handleSaveMeasurement}
+        onUpdateMeasurementOffset={handleUpdateMeasurementOffset}
+        onSyncMeasurementDistances={handleSyncMeasurementDistances}
+        onScaleMeasurement={handleScaleMeasurement}
         bgHex={bgHex}
         accentBorder={accentBorder}
         bananaCm={bananaCm}
@@ -5140,7 +5432,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                   letterSpacing: "0.02em",
                 }}
               >
-                <span style={{ color: "#CBD5E1" }}>Polish</span>{" "}
+                <span style={{ color: "#CBD5E1" }}>Polski</span>{" "}
                 <span style={{ color: "#F87171" }}>DziurCAD</span>
               </div>
             </div>
@@ -5187,6 +5479,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {/* TOP-LEFT PANEL: TOOLBAR + OBJECTS HIERARCHY */}
       <TopToolbar
         topOffset={topOffset}
+        measurements={measurements}
+        measureProportional={measureProportional}
+        onToggleMeasureProportional={() => setMeasureProportional((v) => !v)}
+        onScaleMeasurement={handleScaleMeasurement}
+        onToggleMeasurementVisible={handleToggleMeasurementVisible}
+        onDeleteMeasurement={handleDeleteMeasurement}
+        onClearMeasurements={handleClearMeasurements}
         glass={glass}
         radius={radius}
         rSm={rSm}
