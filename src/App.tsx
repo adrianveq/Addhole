@@ -5501,6 +5501,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       {/* TOP-LEFT PANEL: TOOLBAR + OBJECTS HIERARCHY */}
       <TopToolbar
         topOffset={topOffset}
+        lengthUnit={lengthUnit}
         measurements={measurements}
         measureProportional={measureProportional}
         onToggleMeasureProportional={() => setMeasureProportional((v) => !v)}

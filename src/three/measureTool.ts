@@ -136,6 +136,56 @@ export function snapMeasureHit(
 const _keyBox = new THREE.Box3()
 const _keyCenter = new THREE.Vector3()
 const _keyProj = new THREE.Vector3()
+const _meshBox = new THREE.Box3()
+const _vtx = new THREE.Vector3()
+
+/**
+ * Computes the exact world-space bounding box of an object using only its
+ * Mesh geometries (ignoring helper/outline children like bed_contact).
+ */
+export function computeMeasureMeshBox(obj: THREE.Object3D, out: THREE.Box3): THREE.Box3 {
+  out.makeEmpty()
+  const addMesh = (mesh: THREE.Mesh) => {
+    const geom = mesh.geometry
+    if (!geom) return
+    mesh.updateMatrixWorld(true)
+    const e = mesh.matrixWorld.elements
+    // If the mesh has any X/Y tilt (non-zero elements in Z-row/col beyond pure Z-rotation),
+    // transforming the local AABB inflates the bounds; scan vertices for exact world bounds.
+    const hasTilt = Math.abs(e[2]) > 1e-5 || Math.abs(e[6]) > 1e-5 || Math.abs(e[8]) > 1e-5 || Math.abs(e[9]) > 1e-5
+    if (hasTilt) {
+      const pos = geom.getAttribute("position")
+      if (pos) {
+        for (let i = 0; i < pos.count; i++) {
+          _vtx.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)
+          out.expandByPoint(_vtx)
+        }
+        return
+      }
+    }
+    if (!geom.boundingBox) geom.computeBoundingBox()
+    if (geom.boundingBox) {
+      _meshBox.copy(geom.boundingBox).applyMatrix4(mesh.matrixWorld)
+      out.union(_meshBox)
+    }
+  }
+
+  if ((obj as THREE.Mesh).isMesh) {
+    addMesh(obj as THREE.Mesh)
+  } else {
+    obj.traverse((child) => {
+      if (
+        (child as THREE.Mesh).isMesh &&
+        child.name !== "bed_contact" &&
+        child.name !== "sel_brackets" &&
+        child.name !== "wireframe_overlay"
+      ) {
+        addMesh(child as THREE.Mesh)
+      }
+    })
+  }
+  return out
+}
 
 /**
  * Snaps to virtual object-level key points in screen space:
@@ -156,14 +206,22 @@ export function snapMeasureObjectKeyPoints(
 
   for (const obj of meshes) {
     if (!obj.visible) continue
-    _keyBox.setFromObject(obj)
+    computeMeasureMeshBox(obj, _keyBox)
     if (_keyBox.isEmpty()) continue
     _keyBox.getCenter(_keyCenter)
 
     const idRaw = obj.userData?.objId ?? obj.userData?.objectId
     const objectId = typeof idRaw === "string" && idRaw.length > 0 ? idRaw : null
 
-    const candidates: THREE.Vector3[] = [_keyCenter.clone()]
+    const candidates: THREE.Vector3[] = [
+      _keyCenter.clone(),
+      new THREE.Vector3(_keyCenter.x, _keyCenter.y, _keyBox.max.z),
+      new THREE.Vector3(_keyCenter.x, _keyCenter.y, _keyBox.min.z),
+      new THREE.Vector3(_keyBox.min.x, _keyCenter.y, _keyCenter.z),
+      new THREE.Vector3(_keyBox.max.x, _keyCenter.y, _keyCenter.z),
+      new THREE.Vector3(_keyCenter.x, _keyBox.min.y, _keyCenter.z),
+      new THREE.Vector3(_keyCenter.x, _keyBox.max.y, _keyCenter.z),
+    ]
 
     for (const pt of candidates) {
       _keyProj.copy(pt).project(camera)

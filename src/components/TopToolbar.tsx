@@ -4,10 +4,13 @@ import { APP_VERSION } from "../constants/editorConfig"
 import {
   EditingGroupState,
   GroupChild,
+  LengthUnit,
   SceneControllerHandle,
   SceneObject,
   isTextSceneObject,
 } from "../types/editor"
+import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
+import { fmtTransform } from "../utils/format"
 import { assemblyChildSwatchColor, childrenOf } from "../utils/objectGroups"
 import {
   isObjectsPanelMeshEntry,
@@ -98,6 +101,7 @@ export function TopToolbar({
   moveObjectInList,
   moveObjectInHierarchy,
   requestDeleteObjects,
+  lengthUnit = "mm",
   measurements = [],
   measureProportional = true,
   onToggleMeasureProportional,
@@ -187,6 +191,7 @@ export function TopToolbar({
     placement: "before" | "after" | "inside"
   ) => void
   requestDeleteObjects: (ids: string[]) => void
+  lengthUnit?: LengthUnit
   measurements?: import("../types/editor").SavedMeasurement[]
   measureProportional?: boolean
   onToggleMeasureProportional?: () => void
@@ -2250,7 +2255,10 @@ export function TopToolbar({
                             gap: 3,
                           }}
                         >
-                          {measurements.map((m, i) => (
+                          {measurements.map((m, i) => {
+                            const displayDist = lengthToDisplay(m.distanceCm / 10, lengthUnit)
+                            const formattedDist = fmtTransform(displayDist)
+                            return (
                             <div
                               key={m.id}
                               style={{
@@ -2276,7 +2284,11 @@ export function TopToolbar({
                                   textOverflow: "ellipsis",
                                   whiteSpace: "nowrap",
                                 }}
-                                title={t("measure.itemTitle", { index: i + 1, dist: m.distanceCm.toFixed(2) })}
+                                title={t("measure.itemTitle", {
+                                  index: i + 1,
+                                  dist: formattedDist,
+                                  unit: lengthUnit,
+                                })}
                               >
                                 <span
                                   style={{
@@ -2301,8 +2313,9 @@ export function TopToolbar({
                                       if (e.key === "Enter") {
                                         const parsed = parseFloat(editingMeasureText.replace(",", "."))
                                         setEditingMeasureId(null)
-                                        if (Number.isFinite(parsed) && parsed > 0 && m.distanceCm > 0) {
-                                          onScaleMeasurement?.(m.id, parsed / m.distanceCm)
+                                        const targetMm = lengthFromDisplay(parsed, lengthUnit) * 10
+                                        if (Number.isFinite(targetMm) && targetMm > 0 && m.distanceCm > 0) {
+                                          onScaleMeasurement?.(m.id, targetMm / m.distanceCm)
                                         }
                                       } else if (e.key === "Escape") {
                                         setEditingMeasureId(null)
@@ -2311,8 +2324,9 @@ export function TopToolbar({
                                     onBlur={() => {
                                       const parsed = parseFloat(editingMeasureText.replace(",", "."))
                                       setEditingMeasureId(null)
-                                      if (Number.isFinite(parsed) && parsed > 0 && m.distanceCm > 0) {
-                                        onScaleMeasurement?.(m.id, parsed / m.distanceCm)
+                                      const targetMm = lengthFromDisplay(parsed, lengthUnit) * 10
+                                      if (Number.isFinite(targetMm) && targetMm > 0 && m.distanceCm > 0) {
+                                        onScaleMeasurement?.(m.id, targetMm / m.distanceCm)
                                       }
                                     }}
                                     style={{
@@ -2334,7 +2348,7 @@ export function TopToolbar({
                                     onDoubleClick={(e) => {
                                       e.stopPropagation()
                                       setEditingMeasureId(m.id)
-                                      setEditingMeasureText(m.distanceCm.toFixed(2))
+                                      setEditingMeasureText(formattedDist)
                                     }}
                                     title={t("measure.editDim")}
                                     style={{
@@ -2342,7 +2356,7 @@ export function TopToolbar({
                                       cursor: "text",
                                     }}
                                   >
-                                    {m.label || `${m.distanceCm.toFixed(2)} mm`}
+                                    {m.label || `${formattedDist} ${lengthUnit}`}
                                   </span>
                                 )}
                               </span>
@@ -2377,7 +2391,8 @@ export function TopToolbar({
                                 )}
                               </span>
                             </div>
-                          ))}
+                            )
+                          })}
                         </div>
                       )}
                     </div>

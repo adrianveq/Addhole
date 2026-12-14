@@ -86,6 +86,7 @@ import {
   createMeasureRig,
   type MeasurePoint,
   type MeasureRig,
+  computeMeasureMeshBox,
   snapMeasureHit,
   snapMeasureObjectKeyPoints,
   snapMeasurePlatePoint,
@@ -1296,17 +1297,29 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       !ms.pointA && ms.hover?.edgePoints
         ? ms.hover.edgePoints[0].distanceTo(ms.hover.edgePoints[1]) / 10
         : 0
-    const objectCentersScreen: Array<{ x: number; y: number }> = []
+    const objectCentersScreen: Array<{ x: number; y: number; isMain?: boolean }> = []
     if (st.meshMap) {
       const box = new THREE.Box3()
       const center = new THREE.Vector3()
       for (const m of st.meshMap.values()) {
         if (!m.visible) continue
-        box.setFromObject(m)
+        computeMeasureMeshBox(m, box)
         if (box.isEmpty()) continue
         box.getCenter(center)
-        const p = projectPt(center)
-        if (p) objectCentersScreen.push(p)
+        const pc = projectPt(center)
+        if (pc) objectCentersScreen.push({ ...pc, isMain: true })
+        const facePts = [
+          new THREE.Vector3(center.x, center.y, box.max.z),
+          new THREE.Vector3(center.x, center.y, box.min.z),
+          new THREE.Vector3(box.min.x, center.y, center.z),
+          new THREE.Vector3(box.max.x, center.y, center.z),
+          new THREE.Vector3(center.x, box.min.y, center.z),
+          new THREE.Vector3(center.x, box.max.y, center.z),
+        ]
+        for (const fp of facePts) {
+          const pf = projectPt(fp)
+          if (pf) objectCentersScreen.push({ ...pf, isMain: false })
+        }
       }
     }
     measureOverlayUpdaterRef.current?.({
@@ -1388,17 +1401,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const hits = raycaster.intersectObjects(meshes, true).filter(
         (h) => h.object instanceof THREE.Mesh
       )
-      let snapped: MeasurePoint | null = null
-      if (hits.length > 0) {
-        snapped = snapMeasureHit(hits[0], cam, rect.height)
-        if (snapped.snapKind !== "vertex" && snapped.snapKind !== "midpoint") {
-          const keyPt = snapMeasureObjectKeyPoints(meshes, ndc, cam, rect.width, rect.height, 12)
-          if (keyPt) snapped = keyPt
-        }
-      } else {
-        const keyPt = snapMeasureObjectKeyPoints(meshes, ndc, cam, rect.width, rect.height, 14)
-        if (keyPt) {
-          snapped = keyPt
+      let snapped: MeasurePoint | null = snapMeasureObjectKeyPoints(
+        meshes,
+        ndc,
+        cam,
+        rect.width,
+        rect.height,
+        12
+      )
+      if (!snapped) {
+        if (hits.length > 0) {
+          snapped = snapMeasureHit(hits[0], cam, rect.height)
         } else {
           const plateHit = new THREE.Vector3()
           if (raycaster.ray.intersectPlane(platePlane, plateHit)) {

@@ -64,7 +64,7 @@ export const translations = {
 
     // Measurements
     "measure.title": "Measurements",
-    "measure.itemTitle": "Measurement {index}: {dist} mm",
+    "measure.itemTitle": "Measurement {index}: {dist} {unit}",
     "measure.propOn": "Proportional scaling ON (click to scale single axis)",
     "measure.propOff": "Proportional scaling OFF (scales only measured axis)",
     "measure.propAria": "Toggle proportional measurement scaling",
@@ -396,7 +396,7 @@ export const translations = {
 
     // Pomiary
     "measure.title": "Pomiary",
-    "measure.itemTitle": "Pomiar {index}: {dist} mm",
+    "measure.itemTitle": "Pomiar {index}: {dist} {unit}",
     "measure.propOn": "Skalowanie proporcjonalne WŁ. (kliknij dla jednej osi)",
     "measure.propOff": "Skalowanie proporcjonalne WYŁ. (tylko mierzona oś)",
     "measure.propAria": "Przełącz skalowanie proporcjonalne",

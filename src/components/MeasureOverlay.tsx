@@ -20,7 +20,7 @@ export interface SavedMeasurementScreenItem {
 export interface MeasureOverlayProps {
   active: boolean
   hoverScreen: { x: number; y: number } | null
-  objectCentersScreen?: Array<{ x: number; y: number }>
+  objectCentersScreen?: Array<{ x: number; y: number; isMain?: boolean }>
   hoverEdgeScreen?: [{ x: number; y: number }, { x: number; y: number }] | null
   hoverEdgeLabelScreen?: { x: number; y: number } | null
   hoverEdgeDistanceCm?: number
@@ -41,7 +41,7 @@ export interface MeasureOverlayProps {
 export interface MeasureOverlayState {
   active: boolean
   hoverScreen: { x: number; y: number } | null
-  objectCentersScreen?: Array<{ x: number; y: number }>
+  objectCentersScreen?: Array<{ x: number; y: number; isMain?: boolean }>
   hoverEdgeScreen: [{ x: number; y: number }, { x: number; y: number }] | null
   hoverEdgeLabelScreen?: { x: number; y: number } | null
   hoverEdgeDistanceCm?: number
@@ -316,9 +316,9 @@ export function MeasureOverlay({
             key={`center-${idx}`}
             cx={c.x}
             cy={c.y}
-            r={3}
+            r={c.isMain ? 3.2 : 2.2}
             fill={MEASURE_COLOR_CSS}
-            opacity={0.75}
+            opacity={c.isMain ? 0.8 : 0.5}
           />
         ))}
         {hoverScreen && (!pointBScreen || confirmed) && (
