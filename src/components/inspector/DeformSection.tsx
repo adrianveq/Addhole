@@ -515,9 +515,6 @@ export function DeformSection({
               </div>
             </div>
 
-            <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-              {t("inspector.deform.note")}
-            </div>
           </>
         )}
       </div>

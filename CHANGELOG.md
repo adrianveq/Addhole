@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.90] - 2026-12-14
+### Added
+- **Deform Tool**: Added non-destructive mesh deformation (`DeformSection`, `deformOps.ts`, and unit tests) to the inspector.
+- **Polish Localization (i18n)**: Added `LanguageContext` and Polish/English translation tables across the toolbar, inspector, modals, and overlays.
+- **Align & Distribute V2**: Added interactive viewport alignment & distribution overlay (`AlignOverlay.tsx`) and expanded `AlignSection` controls.
+- **Measure Enhancements**: Added multi-measure support, two-object measurement, center-point snapping, and measure dot indicators.
+- **Multi-Select & Multi-Hole**: Added `Shift + Select` multi-object selection and multi-hole support.
+
+### Changed
+- **Toolbar & Inspector**: Reordered tool sections, hid redundant Align controls inside Transform mode, and refined `TransformBar` and `BottomBar`.
+- **Instance Materials**: Added per-instance material support and improved instance synchronization.
+
+### Fixed
+- Fixed group material propagation (`Group Material Fix`), Lock Proportions button color state, and camera behavior when moving during Measure mode.
+
 ## [0.1.81] - 2026-12-14
 ### Changed
 - **3MF Import**: Sped up 3MF parsing by eliminating redundant archive unzips and full-XML DOM parses, pre-allocating `Float32Array` buffers, and replacing per-vertex `groups.find()` lookups with $O(V + G)$ group color assignment.
