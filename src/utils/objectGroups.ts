@@ -690,14 +690,22 @@ export function groupSelectionAtCenter(
     y: Number((centerMm.y / 10).toFixed(4)),
     z: Number((centerMm.z / 10).toFixed(4)),
   }
-  const newGroup = createAssemblySceneObject({
-    id: groupId,
-    name: groupName,
-    parentId,
-    color,
-    pos,
-  })
   const childSet = new Set(childIds)
+  const firstSolidWithMaterial = objects.find(
+    (o) => childSet.has(o.id) && !o.isHole && o.materialType
+  )
+  const newGroup: SceneObject = {
+    ...createAssemblySceneObject({
+      id: groupId,
+      name: groupName,
+      parentId,
+      color,
+      pos,
+    }),
+    ...(firstSolidWithMaterial?.materialType
+      ? { materialType: firstSolidWithMaterial.materialType }
+      : {}),
+  }
   const firstChildIndex = objects.findIndex((o) => childSet.has(o.id))
   const insertionIndex =
     firstChildIndex < 0 ? objects.length : firstChildIndex

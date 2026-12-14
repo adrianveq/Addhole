@@ -17,7 +17,7 @@ export const PALETTE = [
   "#10B981",
   "#D946EF",
   "#B68D5E",
-  "#64748B",
+  "#94A3B8",
 ]
 
 export const IDB_NAME = "Adivi3DStudioDB"

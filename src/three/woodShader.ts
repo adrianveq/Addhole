@@ -57,7 +57,7 @@ float addholeMetalPlane(vec2 uv) {
   float streaks = addholeNoise2(uv * vec2(0.45, 7.5));
   float micro = addholeNoise2(uv * vec2(2.2, 16.0));
   float brushed = mix(streaks, micro, 0.35);
-  return mix(0.68, 1.12, brushed);
+  return mix(0.48, 1.04, brushed);
 }
 
 float addholeBrushedMetal(vec3 pos) {
