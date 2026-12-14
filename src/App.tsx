@@ -503,6 +503,19 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     })
   }, [])
 
+  const [flashingMeasure, setFlashingMeasure] = React.useState<{ id: string; seq: number } | null>(null)
+  const flashMeasureTimerRef = React.useRef<number | null>(null)
+  const handleFlashMeasurement = React.useCallback((id: string) => {
+    if (flashMeasureTimerRef.current !== null) {
+      window.clearTimeout(flashMeasureTimerRef.current)
+    }
+    setFlashingMeasure((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))
+    flashMeasureTimerRef.current = window.setTimeout(() => {
+      setFlashingMeasure(null)
+      flashMeasureTimerRef.current = null
+    }, 680)
+  }, [])
+
   const handleScaleMeasurement = React.useCallback(
     (id: string, factor: number) => {
       if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) <= 1e-6) return
@@ -4528,6 +4541,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onUpdateMeasurementOffset={handleUpdateMeasurementOffset}
         onSyncMeasurementDistances={handleSyncMeasurementDistances}
         onScaleMeasurement={handleScaleMeasurement}
+        flashingMeasure={flashingMeasure}
         bgHex={bgHex}
         accentBorder={accentBorder}
         bananaCm={bananaCm}
@@ -5586,6 +5600,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onToggleMeasurementVisible={handleToggleMeasurementVisible}
         onDeleteMeasurement={handleDeleteMeasurement}
         onClearMeasurements={handleClearMeasurements}
+        onFlashMeasurement={handleFlashMeasurement}
         glass={glass}
         radius={radius}
         rSm={rSm}

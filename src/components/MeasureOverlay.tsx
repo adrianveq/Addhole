@@ -37,6 +37,7 @@ export interface MeasureOverlayProps {
   onScaleSavedMeasurement?: (id: string, factor: number) => void
   onStartDragSavedMeasurementOffset?: (id: string, e: React.PointerEvent) => void
   savedItems?: SavedMeasurementScreenItem[]
+  flashingMeasure?: { id: string; seq: number } | null
 }
 
 export interface MeasureOverlayState {
@@ -63,12 +64,14 @@ export function MeasureOverlayHost({
   onScaleByFactor,
   onScaleSavedMeasurement,
   onStartDragSavedMeasurementOffset,
+  flashingMeasure,
 }: {
   updaterRef: React.MutableRefObject<((next: MeasureOverlayState) => void) | null>
   lengthUnit: LengthUnit
   onScaleByFactor: (factor: number) => void
   onScaleSavedMeasurement?: (id: string, factor: number) => void
   onStartDragSavedMeasurementOffset?: (id: string, e: React.PointerEvent) => void
+  flashingMeasure?: { id: string; seq: number } | null
 }) {
   const [state, setState] = React.useState<MeasureOverlayState>({
     active: false,
@@ -100,6 +103,7 @@ export function MeasureOverlayHost({
       onScaleByFactor={onScaleByFactor}
       onScaleSavedMeasurement={onScaleSavedMeasurement}
       onStartDragSavedMeasurementOffset={onStartDragSavedMeasurementOffset}
+      flashingMeasure={flashingMeasure}
     />
   )
 }
@@ -124,6 +128,7 @@ export function MeasureOverlay({
   onScaleSavedMeasurement,
   onStartDragSavedMeasurementOffset,
   savedItems = [],
+  flashingMeasure,
 }: MeasureOverlayProps) {
   const t = useT()
   const [editing, setEditing] = React.useState(false)
@@ -174,6 +179,18 @@ export function MeasureOverlay({
 
   return (
     <>
+      {savedItems.length > 0 && (
+        <style>{`
+          @keyframes measureFlashLine {
+            0%, 100% { stroke: ${MEASURE_COLOR_CSS}; stroke-width: 1.5; }
+            40% { stroke: #E9D5FF; stroke-width: 2.6; }
+          }
+          @keyframes measureFlashPill {
+            0%, 100% { transform: scale(1); background-color: rgba(26, 32, 40, 0.92); }
+            40% { transform: scale(1.06); background-color: rgba(168, 85, 247, 0.48); border-color: #E9D5FF; }
+          }
+        `}</style>
+      )}
       <svg
         style={{
           position: "absolute",
@@ -184,25 +201,27 @@ export function MeasureOverlay({
           zIndex: 5,
         }}
       >
-        {savedItems.map((item) => (
-          <React.Fragment key={item.id}>
+        {savedItems.map((item) => {
+          const isFlashing = flashingMeasure?.id === item.id
+          return (
+          <React.Fragment key={isFlashing ? `${item.id}-f-${flashingMeasure!.seq}` : item.id}>
             <line
               x1={item.pointAScreen.x}
               y1={item.pointAScreen.y}
               x2={item.dimAScreen.x}
               y2={item.dimAScreen.y}
-              stroke="#94A3B8"
-              strokeWidth={1}
-              opacity={0.45}
+              stroke={isFlashing ? "#E9D5FF" : "#94A3B8"}
+              strokeWidth={isFlashing ? 1.5 : 1}
+              opacity={isFlashing ? 0.85 : 0.45}
             />
             <line
               x1={item.pointBScreen.x}
               y1={item.pointBScreen.y}
               x2={item.dimBScreen.x}
               y2={item.dimBScreen.y}
-              stroke="#94A3B8"
-              strokeWidth={1}
-              opacity={0.45}
+              stroke={isFlashing ? "#E9D5FF" : "#94A3B8"}
+              strokeWidth={isFlashing ? 1.5 : 1}
+              opacity={isFlashing ? 0.85 : 0.45}
             />
             <line
               x1={item.dimAScreen.x}
@@ -212,7 +231,8 @@ export function MeasureOverlay({
               stroke={MEASURE_COLOR_CSS}
               strokeWidth={1.5}
               strokeLinecap="round"
-              opacity={0.9}
+              opacity={isFlashing ? 1 : 0.9}
+              style={isFlashing ? { animation: "measureFlashLine 0.65s ease-out" } : undefined}
             />
             {onStartDragSavedMeasurementOffset && (
               <line
@@ -272,7 +292,8 @@ export function MeasureOverlay({
               strokeWidth={1.25}
             />
           </React.Fragment>
-        ))}
+          )
+        })}
         {active && pointAScreen && pointBScreen && dimAScreen && dimBScreen && (
           <>
             <line
@@ -379,6 +400,7 @@ export function MeasureOverlay({
       </svg>
 
       {savedItems.map((item) => {
+        const isFlashing = flashingMeasure?.id === item.id
         const displaySaved = lengthToDisplay(item.distanceCm, lengthUnit)
         const itemText = item.label || fmtTransform(displaySaved)
         const isEditingThis = editingSavedId === item.id
@@ -395,7 +417,7 @@ export function MeasureOverlay({
         }
         return (
           <div
-            key={`lbl-${item.id}`}
+            key={isFlashing ? `lbl-${item.id}-f-${flashingMeasure!.seq}` : `lbl-${item.id}`}
             style={{
               position: "absolute",
               left: item.labelScreen.x,
@@ -467,6 +489,7 @@ export function MeasureOverlay({
                   cursor: "pointer",
                   boxShadow: `0 0 0 1px ${MEASURE_COLOR_CSS}, 0 4px 14px rgba(0,0,0,0.35)`,
                   whiteSpace: "nowrap",
+                  ...(isFlashing ? { animation: "measureFlashPill 0.65s ease-out" } : {}),
                 }}
               >
                 {itemText}

@@ -543,6 +543,7 @@ export interface ViewportCanvasProps {
   ) => void
   onSyncMeasurementDistances?: (updates: Array<{ id: string; distanceCm: number }>) => void
   onScaleMeasurement?: (id: string, factor: number) => void
+  flashingMeasure?: { id: string; seq: number } | null
 }
 
 function buildQuadWireframeGeometry(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
@@ -844,6 +845,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onUpdateMeasurementOffset,
     onSyncMeasurementDistances,
     onScaleMeasurement,
+    flashingMeasure,
   } = props
 
   const themeColorsRef = React.useRef({ bgHex, accentBorder })
@@ -7021,6 +7023,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       <MeasureOverlayHost
         updaterRef={measureOverlayUpdaterRef}
         lengthUnit={lengthUnit}
+        flashingMeasure={flashingMeasure}
         onScaleSavedMeasurement={(id, factor) => {
           onScaleMeasurement?.(id, factor)
         }}

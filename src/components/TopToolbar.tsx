@@ -109,6 +109,7 @@ export function TopToolbar({
   onToggleMeasurementVisible,
   onDeleteMeasurement,
   onClearMeasurements,
+  onFlashMeasurement,
 }: {
   topOffset: number
   glass: React.CSSProperties
@@ -199,6 +200,7 @@ export function TopToolbar({
   onToggleMeasurementVisible?: (id: string) => void
   onDeleteMeasurement?: (id: string) => void
   onClearMeasurements?: () => void
+  onFlashMeasurement?: (id: string) => void
 }) {
   const { lang, setLang, t } = useLanguage()
   const [mainMenuOpen, setMainMenuOpen] = React.useState(false)
@@ -2261,6 +2263,7 @@ export function TopToolbar({
                             return (
                             <div
                               key={m.id}
+                              onClick={() => onFlashMeasurement?.(m.id)}
                               style={{
                                 display: "flex",
                                 alignItems: "center",
@@ -2272,6 +2275,7 @@ export function TopToolbar({
                                 border: "1px solid transparent",
                                 fontSize: 12,
                                 opacity: m.visible ? 1 : 0.5,
+                                cursor: "pointer",
                               }}
                             >
                               <span
@@ -2305,6 +2309,7 @@ export function TopToolbar({
                                     type="text"
                                     inputMode="decimal"
                                     autoFocus
+                                    onFocus={(e) => e.currentTarget.select()}
                                     value={editingMeasureText}
                                     onChange={(e) => setEditingMeasureText(e.target.value)}
                                     onClick={(e) => e.stopPropagation()}
