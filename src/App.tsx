@@ -5423,18 +5423,28 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              gap: 10,
+              gap: 12,
               marginBottom: 14,
               transform: "translateX(-8px)",
             }}
           >
             <img
-              src="/addhole-logo-64.png"
+              src="/addhole-logo-128.png"
               alt="Addhole"
-              style={{ width: 36, height: 36, display: "block" }}
+              style={{
+                width: "clamp(36px, 4.5vw, 44px)",
+                height: "clamp(36px, 4.5vw, 44px)",
+                display: "block",
+              }}
             />
             <div style={{ textAlign: "left", lineHeight: 1.05 }}>
-              <div style={{ fontSize: 18, fontWeight: 800, color: "#F8FAFC" }}>
+              <div
+                style={{
+                  fontSize: "clamp(18px, 2.2vw, 21px)",
+                  fontWeight: 800,
+                  color: "#F8FAFC",
+                }}
+              >
                 Addhole
               </div>
               <button
@@ -5450,7 +5460,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                   padding: 0,
                   margin: 0,
                   cursor: "pointer",
-                  fontSize: 10,
+                  fontSize: "clamp(10px, 1.1vw, 11px)",
                   fontWeight: 500,
                   fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
                   letterSpacing: "0.02em",
