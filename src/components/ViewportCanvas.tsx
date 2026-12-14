@@ -4823,16 +4823,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       requestSceneRender,
       previewObjectAppearance: (
         objectId: string,
-        partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>
+        partial: Partial<
+          Pick<SceneObject, "color" | "opacity" | "materialType" | "isHole">
+        >
       ) => {
         const objects = internalHandle.latestObjects
         if (!objects?.length) return
         const index = objects.findIndex((item) => item.id === objectId)
         if (index < 0) return
-        const prev = objects[index]
-        const next = { ...prev, ...partial }
-        const nextObjects = objects.slice()
-        nextObjects[index] = next
+        const groupId = objects[index].instanceGroupId
+        const nextObjects = objects.map((item) =>
+          item.id === objectId || (groupId && item.instanceGroupId === groupId)
+            ? { ...item, ...partial }
+            : item
+        )
         internalHandle.latestObjects = nextObjects
 
         const applyToMesh = (mesh: THREE.Mesh | undefined, obj: SceneObject) => {
@@ -4848,59 +4852,73 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           )
         }
 
-        if (
-          next.isAssembly &&
-          partial.color !== undefined &&
-          isGroupColorTransparent(prev.color) !==
-            isGroupColorTransparent(next.color)
-        ) {
-          const assemblyCtx: AssemblySceneCtx = {
-            meshMap,
-            objectMap,
-            csgPreviewMap,
-            assemblyCsgCacheRef,
-            selectedIds: internalHandle.selectedIds,
-            onRequestAssemblyCsg: (groupId) =>
-              onRequestAssemblyCsgRef.current(groupId),
+        let needsNestedReconcile = false
+        for (let i = 0; i < nextObjects.length; i++) {
+          const prev = objects[i]
+          const next = nextObjects[i]
+          if (
+            next.id !== objectId &&
+            !(groupId && next.instanceGroupId === groupId)
+          ) {
+            continue
           }
-          refreshAssemblySubtree(objectId, nextObjects, assemblyCtx)
+
+          if (
+            next.isAssembly &&
+            partial.color !== undefined &&
+            isGroupColorTransparent(prev.color) !==
+              isGroupColorTransparent(next.color)
+          ) {
+            const assemblyCtx: AssemblySceneCtx = {
+              meshMap,
+              objectMap,
+              csgPreviewMap,
+              assemblyCsgCacheRef,
+              selectedIds: internalHandle.selectedIds,
+              onRequestAssemblyCsg: (gId) =>
+                onRequestAssemblyCsgRef.current(gId),
+            }
+            refreshAssemblySubtree(next.id, nextObjects, assemblyCtx)
+            needsNestedReconcile = true
+            continue
+          }
+
+          if (next.isAssembly && partial.color !== undefined) {
+            const csgEntry = csgPreviewMap.get(next.id)
+            if (csgEntry?.mesh.visible) {
+              applyToMesh(csgEntry.mesh, next)
+              continue
+            }
+          }
+
+          if (next.isAssembly) {
+            const csgEntry = csgPreviewMap.get(next.id)
+            if (csgEntry?.mesh.visible) {
+              applyToMesh(csgEntry.mesh, next)
+            } else if (!assemblyShowsUnifiedPreview(nextObjects, next)) {
+              for (const childId of descendantMeshIds(nextObjects, next.id)) {
+                const childMesh = meshMap.get(childId)
+                const child = nextObjects.find((object) => object.id === childId)
+                if (childMesh && child) {
+                  applyToMesh(childMesh, child)
+                }
+              }
+            }
+          } else {
+            applyToMesh(meshMap.get(next.id), next)
+            const csgEntry = csgPreviewMap.get(next.id)
+            if (csgEntry?.mesh.visible) {
+              applyToMesh(csgEntry.mesh, next)
+            }
+          }
+        }
+
+        if (needsNestedReconcile) {
           reconcileNestedAssemblyPreviews(
             nextObjects,
             meshMap,
             csgPreviewMap
           )
-          requestSceneRender()
-          return
-        }
-
-        if (next.isAssembly && partial.color !== undefined) {
-          const csgEntry = csgPreviewMap.get(objectId)
-          if (csgEntry?.mesh.visible) {
-            applyToMesh(csgEntry.mesh, next)
-            requestSceneRender()
-            return
-          }
-        }
-
-        if (next.isAssembly) {
-          const csgEntry = csgPreviewMap.get(objectId)
-          if (csgEntry?.mesh.visible) {
-            applyToMesh(csgEntry.mesh, next)
-          } else if (!assemblyShowsUnifiedPreview(nextObjects, next)) {
-            for (const childId of descendantMeshIds(nextObjects, objectId)) {
-              const childMesh = meshMap.get(childId)
-              const child = nextObjects.find((object) => object.id === childId)
-              if (childMesh && child) {
-                applyToMesh(childMesh, child)
-              }
-            }
-          }
-        } else {
-          applyToMesh(meshMap.get(objectId), next)
-          const csgEntry = csgPreviewMap.get(objectId)
-          if (csgEntry?.mesh.visible) {
-            applyToMesh(csgEntry.mesh, next)
-          }
         }
 
         requestSceneRender()

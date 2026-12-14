@@ -14,6 +14,7 @@ import {
   sampleCroppedImage,
 } from "../three/imageTo3d"
 import { Icon } from "./Icon"
+import { useT } from "../i18n/LanguageContext"
 import { StepperNumberInput } from "./StepperNumberInput"
 
 export type ImageImportMode = "shape" | "lithophane"
@@ -243,6 +244,7 @@ export function ImageImportModal({
     ctx.stroke()
   }, [modal.image, mode, threshold, invert, crop, wallMm, dimXCm, previewView])
 
+  const t = useT()
   // Initialize interactive 3D mini-scene when previewView === "3d"
   React.useEffect(() => {
     if (previewView !== "3d") {
@@ -567,7 +569,7 @@ export function ImageImportModal({
               whiteSpace: "nowrap",
             }}
           >
-            Import 2D — {modal.fileName}
+            {t("img.title", { name: modal.fileName })}
           </strong>
           <button type="button" onClick={onClose} style={iconBtn("#94A3B8")}>
             <Icon name="x" size={16} />
@@ -577,8 +579,8 @@ export function ImageImportModal({
         {/* Mode Tabs */}
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
           {([
-            { id: "shape", label: "Shape" },
-            { id: "lithophane", label: "Lithophane" },
+            { id: "shape", label: t("img.mode.shape") },
+            { id: "lithophane", label: t("img.mode.lithophane") },
           ] as const).map((tab) => (
             <button
               key={tab.id}
@@ -623,7 +625,7 @@ export function ImageImportModal({
               <button
                 type="button"
                 onClick={() => setPreviewView((v) => (v === "2d" ? "3d" : "2d"))}
-                title={previewView === "2d" ? "Switch to 3D preview" : "Switch to 2D crop"}
+                title={previewView === "2d" ? t("img.preview.to3d") : t("img.preview.to2d")}
                 style={{
                   position: "absolute",
                   left: 8,
@@ -647,7 +649,7 @@ export function ImageImportModal({
               {previewView === "2d" ? (
                 <canvas
                   ref={canvasRef}
-                  title="Drag edges or corners to crop"
+                  title={t("img.crop.hint")}
                   onPointerDown={(e) => {
                     e.currentTarget.setPointerCapture(e.pointerId)
                     updateCropFromPointer(e, true)
@@ -704,7 +706,7 @@ export function ImageImportModal({
 
             {previewView === "2d" ? (
               <div style={{ display: "flex", justifyContent: "space-between", width: "100%", fontSize: 11, color: "#94A3B8" }}>
-                <span>Drag edges or corners to crop</span>
+                <span>{t("img.crop.hint")}</span>
                 {(crop.w < 0.99 || crop.h < 0.99) && (
                   <button
                     type="button"
@@ -717,7 +719,7 @@ export function ImageImportModal({
               </div>
             ) : (
               <div style={{ display: "flex", justifyContent: "space-between", width: "100%", fontSize: 11, color: "#94A3B8" }}>
-                <span>Drag to rotate • Scroll/pinch to zoom</span>
+                <span>{t("img.rotate.hint")}</span>
               </div>
             )}
           </div>
@@ -726,7 +728,7 @@ export function ImageImportModal({
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <label style={lbl}>
-                <span>Width ({unitLabel})</span>
+                <span>{t("img.width", { unit: unitLabel })}</span>
                 <StepperNumberInput
                   step={unitLabel === "mm" ? 1 : 0.5}
                   min={0.1}
@@ -742,7 +744,7 @@ export function ImageImportModal({
                 />
               </label>
               <label style={lbl}>
-                <span>Depth ({unitLabel})</span>
+                <span>{t("img.depth", { unit: unitLabel })}</span>
                 <StepperNumberInput
                   step={unitLabel === "mm" ? 1 : 0.5}
                   min={0.1}
@@ -768,7 +770,7 @@ export function ImageImportModal({
             {mode === "shape" ? (
               <>
                 <label style={lbl}>
-                  <span>Height Z ({unitLabel})</span>
+                  <span>{t("img.heightZ", { unit: unitLabel })}</span>
                   <StepperNumberInput
                     step={unitLabel === "mm" ? 1 : 0.1}
                     min={0.1}
@@ -785,7 +787,7 @@ export function ImageImportModal({
                 </label>
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, color: "#CBD5E1" }}>
                   <span style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>Color / Gradient Threshold</span>
+                    <span>{t("img.threshold")}</span>
                     <strong>{threshold}</strong>
                   </span>
                   <input
@@ -802,7 +804,7 @@ export function ImageImportModal({
               <>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                   <label style={lbl}>
-                    <span>Min Thick (mm)</span>
+                    <span>{t("img.minThick")}</span>
                     <StepperNumberInput
                       step={0.1}
                       min={0.2}
@@ -812,7 +814,7 @@ export function ImageImportModal({
                     />
                   </label>
                   <label style={lbl}>
-                    <span>Max Thick (mm)</span>
+                    <span>{t("img.maxThick")}</span>
                     <StepperNumberInput
                       step={0.1}
                       min={0.4}
@@ -824,7 +826,7 @@ export function ImageImportModal({
                 </div>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                   <label style={lbl}>
-                    <span>Frame Wall (mm)</span>
+                    <span>{t("img.frameWall")}</span>
                     <StepperNumberInput
                       step={0.5}
                       min={0}
@@ -834,7 +836,7 @@ export function ImageImportModal({
                     />
                   </label>
                   <label style={lbl}>
-                    <span>Detail (px/mm)</span>
+                    <span>{t("img.detail")}</span>
                     <StepperNumberInput
                       step={0.5}
                       min={0.5}
@@ -850,7 +852,7 @@ export function ImageImportModal({
 
             <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#CBD5E1", cursor: "pointer" }}>
               <input type="checkbox" checked={invert} onChange={(e) => setInvert(e.target.checked)} style={{ accentColor: accent }} />
-              <span>Invert light / dark</span>
+              <span>{t("img.invert")}</span>
             </label>
           </div>
         </div>
@@ -876,7 +878,7 @@ export function ImageImportModal({
               cursor: "pointer",
             }}
           >
-            Cancel
+            {t("modal.cancel")}
           </button>
           <button
             type="button"

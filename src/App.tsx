@@ -92,7 +92,7 @@ import {
   isScaleAwayFromHome,
 } from "./utils/transformHome"
 import { useAutosave } from "./hooks/useAutosave"
-import { useT } from "./i18n/LanguageContext"
+import { useLanguage } from "./i18n/LanguageContext"
 import {
   deserializeProjectPayload,
   saveIncrementalAutosaveToIdb,
@@ -275,7 +275,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     ...baseTheme,
     ...readStoredUiTheme(),
   }))
-  const t = useT()
+  const { lang, setLang, t } = useLanguage()
   const uiThemeRef = React.useRef(uiTheme)
   const themeCommitTimeoutRef = React.useRef<number | null>(null)
   const accent = uiTheme.accent
@@ -1278,6 +1278,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             scale: { ...src.scale },
             color: src.color,
             opacity: src.opacity,
+            materialType: src.materialType,
             isHole: src.isHole,
             partCount: src.partCount,
             baseDim: { ...src.baseDim },
@@ -1592,9 +1593,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       } catch (err) {
         if (!(err instanceof Error && err.name === "AbortError")) {
           console.error(err)
-          alert(
-            "Boolean update failed â€” ensure solid and hole parts overlap properly."
-          )
+          alert(t("app.err.booleanFailed"))
         }
       } finally {
         setLoadingText("")
@@ -1999,6 +1998,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     "scale",
     "color",
     "opacity",
+    "materialType",
     "isHole",
     "partCount",
     "baseDim",
@@ -2299,7 +2299,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
         console.error(err)
-        alert("Mesh simplification failed on this geometry.")
+        alert(t("app.err.simplifyFailed"))
       }
     } finally {
       setLoadingText("")
@@ -2339,6 +2339,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             scale: { ...master.scale },
             color: master.color,
             opacity: master.opacity,
+            materialType: master.materialType,
             isHole: master.isHole,
             partCount: master.partCount,
             baseDim: { ...master.baseDim },
@@ -2899,10 +2900,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const handleImportRefModel = async (file: File) => {
     const ext = file.name.split(".").pop()?.toLowerCase() || ""
     if (!["stl", "3mf", "step", "stp"].includes(ext)) {
-      alert("Supported scale reference formats: STL, 3MF, STEP")
+      alert(t("app.err.refFormats"))
       return
     }
-    setLoadingText(`Loading reference ${file.name}...`)
+    setLoadingText(t("app.loading.ref", { name: file.name }))
     setLoadingProgress(null)
     const abortController = new AbortController()
     activeImportAbortRef.current = abortController
@@ -2910,7 +2911,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     try {
       const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
       if (isMeshImport) {
-        setLoadingText(`Loading ${file.name}...`)
+        setLoadingText(t("app.loading.file", { name: file.name }))
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => setTimeout(resolve, 0))
         )
@@ -2939,7 +2940,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setShowScaleRef(true)
     } catch (err: any) {
       if (err?.name !== "AbortError") {
-        alert(err?.message || "Failed to import scale reference")
+        alert(err?.message || t("app.err.refImport"))
       }
     } finally {
       if (activeImportAbortRef.current === abortController) {
@@ -3279,7 +3280,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           }
         }
       } catch (error) {
-        alert(error instanceof Error ? error.message : "Failed to split group.")
+        alert(error instanceof Error ? error.message : t("app.err.splitGroup"))
         return
       }
 
@@ -3334,7 +3335,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           )
           result.computeBoundingBox()
           if (!result.boundingBox || result.boundingBox.isEmpty()) {
-            alert("Split produced empty geometry.")
+            alert(t("app.err.splitEmpty"))
             return
           }
           newItems = makeSplitItems(splitGeometryIntoParts(result), {
@@ -3361,7 +3362,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             })
         } catch (error) {
           alert(
-            error instanceof Error ? error.message : "Failed to split group."
+            error instanceof Error ? error.message : t("app.err.splitGroup")
           )
           return
         }
@@ -3794,12 +3795,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           "json",
         ].includes(ext)
       ) {
-        alert(`Unsupported format: ${file.name}`)
+        alert(t("app.err.unsupportedFormat", { name: file.name }))
         continue
       }
       const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
       if (isMeshImport) {
-        setLoadingText(`Loading ${file.name}...`)
+        setLoadingText(t("app.loading.file", { name: file.name }))
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => setTimeout(resolve, 0))
         )
@@ -3823,7 +3824,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           commitObjects(() => restored.objects)
           setSelectedIds(restored.objects[0] ? [restored.objects[0].id] : [])
         } catch (e: any) {
-          alert(e?.message || "Failed to load .adiv project file")
+          alert(e?.message || t("app.err.loadProject"))
         }
         continue
       }
@@ -3833,7 +3834,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           const image = await loadImageFromBuffer(buf, file.type || `image/${ext === "jpg" ? "jpeg" : ext}`)
           setImageModal({ fileName: file.name, image })
         } catch (e: any) {
-          alert(e?.message || "Failed to load image")
+          alert(e?.message || t("app.err.loadImage"))
         }
         continue
       }
@@ -3843,7 +3844,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           const image = await loadImageFromBuffer(buf, file.type || `image/${ext === "jpg" ? "jpeg" : ext}`)
           setImageModal({ fileName: file.name, image })
         } catch (e: any) {
-          alert(e?.message || "Failed to load image")
+          alert(e?.message || t("app.err.loadImage"))
         }
         continue
       }
@@ -3862,7 +3863,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             layers: an.layers,
           })
         } catch (e: any) {
-          alert(e?.message || "Failed to parse SVG")
+          alert(e?.message || t("app.err.parseSvg"))
         }
         continue
       }
@@ -3894,7 +3895,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         )
       } catch (e: any) {
         if (e?.name !== "AbortError") {
-          alert(e?.message || `Error loading ${file.name}`)
+          alert(e?.message || t("app.err.loadFile", { name: file.name }))
         }
       } finally {
         if (activeImportAbortRef.current === abortController) {
@@ -4004,7 +4005,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       } catch (error) {
         if (!(error instanceof Error && error.name === "AbortError")) {
           console.error(error)
-          alert("Could not group the SVG layers.")
+          alert(t("app.err.groupSvg"))
         }
         return
       } finally {
@@ -4030,7 +4031,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }
 
   const prepareExportParts = async (roots: SceneObject[]) => {
-    setLoadingText("Preparing export...")
+    setLoadingText(t("app.loading.export"))
     await new Promise((resolve) => setTimeout(resolve, 20))
     return runCsgExportTask({
       type: "export",
@@ -4046,7 +4047,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
     try {
       const parts = await prepareExportParts(roots)
-      if (!parts.length) throw new Error("No visible geometry to export.")
+      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
       const geometry = mergeBakedGeometries(parts.map((part) => part.geometry))
       const stl = new STLExporter().parse(new THREE.Mesh(geometry), {
         binary: true,
@@ -4068,8 +4069,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       console.error(error)
       alert(
         error instanceof Error
-          ? `STL export failed: ${error.message}`
-          : "STL export failed."
+          ? t("app.err.exportStlMsg", { msg: error.message })
+          : t("app.err.exportStl")
       )
     } finally {
       setLoadingText("")
@@ -4082,7 +4083,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     if (!roots.length) return
     try {
       const parts = await prepareExportParts(roots)
-      if (!parts.length) throw new Error("No visible geometry to export.")
+      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
       const meshes = parts.map((part) => ({
         mesh: new THREE.Mesh(
           part.geometry,
@@ -4110,8 +4111,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       console.error(error)
       alert(
         error instanceof Error
-          ? `3MF export failed: ${error.message}`
-          : "3MF export failed."
+          ? t("app.err.export3mfMsg", { msg: error.message })
+          : t("app.err.export3mf")
       )
     } finally {
       setLoadingText("")
@@ -4342,10 +4343,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
   const scaleRefLength = lengthUnit === "mm" ? bananaCm * 10 : bananaCm
   const refTooltip = customRefModel
-    ? `Scale Reference: ${customRefModel.name} (Right-click to replace)`
+    ? t("app.ref.custom", { name: customRefModel.name })
     : scaleRefModel?.file
-      ? `Scale Reference: ${scaleRefModel.name || "Custom"} (${fmt(scaleRefLength)} ${lengthUnit})`
-      : `Banana for scale (${fmt(scaleRefLength)} ${lengthUnit}). Right-click to import a custom model.`
+      ? t("app.ref.file", {
+          name: scaleRefModel.name || t("app.ref.customDefault"),
+          len: fmt(scaleRefLength),
+          unit: lengthUnit,
+        })
+      : t("app.ref.banana", {
+          len: fmt(scaleRefLength),
+          unit: lengthUnit,
+        })
 
   return (
     <div
@@ -5194,7 +5202,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           }}
         >
           <span style={{ color: accentBorder }}>
-            Tap or click any highlighted surface to lay it flat on the plate
+            {t("app.layOnFace.hint")}
           </span>
           <button
             type="button"
@@ -5210,7 +5218,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               cursor: "pointer",
             }}
           >
-            Cancel
+            {t("modal.cancel")}
           </button>
         </div>
       )}
@@ -5425,17 +5433,30 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               <div style={{ fontSize: 18, fontWeight: 800, color: "#F8FAFC" }}>
                 Addhole
               </div>
-              <div
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setLang(lang === "pl" ? "en" : "pl")
+                }}
+                title={lang === "pl" ? "Switch to English (EN)" : "Przełącz na polski (PL)"}
                 style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  margin: 0,
+                  cursor: "pointer",
                   fontSize: 10,
                   fontWeight: 500,
                   fontFamily: '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif',
                   letterSpacing: "0.02em",
+                  display: "block",
+                  textAlign: "left",
                 }}
               >
                 <span style={{ color: "#CBD5E1" }}>Polski</span>{" "}
                 <span style={{ color: "#F87171" }}>DziurCAD</span>
-              </div>
+              </button>
             </div>
           </div>
           <div

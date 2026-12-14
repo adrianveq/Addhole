@@ -1,12 +1,21 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { translations, type Language, type TranslationKey } from "./translations";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  SUPPORTED_LANGUAGES,
+  translations,
+  type Language,
+  type TranslationKey,
+} from "./translations";
 
 const STORAGE_KEY = "addhole_language";
+
+function isLanguage(value: string | null): value is Language {
+  return value !== null && (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
+}
 
 export function getSavedLanguage(): Language {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === "pl" || saved === "en") return saved;
+    if (isLanguage(saved)) return saved;
   } catch {
     // ignore storage errors
   }
@@ -23,7 +32,7 @@ export function translate(
   let text = dict[key] ?? fallback[key] ?? key;
   if (vars) {
     for (const [k, v] of Object.entries(vars)) {
-      text = text.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
+      text = text.split(`{${k}}`).join(String(v));
     }
   }
   return text;
@@ -62,8 +71,10 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [lang]
   );
 
+  const value = useMemo(() => ({ lang, setLang, t }), [lang, setLang, t]);
+
   return (
-    <LanguageContext.Provider value={{ lang, setLang, t }}>
+    <LanguageContext.Provider value={value}>
       {children}
     </LanguageContext.Provider>
   );

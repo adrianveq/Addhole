@@ -17,6 +17,7 @@ import { iconBtn, UiTheme } from "../styles/uiStyles"
 import { Icon, ObjectMiniature } from "./Icon"
 import { GroupMiniatureDots } from "./toolbar/GroupMiniatureDots"
 import { useLanguage } from "../i18n/LanguageContext"
+import { SUPPORTED_LANGUAGES } from "../i18n/translations"
 import { ObjectsListAppearancePopover } from "./AppearancePopover"
 
 export function TopToolbar({
@@ -1161,7 +1162,7 @@ export function TopToolbar({
                     overflow: "hidden",
                   }}
                 >
-                  {(["en", "pl"] as const).map((code) => {
+                  {(SUPPORTED_LANGUAGES).map((code) => {
                     const active = lang === code
                     return (
                       <button

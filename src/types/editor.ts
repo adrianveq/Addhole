@@ -484,7 +484,9 @@ export interface SceneControllerHandle {
   setViewPreset: (x: number, y: number, z: number) => void
   previewObjectAppearance?: (
     objectId: string,
-    partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>
+    partial: Partial<
+      Pick<SceneObject, "color" | "opacity" | "materialType" | "isHole">
+    >
   ) => void
   /** Fast path: move/scale/rotate in Three.js without a full React mesh sync. */
   syncSceneTransforms?: (objects: SceneObject[]) => void

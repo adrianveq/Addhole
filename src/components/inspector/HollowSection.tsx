@@ -664,15 +664,20 @@ export function HollowSection({
                     }}
                   >
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span>{axis.toUpperCase()} plane</span>
+                      <span>{t("inspector.hollow.clipPlane", { axis: axis.toUpperCase() })}</span>
                       {(() => {
                         const clipIdle = Math.abs(clippingPreview[axis]) <= 0.01
                         return (
                           <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
                             <button
                               type="button"
-                              title={`Apply ${axis.toUpperCase()} clip permanently${hollowActive ? " (hollow is applied first)" : ""}`}
-                              aria-label={`Apply ${axis.toUpperCase()} clip`}
+                              title={t(
+                                hollowActive
+                                  ? "inspector.hollow.clipApplyHollow"
+                                  : "inspector.hollow.clipApply",
+                                { axis: axis.toUpperCase() }
+                              )}
+                              aria-label={t("inspector.hollow.clipApply", { axis: axis.toUpperCase() })}
                               disabled={clipIdle}
                               onClick={() => {
                                 const pct = clippingPreview[axis]
@@ -716,8 +721,8 @@ export function HollowSection({
                             </button>
                             <button
                               type="button"
-                              title={`Reset ${axis.toUpperCase()} clip to 0%`}
-                              aria-label={`Reset ${axis.toUpperCase()} clip`}
+                              title={t("inspector.hollow.clipReset", { axis: axis.toUpperCase() })}
+                              aria-label={t("inspector.hollow.clipReset", { axis: axis.toUpperCase() })}
                               disabled={clipIdle}
                               onClick={() =>
                                 setClippingPreview((current) => ({
@@ -764,7 +769,7 @@ export function HollowSection({
                 </div>
               ))}
               <div style={{ fontSize: 10.5, color: "#64748B", lineHeight: 1.35 }}>
-                0% is the full model. Positive and negative values trim from opposite sides.
+                {t("inspector.hollow.clipHint")}
               </div>
             </>
           )}

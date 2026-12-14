@@ -278,7 +278,7 @@ export function InflateSection({
                 lineHeight: 1.35,
               }}
             >
-              Be carefull. Too much inflate can destroy your model
+              {t("inspector.inflate.warning")}
             </div>
           </>
         )}

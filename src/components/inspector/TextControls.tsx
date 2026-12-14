@@ -5,6 +5,7 @@ import { fmt } from "../../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import { inp } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
+import { useT } from "../../i18n/LanguageContext"
 
 export const textFieldTitle: React.CSSProperties = {
   fontSize: 12.5,
@@ -52,6 +53,7 @@ export function TextMmField({
   onChangeMm: (nextMm: number) => void
   onBlurField?: () => void
 }) {
+  const t = useT()
   const display = fmt(lengthToDisplay(valueMm / 10, lengthUnit))
   const clamp = (mm: number) => {
     let next = Math.max(minMm, mm)
@@ -68,8 +70,8 @@ export function TextMmField({
       <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
         <button
           type="button"
-          title={`Decrease ${label}`}
-          aria-label={`Decrease ${label}`}
+          title={t("inspector.text.decrease", { label })}
+          aria-label={t("inspector.text.decrease", { label })}
           onClick={() => bump(-1)}
           style={textStepBtn}
         >
@@ -99,8 +101,8 @@ export function TextMmField({
         />
         <button
           type="button"
-          title={`Increase ${label}`}
-          aria-label={`Increase ${label}`}
+          title={t("inspector.text.increase", { label })}
+          aria-label={t("inspector.text.increase", { label })}
           onClick={() => bump(1)}
           style={textStepBtn}
         >

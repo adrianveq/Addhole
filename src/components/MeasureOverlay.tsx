@@ -4,6 +4,7 @@ import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
 import { fmtTransform } from "../utils/format"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
 import { dimensionArrow } from "./viewport/CalloutOverlays"
+import { useT } from "../i18n/LanguageContext"
 
 export interface SavedMeasurementScreenItem {
   id: string
@@ -119,6 +120,7 @@ export function MeasureOverlay({
   onScaleSavedMeasurement,
   savedItems = [],
 }: MeasureOverlayProps) {
+  const t = useT()
   const [editing, setEditing] = React.useState(false)
   const [draft, setDraft] = React.useState("")
   const inputRef = React.useRef<HTMLInputElement | null>(null)
@@ -419,7 +421,7 @@ export function MeasureOverlay({
             ) : (
               <button
                 type="button"
-                title="Click to scale model to target length"
+                title={t("measure.clickToScale")}
                 onClick={() => {
                   setSavedDraft(fmtTransform(displaySaved))
                   setEditingSavedId(item.id)
@@ -538,8 +540,8 @@ export function MeasureOverlay({
               type="button"
               title={
                 canScale
-                  ? "Click to scale model to target length"
-                  : "Measured distance"
+                  ? t("measure.clickToScale")
+                  : t("measure.measuredDist")
               }
               onClick={() => {
                 if (!canScale) return

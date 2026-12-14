@@ -285,11 +285,11 @@ export function RemeshAndMeshSection({
                 flexShrink: 0,
               }}
             >
-              Remesh
+              {t("inspector.remesh.btn")}
             </button>
           </div>
           <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-            Remesh the model. Try to keep it as low as possible.
+            {t("inspector.remesh.hint")}
           </div>
           {remeshValue >= 8 && (
             <div
@@ -303,7 +303,7 @@ export function RemeshAndMeshSection({
                 padding: "6px 7px",
               }}
             >
-              High resolution may use a lot of memory and could freeze or crash the app/device.
+              {t("inspector.remesh.highMem")}
             </div>
           )}
         </div>
@@ -455,11 +455,11 @@ export function RemeshAndMeshSection({
                 flexShrink: 0,
               }}
             >
-              Polish
+              {t("inspector.polish.btn")}
             </button>
           </div>
           <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-            Smooth voxel bumps while preserving edges and volume.
+            {t("inspector.polish.hint")}
           </div>
         </div>
       )}

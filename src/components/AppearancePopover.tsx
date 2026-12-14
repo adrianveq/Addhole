@@ -442,7 +442,28 @@ export function AppearanceColorPopoverPanel({
                   key={mat}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => applyAppearanceLive({ materialType: mat })}
+                  onClick={() => {
+                    const defaultColorForMaterial = (m: MaterialType) =>
+                      m === "wood"
+                        ? PALETTE[PALETTE.length - 2]
+                        : m === "metal"
+                          ? PALETTE[PALETTE.length - 1]
+                          : PALETTE[0]
+                    const currentMat = normalizeMaterialType(appearanceMaterialType)
+                    const currentHex = appearanceColor.toUpperCase()
+                    const isUnmodifiedColor =
+                      currentHex === PALETTE[0].toUpperCase() ||
+                      currentHex ===
+                        defaultColorForMaterial(currentMat).toUpperCase()
+                    applyAppearanceLive(
+                      isUnmodifiedColor
+                        ? {
+                            materialType: mat,
+                            color: defaultColorForMaterial(mat),
+                          }
+                        : { materialType: mat }
+                    )
+                  }}
                   style={{
                     ...neutralChipBtn(active),
                     height: 25,
