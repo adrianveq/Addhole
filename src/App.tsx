@@ -75,7 +75,6 @@ import {
 } from "./utils/objectGroups"
 import {
   cloneSceneObject,
-  createEditorSnapshot,
   disposeFutureStack,
   evictPastOverCap,
   assignSceneObjectGeometry,
@@ -156,101 +155,19 @@ import { TransformBar } from "./components/TransformBar"
 import { InspectorPanel } from "./components/InspectorPanel"
 import { BottomBar } from "./components/BottomBar"
 import { EditorModals } from "./components/Modals"
-
-function copyDataViewBuffer(view: DataView): ArrayBuffer {
-  const buffer = new ArrayBuffer(view.byteLength)
-  new Uint8Array(buffer).set(
-    new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
-  )
-  return buffer
-}
-
-function flipGeometryWinding(geometry: THREE.BufferGeometry): void {
-  const index = geometry.index
-  if (index) {
-    for (let i = 0; i + 2 < index.count; i += 3) {
-      const second = index.getX(i + 1)
-      index.setX(i + 1, index.getX(i + 2))
-      index.setX(i + 2, second)
-    }
-    index.needsUpdate = true
-    return
-  }
-
-  const position = geometry.getAttribute("position")
-  if (!position) return
-  for (let i = 0; i + 2 < position.count; i += 3) {
-    const secondX = position.getX(i + 1)
-    const secondY = position.getY(i + 1)
-    const secondZ = position.getZ(i + 1)
-    position.setXYZ(
-      i + 1,
-      position.getX(i + 2),
-      position.getY(i + 2),
-      position.getZ(i + 2)
-    )
-    position.setXYZ(i + 2, secondX, secondY, secondZ)
-  }
-  position.needsUpdate = true
-}
-
-const HISTORY_CAP = 40
+import {
+  HISTORY_CAP,
+  PRIMITIVE_LABELS,
+  contentLabelForTextName,
+  copyDataViewBuffer,
+  flipGeometryWinding,
+  isPrimitiveKind,
+  makeSnapshot,
+  shouldAutoSyncTextObjectName,
+} from "./utils/appHelpers"
+import { computeAlignDeltas, computeDistributeDeltas } from "./utils/alignHelpers"
 
 type HistoryStacks = { past: EditorSnapshot[]; future: EditorSnapshot[] }
-
-const PRIMITIVE_LABELS: Record<PrimitiveKind, string> = {
-  box: "Box",
-  roundedBox: "Rounded Box",
-  cylinder: "Cylinder",
-  sphere: "Sphere",
-  hemisphere: "Dome",
-  cone: "Cone",
-  pyramid: "Pyramid",
-  prism: "Hex Prism",
-  torus: "Torus",
-  pipe: "Pipe",
-  wedge: "Wedge",
-  arch: "Arch",
-  text: "Text",
-}
-
-function contentLabelForTextName(content: string): string {
-  const trimmed = content.trim().replace(/\s+/g, " ")
-  return trimmed.length > 0 ? trimmed : PRIMITIVE_LABELS.text
-}
-
-function shouldAutoSyncTextObjectName(
-  nameWhenEditStarted: string,
-  contentWhenEditStarted: string
-): boolean {
-  if (nameWhenEditStarted === PRIMITIVE_LABELS.text) return true
-  return (
-    nameWhenEditStarted === contentLabelForTextName(contentWhenEditStarted)
-  )
-}
-
-function isPrimitiveKind(value: string): value is PrimitiveKind {
-  return Object.prototype.hasOwnProperty.call(PRIMITIVE_LABELS, value)
-}
-
-function makeSnapshot(
-  objects: SceneObject[],
-  editingGroup: EditingGroupState | null,
-  selectedIds: string[],
-  currentFolderId: string | null = null,
-  measurements?: SavedMeasurement[]
-): EditorSnapshot {
-  const snap = createEditorSnapshot(
-    objects,
-    editingGroup,
-    selectedIds,
-    currentFolderId
-  )
-  if (measurements) {
-    snap.measurements = measurements.map((m) => ({ ...m }))
-  }
-  return snap
-}
 
 export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const {
@@ -2884,88 +2801,30 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     mode: "min" | "center" | "max"
   ) => {
     if (selectedIds.length < 2 || !sceneRef.current) return
-    const entries: Array<{ id: string; box: THREE.Box3 }> = []
-    const globalBox = new THREE.Box3()
-    for (const id of selectedIds) {
-      const mesh =
-        sceneRef.current.objectMap.get(id) ||
-        sceneRef.current.meshMap.get(id)
-      if (!mesh) continue
-      mesh.updateMatrixWorld(true)
-      const box = new THREE.Box3().setFromObject(mesh)
-      entries.push({ id, box })
-      globalBox.union(box)
-    }
-    if (entries.length < 2) return
+    const deltaMap = computeAlignDeltas(selectedIds, sceneRef.current, axis, mode)
+    if (!deltaMap) return
 
-    const targetVal =
-      mode === "min"
-        ? globalBox.min[axis]
-        : mode === "max"
-          ? globalBox.max[axis]
-          : (globalBox.min[axis] + globalBox.max[axis]) / 2
-
-    const deltaMap = new Map<string, number>()
-    for (const { id, box } of entries) {
-      const curVal =
-        mode === "min"
-          ? box.min[axis]
-          : mode === "max"
-            ? box.max[axis]
-            : (box.min[axis] + box.max[axis]) / 2
-      deltaMap.set(id, (targetVal - curVal) / 10)
-    }
-
-    commitObjects(
-      (prev) =>
-        prev.map((o) => {
-          const d = deltaMap.get(o.id)
-          return d === undefined
-            ? o
-            : {
-                ...o,
-                pos: {
-                  ...o.pos,
-                  [axis]: Number((o.pos[axis] + d).toFixed(4)),
-                },
-              }
-        })
+    commitObjects((prev) =>
+      prev.map((o) => {
+        const d = deltaMap.get(o.id)
+        return d === undefined
+          ? o
+          : {
+              ...o,
+              pos: {
+                ...o.pos,
+                [axis]: Number((o.pos[axis] + d).toFixed(4)),
+              },
+            }
+      })
     )
     setAlignPreview(null)
   }
 
   const handleDistributeSelected = (axis: "x" | "y" | "z") => {
     if (selectedIds.length < 3 || !sceneRef.current) return
-    const entries: Array<{ id: string; box: THREE.Box3; center: number; size: number }> = []
-    for (const id of selectedIds) {
-      const mesh =
-        sceneRef.current.objectMap.get(id) ||
-        sceneRef.current.meshMap.get(id)
-      if (!mesh) continue
-      mesh.updateMatrixWorld(true)
-      const box = new THREE.Box3().setFromObject(mesh)
-      entries.push({
-        id,
-        box,
-        center: (box.min[axis] + box.max[axis]) / 2,
-        size: box.max[axis] - box.min[axis],
-      })
-    }
-    if (entries.length < 3) return
-    entries.sort((a, b) => a.center - b.center)
-    const firstMin = entries[0].box.min[axis]
-    const lastMax = entries[entries.length - 1].box.max[axis]
-    const totalSpan = lastMax - firstMin
-    const sumSizes = entries.reduce((acc, e) => acc + e.size, 0)
-    const gap = (totalSpan - sumSizes) / (entries.length - 1)
-
-    const deltaMap = new Map<string, number>()
-    let cursor = firstMin + entries[0].size + gap
-    for (let i = 1; i < entries.length - 1; i++) {
-      const e = entries[i]
-      deltaMap.set(e.id, (cursor - e.box.min[axis]) / 10)
-      cursor += e.size + gap
-    }
+    const deltaMap = computeDistributeDeltas(selectedIds, sceneRef.current, axis)
+    if (!deltaMap) return
 
     commitObjects((prev) =>
       prev.map((o) => {

@@ -176,6 +176,7 @@ export function computeMeasureMeshBox(obj: THREE.Object3D, out: THREE.Box3): THR
     obj.traverse((child) => {
       if (
         (child as THREE.Mesh).isMesh &&
+        child.visible &&
         child.name !== "bed_contact" &&
         child.name !== "sel_brackets" &&
         child.name !== "wireframe_overlay"

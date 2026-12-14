@@ -1,4 +1,5 @@
 import * as React from "react"
+import { createPortal } from "react-dom"
 import {
   GROUP_COLOR_TRANSPARENT,
   isGroupColorTransparent,
@@ -57,9 +58,9 @@ export function appearanceObjectsListColorPopoverStyle(
 ): React.CSSProperties {
   return {
     ...appearancePopoverBase(glass, rSm),
-    position: "absolute",
+    position: "fixed",
     left: 0,
-    top: 34,
+    top: 0,
   }
 }
 
@@ -710,40 +711,107 @@ export function ObjectsListAppearancePopover({
     true
   )
 
+  const anchorRef = React.useRef<HTMLSpanElement | null>(null)
+  const popoverRef = React.useRef<HTMLDivElement | null>(null)
+  const [popoverPos, setPopoverPos] = React.useState<{
+    left: number
+    top: number
+  } | null>(null)
+
+  const updatePosition = React.useCallback(() => {
+    const anchor = anchorRef.current
+    const popover = popoverRef.current
+    if (!anchor || !popover) return
+
+    const anchorRect = anchor.getBoundingClientRect()
+    const popoverRect = popover.getBoundingClientRect()
+    const margin = 14
+    const rowHeight = 34
+
+    let top = anchorRect.top
+    if (top + popoverRect.height > window.innerHeight - margin) {
+      const aboveTop = anchorRect.top - rowHeight - popoverRect.height - 4
+      top =
+        aboveTop >= margin
+          ? aboveTop
+          : Math.max(margin, window.innerHeight - margin - popoverRect.height)
+    }
+
+    const maxLeft = Math.max(margin, window.innerWidth - margin - popoverRect.width)
+    const left = Math.min(Math.max(margin, anchorRect.left), maxLeft)
+
+    setPopoverPos((prev) =>
+      prev && prev.left === left && prev.top === top ? prev : { left, top }
+    )
+  }, [])
+
+  React.useLayoutEffect(() => {
+    updatePosition()
+    window.addEventListener("scroll", updatePosition, true)
+    window.addEventListener("resize", updatePosition)
+    return () => {
+      window.removeEventListener("scroll", updatePosition, true)
+      window.removeEventListener("resize", updatePosition)
+    }
+  }, [updatePosition, object.id, object.isHole])
+
   return (
-    <div
-      onClick={(event) => event.stopPropagation()}
-      onDoubleClick={(event) => event.stopPropagation()}
-      style={appearanceObjectsListColorPopoverStyle(glass, rSm)}
-    >
-      <AppearanceAddHoleRow
-        rSm={rSm}
-        accentBorder={accentBorder}
-        appearanceColor={appearanceColor}
-        isAssembly={object.isAssembly}
-        isHole={object.isHole}
-        onSelectKind={(kind) => {
-          if (kind === "solid") {
-            patchObject(object.id, (o) => ({ ...o, isHole: false }))
-          } else {
-            patchObject(object.id, (o) => ({ ...o, isHole: true }))
-          }
+    <>
+      <span
+        ref={anchorRef}
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 34,
+          width: 0,
+          height: 0,
+          pointerEvents: "none",
         }}
       />
-      <AppearanceColorPopoverPanel
-        accent={accent}
-        accentBorder={accentBorder}
-        appearanceColor={appearanceColor}
-        appearanceOpacity={appearanceOpacity}
-        appearanceMaterialType={object.materialType}
-        isHole={object.isHole}
-        isAssembly={object.isAssembly}
-        applyAppearanceLive={applyAppearanceLive}
-        startColorEdit={startColorEdit}
-        appearanceColorPickingRef={appearanceColorPickingRef}
-        appearanceLiveRef={appearanceLiveRef}
-        colorEditSessionRef={colorEditSessionRef}
-      />
-    </div>
+      {createPortal(
+        <div
+          ref={popoverRef}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => event.stopPropagation()}
+          style={{
+            ...appearanceObjectsListColorPopoverStyle(glass, rSm),
+            left: popoverPos?.left ?? -9999,
+            top: popoverPos?.top ?? -9999,
+            visibility: popoverPos ? "visible" : "hidden",
+          }}
+        >
+          <AppearanceAddHoleRow
+            rSm={rSm}
+            accentBorder={accentBorder}
+            appearanceColor={appearanceColor}
+            isAssembly={object.isAssembly}
+            isHole={object.isHole}
+            onSelectKind={(kind) => {
+              if (kind === "solid") {
+                patchObject(object.id, (o) => ({ ...o, isHole: false }))
+              } else {
+                patchObject(object.id, (o) => ({ ...o, isHole: true }))
+              }
+            }}
+          />
+          <AppearanceColorPopoverPanel
+            accent={accent}
+            accentBorder={accentBorder}
+            appearanceColor={appearanceColor}
+            appearanceOpacity={appearanceOpacity}
+            appearanceMaterialType={object.materialType}
+            isHole={object.isHole}
+            isAssembly={object.isAssembly}
+            applyAppearanceLive={applyAppearanceLive}
+            startColorEdit={startColorEdit}
+            appearanceColorPickingRef={appearanceColorPickingRef}
+            appearanceLiveRef={appearanceLiveRef}
+            colorEditSessionRef={colorEditSessionRef}
+          />
+        </div>,
+        document.body
+      )}
+    </>
   )
 }

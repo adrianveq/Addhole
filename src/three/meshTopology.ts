@@ -38,7 +38,8 @@ export function compactIndexedGeometry(
     if (
       attrName !== "position" &&
       attrName !== "normal" &&
-      attrName !== "color"
+      attrName !== "color" &&
+      attrName !== "uv"
     ) {
       return geometry
     }
@@ -58,6 +59,20 @@ export function compactIndexedGeometry(
     colorArr = colorAttr.array
   }
 
+  const uvAttr = geometry.getAttribute("uv")
+  let uvArr: Float32Array | null = null
+  if (uvAttr) {
+    if (
+      !(uvAttr instanceof THREE.BufferAttribute) ||
+      uvAttr.itemSize !== 2 ||
+      !(uvAttr.array instanceof Float32Array) ||
+      uvAttr.count !== posAttr.count
+    ) {
+      return geometry
+    }
+    uvArr = uvAttr.array
+  }
+
   const vertCount = posAttr.count
   const posArr = posAttr.array
   const posBits = new Int32Array(
@@ -67,6 +82,9 @@ export function compactIndexedGeometry(
   )
   const colorBits = colorArr
     ? new Int32Array(colorArr.buffer, colorArr.byteOffset, colorArr.length)
+    : null
+  const uvBits = uvArr
+    ? new Int32Array(uvArr.buffer, uvArr.byteOffset, uvArr.length)
     : null
 
   const bucketCount = nextPowerOfTwoBucketCount(vertCount)
@@ -78,6 +96,8 @@ export function compactIndexedGeometry(
   const outPosBits = new Int32Array(outPos.buffer)
   const outColor = colorArr ? new Float32Array(vertCount * 3) : null
   const outColorBits = outColor ? new Int32Array(outColor.buffer) : null
+  const outUv = uvArr ? new Float32Array(vertCount * 2) : null
+  const outUvBits = outUv ? new Int32Array(outUv.buffer) : null
   const indices = new Uint32Array(vertCount)
 
   let uniqueCount = 0
@@ -114,12 +134,25 @@ export function compactIndexedGeometry(
         Math.imul(bcg, 2246822519 | 0) ^
         Math.imul(bcb, 3266489917 | 0)
     }
+    let bu = 0
+    let bv = 0
+    let u = 0
+    let v = 0
+    if (uvArr && uvBits) {
+      const i2 = i * 2
+      u = uvArr[i2]
+      v = uvArr[i2 + 1]
+      bu = u === 0 ? 0 : uvBits[i2]
+      bv = v === 0 ? 0 : uvBits[i2 + 1]
+      hash ^= Math.imul(bu, 1597334677 | 0) ^ Math.imul(bv, 3812015801 | 0)
+    }
     hash ^= hash >>> 16
     const slot = hash & bucketMask
 
     let found = buckets[slot]
     while (found !== -1) {
       const f3 = found * 3
+      const f2 = found * 2
       if (
         outPosBits[f3] === bx &&
         outPosBits[f3 + 1] === by &&
@@ -127,7 +160,8 @@ export function compactIndexedGeometry(
         (!outColorBits ||
           (outColorBits[f3] === bcr &&
             outColorBits[f3 + 1] === bcg &&
-            outColorBits[f3 + 2] === bcb))
+            outColorBits[f3 + 2] === bcb)) &&
+        (!outUvBits || (outUvBits[f2] === bu && outUvBits[f2 + 1] === bv))
       ) {
         break
       }
@@ -137,6 +171,7 @@ export function compactIndexedGeometry(
     if (found === -1) {
       found = uniqueCount++
       const f3 = found * 3
+      const f2 = found * 2
       outPos[f3] = px === 0 ? 0 : px
       outPos[f3 + 1] = py === 0 ? 0 : py
       outPos[f3 + 2] = pz === 0 ? 0 : pz
@@ -144,6 +179,10 @@ export function compactIndexedGeometry(
         outColor[f3] = cr === 0 ? 0 : cr
         outColor[f3 + 1] = cg === 0 ? 0 : cg
         outColor[f3 + 2] = cb === 0 ? 0 : cb
+      }
+      if (outUv) {
+        outUv[f2] = u === 0 ? 0 : u
+        outUv[f2 + 1] = v === 0 ? 0 : v
       }
       next[found] = buckets[slot]
       buckets[slot] = found
@@ -165,6 +204,12 @@ export function compactIndexedGeometry(
     out.setAttribute(
       "color",
       new THREE.BufferAttribute(outColor.slice(0, uniqueCount * 3), 3)
+    )
+  }
+  if (outUv) {
+    out.setAttribute(
+      "uv",
+      new THREE.BufferAttribute(outUv.slice(0, uniqueCount * 2), 2)
     )
   }
   const indexBuffer =

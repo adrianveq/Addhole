@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import test from "node:test"
+import { test } from "vitest"
 import { BufferGeometry, Float32BufferAttribute } from "three"
 import { unshrinkWeldedVertices } from "../src/three/hardEdgeUnshrink.ts"
 

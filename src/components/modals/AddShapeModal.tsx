@@ -1,0 +1,313 @@
+import * as React from "react"
+import { PrimitiveKind } from "../../types/editor"
+import { createPrimitiveGeometry } from "../../three/geometryOps"
+import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
+import { useT } from "../../i18n/LanguageContext"
+import { Icon, ObjectMiniature } from "../Icon"
+
+function PrimitivePreview({
+  kind,
+  color,
+}: {
+  kind: PrimitiveKind
+  color: string
+}) {
+  const geometry = React.useMemo(() => createPrimitiveGeometry(kind), [kind])
+  React.useEffect(() => () => geometry.dispose(), [geometry])
+  return (
+    <ObjectMiniature
+      isHole={false}
+      color={color}
+      geometry={geometry}
+      size={30}
+    />
+  )
+}
+
+export function AddShapeModal({
+  glass,
+  radius,
+  rSm,
+  addMenuOpen,
+  setAddMenuOpen,
+  handleAddPrimitive,
+  onPrimitiveDragStart,
+  onPrimitiveDragMove,
+  onPrimitiveDragEnd,
+  onPrimitiveDragCancel,
+  onTriggerFileInput,
+  onTriggerSvgInput,
+}: {
+  glass: React.CSSProperties
+  radius: number
+  rSm: number
+  addMenuOpen: boolean
+  setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
+  handleAddPrimitive: (
+    kind: PrimitiveKind,
+    label: string,
+    position?: { x: number; y: number; z: number }
+  ) => void
+  onPrimitiveDragStart: (kind: PrimitiveKind, x: number, y: number) => void
+  onPrimitiveDragMove: (x: number, y: number) => void
+  onPrimitiveDragEnd: (kind: PrimitiveKind, x: number, y: number) => void
+  onPrimitiveDragCancel: () => void
+  onTriggerFileInput: () => void
+  onTriggerSvgInput: () => void
+}) {
+  const t = useT()
+  const [draggingPrimitive, setDraggingPrimitive] = React.useState(false)
+  const dragCandidateRef = React.useRef<{
+    kind: PrimitiveKind
+    pointerId: number
+    startX: number
+    startY: number
+    active: boolean
+  } | null>(null)
+  const draggedPrimitiveRef = React.useRef(false)
+  const primitiveDragCallbacksRef = React.useRef({
+    onPrimitiveDragStart,
+    onPrimitiveDragMove,
+    onPrimitiveDragEnd,
+    onPrimitiveDragCancel,
+  })
+  primitiveDragCallbacksRef.current = {
+    onPrimitiveDragStart,
+    onPrimitiveDragMove,
+    onPrimitiveDragEnd,
+    onPrimitiveDragCancel,
+  }
+
+  React.useEffect(() => {
+    const onPointerMove = (event: PointerEvent) => {
+      const candidate = dragCandidateRef.current
+      if (!candidate || candidate.pointerId !== event.pointerId) return
+
+      if (!candidate.active) {
+        const distance = Math.hypot(
+          event.clientX - candidate.startX,
+          event.clientY - candidate.startY
+        )
+        if (distance < 6) return
+        candidate.active = true
+        draggedPrimitiveRef.current = true
+        setDraggingPrimitive(true)
+        primitiveDragCallbacksRef.current.onPrimitiveDragStart(
+          candidate.kind,
+          event.clientX,
+          event.clientY
+        )
+      }
+
+      event.preventDefault()
+      primitiveDragCallbacksRef.current.onPrimitiveDragMove(
+        event.clientX,
+        event.clientY
+      )
+    }
+
+    const finishPointer = (event: PointerEvent, cancelled = false) => {
+      const candidate = dragCandidateRef.current
+      if (!candidate || candidate.pointerId !== event.pointerId) return
+      dragCandidateRef.current = null
+      if (!candidate.active) return
+
+      if (cancelled) {
+        primitiveDragCallbacksRef.current.onPrimitiveDragCancel()
+      } else {
+        primitiveDragCallbacksRef.current.onPrimitiveDragEnd(
+          candidate.kind,
+          event.clientX,
+          event.clientY
+        )
+      }
+      setDraggingPrimitive(false)
+      window.setTimeout(() => {
+        draggedPrimitiveRef.current = false
+      }, 0)
+    }
+
+    const onPointerUp = (event: PointerEvent) => finishPointer(event)
+    const onPointerCancel = (event: PointerEvent) =>
+      finishPointer(event, true)
+    window.addEventListener("pointermove", onPointerMove, { passive: false })
+    window.addEventListener("pointerup", onPointerUp)
+    window.addEventListener("pointercancel", onPointerCancel)
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
+      window.removeEventListener("pointercancel", onPointerCancel)
+    }
+  }, [])
+
+  if (!addMenuOpen && !draggingPrimitive) return null
+
+  return (
+    <div
+      onClick={() => setAddMenuOpen(false)}
+      style={{
+        ...modalBackdrop,
+        backgroundColor: draggingPrimitive
+          ? "rgba(0, 0, 0, 0.18)"
+          : modalBackdrop.backgroundColor,
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          ...glass,
+          width: "100%",
+          maxWidth: 430,
+          maxHeight: "calc(100vh - 32px)",
+          overflowY: "auto",
+          boxSizing: "border-box",
+          opacity: draggingPrimitive ? 0 : 1,
+          borderRadius: radius,
+          padding: 14,
+          display: "flex",
+          flexDirection: "column",
+          gap: 8,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+          }}
+        >
+          <strong style={{ fontSize: 15.5 }}>{t("modal.add.title")}</strong>
+          <button
+            type="button"
+            aria-label={t("modal.add.closeAria")}
+            onClick={() => setAddMenuOpen(false)}
+            style={iconBtn("#94A3B8")}
+          >
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+        <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
+          {t("modal.add.hint")}
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, 1fr)",
+            gap: 8,
+          }}
+        >
+          {[
+            { k: "box" as const, l: t("prim.box") },
+            { k: "cylinder" as const, l: t("prim.cylinder") },
+            { k: "sphere" as const, l: t("prim.sphere") },
+            { k: "hemisphere" as const, l: t("prim.hemisphere") },
+            { k: "cone" as const, l: t("prim.cone") },
+            { k: "pyramid" as const, l: t("prim.pyramid") },
+            { k: "prism" as const, l: t("prim.prism") },
+            { k: "torus" as const, l: t("prim.torus") },
+            { k: "wedge" as const, l: t("prim.wedge") },
+            { k: "arch" as const, l: t("prim.arch") },
+            { k: "pipe" as const, l: t("prim.pipe") },
+            { k: "text" as const, l: t("prim.text") },
+          ].map((p) => (
+            <button
+              key={p.k}
+              type="button"
+              onClick={() => {
+                if (draggedPrimitiveRef.current) return
+                handleAddPrimitive(p.k, p.l)
+              }}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return
+                dragCandidateRef.current = {
+                  kind: p.k,
+                  pointerId: event.pointerId,
+                  startX: event.clientX,
+                  startY: event.clientY,
+                  active: false,
+                }
+              }}
+              style={{
+                height: 58,
+                borderRadius: rSm,
+                border: "1px solid rgba(255,255,255,0.14)",
+                backgroundColor: "rgba(255,255,255,0.05)",
+                color: "#F8FAFC",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
+                fontSize: 11.5,
+                fontWeight: 600,
+                cursor: "grab",
+                touchAction: "none",
+              }}
+            >
+              <PrimitivePreview kind={p.k} color="#E2E8F0" />
+              <span>{p.l}</span>
+            </button>
+          ))}
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+            gap: 8,
+            paddingTop: 2,
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setAddMenuOpen(false)
+              setDraggingPrimitive(false)
+              onTriggerFileInput()
+            }}
+            style={{
+              height: 52,
+              borderRadius: rSm,
+              border: "1px solid rgba(255,255,255,0.18)",
+              backgroundColor: "rgba(255,255,255,0.08)",
+              color: "#F8FAFC",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <Icon name="upload" size={16} />
+            <span>{t("menu.openImport")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAddMenuOpen(false)
+              onTriggerSvgInput()
+            }}
+            style={{
+              height: 52,
+              borderRadius: rSm,
+              border: "1px solid rgba(255,255,255,0.18)",
+              backgroundColor: "rgba(255,255,255,0.08)",
+              color: "#F8FAFC",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 6,
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <Icon name="svgFile" size={16} />
+            <span>{t("modal.add.import2d")}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

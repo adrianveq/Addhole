@@ -1,0 +1,805 @@
+import * as React from "react"
+import * as THREE from "three"
+import { LengthUnit, SceneObject, ToolMode } from "../../types/editor"
+import {
+  createPrimitiveGeometry,
+  normalizeBottomCenter,
+} from "../../three/geometryOps"
+import { buildModeGizmo } from "../../three/gizmo"
+import { applySceneObjectMeshAppearance } from "../../three/sceneHelpers"
+import { createTransformBoxRig } from "../../three/transformBoxRig"
+import { fmt, fmtTransform } from "../../utils/format"
+import {
+  applyLocalMatrix,
+  assemblyCsgSignature,
+  assemblyShowsUnifiedPreview,
+  assemblySolidDisplayColor,
+  childrenOf,
+  descendantMeshIds,
+  isDescendantOfFolder,
+} from "../../utils/objectGroups"
+import {
+  SNAP_CM_STEP,
+  snapCm,
+  wrapRotationDegrees,
+} from "../../utils/transformSnap"
+
+export type DimAxis = "x" | "y" | "z"
+
+export interface DimEdgeView {
+  axis: DimAxis
+  length: number
+  color: string
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+  ex1: number
+  ey1: number
+  ex2: number
+  ey2: number
+  lx: number
+  ly: number
+}
+
+export interface DimCalloutView {
+  id: string
+  edges: DimEdgeView[]
+  /** Move-offset along drag axis (centimetres). */
+  moveDeltaCm?: number
+  /** Absolute size along one axis (centimetres, full span). */
+  valueCm?: number
+  /** Wrapped rotation value in degrees. */
+  rotationValueDeg?: number
+  labelAxis?: DimAxis
+  labelX?: number
+  labelY?: number
+  labelOnly?: boolean
+}
+
+export const showsDimensionCallout = (
+  ud:
+    | {
+        handleKind?: string
+        gizmoAxis?: string
+      }
+    | null
+    | undefined
+) =>
+  ud?.handleKind === "corner" ||
+  (ud?.handleKind === "face" &&
+    (ud.gizmoAxis === "sx" ||
+      ud.gizmoAxis === "sy" ||
+      ud.gizmoAxis === "sz"))
+
+export const dimensionHandleActive = (id: string | null) =>
+  !!id &&
+  (id === "move-x" ||
+    id === "move-y" ||
+    id === "move-z" ||
+    id.startsWith("corner-") ||
+    id.startsWith("height-z") ||
+    id.startsWith("side-x") ||
+    id.startsWith("side-y"))
+
+export const MOVE_GIZMO_TO_PIN: Record<
+  string,
+  "move-x" | "move-y" | "move-z"
+> = {
+  mx: "move-x",
+  my: "move-y",
+  mz: "move-z",
+}
+export const MOVE_PIN_TO_GIZMO: Record<string, "mx" | "my" | "mz"> = {
+  "move-x": "mx",
+  "move-y": "my",
+  "move-z": "mz",
+}
+export const MOVE_PIN_TO_AXIS: Record<string, DimAxis> = {
+  "move-x": "x",
+  "move-y": "y",
+  "move-z": "z",
+}
+export const SCALE_GIZMO_TO_PIN: Record<
+  string,
+  "scale-x" | "scale-y" | "scale-z"
+> = {
+  sx: "scale-x",
+  sy: "scale-y",
+  sz: "scale-z",
+}
+export const SCALE_PIN_TO_AXIS: Record<string, DimAxis> = {
+  "scale-x": "x",
+  "scale-y": "y",
+  "scale-z": "z",
+}
+export const SCALE_PIN_TO_GIZMO: Record<string, "sx" | "sy" | "sz"> = {
+  "scale-x": "sx",
+  "scale-y": "sy",
+  "scale-z": "sz",
+}
+
+export const ROTATE_GIZMO_TO_PIN: Record<
+  string,
+  "rotate-x" | "rotate-y" | "rotate-z"
+> = {
+  rx: "rotate-x",
+  ry: "rotate-y",
+  rz: "rotate-z",
+}
+export const ROTATE_PIN_TO_GIZMO: Record<string, "rx" | "ry" | "rz"> = {
+  "rotate-x": "rx",
+  "rotate-y": "ry",
+  "rotate-z": "rz",
+}
+export const ROTATE_PIN_TO_AXIS: Record<string, DimAxis> = {
+  "rotate-x": "x",
+  "rotate-y": "y",
+  "rotate-z": "z",
+}
+
+export const pickModeGizmoAxisHit = (
+  hits: THREE.Intersection[],
+  mode: string,
+  pivot: THREE.Vector3,
+  gizmoWorldScale: number
+) => {
+  const axisHits = hits.filter((h) => h.object.userData?.gizmoAxis)
+  if (axisHits.length === 0) return undefined
+  if (mode === "scale") {
+    const sall = axisHits.find((h) => h.object.userData?.gizmoAxis === "sall")
+    const centerRadius = 8.5 * gizmoWorldScale
+    if (sall && sall.point.distanceTo(pivot) <= centerRadius) return sall
+  }
+  return axisHits[0]
+}
+
+export const isMovePin = (
+  id: string | null | undefined
+): id is "move-x" | "move-y" | "move-z" =>
+  id === "move-x" || id === "move-y" || id === "move-z"
+
+export const isScaleGizmoPin = (
+  id: string | null | undefined
+): id is "scale-x" | "scale-y" | "scale-z" =>
+  id === "scale-x" || id === "scale-y" || id === "scale-z"
+
+export const isRotatePin = (
+  id: string | null | undefined
+): id is "rotate-x" | "rotate-y" | "rotate-z" =>
+  id === "rotate-x" || id === "rotate-y" || id === "rotate-z"
+
+export function formatOffsetDisplay(offsetCm: number, unit: LengthUnit) {
+  return fmtTransform(unit === "mm" ? offsetCm * 10 : offsetCm)
+}
+
+export function formatRotationDisplay(deg: number) {
+  return fmt(deg)
+}
+
+export function hasAncestorInSet(
+  objects: SceneObject[],
+  objectId: string,
+  ancestorIds: Set<string>
+): boolean {
+  let current = objects.find((item) => item.id === objectId)
+  const visited = new Set<string>()
+  while (current?.parentId && !visited.has(current.id)) {
+    visited.add(current.id)
+    if (ancestorIds.has(current.parentId)) return true
+    current = objects.find((item) => item.id === current!.parentId)
+  }
+  return false
+}
+
+export type AssemblyCsgCacheRef = React.MutableRefObject<
+  Map<string, { sig: string; geometry: THREE.BufferGeometry }>
+>
+
+export type SceneTransformSyncCtx = {
+  st: {
+    scene: THREE.Scene
+    meshMap: Map<string, THREE.Mesh>
+    objectMap: Map<string, THREE.Object3D>
+    csgPreviewMap: Map<string, { sig: string; mesh: THREE.Mesh }>
+    transformRig: ReturnType<typeof createTransformBoxRig>
+    gizmoCtrl: ReturnType<typeof buildModeGizmo>
+    toolMode: ToolMode
+    latestObjects: SceneObject[]
+    selectedIds?: string[]
+    currentFolderId?: string | null
+  }
+  objects: SceneObject[]
+  selectedIds: string[]
+  currentFolderId: string | null
+  assemblyCsgCacheRef: AssemblyCsgCacheRef
+  onRequestAssemblyCsg: (
+    groupId: string,
+    options?: { quiet?: boolean }
+  ) => void
+  requestViewportRender: () => void
+}
+
+export function createUnbeveledScalePreviewGeometry(
+  obj: SceneObject
+): THREE.BufferGeometry {
+  const base = createPrimitiveGeometry(
+    obj.primitiveKind!,
+    obj.primitiveKind === "prism" ? { prismWalls: obj.prismWalls } : undefined
+  )
+  base.computeBoundingBox()
+  const bb = base.boundingBox
+  if (bb) {
+    const sx = Math.max(1e-3, bb.max.x - bb.min.x)
+    const sy = Math.max(1e-3, bb.max.y - bb.min.y)
+    const sz = Math.max(1e-3, bb.max.z - bb.min.z)
+    base.scale(
+      (obj.baseDim.x * 10) / sx,
+      (obj.baseDim.y * 10) / sy,
+      (obj.baseDim.z * 10) / sz
+    )
+  }
+  return normalizeBottomCenter(base)
+}
+
+export function applySceneTransformSync({
+  st,
+  objects,
+  selectedIds,
+  currentFolderId,
+  assemblyCsgCacheRef,
+  onRequestAssemblyCsg,
+  requestViewportRender,
+}: SceneTransformSyncCtx) {
+  st.latestObjects = objects
+  const selSet = new Set(selectedIds)
+
+  for (const obj of objects) {
+    if (obj.isAssembly) {
+      const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
+      if (!groupNode) continue
+      groupNode.visible = obj.visible
+      groupNode.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
+      groupNode.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
+      groupNode.rotation.set(
+        THREE.MathUtils.degToRad(obj.rot.x),
+        THREE.MathUtils.degToRad(obj.rot.y),
+        THREE.MathUtils.degToRad(obj.rot.z),
+        "ZYX"
+      )
+      continue
+    }
+    const mesh = st.meshMap.get(obj.id)
+    if (!mesh) continue
+    mesh.visible = obj.visible
+    mesh.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
+    mesh.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
+    mesh.rotation.set(
+      THREE.MathUtils.degToRad(obj.rot.x),
+      THREE.MathUtils.degToRad(obj.rot.y),
+      THREE.MathUtils.degToRad(obj.rot.z),
+      "ZYX"
+    )
+  }
+
+  for (const obj of objects) {
+    const node = st.objectMap.get(obj.id)
+    if (!node) continue
+    const expectedParent: THREE.Object3D =
+      (obj.parentId && st.objectMap.get(obj.parentId)) || st.scene
+    if (node.parent !== expectedParent) {
+      expectedParent.add(node)
+    }
+  }
+
+  for (const obj of objects) {
+    if (!obj.isAssembly) continue
+    const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
+    if (!groupNode) continue
+    const isAncestorOfCurrent =
+      currentFolderId !== null &&
+      (obj.id === currentFolderId ||
+        isDescendantOfFolder(objects, currentFolderId, obj.id))
+    const hasVisibleChild = objects.some(
+      (child) =>
+        child.parentId === obj.id &&
+        !child.isGhostContext &&
+        child.visible
+    )
+    if (obj.visible && !isAncestorOfCurrent && hasVisibleChild) {
+      refreshAssemblyAppearanceInScene(obj.id, objects, {
+        meshMap: st.meshMap,
+        objectMap: st.objectMap,
+        csgPreviewMap: st.csgPreviewMap,
+        assemblyCsgCacheRef,
+        selectedIds,
+        onRequestAssemblyCsg,
+      })
+    } else {
+      const entry = st.csgPreviewMap.get(obj.id)
+      if (entry) entry.mesh.visible = false
+    }
+  }
+
+  reconcileNestedAssemblyPreviews(objects, st.meshMap, st.csgPreviewMap)
+
+  st.scene.updateMatrixWorld(true)
+
+  const activeSelected = objects.filter(
+    (o) => selSet.has(o.id) && o.visible && !o.isGhostContext
+  )
+  if (activeSelected.length > 0) {
+    const combinedBox = new THREE.Box3()
+    const selectedMeshes: THREE.Object3D[] = []
+    const primaryId = selectedIds[selectedIds.length - 1]
+    let primaryMesh: THREE.Object3D | null = null
+    let hasValid = false
+    for (const item of activeSelected) {
+      const m = st.objectMap.get(item.id) || st.meshMap.get(item.id)
+      if (m) {
+        m.updateMatrixWorld(true)
+        combinedBox.expandByObject(m)
+        if (item.id === primaryId) primaryMesh = m
+        else selectedMeshes.push(m)
+        hasValid = true
+      }
+    }
+    if (primaryMesh) selectedMeshes.push(primaryMesh)
+    st.transformRig.setTargets(selectedMeshes)
+    if (hasValid && !combinedBox.isEmpty()) {
+      const showTransform = st.toolMode === "transform"
+      const frame = st.transformRig.getFrame()
+      st.gizmoCtrl.root.position.copy(frame.center)
+      st.gizmoCtrl.root.quaternion.copy(frame.quaternion)
+      st.gizmoCtrl.root.visible = !showTransform
+      st.transformRig.setVisible(showTransform)
+    } else {
+      st.gizmoCtrl.root.visible = false
+      st.transformRig.setVisible(false)
+    }
+  } else {
+    st.gizmoCtrl.root.visible = false
+    st.transformRig.setTargets([])
+    st.transformRig.setVisible(false)
+  }
+  requestViewportRender()
+}
+
+export function buildQuadWireframeGeometry(
+  geometry: THREE.BufferGeometry
+): THREE.BufferGeometry {
+  const source = geometry.index ? geometry.toNonIndexed() : geometry
+  const position = source.getAttribute("position")
+  if (!position) return new THREE.BufferGeometry()
+
+  const triCount = position.count / 3
+  const normals: THREE.Vector3[] = []
+  const d: number[] = []
+  const edges = new Map<
+    string,
+    Array<{ a: number; b: number; face: number }>
+  >()
+
+  for (let t = 0; t < triCount; t++) {
+    const ia = t * 3
+    const a = new THREE.Vector3().fromBufferAttribute(position, ia)
+    const b = new THREE.Vector3().fromBufferAttribute(position, ia + 1)
+    const c = new THREE.Vector3().fromBufferAttribute(position, ia + 2)
+    const ab = b.clone().sub(a)
+    const ac = c.clone().sub(a)
+    const normal = ab.cross(ac)
+    const area = normal.length()
+    if (area > 1e-10) normal.divideScalar(area)
+    else normal.set(0, 0, 0)
+    normals.push(normal)
+    d.push(normal.dot(a))
+
+    for (let e = 0; e < 3; e++) {
+      const va = ia + e
+      const vb = ia + ((e + 1) % 3)
+      const aPos = new THREE.Vector3().fromBufferAttribute(position, va)
+      const bPos = new THREE.Vector3().fromBufferAttribute(position, vb)
+      const ca = `${Math.round(aPos.x * 1e4)}_${Math.round(aPos.y * 1e4)}_${Math.round(aPos.z * 1e4)}`
+      const cb = `${Math.round(bPos.x * 1e4)}_${Math.round(bPos.y * 1e4)}_${Math.round(bPos.z * 1e4)}`
+      const key = ca < cb ? `${ca}|${cb}` : `${cb}|${ca}`
+      const list = edges.get(key) ?? []
+      list.push({ a: va, b: vb, face: t })
+      edges.set(key, list)
+    }
+  }
+
+  const points: number[] = []
+  for (const list of edges.values()) {
+    let coplanarPair = false
+    if (list.length === 2) {
+      const faceA = list[0].face
+      const faceB = list[1].face
+      coplanarPair =
+        normals[faceA].dot(normals[faceB]) > 0.999 &&
+        Math.abs(d[faceA] - d[faceB]) < 1e-3
+    }
+    if (coplanarPair) continue
+    points.push(
+      position.getX(list[0].a),
+      position.getY(list[0].a),
+      position.getZ(list[0].a),
+      position.getX(list[0].b),
+      position.getY(list[0].b),
+      position.getZ(list[0].b)
+    )
+  }
+
+  const out = new THREE.BufferGeometry()
+  out.setAttribute("position", new THREE.Float32BufferAttribute(points, 3))
+  if (source !== geometry) source.dispose()
+  return out
+}
+
+export type AssemblySceneCtx = {
+  meshMap: Map<string, THREE.Mesh>
+  objectMap: Map<string, THREE.Object3D>
+  csgPreviewMap: Map<string, { sig: string; mesh: THREE.Mesh }>
+  assemblyCsgCacheRef: AssemblyCsgCacheRef
+  selectedIds: string[]
+  onRequestAssemblyCsg: (
+    groupId: string,
+    options?: { quiet?: boolean }
+  ) => void
+}
+
+/** Hide nested CSG / part meshes when an ancestor group already shows a unified preview. */
+export function reconcileNestedAssemblyPreviews(
+  objects: SceneObject[],
+  meshMap: Map<string, THREE.Mesh>,
+  csgPreviewMap: Map<string, { sig: string; mesh: THREE.Mesh }>
+) {
+  const activePreviewIds = new Set<string>()
+  for (const [id, entry] of csgPreviewMap) {
+    if (entry.mesh.visible) activePreviewIds.add(id)
+  }
+  for (const obj of objects) {
+    if (obj.isAssembly || !obj.visible) continue
+    if (!hasAncestorInSet(objects, obj.id, activePreviewIds)) continue
+    const mesh = meshMap.get(obj.id)
+    if (mesh) mesh.visible = false
+  }
+  for (const [id, entry] of csgPreviewMap) {
+    if (
+      !entry.mesh.visible ||
+      !hasAncestorInSet(objects, id, activePreviewIds)
+    ) {
+      continue
+    }
+    entry.mesh.visible = false
+  }
+}
+
+export function refreshAssemblySubtree(
+  assemblyId: string,
+  objects: SceneObject[],
+  ctx: AssemblySceneCtx
+) {
+  refreshAssemblyAppearanceInScene(assemblyId, objects, ctx)
+  for (const child of childrenOf(objects, assemblyId)) {
+    if (child.isAssembly) {
+      refreshAssemblySubtree(child.id, objects, ctx)
+    }
+  }
+}
+
+export function refreshAssemblyAppearanceInScene(
+  assemblyId: string,
+  objects: SceneObject[],
+  ctx: AssemblySceneCtx
+) {
+  const assembly = objects.find((object) => object.id === assemblyId)
+  if (!assembly?.isAssembly) return
+
+  const showChildMeshes = () => {
+    for (const child of childrenOf(objects, assemblyId)) {
+      if (child.isAssembly) continue
+      const mesh = ctx.meshMap.get(child.id)
+      if (!mesh) continue
+      mesh.visible = child.visible && !child.isGhostContext
+      const material = mesh.material
+      if (material instanceof THREE.MeshStandardMaterial) {
+        applySceneObjectMeshAppearance(
+          material,
+          mesh.geometry,
+          child,
+          objects,
+          ctx.selectedIds
+        )
+      }
+    }
+  }
+
+  if (!assemblyShowsUnifiedPreview(objects, assembly)) {
+    const entry = ctx.csgPreviewMap.get(assemblyId)
+    if (entry) entry.mesh.visible = false
+    showChildMeshes()
+    for (const child of childrenOf(objects, assemblyId)) {
+      if (child.isAssembly && child.visible && !child.isGhostContext) {
+        refreshAssemblyAppearanceInScene(child.id, objects, ctx)
+      }
+    }
+    return
+  }
+
+  const signature = assemblyCsgSignature(objects, assembly)
+  const cached = ctx.assemblyCsgCacheRef.current.get(assemblyId)
+  const groupNode = ctx.objectMap.get(assemblyId)
+  if (
+    !cached ||
+    cached.sig !== signature ||
+    !(groupNode instanceof THREE.Group)
+  ) {
+    ctx.onRequestAssemblyCsg(assemblyId, { quiet: true })
+    const entry = ctx.csgPreviewMap.get(assemblyId)
+    if (entry && groupNode instanceof THREE.Group) {
+      entry.mesh.visible = true
+      if (entry.mesh.parent !== groupNode) groupNode.add(entry.mesh)
+      for (const childId of descendantMeshIds(objects, assemblyId)) {
+        const mesh = ctx.meshMap.get(childId)
+        if (mesh) mesh.visible = false
+      }
+      return
+    }
+    showChildMeshes()
+    return
+  }
+
+  let entry = ctx.csgPreviewMap.get(assemblyId)
+  const previousPreviewGeometry = entry?.mesh.geometry
+  if (!entry) {
+    const csgMesh = new THREE.Mesh(
+      cached.geometry,
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(assemblySolidDisplayColor(objects, assembly)),
+        vertexColors: false,
+        roughness: 0.52,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+        flatShading: true,
+      })
+    )
+    csgMesh.userData = { objId: assemblyId, isCsgPreview: true }
+    groupNode.add(csgMesh)
+    entry = { sig: cached.sig, mesh: csgMesh }
+    ctx.csgPreviewMap.set(assemblyId, entry)
+  } else if (entry.mesh.geometry !== cached.geometry) {
+    entry.mesh.geometry = cached.geometry
+    entry.sig = cached.sig
+  } else {
+    entry.sig = cached.sig
+  }
+
+  if (
+    previousPreviewGeometry &&
+    previousPreviewGeometry !== cached.geometry &&
+    previousPreviewGeometry !== entry.mesh.geometry
+  ) {
+    previousPreviewGeometry.dispose()
+  }
+
+  entry.mesh.visible = true
+  if (entry.mesh.parent !== groupNode) {
+    groupNode.add(entry.mesh)
+  }
+  const csgMaterial = entry.mesh.material
+  if (csgMaterial instanceof THREE.MeshStandardMaterial) {
+    applySceneObjectMeshAppearance(
+      csgMaterial,
+      entry.mesh.geometry,
+      assembly,
+      objects,
+      ctx.selectedIds
+    )
+  }
+  for (const childId of descendantMeshIds(objects, assemblyId)) {
+    const mesh = ctx.meshMap.get(childId)
+    if (mesh) mesh.visible = false
+  }
+}
+
+export function applyRotationAxisDeltaToObject(
+  obj: SceneObject,
+  st: {
+    pos: { x: number; y: number; z: number }
+    rot: { x: number; y: number; z: number }
+    parentId?: string | null
+    worldMatrix?: THREE.Matrix4
+    parentWorldInv?: THREE.Matrix4
+  },
+  deltaDeg: number,
+  axis: "x" | "y" | "z",
+  rotAxisVec: THREE.Vector3,
+  pivotWorld: THREE.Vector3,
+  _snapPosition: boolean,
+  _snapStepCm = SNAP_CM_STEP
+): SceneObject {
+  const deltaRad = THREE.MathUtils.degToRad(deltaDeg)
+  const deltaQuat = new THREE.Quaternion().setFromAxisAngle(
+    rotAxisVec,
+    deltaRad
+  )
+  const worldPosition = new THREE.Vector3()
+  if (st.worldMatrix) {
+    st.worldMatrix.decompose(
+      worldPosition,
+      new THREE.Quaternion(),
+      new THREE.Vector3()
+    )
+  } else {
+    worldPosition.set(st.pos.x * 10, st.pos.y * 10, st.pos.z * 10)
+  }
+  const nextWorldPosition = worldPosition
+    .sub(pivotWorld)
+    .applyQuaternion(deltaQuat)
+    .add(pivotWorld)
+  const nextLocalPosition =
+    st.parentId && st.parentWorldInv
+      ? nextWorldPosition.applyMatrix4(st.parentWorldInv)
+      : nextWorldPosition
+  const position = {
+    x: nextLocalPosition.x / 10,
+    y: nextLocalPosition.y / 10,
+    z: nextLocalPosition.z / 10,
+  }
+  if (!st.parentId || !st.parentWorldInv) {
+    return {
+      ...obj,
+      pos: position,
+      rot: {
+        ...st.rot,
+        [axis]: wrapRotationDegrees(st.rot[axis] + deltaDeg),
+      },
+    }
+  }
+  const localAxis = rotAxisVec
+    .clone()
+    .transformDirection(st.parentWorldInv)
+    .normalize()
+  const localDeltaQuat = new THREE.Quaternion().setFromAxisAngle(
+    localAxis,
+    deltaRad
+  )
+  const startLocalQuat = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(
+      THREE.MathUtils.degToRad(st.rot.x),
+      THREE.MathUtils.degToRad(st.rot.y),
+      THREE.MathUtils.degToRad(st.rot.z),
+      "ZYX"
+    )
+  )
+  const nextEuler = new THREE.Euler().setFromQuaternion(
+    localDeltaQuat.multiply(startLocalQuat),
+    "ZYX"
+  )
+  return {
+    ...obj,
+    pos: position,
+    rot: {
+      x: wrapRotationDegrees(THREE.MathUtils.radToDeg(nextEuler.x)),
+      y: wrapRotationDegrees(THREE.MathUtils.radToDeg(nextEuler.y)),
+      z: wrapRotationDegrees(THREE.MathUtils.radToDeg(nextEuler.z)),
+    },
+  }
+}
+
+export function snapObjectPosition(
+  obj: SceneObject,
+  enabled: boolean,
+  stepCm: number
+): SceneObject {
+  if (!enabled) return obj
+  return {
+    ...obj,
+    pos: {
+      x: snapCm(obj.pos.x, stepCm),
+      y: snapCm(obj.pos.y, stepCm),
+      z: snapCm(obj.pos.z, stepCm),
+    },
+  }
+}
+
+export function collectMeasureKeyPointTargets(st: {
+  meshMap?: Map<string, THREE.Object3D>
+  objectMap?: Map<string, THREE.Object3D>
+  csgPreviewMap?: Map<string, { sig: string; mesh: THREE.Mesh }>
+  latestObjects?: SceneObject[]
+  currentFolderId?: string | null
+}): THREE.Object3D[] {
+  const targets: THREE.Object3D[] = []
+  const seen = new Set<THREE.Object3D>()
+  const push = (t: THREE.Object3D | undefined) => {
+    if (t && t.visible && !seen.has(t)) {
+      seen.add(t)
+      targets.push(t)
+    }
+  }
+
+  if (st.latestObjects && st.objectMap) {
+    const folderId = st.currentFolderId ?? null
+    for (const obj of st.latestObjects) {
+      if (!obj.visible || obj.isGhostContext) continue
+      if ((obj.parentId ?? null) !== folderId) continue
+      if (obj.isAssembly) {
+        const csgMesh = st.csgPreviewMap?.get(obj.id)?.mesh
+        push(csgMesh?.visible ? csgMesh : st.objectMap.get(obj.id))
+      } else {
+        push(st.meshMap?.get(obj.id))
+      }
+    }
+    return targets
+  }
+
+  if (st.meshMap) {
+    for (const m of st.meshMap.values()) push(m)
+  }
+  return targets
+}
+
+export function scaleObjectAboutAnchor(
+  obj: SceneObject,
+  fx: number,
+  fy: number,
+  fz: number,
+  anchorWorld: THREE.Vector3,
+  quat: THREE.Quaternion,
+  parentCtx?: { worldMatrix: THREE.Matrix4; parentWorldInv: THREE.Matrix4 }
+): SceneObject {
+  if (obj.parentId && parentCtx) {
+    const tPos = new THREE.Matrix4().makeTranslation(
+      anchorWorld.x,
+      anchorWorld.y,
+      anchorWorld.z
+    )
+    const tNeg = new THREE.Matrix4().makeTranslation(
+      -anchorWorld.x,
+      -anchorWorld.y,
+      -anchorWorld.z
+    )
+    const rMat = new THREE.Matrix4().makeRotationFromQuaternion(quat)
+    const rInv = rMat.clone().invert()
+    const sMat = new THREE.Matrix4().makeScale(fx, fy, fz)
+    const scaleWorld = tPos
+      .multiply(rMat)
+      .multiply(sMat)
+      .multiply(rInv)
+      .multiply(tNeg)
+    const nextWorld = scaleWorld.multiply(parentCtx.worldMatrix)
+    const nextLocal = new THREE.Matrix4().multiplyMatrices(
+      parentCtx.parentWorldInv,
+      nextWorld
+    )
+    return applyLocalMatrix(obj, nextLocal)
+  }
+  const sfx = fx
+  const sfy = fy
+  const sfz = fz
+  const rel = new THREE.Vector3(
+    obj.pos.x * 10,
+    obj.pos.y * 10,
+    obj.pos.z * 10
+  ).sub(anchorWorld)
+  rel.applyQuaternion(quat.clone().invert())
+  rel.x *= sfx
+  rel.y *= sfy
+  rel.z *= sfz
+  rel.applyQuaternion(quat)
+  const next = anchorWorld.clone().add(rel)
+  return {
+    ...obj,
+    pos: {
+      x: next.x / 10,
+      y: next.y / 10,
+      z: next.z / 10,
+    },
+    scale: {
+      sx: obj.scale.sx * sfx,
+      sy: obj.scale.sy * sfy,
+      sz: obj.scale.sz * sfz,
+    },
+  }
+}
