@@ -511,7 +511,7 @@ export function TopToolbar({
                 href="https://www.adivi.pl/"
                 target="_blank"
                 rel="noopener noreferrer"
-                onClick={() => setAppMenuOpen(false)}
+                onClick={() => closeMenu()}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)"
                 }}
