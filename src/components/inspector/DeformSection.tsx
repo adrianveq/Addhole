@@ -147,7 +147,18 @@ export function DeformSection({
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-        <div style={{ ...sectionHead, justifyContent: "flex-end" }}>
+        <div
+          style={{
+            ...sectionHead,
+            justifyContent:
+              isSingleMeshSelected && !selectedObj.isAssembly
+                ? "space-between"
+                : "flex-end",
+          }}
+        >
+          {isSingleMeshSelected && !selectedObj.isAssembly && (
+            <span style={subLabelStyle}>{t("inspector.deform.axis")}</span>
+          )}
           <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
             <button
               type="button"
@@ -199,7 +210,6 @@ export function DeformSection({
         ) : (
           <>
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span style={subLabelStyle}>{t("inspector.deform.axis")}</span>
               <div style={{ display: "flex", gap: 5 }}>
                 {(["x", "y", "z"] as DeformAxis[]).map((axis) => {
                   const active = current.axis === axis

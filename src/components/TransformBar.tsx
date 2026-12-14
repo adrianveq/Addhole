@@ -22,6 +22,7 @@ export function TransformBar({
   handleResetScale,
   handleMirrorAxis,
   handleSymmetrizeAxis,
+  onMirrorHoverChange,
   layOnFaceMode,
   setLayOnFaceMode,
   contextualBtnStyle,
@@ -46,6 +47,9 @@ export function TransformBar({
   handleResetScale?: () => void
   handleMirrorAxis: (axis: "x" | "y" | "z") => void
   handleSymmetrizeAxis: (axis: "x" | "y" | "z") => void
+  onMirrorHoverChange?: (
+    preview: { mode: "mirror" | "flip"; axis: "x" | "y" | "z" } | null
+  ) => void
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
   contextualBtnStyle: (active?: boolean) => React.CSSProperties
@@ -322,11 +326,13 @@ export function TransformBar({
           {(
             [
               {
+                mode: "mirror" as const,
                 label: t("transform.mirrorGroup"),
                 titleKey: "transform.mirrorAxis",
                 onClick: handleSymmetrizeAxis,
               },
               {
+                mode: "flip" as const,
                 label: t("transform.flipGroup"),
                 titleKey: "transform.flipAxis",
                 onClick: handleMirrorAxis,
@@ -357,6 +363,10 @@ export function TransformBar({
                   type="button"
                   title={t(group.titleKey, { axis: ax.toUpperCase() })}
                   onClick={() => group.onClick(ax)}
+                  onPointerEnter={() =>
+                    onMirrorHoverChange?.({ mode: group.mode, axis: ax })
+                  }
+                  onPointerLeave={() => onMirrorHoverChange?.(null)}
                   style={{
                     background: "transparent",
                     border: "none",

@@ -176,6 +176,10 @@ export interface ViewportCanvasProps {
     axis: "x" | "y" | "z"
     mode: "min" | "center" | "max" | "distribute"
   } | null
+  mirrorPreview?: {
+    mode: "mirror" | "flip"
+    axis: "x" | "y" | "z"
+  } | null
   alignMode?: boolean
   onAlignSelect?: (axis: "x" | "y" | "z", mode: "min" | "center" | "max") => void
   onAlignHoverChange?: (
@@ -280,6 +284,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onRenamePlate,
     placementPreview,
     alignPreview,
+    mirrorPreview,
     alignMode = false,
     onAlignSelect,
     onAlignHoverChange,
@@ -456,6 +461,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   placementPreviewRef.current = placementPreview
   const alignPreviewRef = React.useRef(alignPreview)
   alignPreviewRef.current = alignPreview
+  const mirrorPreviewRef = React.useRef(mirrorPreview)
+  mirrorPreviewRef.current = mirrorPreview
   const onAlignSelectRef = React.useRef(onAlignSelect)
   onAlignSelectRef.current = onAlignSelect
   const onAlignHoverChangeRef = React.useRef(onAlignHoverChange)
@@ -932,6 +939,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const alignGhostGroup = new THREE.Group()
     alignGhostGroup.renderOrder = 20
     scene.add(alignGhostGroup)
+    const mirrorGhostGroup = new THREE.Group()
+    mirrorGhostGroup.renderOrder = 20
+    scene.add(mirrorGhostGroup)
+    let lastMirrorGhostKey = ""
     const alignGuideGroup = new THREE.Group()
     alignGuideGroup.renderOrder = 21
     scene.add(alignGuideGroup)
@@ -3770,8 +3781,86 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
         }
       }
-      const alignPrev = alignPreviewRef.current
       const currentSelectedIds = (sceneRef.current?.selectedIds ?? []) as string[]
+      const mirrorPrev = mirrorPreviewRef.current
+      const mirrorGhostKey =
+        mirrorPrev && currentSelectedIds.length >= 1
+          ? `${mirrorPrev.mode}:${mirrorPrev.axis}:${currentSelectedIds.join(",")}`
+          : ""
+      if (mirrorGhostKey !== lastMirrorGhostKey) {
+        lastMirrorGhostKey = mirrorGhostKey
+        mirrorGhostGroup.clear()
+        if (mirrorPrev && currentSelectedIds.length >= 1) {
+          const ax = mirrorPrev.axis
+          const ghostMat = alignGhostMaterial.clone()
+          ghostMat.side = THREE.DoubleSide
+          for (const id of currentSelectedIds) {
+            const srcObj = objectMap.get(id) || meshMap.get(id)
+            if (!srcObj) continue
+            srcObj.updateMatrixWorld(true)
+            const localBox = new THREE.Box3()
+            srcObj.traverse((ch) => {
+              if ((ch as THREE.Mesh).isMesh) {
+                const m = ch as THREE.Mesh
+                if (!m.geometry.boundingBox) m.geometry.computeBoundingBox()
+                if (m.geometry.boundingBox) {
+                  localBox.union(m.geometry.boundingBox)
+                }
+              }
+            })
+            if (localBox.isEmpty()) continue
+            const localCenter = new THREE.Vector3()
+            localBox.getCenter(localCenter)
+            const localSize = new THREE.Vector3()
+            localBox.getSize(localSize)
+
+            const wrapper = new THREE.Group()
+            wrapper.applyMatrix4(srcObj.matrixWorld)
+
+            const flipPivot = new THREE.Group()
+            flipPivot.position.copy(localCenter)
+            flipPivot.scale.set(
+              ax === "x" ? -1 : 1,
+              ax === "y" ? -1 : 1,
+              ax === "z" ? -1 : 1
+            )
+            const innerPivot = new THREE.Group()
+            innerPivot.position.copy(localCenter).negate()
+            flipPivot.add(innerPivot)
+            wrapper.add(flipPivot)
+
+            const invSrcWorld = srcObj.matrixWorld.clone().invert()
+            const meshMat =
+              mirrorPrev.mode === "mirror" ? ghostMat.clone() : ghostMat
+            if (mirrorPrev.mode === "mirror") {
+              const planeNormal = new THREE.Vector3(
+                ax === "x" ? -1 : 0,
+                ax === "y" ? -1 : 0,
+                ax === "z" ? -1 : 0
+              )
+              const clipPlane = new THREE.Plane(
+                planeNormal,
+                localCenter[ax]
+              ).applyMatrix4(srcObj.matrixWorld)
+              meshMat.clippingPlanes = [clipPlane]
+            }
+            srcObj.traverse((ch) => {
+              if ((ch as THREE.Mesh).isMesh) {
+                const m = ch as THREE.Mesh
+                const gMesh = new THREE.Mesh(m.geometry, meshMat)
+                const relMat = invSrcWorld.clone().multiply(m.matrixWorld)
+                gMesh.position.setFromMatrixPosition(relMat)
+                gMesh.quaternion.setFromRotationMatrix(relMat)
+                gMesh.scale.setFromMatrixScale(relMat)
+                innerPivot.add(gMesh)
+              }
+            })
+
+            mirrorGhostGroup.add(wrapper)
+          }
+        }
+      }
+      const alignPrev = alignPreviewRef.current
       const alignGhostKey =
         alignPrev && currentSelectedIds.length >= 2
           ? `${alignPrev.axis}:${alignPrev.mode}:${currentSelectedIds.join(",")}`
@@ -4789,7 +4878,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
   React.useEffect(() => {
     requestViewportRender()
-  }, [placementPreview, alignPreview, alignMode, requestViewportRender])
+  }, [placementPreview, alignPreview, mirrorPreview, alignMode, requestViewportRender])
 
   // Sync scene meshes, overlays, and gizmo center
   React.useEffect(() => {

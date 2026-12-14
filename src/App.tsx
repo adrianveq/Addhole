@@ -820,6 +820,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     axis: "x" | "y" | "z"
     mode: "min" | "center" | "max" | "distribute"
   } | null>(null)
+  const [mirrorPreview, setMirrorPreview] = React.useState<{
+    mode: "mirror" | "flip"
+    axis: "x" | "y" | "z"
+  } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
   const [showLoadingOverlay, setShowLoadingOverlay] = React.useState(false)
   const [loadingProgress, setLoadingProgress] = React.useState<number | null>(null)
@@ -4468,6 +4472,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onRenamePlate={setPlateName}
         placementPreview={placementPreview}
         alignPreview={alignPreview}
+        mirrorPreview={mirrorPreview}
         onAlignSelect={handleAlignSelected}
         onAlignHoverChange={setAlignPreview}
         objects={viewportObjects}
@@ -5440,6 +5445,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           }}
           handleMirrorAxis={handleMirrorAxis}
           handleSymmetrizeAxis={handleSymmetrizeAxis}
+          onMirrorHoverChange={setMirrorPreview}
           layOnFaceMode={layOnFaceMode}
           setLayOnFaceMode={setLayOnFaceMode}
           contextualBtnStyle={contextualBtnStyle}

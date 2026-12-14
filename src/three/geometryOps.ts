@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { simplifyMeshQEM } from "./meshSimplify"
 import {
+  mergeGeometries,
   mergeVertices,
   toCreasedNormals,
 } from "three/examples/jsm/utils/BufferGeometryUtils.js"
@@ -1199,30 +1200,85 @@ export function symmetrizeBufferGeometry(
   evaluator.useGroups = false
 
   const srcBrush = buildValidCsgBrush(geometry)
-  const cutBrush = buildValidCsgBrush(halfBox)
+  const cutBrush = new Brush(halfBox)
+  cutBrush.updateMatrixWorld(true)
   const halfBrush = evaluator.evaluate(srcBrush, cutBrush, INTERSECTION)
   const halfGeom = halfBrush.geometry
 
-  const mirroredHalfGeom = mirrorBufferGeometry(halfGeom, axis, false)
+  const posNonIdx = halfGeom.index ? halfGeom.toNonIndexed() : halfGeom.clone()
+  for (const key of Object.keys(posNonIdx.attributes)) {
+    if (key !== "position") posNonIdx.deleteAttribute(key)
+  }
+
+  const posAttr = posNonIdx.attributes.position
+  if (posAttr && posAttr.count >= 3) {
+    const eps = 1e-4
+    const kept: number[] = []
+    for (let i = 0; i + 2 < posAttr.count; i += 3) {
+      const c0 =
+        axis === "x"
+          ? posAttr.getX(i)
+          : axis === "y"
+            ? posAttr.getY(i)
+            : posAttr.getZ(i)
+      const c1 =
+        axis === "x"
+          ? posAttr.getX(i + 1)
+          : axis === "y"
+            ? posAttr.getY(i + 1)
+            : posAttr.getZ(i + 1)
+      const c2 =
+        axis === "x"
+          ? posAttr.getX(i + 2)
+          : axis === "y"
+            ? posAttr.getY(i + 2)
+            : posAttr.getZ(i + 2)
+      if (
+        Math.abs(c0 - center) < eps &&
+        Math.abs(c1 - center) < eps &&
+        Math.abs(c2 - center) < eps
+      ) {
+        continue
+      }
+      kept.push(
+        posAttr.getX(i),
+        posAttr.getY(i),
+        posAttr.getZ(i),
+        posAttr.getX(i + 1),
+        posAttr.getY(i + 1),
+        posAttr.getZ(i + 1),
+        posAttr.getX(i + 2),
+        posAttr.getY(i + 2),
+        posAttr.getZ(i + 2)
+      )
+    }
+    if (kept.length > 0 && kept.length < posAttr.count * 3) {
+      posNonIdx.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(kept, 3)
+      )
+    }
+  }
+
+  const negNonIdx = mirrorBufferGeometry(posNonIdx, axis, false)
+  negNonIdx.deleteAttribute("normal")
   if (center !== 0) {
-    mirroredHalfGeom.translate(
+    negNonIdx.translate(
       axis === "x" ? 2 * center : 0,
       axis === "y" ? 2 * center : 0,
       axis === "z" ? 2 * center : 0
     )
   }
 
-  const posBrush = buildValidCsgBrush(halfGeom)
-  const negBrush = buildValidCsgBrush(mirroredHalfGeom)
-  const unionBrush = evaluator.evaluate(posBrush, negBrush, ADDITION)
-  const result = unionBrush.geometry
+  const result = mergeGeometries([posNonIdx, negNonIdx], false) ?? posNonIdx.clone()
   result.computeBoundingBox()
   result.computeVertexNormals()
   result.computeBoundingSphere()
 
   halfBox.dispose()
   halfGeom.dispose()
-  mirroredHalfGeom.dispose()
+  posNonIdx.dispose()
+  negNonIdx.dispose()
   return result
 }
 
