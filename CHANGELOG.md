@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.91] - 2026-12-14
+### Changed
+- **Code Splitting & Modularity**: Configured Vite `manualChunks` (`vendor-react`, `vendor-three`, `vendor-three-bvh`, `vendor-manifold`, `vendor-formats`), reducing the main app bundle from ~1.7 MB to ~587 kB. Split `Modals.tsx` into `src/components/modals/`, extracted `ObjectsTreePanel.tsx` from `TopToolbar.tsx`, extracted `viewportSceneHelpers.ts` and `TransformAxisValueLabel.tsx` from `ViewportCanvas.tsx`, and extracted `appHelpers.ts` and `alignHelpers.ts` from `App.tsx`.
+- **Loading Overlay**: Added a `180 ms` reveal delay before showing the full-screen loading overlay so fast operations (like Unify/Group on simple shapes) no longer flash the screen.
+- **Measure & Groups**: Grouped assemblies now expose a single unified set of center/face snap points (`collectMeasureKeyPointTargets`) and keep saved measurement endpoints attached to the group when moving or unifying (`handleUnifyGroup`).
+
+### Fixed
+- **Align Guides & Rails**: Computed align bounding boxes from actual mesh geometry (`computeMeasureMeshBox`) instead of selection corner brackets, lifted horizontal rails slightly above the build plate (`0.25 mm`), removed redundant per-object align connector lines, and made align guides opaque (`transparent: false`) with proper depth testing.
+- **Unit Tests**: Added lossless `uv` attribute support to `compactIndexedGeometry` and switched `tests/hardEdgeUnshrink.test.mjs` to Vitest so all 5 test suites (16 tests) pass.
+
 ## [0.1.90] - 2026-12-14
 ### Added
 - **Deform Tool**: Added non-destructive mesh deformation (`DeformSection`, `deformOps.ts`, and unit tests) to the inspector.
