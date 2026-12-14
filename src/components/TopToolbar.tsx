@@ -507,6 +507,51 @@ export function TopToolbar({
                 </div>
               </div>
               {menuItem(t("menu.info"), "info", () => setAboutModalOpen(true))}
+              <a
+                href="https://www.adivi.pl/"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setAppMenuOpen(false)}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)"
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = "transparent"
+                }}
+                style={{
+                  width: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: "7px 10px",
+                  borderRadius: rSm,
+                  backgroundColor: "transparent",
+                  color: "#F8FAFC",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  textDecoration: "none",
+                  cursor: "pointer",
+                  boxSizing: "border-box",
+                  transition: "background-color 0.15s ease",
+                }}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="#CBD5E1"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+                <span>Adivi Studio</span>
+              </a>
               <div
                 style={{
                   padding: "0 10px 4px",
