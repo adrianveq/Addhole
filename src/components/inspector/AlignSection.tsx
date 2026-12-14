@@ -6,12 +6,16 @@ export interface AlignSectionProps {
   rSm: number
   accentBorder: string
   handleAlignSelected: (axis: "x" | "y" | "z", mode: "min" | "center" | "max") => void
+  onAlignHoverChange?: (
+    preview: { axis: "x" | "y" | "z"; mode: "min" | "center" | "max" } | null
+  ) => void
 }
 
 export function AlignSection({
   rSm,
   accentBorder,
   handleAlignSelected,
+  onAlignHoverChange,
 }: AlignSectionProps) {
   const t = useT()
   return (
@@ -56,6 +60,8 @@ export function AlignSection({
                 mode: t(`inspector.align.${mode}` as const),
               })}
               onClick={() => handleAlignSelected(ax, mode)}
+              onPointerEnter={() => onAlignHoverChange?.({ axis: ax, mode })}
+              onPointerLeave={() => onAlignHoverChange?.(null)}
               style={{
                 height: 26,
                 borderRadius: Math.min(4, rSm),

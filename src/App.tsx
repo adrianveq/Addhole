@@ -907,6 +907,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     kind: PrimitiveKind | "vector"
     position: Vec3
   } | null>(null)
+  const [alignPreview, setAlignPreview] = React.useState<{
+    axis: "x" | "y" | "z"
+    mode: "min" | "center" | "max"
+  } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
   const [loadingProgress, setLoadingProgress] = React.useState<number | null>(null)
   const [canCancelCsgTask, setCanCancelCsgTask] = React.useState(false)
@@ -2927,6 +2931,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               }
         })
     )
+    setAlignPreview(null)
   }
 
   useKeyboardShortcuts({
@@ -4551,6 +4556,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         plateName={plateName}
         onRenamePlate={setPlateName}
         placementPreview={placementPreview}
+        alignPreview={alignPreview}
         objects={viewportObjects}
         selectedIds={selectedIds}
         duplicatePulseNonce={duplicatePulseNonce}
@@ -5702,6 +5708,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           inspectorCollapsed={inspectorCollapsed}
           setInspectorCollapsed={setInspectorCollapsedMobile}
           handleAlignSelected={handleAlignSelected}
+          onAlignHoverChange={setAlignPreview}
           isScaleModified={isScaleModified}
           isPosModified={isPosModified}
           isRotModified={isRotModified}

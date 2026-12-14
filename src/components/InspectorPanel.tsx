@@ -148,6 +148,7 @@ export function InspectorPanel({
   inspectorCollapsed,
   setInspectorCollapsed,
   handleAlignSelected,
+  onAlignHoverChange,
   isScaleModified,
   isPosModified,
   isRotModified,
@@ -205,6 +206,9 @@ export function InspectorPanel({
   inspectorCollapsed: boolean
   setInspectorCollapsed: React.Dispatch<React.SetStateAction<boolean>>
   handleAlignSelected: (axis: "x" | "y" | "z", mode: "min" | "center" | "max") => void
+  onAlignHoverChange?: (
+    preview: { axis: "x" | "y" | "z"; mode: "min" | "center" | "max" } | null
+  ) => void
   isScaleModified: boolean
   isPosModified: boolean
   isRotModified: boolean
@@ -1647,6 +1651,7 @@ export function InspectorPanel({
               rSm={rSm}
               accentBorder={accentBorder}
               handleAlignSelected={handleAlignSelected}
+              onAlignHoverChange={onAlignHoverChange}
             />
           )}
 

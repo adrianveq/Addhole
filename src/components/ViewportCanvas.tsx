@@ -460,6 +460,10 @@ export interface ViewportCanvasProps {
     kind: PrimitiveKind | "vector"
     position: { x: number; y: number; z: number }
   } | null
+  alignPreview: {
+    axis: "x" | "y" | "z"
+    mode: "min" | "center" | "max"
+  } | null
   objects: SceneObject[]
   selectedIds: string[]
   duplicatePulseNonce: number
@@ -789,6 +793,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     plateName,
     onRenamePlate,
     placementPreview,
+    alignPreview,
     objects,
     selectedIds,
     duplicatePulseNonce,
@@ -960,6 +965,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   } | null>(null)
   const placementPreviewRef = React.useRef(placementPreview)
   placementPreviewRef.current = placementPreview
+  const alignPreviewRef = React.useRef(alignPreview)
+  alignPreviewRef.current = alignPreview
   const snapSettingsRef = React.useRef({
     enabled: snapEnabled,
     stepCm: snapStepMm / 10,
@@ -2019,6 +2026,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     let placementGhost: THREE.Mesh | null = null
     let placementGhostKind: PrimitiveKind | "vector" | null = null
+    const alignGhostGroup = new THREE.Group()
+    alignGhostGroup.renderOrder = 20
+    scene.add(alignGhostGroup)
+    let lastAlignGhostKey = ""
+    const alignGhostMaterial = new THREE.MeshStandardMaterial({
+      color: themeColorsRef.current.accentBorder,
+      transparent: true,
+      opacity: 0.36,
+      roughness: 0.65,
+      metalness: 0,
+      depthWrite: false,
+      emissive: themeColorsRef.current.accentBorder,
+      emissiveIntensity: 0.2,
+    })
     let vectorPointDragIndex: number | null = null
     const placementGhostMaterial = new THREE.MeshStandardMaterial({
       color: themeColorsRef.current.accentBorder,
@@ -4762,6 +4783,61 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
         }
       }
+      const alignPrev = alignPreviewRef.current
+      const currentSelectedIds = (sceneRef.current?.selectedIds ?? []) as string[]
+      const alignGhostKey =
+        alignPrev && currentSelectedIds.length >= 2
+          ? `${alignPrev.axis}:${alignPrev.mode}:${currentSelectedIds.join(",")}`
+          : ""
+      if (alignGhostKey !== lastAlignGhostKey) {
+        lastAlignGhostKey = alignGhostKey
+        alignGhostGroup.clear()
+        if (alignPrev && currentSelectedIds.length >= 2) {
+          const entries: Array<{ obj: THREE.Object3D; box: THREE.Box3 }> = []
+          const globalBox = new THREE.Box3()
+          for (const id of currentSelectedIds) {
+            const srcObj = objectMap.get(id) || meshMap.get(id)
+            if (!srcObj) continue
+            srcObj.updateMatrixWorld(true)
+            const box = new THREE.Box3().setFromObject(srcObj)
+            entries.push({ obj: srcObj, box })
+            globalBox.union(box)
+          }
+          if (entries.length >= 2) {
+            const { axis, mode } = alignPrev
+            const targetVal =
+              mode === "min"
+                ? globalBox.min[axis]
+                : mode === "max"
+                  ? globalBox.max[axis]
+                  : (globalBox.min[axis] + globalBox.max[axis]) / 2
+            for (const { obj, box } of entries) {
+              const curVal =
+                mode === "min"
+                  ? box.min[axis]
+                  : mode === "max"
+                    ? box.max[axis]
+                    : (box.min[axis] + box.max[axis]) / 2
+              const deltaMm = targetVal - curVal
+              if (Math.abs(deltaMm) < 0.01) continue
+              obj.traverse((child) => {
+                if (child instanceof THREE.Mesh && child.geometry) {
+                  const ghostMesh = new THREE.Mesh(
+                    child.geometry,
+                    alignGhostMaterial
+                  )
+                  ghostMesh.position.setFromMatrixPosition(child.matrixWorld)
+                  ghostMesh.quaternion.setFromRotationMatrix(child.matrixWorld)
+                  ghostMesh.scale.setFromMatrixScale(child.matrixWorld)
+                  ghostMesh.position[axis] += deltaMm
+                  ghostMesh.renderOrder = 20
+                  alignGhostGroup.add(ghostMesh)
+                }
+              })
+            }
+          }
+        }
+      }
       const preview = placementPreviewRef.current
       if (preview) {
         if (placementGhostKind !== preview.kind) {
@@ -5496,7 +5572,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
   React.useEffect(() => {
     requestViewportRender()
-  }, [placementPreview, requestViewportRender])
+  }, [placementPreview, alignPreview, requestViewportRender])
 
   // Sync scene meshes, overlays, and gizmo center
   React.useEffect(() => {

@@ -207,6 +207,7 @@ export function TopToolbar({
   const [measurementsExpanded, setMeasurementsExpanded] = React.useState(true)
   const [editingMeasureId, setEditingMeasureId] = React.useState<string | null>(null)
   const [editingMeasureText, setEditingMeasureText] = React.useState("")
+  const lastClickedObjectIdRef = React.useRef<string | null>(null)
   const mainMenuRef = React.useRef<HTMLDivElement>(null)
   const [draggingObjectId, setDraggingObjectId] = React.useState<string | null>(
     null
@@ -450,6 +451,68 @@ export function TopToolbar({
     </button>
   )
 
+  const handleHierarchyItemClick = (
+    object: SceneObject,
+    siblings: SceneObject[],
+    event: React.MouseEvent,
+    parentIdToFocus?: string
+  ) => {
+    if (suppressClickRef.current) {
+      event.preventDefault()
+      event.stopPropagation()
+      suppressClickRef.current = false
+      return
+    }
+    if (event.shiftKey) {
+      const anchorId =
+        lastClickedObjectIdRef.current ??
+        selectedIds[selectedIds.length - 1] ??
+        null
+      const anchorIdx = anchorId
+        ? siblings.findIndex((s) => s.id === anchorId)
+        : -1
+      const targetIdx = siblings.findIndex((s) => s.id === object.id)
+      if (anchorIdx !== -1 && targetIdx !== -1) {
+        const start = Math.min(anchorIdx, targetIdx)
+        const end = Math.max(anchorIdx, targetIdx)
+        const rangeIds = siblings.slice(start, end + 1).map((s) => s.id)
+        if (event.ctrlKey || event.metaKey) {
+          setSelectedIds((current) =>
+            Array.from(new Set([...current, ...rangeIds]))
+          )
+        } else {
+          setSelectedIds(rangeIds)
+        }
+      } else {
+        setSelectedIds([object.id])
+        lastClickedObjectIdRef.current = object.id
+      }
+    } else if (
+      event.ctrlKey ||
+      event.metaKey ||
+      marqueeSelectMode ||
+      (typeof PointerEvent !== "undefined" &&
+        event.nativeEvent instanceof PointerEvent &&
+        event.nativeEvent.pointerType === "touch")
+    ) {
+      lastClickedObjectIdRef.current = object.id
+      setSelectedIds((current) =>
+        current.includes(object.id)
+          ? current.filter((id) => id !== object.id)
+          : [...current, object.id]
+      )
+    } else {
+      lastClickedObjectIdRef.current = object.id
+      if (parentIdToFocus !== undefined) {
+        setCurrentFolderId(parentIdToFocus)
+      }
+      setSelectedIds([object.id])
+    }
+    if (isTextSceneObject(object)) {
+      enterTextEditor(object.id)
+    }
+  }
+
   function renderAssemblyChild(
     object: SceneObject,
     siblings: SceneObject[],
@@ -497,35 +560,7 @@ export function TopToolbar({
           data-hierarchy-id={object.id}
           data-hierarchy-container={object.isAssembly ? "true" : undefined}
           onPointerDown={(event) => beginHierarchyDrag(object.id, event)}
-          onClick={(event) => {
-            if (suppressClickRef.current) {
-              event.preventDefault()
-              event.stopPropagation()
-              suppressClickRef.current = false
-              return
-            }
-            if (
-              event.shiftKey ||
-              event.ctrlKey ||
-              event.metaKey ||
-              marqueeSelectMode ||
-              (typeof PointerEvent !== "undefined" &&
-                event.nativeEvent instanceof PointerEvent &&
-                event.nativeEvent.pointerType === "touch")
-            ) {
-              setSelectedIds((current) =>
-                current.includes(object.id)
-                  ? current.filter((id) => id !== object.id)
-                  : [...current, object.id]
-              )
-            } else {
-              setCurrentFolderId(parentId)
-              setSelectedIds([object.id])
-            }
-              if (isTextSceneObject(object)) {
-                enterTextEditor(object.id)
-              }
-          }}
+          onClick={(event) => handleHierarchyItemClick(object, siblings, event, parentId)}
           onDoubleClick={(event) => {
             event.stopPropagation()
             if (object.vectorData) {
@@ -1642,34 +1677,7 @@ export function TopToolbar({
                         data-hierarchy-id={o.id}
                         data-hierarchy-container={o.isAssembly ? "true" : undefined}
                         onPointerDown={(e) => beginHierarchyDrag(o.id, e)}
-                        onClick={(e) => {
-                          if (suppressClickRef.current) {
-                            e.preventDefault()
-                            e.stopPropagation()
-                            suppressClickRef.current = false
-                            return
-                          }
-                          if (
-                            e.shiftKey ||
-                            e.ctrlKey ||
-                            e.metaKey ||
-                            marqueeSelectMode ||
-                            (typeof PointerEvent !== "undefined" &&
-                              e.nativeEvent instanceof PointerEvent &&
-                              e.nativeEvent.pointerType === "touch")
-                          ) {
-                            setSelectedIds((cur) =>
-                              cur.includes(o.id)
-                                ? cur.filter((id) => id !== o.id)
-                                : [...cur, o.id]
-                            )
-                          } else {
-                            setSelectedIds([o.id])
-                          }
-                            if (isTextSceneObject(o)) {
-                              enterTextEditor(o.id)
-                            }
-                        }}
+                        onClick={(e) => handleHierarchyItemClick(o, visibleListObjects, e)}
                         onDoubleClick={(e) => {
                           if (o.vectorData) {
                             e.stopPropagation()
