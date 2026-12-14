@@ -65,7 +65,7 @@ export function EdgeBevelSection({
     >
       <div style={sectionHead}>
         <span style={sectionTitle}>
-          {t("inspector.edges.suffix", { kind: PRIMITIVE_EDGE_SECTION_LABELS[edgeKind] })}
+          {t("inspector.edges.suffix", { kind: t(`prim.${edgeKind}`) })}
         </span>
         <TransformSectionActions
           modified={edgeTreatment !== "none"}

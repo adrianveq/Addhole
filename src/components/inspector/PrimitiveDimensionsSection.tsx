@@ -60,7 +60,7 @@ export function PrimitiveDimensionsSection({
             borderTop: "1px solid rgba(255,255,255,0.12)",
           }}
         >
-          <span style={sectionTitle}>Hex Prism</span>
+          <span style={sectionTitle}>{t("prim.prism")}</span>
           <label style={lbl}>
             <span>{t("inspector.prim.walls")}</span>
             <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
@@ -88,7 +88,7 @@ export function PrimitiveDimensionsSection({
               <input
                 className="adivi-num-input"
                 type="number"
-                aria-label="Hex prism walls"
+                aria-label={t("inspector.prim.walls")}
                 min={3}
                 max={64}
                 step={1}
@@ -151,7 +151,7 @@ export function PrimitiveDimensionsSection({
           }}
         >
           <span style={sectionTitle}>
-            {ringKind === "pipe" ? "Pipe" : "Torus"} dimensions
+            {t("inspector.prim.dimensions", { kind: t(`prim.${ringKind}`) })}
           </span>
           <div
             style={{
@@ -202,8 +202,8 @@ export function PrimitiveDimensionsSection({
                         : 0
                     }
                     max={maxDisplay}
-                    step={1}
-                    stepBy={1}
+                    step={lengthUnit === "mm" ? 1 : 0.1}
+                    stepBy={lengthUnit === "mm" ? 1 : 0.1}
                     value={ringInputs[key]}
                     onChange={(event) => {
                       event.currentTarget.setCustomValidity("")

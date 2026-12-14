@@ -1037,6 +1037,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   })
   const calloutGeomRef = React.useRef<DimCalloutView | null>(null)
   const [cornerCallout, setCornerCallout] = React.useState<DimCalloutView | null>(null)
+  const dimOffsetPxRef = React.useRef<Record<DimAxis, number>>({ x: 0, y: 0, z: 0 })
   const [dimDraft, setDimDraft] = React.useState<Partial<Record<DimAxis, string>>>({})
   const dimDraftRef = React.useRef(dimDraft)
   dimDraftRef.current = dimDraft
@@ -1972,7 +1973,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       scheduleFrame()
     }
 
+    let tempOrthoFromPreset = false
+
     const onControlsStart = () => {
+      if (tempOrthoFromPreset) {
+        tempOrthoFromPreset = false
+        internalHandle.setOrthoMode(false)
+      }
       controlsInteracting = true
       scheduleFrame()
       if (sceneRef.current?.isEditingVector && sceneRef.current.toolMode !== "pen") {
@@ -4660,6 +4667,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const end = project(edge.end)
         const mid = project(edge.mid)
         if (start.behind || end.behind || mid.behind) continue
+        const extra = dimOffsetPxRef.current[edge.axis] ?? 0
+        let ox = 0
+        let oy = 0
+        if (extra !== 0) {
+          const dx = start.x - boxStart.x
+          const dy = start.y - boxStart.y
+          const len = Math.hypot(dx, dy)
+          if (len > 1e-3) {
+            ox = (dx / len) * extra
+            oy = (dy / len) * extra
+          }
+        }
         edges.push({
           axis: edge.axis,
           length: lengthToDisplay(edge.length, lengthUnitRef.current),
@@ -4668,12 +4687,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           ey1: boxStart.y,
           ex2: boxEnd.x,
           ey2: boxEnd.y,
-          x1: start.x,
-          y1: start.y,
-          x2: end.x,
-          y2: end.y,
-          lx: mid.x,
-          ly: mid.y,
+          x1: start.x + ox,
+          y1: start.y + oy,
+          x2: end.x + ox,
+          y2: end.y + oy,
+          lx: mid.x + ox,
+          ly: mid.y + oy,
         })
       }
       if (edges.length === 0) {
@@ -5008,19 +5027,25 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         return blob
       },
       setOrthoMode: (ortho: boolean) => {
+        tempOrthoFromPreset = false
         const prevCam = activeCam
         const nextCam = ortho ? orthoCam : perspCam
         if (prevCam === nextCam) return
         nextCam.position.copy(prevCam.position)
         nextCam.quaternion.copy(prevCam.quaternion)
         if (ortho) {
-          orthoCam.zoom =
-            1 /
-            Math.max(
-              0.25,
-              prevCam.position.distanceTo(controls.target) / (dist * 1.55)
-            )
+          const d = Math.max(1e-3, prevCam.position.distanceTo(controls.target))
+          const halfFovRad = THREE.MathUtils.degToRad(perspCam.fov * 0.5)
+          orthoCam.zoom = halfH / (d * Math.tan(halfFovRad))
           orthoCam.updateProjectionMatrix()
+        } else {
+          const halfFovRad = THREE.MathUtils.degToRad(perspCam.fov * 0.5)
+          const targetDist = halfH / (Math.max(1e-3, orthoCam.zoom) * Math.tan(halfFovRad))
+          const dir = prevCam.position.clone().sub(controls.target)
+          if (dir.lengthSq() > 1e-12) {
+            dir.normalize()
+            perspCam.position.copy(controls.target).addScaledVector(dir, targetDist)
+          }
         }
         activeCam = nextCam
         controls.object = activeCam
@@ -5191,10 +5216,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       },
       setViewPreset: (x: number, y: number, z: number) => {
         setIsTurntable(false)
-        controls.target.set(0, 0, 0)
-        activeCam.position.set(x * dist * 1.5, y * dist * 1.5, z * dist * 1.5)
+        const dir = new THREE.Vector3(x, y, z)
+        if (dir.lengthSq() < 1e-12) return
+        dir.normalize()
+        const currentDist = activeCam.position.distanceTo(controls.target)
+        const viewDist = currentDist > 1e-6 ? currentDist : dist * 1.5
+        activeCam.position
+          .copy(controls.target)
+          .addScaledVector(dir, viewDist)
         controls.update()
-        requestSceneRender()
+        if (activeCam === perspCam) {
+          internalHandle.setOrthoMode(true)
+          tempOrthoFromPreset = true
+        } else {
+          requestSceneRender()
+        }
       },
       syncSceneTransforms: (objectsList: SceneObject[]) =>
         syncSceneTransformsRef.current(objectsList),
@@ -6928,6 +6964,40 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             lengthUnit={lengthUnit}
             drafts={dimDraft}
             inputRefs={cornerDimInputRefs}
+            onStartDragOffset={(axis, startEvt) => {
+              const edge = cornerCallout.edges.find((item) => item.axis === axis)
+              if (!edge) return
+              let dx = edge.x1 - edge.ex1
+              let dy = edge.y1 - edge.ey1
+              let len = Math.hypot(dx, dy)
+              if (len <= 1e-3) {
+                const ldx = edge.x2 - edge.x1
+                const ldy = edge.y2 - edge.y1
+                dx = -ldy
+                dy = ldx
+                len = Math.hypot(dx, dy)
+              }
+              if (len <= 1e-3) return
+              const nx = dx / len
+              const ny = dy / len
+              const startOffset = dimOffsetPxRef.current[axis] ?? 0
+              const startX = startEvt.clientX
+              const startY = startEvt.clientY
+              cornerDimInputRefs.current[axis]?.blur()
+              const onMove = (ev: PointerEvent) => {
+                dimOffsetPxRef.current[axis] =
+                  startOffset + (ev.clientX - startX) * nx + (ev.clientY - startY) * ny
+                publishCalloutRef.current?.()
+              }
+              const onUp = () => {
+                window.removeEventListener("pointermove", onMove, true)
+                window.removeEventListener("pointerup", onUp, true)
+                window.removeEventListener("pointercancel", onUp, true)
+              }
+              window.addEventListener("pointermove", onMove, true)
+              window.addEventListener("pointerup", onUp, true)
+              window.addEventListener("pointercancel", onUp, true)
+            }}
             onDraft={(axis, value) =>
               setDimDraft((draft) => ({ ...draft, [axis]: value }))
             }
@@ -6960,6 +7030,116 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         lengthUnit={lengthUnit}
         onScaleSavedMeasurement={(id, factor) => {
           onScaleMeasurement?.(id, factor)
+        }}
+        onStartDragSavedMeasurementOffset={(id, startEvt) => {
+          const item = measurements.find((m) => m.id === id)
+          const mc = sceneRef.current
+          const cam = measureCameraRef.current?.getCamera()
+          const dom = mc?.renderer?.domElement
+          if (!item || !cam || !dom) return
+          const a = new THREE.Vector3(...item.pointA)
+          const b = new THREE.Vector3(...item.pointB)
+          const dir = new THREE.Vector3().subVectors(b, a)
+          if (dir.lengthSq() < 1e-8) return
+          dir.normalize()
+          const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5)
+          const axisVec: Record<"x" | "y" | "z", THREE.Vector3> = {
+            x: new THREE.Vector3(1, 0, 0),
+            y: new THREE.Vector3(0, 1, 0),
+            z: new THREE.Vector3(0, 0, 1),
+          }
+          const deltas = {
+            x: Math.abs(b.x - a.x),
+            y: Math.abs(b.y - a.y),
+            z: Math.abs(b.z - a.z),
+          }
+          const activeAxes = (["x", "y", "z"] as const).filter((k) => deltas[k] > 0.05)
+          const startOffset = new THREE.Vector3(...item.offset)
+          const startX = startEvt.clientX
+          const startY = startEvt.clientY
+          const rect = dom.getBoundingClientRect()
+          const midNdc = mid.clone().project(cam)
+          const midScreenX = ((midNdc.x + 1) * 0.5) * rect.width
+          const midScreenY = ((-midNdc.y + 1) * 0.5) * rect.height
+          let fixedDir: THREE.Vector3 | null =
+            startOffset.lengthSq() > 1e-6 ? startOffset.clone().normalize() : null
+          let fixedAxis: "x" | "y" | "z" | null = item.axis ?? null
+          if (!fixedDir) {
+            const cursorVecX = startX - rect.left - midScreenX
+            const cursorVecY = startY - rect.top - midScreenY
+            const cursorLen = Math.hypot(cursorVecX, cursorVecY)
+            const screenAlignFor = (v: THREE.Vector3) => {
+              if (cursorLen <= 1e-3) return 0
+              const tipNdc = mid.clone().add(v).project(cam)
+              const sx = ((tipNdc.x + 1) * 0.5) * rect.width - midScreenX
+              const sy = ((-tipNdc.y + 1) * 0.5) * rect.height - midScreenY
+              const sLen = Math.hypot(sx, sy)
+              return sLen > 1e-3 ? Math.abs((cursorVecX * sx + cursorVecY * sy) / (cursorLen * sLen)) : 0
+            }
+            if (startEvt.shiftKey || activeAxes.length === 0) {
+              fixedAxis = null
+              let bestAlign = -1
+              for (const k of ["x", "y", "z"] as const) {
+                const ax = axisVec[k]
+                if (Math.abs(ax.dot(dir)) >= 0.92) continue
+                const perpAx = ax.clone().addScaledVector(dir, -ax.dot(dir))
+                if (perpAx.lengthSq() < 1e-6) continue
+                perpAx.normalize()
+                const align = screenAlignFor(perpAx)
+                if (align > bestAlign) {
+                  bestAlign = align
+                  fixedDir = perpAx
+                }
+              }
+            } else if (activeAxes.length === 1) {
+              fixedAxis = activeAxes[0]
+              let bestAlign = -1
+              for (const k of ["x", "y", "z"] as const) {
+                if (k === fixedAxis) continue
+                const align = screenAlignFor(axisVec[k])
+                if (align > bestAlign) {
+                  bestAlign = align
+                  fixedDir = axisVec[k].clone()
+                }
+              }
+            } else {
+              fixedAxis = null
+              let bestAlign = -1
+              for (const k of ["x", "y", "z"] as const) {
+                const ax = axisVec[k]
+                if (Math.abs(ax.dot(dir)) >= 0.92) continue
+                const perpAx = ax.clone().addScaledVector(dir, -ax.dot(dir))
+                if (perpAx.lengthSq() < 1e-6) continue
+                perpAx.normalize()
+                const align = screenAlignFor(perpAx)
+                if (align > bestAlign) {
+                  bestAlign = align
+                  fixedDir = perpAx
+                }
+              }
+            }
+          }
+          if (!fixedDir) return
+          const tipNdc = mid.clone().add(fixedDir).project(cam)
+          const sx = ((tipNdc.x + 1) * 0.5) * rect.width - midScreenX
+          const sy = ((-tipNdc.y + 1) * 0.5) * rect.height - midScreenY
+          const sLen = Math.hypot(sx, sy)
+          if (sLen <= 1e-3) return
+          const onMove = (ev: PointerEvent) => {
+            const dx = ev.clientX - startX
+            const dy = ev.clientY - startY
+            const signedPixels = (dx * sx + dy * sy) / sLen
+            const offset = startOffset.clone().addScaledVector(fixedDir!, signedPixels / sLen)
+            onUpdateMeasurementOffset?.(id, [offset.x, offset.y, offset.z], fixedAxis, item.distanceCm)
+          }
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove, true)
+            window.removeEventListener("pointerup", onUp, true)
+            window.removeEventListener("pointercancel", onUp, true)
+          }
+          window.addEventListener("pointermove", onMove, true)
+          window.addEventListener("pointerup", onUp, true)
+          window.addEventListener("pointercancel", onUp, true)
         }}
         onScaleByFactor={(factor) => {
           const ms = measureStateRef.current

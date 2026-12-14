@@ -393,6 +393,11 @@ export function InspectorPanel({
   const prismWalls = selectedObj.prismWalls ?? DEFAULT_PRISM_WALLS
 
   React.useEffect(() => {
+    ringEditSessionRef.current = null
+    edgeEditSessionRef.current = null
+  }, [lengthUnit])
+
+  React.useEffect(() => {
     if (ringEditSessionRef.current === selectedObj.id) return
     setRingInputs({
       outerDiameter: String(

@@ -242,6 +242,7 @@ export function CornerDimensionCallout({
   onShiftProportional,
   onCommit,
   onCancel,
+  onStartDragOffset,
 }: {
   callout: DimCalloutViewBase
   lengthUnit: LengthUnit
@@ -260,6 +261,7 @@ export function CornerDimensionCallout({
     symmetric: boolean
   ) => void
   onCancel: (axis: DimAxis) => void
+  onStartDragOffset?: (axis: DimAxis, e: React.PointerEvent) => void
 }) {
   return (
     <>
@@ -302,6 +304,26 @@ export function CornerDimensionCallout({
               strokeWidth={1.5}
               opacity={0.8}
             />
+            {onStartDragOffset && (
+              <line
+                x1={edge.x1}
+                y1={edge.y1}
+                x2={edge.x2}
+                y2={edge.y2}
+                stroke="transparent"
+                strokeWidth={12}
+                strokeLinecap="round"
+                style={{ pointerEvents: "stroke", cursor: "grab" }}
+                onPointerDown={(e) => {
+                  e.preventDefault()
+                  blockOverlayEvent(e)
+                  onStartDragOffset(edge.axis, e)
+                }}
+                onPointerMove={blockIdlePointer}
+                onPointerUp={blockOverlayEvent}
+                onClick={blockOverlayEvent}
+              />
+            )}
             <path
               d={dimensionArrow(edge.x1, edge.y1, edge.x2, edge.y2, true)}
               fill={edge.color}

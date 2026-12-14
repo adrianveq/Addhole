@@ -35,6 +35,7 @@ export interface MeasureOverlayProps {
   canScale: boolean
   onScaleByFactor: (factor: number) => void
   onScaleSavedMeasurement?: (id: string, factor: number) => void
+  onStartDragSavedMeasurementOffset?: (id: string, e: React.PointerEvent) => void
   savedItems?: SavedMeasurementScreenItem[]
 }
 
@@ -61,11 +62,13 @@ export function MeasureOverlayHost({
   lengthUnit,
   onScaleByFactor,
   onScaleSavedMeasurement,
+  onStartDragSavedMeasurementOffset,
 }: {
   updaterRef: React.MutableRefObject<((next: MeasureOverlayState) => void) | null>
   lengthUnit: LengthUnit
   onScaleByFactor: (factor: number) => void
   onScaleSavedMeasurement?: (id: string, factor: number) => void
+  onStartDragSavedMeasurementOffset?: (id: string, e: React.PointerEvent) => void
 }) {
   const [state, setState] = React.useState<MeasureOverlayState>({
     active: false,
@@ -96,6 +99,7 @@ export function MeasureOverlayHost({
       lengthUnit={lengthUnit}
       onScaleByFactor={onScaleByFactor}
       onScaleSavedMeasurement={onScaleSavedMeasurement}
+      onStartDragSavedMeasurementOffset={onStartDragSavedMeasurementOffset}
     />
   )
 }
@@ -118,6 +122,7 @@ export function MeasureOverlay({
   canScale,
   onScaleByFactor,
   onScaleSavedMeasurement,
+  onStartDragSavedMeasurementOffset,
   savedItems = [],
 }: MeasureOverlayProps) {
   const t = useT()
@@ -127,6 +132,7 @@ export function MeasureOverlay({
   const [editingSavedId, setEditingSavedId] = React.useState<string | null>(null)
   const [savedDraft, setSavedDraft] = React.useState("")
   const savedInputRef = React.useRef<HTMLInputElement | null>(null)
+  const savedDragMovedRef = React.useRef(false)
 
   React.useEffect(() => {
     if (!active || !pointBScreen) setEditing(false)
@@ -208,6 +214,25 @@ export function MeasureOverlay({
               strokeLinecap="round"
               opacity={0.9}
             />
+            {onStartDragSavedMeasurementOffset && (
+              <line
+                x1={item.dimAScreen.x}
+                y1={item.dimAScreen.y}
+                x2={item.dimBScreen.x}
+                y2={item.dimBScreen.y}
+                stroke="transparent"
+                strokeWidth={12}
+                strokeLinecap="round"
+                style={{ pointerEvents: "stroke", cursor: "grab" }}
+                onPointerDown={(e) => {
+                  e.preventDefault()
+                  block(e)
+                  onStartDragSavedMeasurementOffset(item.id, e)
+                }}
+                onPointerUp={block}
+                onClick={block}
+              />
+            )}
             <path
               d={dimensionArrow(
                 item.dimAScreen.x,
