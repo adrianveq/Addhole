@@ -1,6 +1,18 @@
-# Addhole v0.1.81
+# Addhole
 
-Lightweight browser CAD & 3D print preparation studio with boolean CSG operations, multi-color SVG extrusion, STEP/3MF/STL import, and STL/3MF export.
+**W-hole new possibilities for fast 3D creation.**
+
+Add holes, group, hollow, and extrude SVGs or images. Everything runs locally on your PC, tablet, or mobile with print-ready STL and 3MF export.
+
+## What you can do
+- **Cut holes & combine shapes** — Subtract, union, intersect, or group parts into assemblies without freezing the browser.
+- **Hollow & Deform** — Shell out models to save filament, inflate/shrink walls, or bend and twist geometry with non-destructive deformers.
+- **Turn 2D into 3D** — Drop in an SVG for multi-color extrusion, or turn any PNG/JPG into a 3D shape or lithophane.
+- **Start from primitives or text** — Box, cylinder, sphere, dome, cone, pyramid, hex prism, torus, wedge, arch, pipe, plus 3D extruded text with custom fonts.
+- **Clean up & tweak meshes** — Chamfer, fillet, decimate, split, or merge parts right in the viewport.
+- **Measure & line things up** — Interactive 3D gizmos, point-to-point distance measuring (with scale-to-fit), align guides, and clipping planes.
+- **Print-ready I/O** — Open `STL`, `3MF`, `STEP`, `SVG`, `PNG`, `JPG`; export `STL` and `3MF` ready for your slicer.
+- **100% local** — Runs in your browser on PC, tablet, or phone with automatic IndexedDB saves, `.ah3d` project files, and EN/PL UI.
 
 ## Quick Start
 
