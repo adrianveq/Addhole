@@ -5,6 +5,7 @@ import { lengthToDisplay } from "../../utils/dimUnits"
 import { inp, lbl } from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { limitToTwoDecimals, sectionTitle } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 export interface PrimitiveDimensionsSectionProps {
   selectedObj: SceneObject
@@ -46,6 +47,7 @@ export function PrimitiveDimensionsSection({
   ringEditSessionRef,
   updateRingDimension,
 }: PrimitiveDimensionsSectionProps) {
+  const t = useT()
   return (
     <>
       {selectedObj.primitiveKind === "prism" && (
@@ -60,11 +62,11 @@ export function PrimitiveDimensionsSection({
         >
           <span style={sectionTitle}>Hex Prism</span>
           <label style={lbl}>
-            <span>Walls</span>
+            <span>{t("inspector.prim.walls")}</span>
             <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
               <button
                 type="button"
-                title="Decrease walls"
+                title={t("inspector.prim.decreaseWalls")}
                 disabled={prismWalls <= 3}
                 onClick={() => updatePrismWalls(Math.max(3, prismWalls - 1))}
                 style={{
@@ -114,7 +116,7 @@ export function PrimitiveDimensionsSection({
               />
               <button
                 type="button"
-                title="Increase walls"
+                title={t("inspector.prim.increaseWalls")}
                 disabled={prismWalls >= 64}
                 onClick={() => updatePrismWalls(Math.min(64, prismWalls + 1))}
                 style={{
@@ -163,12 +165,12 @@ export function PrimitiveDimensionsSection({
                 {
                   key: "outerDiameter" as const,
                   dimension: "outerDiameterMm" as const,
-                  label: "Outer",
+                  label: t("inspector.prim.outer"),
                 },
                 {
                   key: "holeDiameter" as const,
                   dimension: "holeDiameterMm" as const,
-                  label: "Hole",
+                  label: t("inspector.prim.hole"),
                 },
               ] as const
             ).map(({ key, dimension, label }) => {

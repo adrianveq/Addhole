@@ -92,6 +92,7 @@ import {
   isScaleAwayFromHome,
 } from "./utils/transformHome"
 import { useAutosave } from "./hooks/useAutosave"
+import { useT } from "./i18n/LanguageContext"
 import {
   deserializeProjectPayload,
   saveIncrementalAutosaveToIdb,
@@ -274,6 +275,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     ...baseTheme,
     ...readStoredUiTheme(),
   }))
+  const t = useT()
   const uiThemeRef = React.useRef(uiTheme)
   const themeCommitTimeoutRef = React.useRef<number | null>(null)
   const accent = uiTheme.accent
@@ -481,9 +483,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       return
     }
     setConfirmDialog({
-      title: "Delete Measurements",
-      message: `Delete all ${count} measurements?`,
-      confirmLabel: "Delete All",
+      title: t("app.confirm.deleteMeasuresTitle"),
+      message: t("app.confirm.deleteMeasuresMsg", { count }),
+      confirmLabel: t("app.confirm.deleteAll"),
       onConfirm: () => {
         pushPastRef.current?.(
           makeSnapshot(
@@ -2422,11 +2424,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const label =
         targets.length === 1
           ? `"${targets[0].name}"`
-          : `${targets.length} objects`
+          : t("objects.count", { count: targets.length })
       setConfirmDialog({
-        title: "Delete Object",
-        message: `Are you sure you want to delete ${label}?`,
-        confirmLabel: "Delete",
+        title: t("app.confirm.deleteObjTitle"),
+        message: t("app.confirm.deleteObjMsg", { label }),
+        confirmLabel: t("objects.delete"),
         onConfirm: () => {
           const delSet = new Set(expandedIds)
           commitObjects((prev) => {
@@ -3690,10 +3692,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       return
     }
     setConfirmDialog({
-      title: "New Project",
-      message:
-        "This scene already has changes. Start a new project and discard them?",
-      confirmLabel: "New Project",
+      title: t("menu.newProject"),
+      message: t("app.confirm.newProjMsg"),
+      confirmLabel: t("menu.newProject"),
       onConfirm: () => {
         clearProject()
         setConfirmDialog(null)
@@ -5452,12 +5453,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             <Icon name="upload" size={22} />
           </div>
           <div style={{ fontSize: 15, fontWeight: 700 }}>
-            {texts?.emptyTitle || "Drop 3D, SVG or Image"}
+            {texts?.emptyTitle || t("app.dropzone.title")}
           </div>
           <div style={{ fontSize: 13, color: "#94A3B8", marginTop: 4 }}>
             STL, 3MF, STEP, SVG, PNG, JPG, .ah3d
             <br />
-            or click to add shapes
+            {t("app.dropzone.orClick")}
           </div>
         </div>
       )}

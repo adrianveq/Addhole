@@ -12,6 +12,7 @@ import {
   sectionHead,
   sectionTitle,
 } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 export interface RotationSectionProps {
   selectedObj: SceneObject
@@ -75,6 +76,7 @@ export function RotationSection({
   commitRotAxis,
   patchObject,
 }: RotationSectionProps) {
+  const t = useT()
   return (
     <div
       style={{
@@ -86,12 +88,12 @@ export function RotationSection({
       }}
     >
       <div style={sectionHead}>
-        <span style={sectionTitle}>Rotation</span>
+        <span style={sectionTitle}>{t("inspector.rot.title")}</span>
         <TransformSectionActions
           modified={isRotModified}
-          acceptTitle="Apply rotation and reset to X=0°, Y=0°, Z=0°"
+          acceptTitle={t("inspector.rot.accept")}
           onAccept={onAcceptRot}
-          resetTitle="Reset Rotation"
+          resetTitle={t("inspector.rot.reset")}
           onReset={() =>
             patchObject(selectedObj.id, (o) =>
               rotateObjectAroundCenter(o, { ...getTransformHome(o).rot })

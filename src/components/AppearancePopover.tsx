@@ -15,6 +15,7 @@ import {
   type MaterialType,
   normalizeMaterialType,
 } from "../three/materialTypes"
+import { useT } from "../i18n/LanguageContext"
 
 const APPEARANCE_POPOVER_CHECKER_TILE_PX = 9
 
@@ -174,11 +175,12 @@ export function AppearanceTransparentSwatch({
   accentBorder: string
   onClick: () => void
 }) {
+  const t = useT()
   return (
     <button
       type="button"
-      title="Transparent — each part keeps its own color"
-      aria-label="Transparent group color"
+      title={t("appearance.transparent")}
+      aria-label={t("appearance.transparentAria")}
       onClick={onClick}
       style={{
         ...appearancePaletteSwatchButtonStyle(active, accentBorder, {
@@ -215,6 +217,7 @@ export function AppearanceAddHoleRow({
   isHole: boolean
   onSelectKind: (kind: "solid" | "hole") => void
 }) {
+  const t = useT()
   return (
     <div
       style={{
@@ -226,8 +229,8 @@ export function AppearanceAddHoleRow({
     >
       {(
         [
-          { kind: "solid" as const, label: "Add" },
-          { kind: "hole" as const, label: "Hole" },
+          { kind: "solid" as const, label: t("appearance.add") },
+          { kind: "hole" as const, label: t("appearance.hole") },
         ] as const
       ).map((option) => {
         const active =
@@ -237,7 +240,7 @@ export function AppearanceAddHoleRow({
             key={option.kind}
             type="button"
             title={
-              option.kind === "solid" ? "Set as solid" : "Set as hole"
+              option.kind === "solid" ? t("appearance.setAsSolid") : t("appearance.setAsHole")
             }
             aria-label={option.label}
             onClick={() => onSelectKind(option.kind)}
@@ -314,6 +317,7 @@ export function AppearanceColorPopoverPanel({
   } | null>
   colorEditSessionRef: React.MutableRefObject<string | null>
 }) {
+  const t = useT()
   const customColorSelected =
     !isHole &&
     !isGroupColorTransparent(appearanceColor) &&
@@ -330,8 +334,8 @@ export function AppearanceColorPopoverPanel({
             <AppearanceSwatchSlot key={hex}>
               <button
                 type="button"
-                title={`Set color ${hex}`}
-                aria-label={`Set color ${hex}`}
+                title={t("appearance.setColor", { hex })}
+                aria-label={t("appearance.setColor", { hex })}
                 onClick={() =>
                   applyAppearanceLive({ color: hex, isHole: false })
                 }
@@ -362,7 +366,7 @@ export function AppearanceColorPopoverPanel({
         )}
         <AppearanceSwatchSlot>
           <label
-            title="Custom color"
+            title={t("appearance.customColor")}
             style={appearancePaletteSwatchButtonStyle(
               customColorSelected,
               accentBorder,
@@ -382,7 +386,7 @@ export function AppearanceColorPopoverPanel({
                 ? "#E2E8F0"
                 : appearanceColor
             }
-            aria-label="Custom object color"
+            aria-label={t("appearance.customColorAria")}
             onPointerDown={() => {
               appearanceColorPickingRef.current = true
               startColorEdit()
@@ -423,7 +427,7 @@ export function AppearanceColorPopoverPanel({
               color: "#CBD5E1",
             }}
           >
-            Material
+            {t("appearance.material")}
           </span>
           <div
             style={{
@@ -448,7 +452,7 @@ export function AppearanceColorPopoverPanel({
                     outline: "none",
                   }}
                 >
-                  {MATERIAL_PRESETS[mat].label}
+                  {t(`appearance.material.${mat}` as const)}
                 </button>
               )
             })}
@@ -465,7 +469,7 @@ export function AppearanceColorPopoverPanel({
               color: "#CBD5E1",
             }}
           >
-            <span>Opacity</span>
+            <span>{t("appearance.opacity")}</span>
             <strong style={{ color: accentBorder }}>
               {Math.round(appearanceOpacity * 100)}%
             </strong>

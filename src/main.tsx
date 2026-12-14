@@ -2,6 +2,7 @@ import * as React from "react"
 import { createRoot } from "react-dom/client"
 import { Adivi3DModelViewer } from "./App"
 import { ErrorBoundary } from "./components/ErrorBoundary"
+import { LanguageProvider } from "./i18n/LanguageContext"
 import "./styles.css"
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
@@ -22,14 +23,16 @@ const accentBorder = params.get("accentBorder") || undefined
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <Adivi3DModelViewer
-        colors={{
-          bgColor,
-          accentColor,
-          accentBorder,
-        }}
-        initialModel={modelUrl ? { file: modelUrl, name: modelName } : undefined}
-      />
+      <LanguageProvider>
+        <Adivi3DModelViewer
+          colors={{
+            bgColor,
+            accentColor,
+            accentBorder,
+          }}
+          initialModel={modelUrl ? { file: modelUrl, name: modelName } : undefined}
+        />
+      </LanguageProvider>
     </ErrorBoundary>
   </React.StrictMode>
 )

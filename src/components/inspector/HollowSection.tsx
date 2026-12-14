@@ -13,6 +13,7 @@ import {
   sectionHead,
   sectionTitle,
 } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 /** Open Top / Open Bottom are temporarily hidden (they damage the model). */
 export const SHOW_OPEN_FACES = false
@@ -227,14 +228,15 @@ export function HollowSection({
   setClippingPreview,
   patchObject,
 }: HollowSectionProps) {
+  const t = useT()
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={sectionHead}>
-        <span style={sectionTitle}>Wall Thickness (mm)</span>
+        <span style={sectionTitle}>{t("inspector.hollow.title")} (mm)</span>
         <button
           type="button"
-          title="Reset hollow"
-          aria-label="Reset hollow"
+          title={t("inspector.hollow.reset")}
+          aria-label={t("inspector.hollow.reset")}
           disabled={!canResetHollow}
           onClick={() => {
             if (!canResetHollow) return
@@ -268,8 +270,8 @@ export function HollowSection({
             <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
               <button
                 type="button"
-                title="Decrease wall thickness"
-                aria-label="Decrease wall thickness"
+                title={t("inspector.hollow.dec")}
+                aria-label={t("inspector.hollow.dec")}
                 onClick={() => {
                   const next =
                     wallThickness <= 0.05
@@ -345,8 +347,8 @@ export function HollowSection({
               />
               <button
                 type="button"
-                title="Increase wall thickness"
-                aria-label="Increase wall thickness"
+                title={t("inspector.hollow.inc")}
+                aria-label={t("inspector.hollow.inc")}
                 onClick={() => {
                   const next = Math.min(
                     20,
@@ -382,8 +384,8 @@ export function HollowSection({
             </div>
             <button
               type="button"
-              title="Apply hollow and keep this shell"
-              aria-label="Apply hollow"
+              title={t("inspector.hollow.apply")}
+              aria-label={t("inspector.hollow.apply")}
               disabled={
                 !isSingleMeshSelected ||
                 selectedObj.isAssembly ||
@@ -485,7 +487,7 @@ export function HollowSection({
               color: "#64748B",
             }}
           >
-            <span>Off</span>
+            <span>{t("inspector.hollow.off")}</span>
             <span>3.00 mm</span>
           </div>
           {hollowBusy && (
@@ -515,12 +517,12 @@ export function HollowSection({
                   gap: 8,
                 }}
               >
-                <span style={sectionTitle}>Open Top</span>
+                <span style={sectionTitle}>{t("inspector.hollow.openTop")}</span>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={openTop}
-                  title="Cut through the top face for open boxes and trays"
+                  title={t("inspector.hollow.openTopTitle")}
                   onClick={() => {
                     const next = !openTop
                     setOpenTop(next)
@@ -548,7 +550,7 @@ export function HollowSection({
                     cursor: "pointer",
                   }}
                 >
-                  {openTop ? "On" : "Off"}
+                  {openTop ? t("inspector.hollow.on") : t("inspector.hollow.off")}
                 </button>
               </div>
               <div
@@ -559,12 +561,12 @@ export function HollowSection({
                   gap: 8,
                 }}
               >
-                <span style={sectionTitle}>Open Bottom</span>
+                <span style={sectionTitle}>{t("inspector.hollow.openBottom")}</span>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={openBottom}
-                  title="Cut through the bottom face (build-plate side)"
+                  title={t("inspector.hollow.openBottomTitle")}
                   onClick={() => {
                     const next = !openBottom
                     setOpenBottom(next)
@@ -592,7 +594,7 @@ export function HollowSection({
                     cursor: "pointer",
                   }}
                 >
-                  {openBottom ? "On" : "Off"}
+                  {openBottom ? t("inspector.hollow.on") : t("inspector.hollow.off")}
                 </button>
               </div>
             </>
@@ -612,12 +614,12 @@ export function HollowSection({
               gap: 8,
             }}
           >
-            <span style={sectionTitle}>Clip preview</span>
+            <span style={sectionTitle}>{t("inspector.hollow.clipPreview")}</span>
             <button
               type="button"
               role="switch"
               aria-checked={clippingPreview.enabled}
-              title="Slice the view with world X / Y / Z planes"
+              title={t("inspector.hollow.clipTitle")}
               onClick={() => {
                 setClippingPreview((current) => ({
                   ...current,
@@ -637,7 +639,7 @@ export function HollowSection({
                 cursor: "pointer",
               }}
             >
-              {clippingPreview.enabled ? "On" : "Off"}
+              {clippingPreview.enabled ? t("inspector.hollow.on") : t("inspector.hollow.off")}
             </button>
           </div>
           {clippingPreview.enabled && isSingleMeshSelected && (

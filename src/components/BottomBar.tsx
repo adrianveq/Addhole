@@ -1,6 +1,7 @@
 import * as React from "react"
 import { SceneControllerHandle, SnapAction, SceneObject } from "../types/editor"
 import { Icon } from "./Icon"
+import { useT } from "../i18n/LanguageContext"
 
 export function BottomBar({
   glass,
@@ -63,6 +64,7 @@ export function BottomBar({
   selectedIds: string[]
   exportButtonLabel?: string
 }) {
+  const t = useT()
   return (
     <div
       className="adivi-bottom-bar"
@@ -95,8 +97,8 @@ export function BottomBar({
             type="button"
             title={
               isOrtho
-                ? "Projection: Orthographic (switch to Perspective)"
-                : "Projection: Perspective (switch to Orthographic)"
+                ? t("bottom.ortho")
+                : t("bottom.persp")
             }
             onClick={() => setIsOrtho((v) => !v)}
             style={subtleSqBtn(isOrtho)}
@@ -120,7 +122,7 @@ export function BottomBar({
 
           <button
             type="button"
-            title="Toggle Build Plate Grid"
+            title={t("bottom.grid")}
             onClick={() => setShowGrid((v) => !v)}
             style={subtleSqBtn(showGrid)}
           >
@@ -129,8 +131,8 @@ export function BottomBar({
 
           <button
             type="button"
-            title="Show triangle wireframe"
-            aria-label="Show triangle wireframe"
+            title={t("bottom.wireframe")}
+            aria-label={t("bottom.wireframe")}
             onClick={() => setShowWireframe((v) => !v)}
             style={subtleSqBtn(showWireframe)}
           >
@@ -140,10 +142,10 @@ export function BottomBar({
 
         <div className="adivi-view-presets" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           {[
-            { l: "Front", p: [0, -1, 0] },
-            { l: "Left", p: [-1, 0, 0] },
-            { l: "Right", p: [1, 0, 0] },
-            { l: "Top", p: [0, -0.001, 1] },
+            { l: t("bottom.view.front"), p: [0, -1, 0] },
+            { l: t("bottom.view.left"), p: [-1, 0, 0] },
+            { l: t("bottom.view.right"), p: [1, 0, 0] },
+            { l: t("bottom.view.top"), p: [0, -0.001, 1] },
           ].map((v) => (
             <button
               key={v.l}
@@ -167,7 +169,7 @@ export function BottomBar({
 
           <button
             type="button"
-            title="360° Turntable"
+            title={t("bottom.turntable")}
             onClick={() => setIsTurntable((v) => !v)}
             style={{
               ...glass,
@@ -196,7 +198,7 @@ export function BottomBar({
 
           <button
             type="button"
-            title="Focus on selected object (F)"
+            title={t("bottom.focus")}
             onClick={() => sceneRef.current?.focusObject(primarySelectedId)}
             style={{
               ...glass,
@@ -240,8 +242,8 @@ export function BottomBar({
             type="button"
             title={
               snapAction === "clipboard"
-                ? "Snapshot to Clipboard"
-                : "Save Snapshot PNG"
+                ? t("bottom.snapClipboard")
+                : t("bottom.snapPng")
             }
             onClick={executeSnapshot}
             style={{
@@ -259,11 +261,11 @@ export function BottomBar({
             }}
           >
             <Icon name="camera" size={18} />
-            <span>{copiedShot ? "Done!" : "Snapshot"}</span>
+            <span>{copiedShot ? t("bottom.done") : t("menu.snapshot")}</span>
           </button>
           <button
             type="button"
-            title="Snapshot Settings"
+            title={t("menu.snapshotSettings")}
             onClick={() => setSnapshotModalOpen(true)}
             style={{
               width: 26,
@@ -286,7 +288,7 @@ export function BottomBar({
         <button
           type="button"
           className="adivi-bottom-save-btn"
-          title="Save editable project (.adiv)"
+          title={t("bottom.saveTitle")}
           disabled={objects.length === 0}
           onClick={handleSaveProjectFile}
           style={{
@@ -304,13 +306,13 @@ export function BottomBar({
           }}
         >
           <Icon name="save" size={18} />
-          <span>{savedBadge ? "Saved!" : "Save"}</span>
+          <span>{savedBadge ? t("bottom.saved") : t("menu.save")}</span>
         </button>
 
         <button
           type="button"
           className="adivi-bottom-export-btn"
-          title="Export binary STL"
+          title={t("bottom.exportStlTitle")}
           disabled={objects.length === 0}
           onClick={handleExportStl}
           style={{
@@ -334,8 +336,8 @@ export function BottomBar({
           <Icon name="download" size={18} />
           <span className="adivi-bottom-export-label">
             {selectedIds.length > 0
-              ? `Export Selected (${selectedIds.length})`
-              : exportButtonLabel || "Export All"}
+              ? t("bottom.exportSelected", { count: selectedIds.length })
+              : exportButtonLabel || t("bottom.exportAll")}
           </span>
           <span className="adivi-bottom-export-count">
             {selectedIds.length > 0 ? selectedIds.length : objects.length}

@@ -5,6 +5,7 @@ import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import { inp } from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { limitToTwoDecimals, sectionTitle } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 export interface SnappingSectionProps {
   snapEnabled: boolean
@@ -27,6 +28,7 @@ export function SnappingSection({
   lengthUnit,
   accentBorder,
 }: SnappingSectionProps) {
+  const t = useT()
   return (
     <div
       style={{
@@ -39,13 +41,13 @@ export function SnappingSection({
         borderTop: "1px solid rgba(255,255,255,0.12)",
       }}
     >
-      <span style={sectionTitle}>Snapping:</span>
+      <span style={sectionTitle}>{t("inspector.snap.label")}</span>
       <input
         type="checkbox"
         checked={snapEnabled}
         onChange={(event) => setSnapEnabled(event.currentTarget.checked)}
-        aria-label="Enable snapping"
-        title="Snap position and scale"
+        aria-label={t("inspector.snap.enable")}
+        title={t("inspector.snap.title")}
         style={{
           margin: 0,
           accentColor: accentBorder,
@@ -59,8 +61,8 @@ export function SnappingSection({
         step={lengthToDisplay(0.05, lengthUnit)}
         stepBy={lengthToDisplay(0.05, lengthUnit)}
         value={snapStepInput}
-        aria-label={`Snap interval in ${lengthUnit}`}
-        title={`Snap interval in ${lengthUnit}`}
+        aria-label={t("inspector.snap.interval", { unit: lengthUnit })}
+        title={t("inspector.snap.interval", { unit: lengthUnit })}
         onChange={(event) => {
           const raw = limitToTwoDecimals(event.currentTarget.value)
           const value = Number(raw.replace(",", "."))

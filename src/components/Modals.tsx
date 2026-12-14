@@ -1,4 +1,4 @@
-﻿import * as React from "react"
+import * as React from "react"
 import { APP_VERSION } from "../constants/editorConfig"
 import {
   BevelMode,
@@ -13,6 +13,7 @@ import { createPrimitiveGeometry } from "../three/geometryOps"
 import { fmt } from "../utils/format"
 import { lengthFromDisplay, lengthStep, lengthToDisplay } from "../utils/dimUnits"
 import { iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../styles/uiStyles"
+import { useT } from "../i18n/LanguageContext"
 import { Icon, ObjectMiniature } from "./Icon"
 import { StepperNumberInput } from "./StepperNumberInput"
 import { RoundedBox3DPreview } from "./RoundedBox3DPreview"
@@ -248,6 +249,7 @@ export function EditorModals({
     }
   }, [])
 
+  const t = useT()
   const [copiedEmail, setCopiedEmail] = React.useState(false)
 
   return (
@@ -352,7 +354,7 @@ export function EditorModals({
                 gap: 3,
               }}
             >
-              <div style={{ color: "#94A3B8", fontSize: 11.5 }}>Created by</div>
+              <div style={{ color: "#94A3B8", fontSize: 11.5 }}>{t("modal.about.createdBy")}</div>
               <div style={{ fontWeight: 700, color: "#F8FAFC" }}>
                 Adrian Fałkowski - Adivi Studio
               </div>
@@ -375,7 +377,7 @@ export function EditorModals({
                   gap: 4,
                 }}
               >
-                <span>Report a bug or suggestion:</span>
+                <span>{t("modal.about.reportBug")}</span>
                 <span
                   style={{
                     display: "inline-flex",
@@ -395,7 +397,7 @@ export function EditorModals({
                   </a>
                   <button
                     type="button"
-                    title={copiedEmail ? "Copied" : "Copy email"}
+                    title={copiedEmail ? t("modal.about.copied") : t("modal.about.copyEmail")}
                     onClick={() => {
                       navigator.clipboard?.writeText("adrian@adivi.pl")
                       setCopiedEmail(true)
@@ -430,7 +432,7 @@ export function EditorModals({
                   cursor: "pointer",
                 }}
               >
-                Close
+                {t("modal.close")}
               </button>
             </div>
           </div>
@@ -472,10 +474,10 @@ export function EditorModals({
                 alignItems: "flex-start",
               }}
             >
-              <strong style={{ fontSize: 15.5 }}>Add Shape or SVG</strong>
+              <strong style={{ fontSize: 15.5 }}>{t("modal.add.title")}</strong>
               <button
                 type="button"
-                aria-label="Close add shape menu"
+                aria-label={t("modal.add.closeAria")}
                 onClick={() => setAddMenuOpen(false)}
                 style={iconBtn("#94A3B8")}
               >
@@ -483,7 +485,7 @@ export function EditorModals({
               </button>
             </div>
             <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
-              Click to add at the plate center, or drag a shape onto the plate.
+              {t("modal.add.hint")}
             </div>
             <div
               style={{
@@ -493,18 +495,18 @@ export function EditorModals({
               }}
             >
               {[
-                { k: "box" as const, l: "Box" },
-                { k: "cylinder" as const, l: "Cylinder" },
-                { k: "sphere" as const, l: "Sphere" },
-                { k: "hemisphere" as const, l: "Dome" },
-                { k: "cone" as const, l: "Cone" },
-                { k: "pyramid" as const, l: "Pyramid" },
-                { k: "prism" as const, l: "Hex Prism" },
-                { k: "torus" as const, l: "Torus" },
-                { k: "wedge" as const, l: "Wedge" },
-                { k: "arch" as const, l: "Arch" },
-                { k: "pipe" as const, l: "Pipe" },
-                { k: "text" as const, l: "Text" },
+                { k: "box" as const, l: t("prim.box") },
+                { k: "cylinder" as const, l: t("prim.cylinder") },
+                { k: "sphere" as const, l: t("prim.sphere") },
+                { k: "hemisphere" as const, l: t("prim.hemisphere") },
+                { k: "cone" as const, l: t("prim.cone") },
+                { k: "pyramid" as const, l: t("prim.pyramid") },
+                { k: "prism" as const, l: t("prim.prism") },
+                { k: "torus" as const, l: t("prim.torus") },
+                { k: "wedge" as const, l: t("prim.wedge") },
+                { k: "arch" as const, l: t("prim.arch") },
+                { k: "pipe" as const, l: t("prim.pipe") },
+                { k: "text" as const, l: t("prim.text") },
               ].map((p) => (
                 <button
                   key={p.k}
@@ -576,7 +578,7 @@ export function EditorModals({
                 }}
               >
                 <Icon name="upload" size={16} />
-                <span>Open / Import</span>
+                <span>{t("menu.openImport")}</span>
               </button>
               <button
                 type="button"
@@ -600,7 +602,7 @@ export function EditorModals({
                 }}
               >
                 <Icon name="svgFile" size={16} />
-                <span>Import 2D</span>
+                <span>{t("modal.add.import2d")}</span>
               </button>
             </div>
           </div>
@@ -630,7 +632,7 @@ export function EditorModals({
                 alignItems: "flex-start",
               }}
             >
-              <strong style={{ fontSize: 15.5 }}>Configure Rounded Box</strong>
+              <strong style={{ fontSize: 15.5 }}>{t("modal.rbox.title")}</strong>
               <button
                 type="button"
                 onClick={() => setRoundedBoxModalOpen(false)}
@@ -672,11 +674,11 @@ export function EditorModals({
                       fontWeight: 700,
                     }}
                   >
-                    Dimensions ({lengthUnit})
+                    {t("modal.rbox.dimensions", { unit: lengthUnit })}
                   </span>
                   <button
                     type="button"
-                    title="Lock Proportions"
+                    title={t("inspector.scale.lock")}
                     onClick={() => setRbLockProp((v) => !v)}
                     style={neutralChipBtn(rbLockProp)}
                   >
@@ -761,15 +763,15 @@ export function EditorModals({
                         cursor: "pointer",
                       }}
                     >
-                      {m}
+                      {m === "chamfer" ? t("inspector.edges.chamfer") : t("inspector.edges.fillet")}
                     </button>
                   ))}
                 </div>
                 <label style={{ ...lbl, textAlign: "left", gap: 4 }}>
                   <span>
                     {bevelMode === "chamfer"
-                      ? `Chamfer Bevel (${lengthUnit})`
-                      : `Fillet Radius (${lengthUnit})`}
+                      ? t("modal.rbox.chamferBevel", { unit: lengthUnit })
+                      : t("modal.rbox.filletRadius", { unit: lengthUnit })}
                   </span>
                   <StepperNumberInput
                     className="adivi-num-input"
@@ -816,7 +818,7 @@ export function EditorModals({
                   cursor: "pointer",
                 }}
               >
-                Cancel
+                {t("modal.cancel")}
               </button>
               <button
                 type="button"
@@ -833,7 +835,7 @@ export function EditorModals({
                   cursor: "pointer",
                 }}
               >
-                Add to Plate
+                {t("modal.rbox.addToPlate")}
               </button>
             </div>
           </div>
@@ -863,7 +865,7 @@ export function EditorModals({
                 alignItems: "flex-start",
               }}
             >
-              <strong style={{ fontSize: 15 }}>Snapshot Settings</strong>
+              <strong style={{ fontSize: 15 }}>{t("menu.snapshotSettings")}</strong>
               <button
                 type="button"
                 onClick={() => setSnapshotModalOpen(false)}
@@ -880,21 +882,21 @@ export function EditorModals({
                   fontWeight: 700,
                 }}
               >
-                Include in Render:
+                {t("modal.snap.include")}
               </span>
               {[
                 {
-                  label: "Model",
+                  label: t("modal.snap.model"),
                   val: snapIncludeModel,
                   set: setSnapIncludeModel,
                 },
                 {
-                  label: "Build Plate",
+                  label: t("modal.snap.plate"),
                   val: snapIncludePlate,
                   set: setSnapIncludePlate,
                 },
                 {
-                  label: "Background",
+                  label: t("modal.snap.bg"),
                   val: snapIncludeBg,
                   set: setSnapIncludeBg,
                 },
@@ -935,7 +937,7 @@ export function EditorModals({
                   fontWeight: 700,
                 }}
               >
-                Default Snapshot Action:
+                {t("modal.snap.defaultAction")}
               </span>
               <div
                 style={{
@@ -961,7 +963,7 @@ export function EditorModals({
                       cursor: "pointer",
                     }}
                   >
-                    {act === "clipboard" ? "Copy to Clipboard" : "Save PNG File"}
+                    {act === "clipboard" ? t("modal.snap.copyClipboard") : t("modal.snap.savePng")}
                   </button>
                 ))}
               </div>
@@ -1185,7 +1187,7 @@ export function EditorModals({
                   cursor: "pointer",
                 }}
               >
-                Cancel
+                {t("modal.cancel")}
               </button>
               <button
                 type="button"
@@ -1235,7 +1237,7 @@ export function EditorModals({
               }}
             >
               <strong style={{ fontSize: 15.5 }}>
-                SVG Extrude: {svgModal.an.fileName}
+                {t("modal.svg.title", { name: svgModal.an.fileName })}
               </strong>
               <button
                 type="button"
@@ -1255,11 +1257,11 @@ export function EditorModals({
               <span
                 style={{ fontSize: 12.5, color: "#94A3B8", fontWeight: 700 }}
               >
-                Dimensions ({lengthUnit})
+                {t("modal.rbox.dimensions", { unit: lengthUnit })}
               </span>
               <button
                 type="button"
-                title="Lock XY Aspect"
+                title={t("modal.svg.lockXY")}
                 onClick={() =>
                   setSvgModal((s) => (s ? { ...s, lockXY: !s.lockXY } : null))
                 }
@@ -1280,7 +1282,7 @@ export function EditorModals({
             >
               {(["dimX", "dimY", "dimZ"] as const).map((k, idx) => (
                 <label key={k} style={lbl}>
-                  <span>{["Width X", "Depth Y", "Height Z"][idx]}</span>
+                  <span>{[t("modal.svg.widthX"), t("modal.svg.depthY"), t("modal.svg.heightZ")][idx]}</span>
                   <StepperNumberInput
                     className="adivi-num-input"
                     type="number"
@@ -1441,7 +1443,7 @@ export function EditorModals({
                   cursor: "pointer",
                 }}
               >
-                Cancel
+                {t("modal.cancel")}
               </button>
               <button
                 type="button"
@@ -1458,7 +1460,7 @@ export function EditorModals({
                   cursor: "pointer",
                 }}
               >
-                Extrude to 3D
+                {t("modal.svg.extrude")}
               </button>
             </div>
           </div>

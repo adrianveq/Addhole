@@ -1,6 +1,7 @@
 import * as React from "react"
 import { ToolMode } from "../types/editor"
 import { Icon } from "./Icon"
+import { useT } from "../i18n/LanguageContext"
 
 export function TransformBar({
   topOffset,
@@ -49,6 +50,7 @@ export function TransformBar({
   textToolActive: boolean
   onTextTool: () => void
 }) {
+  const t = useT()
   return (
     <div
       className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}${inspectorCollapsed ? "" : " adivi-transform-bar-below-inspector"}`}
@@ -76,18 +78,18 @@ export function TransformBar({
           }}
         >
           {[
-            { id: "transform" as const, label: "Transform", key: "T", icon: "transform" },
-            { id: "move" as const, label: "Move", key: "M", icon: "move" },
-            { id: "rotate" as const, label: "Rotate", key: "R", icon: "rotate" },
-            { id: "scale" as const, label: "Scale", key: "S", icon: "scale" },
-          ].map((t) => {
-            const active = toolMode === t.id && !textToolActive
+            { id: "transform" as const, label: t("transform.transform"), key: "T", icon: "transform" },
+            { id: "move" as const, label: t("transform.move"), key: "M", icon: "move" },
+            { id: "rotate" as const, label: t("transform.rotate"), key: "R", icon: "rotate" },
+            { id: "scale" as const, label: t("transform.scale"), key: "S", icon: "scale" },
+          ].map((tool) => {
+            const active = toolMode === tool.id && !textToolActive
             return (
               <button
-                key={t.id}
+                key={tool.id}
                 type="button"
-                title={t.key ? `${t.label} (${t.key})` : t.label}
-                onClick={() => setToolMode(t.id)}
+                title={tool.key ? `${tool.label} (${tool.key})` : tool.label}
+                onClick={() => setToolMode(tool.id)}
                 style={{
                   height: 30,
                   width: 32,
@@ -102,7 +104,7 @@ export function TransformBar({
                   cursor: "pointer",
                 }}
               >
-                <Icon name={t.icon} size={18} />
+                <Icon name={tool.icon} size={18} />
               </button>
             )
           })}
@@ -120,8 +122,8 @@ export function TransformBar({
         >
           <button
             type="button"
-            title="Inflate and Remesh (I)"
-            aria-label="Inflate and Remesh"
+            title={t("transform.inflateTitle")}
+            aria-label={t("transform.inflate")}
             aria-pressed={toolMode === "inflate" && !textToolActive}
             onClick={() => setToolMode("inflate")}
             style={{
@@ -148,8 +150,8 @@ export function TransformBar({
           </button>
           <button
             type="button"
-            title="Hollow"
-            aria-label="Hollow"
+            title={t("transform.hollow")}
+            aria-label={t("transform.hollow")}
             aria-pressed={toolMode === "hollow" && !textToolActive}
             onClick={() => setToolMode("hollow")}
             style={{
@@ -176,8 +178,8 @@ export function TransformBar({
           </button>
           <button
             type="button"
-            title="Measure (U)"
-            aria-label="Measure"
+            title={t("transform.measureTitle")}
+            aria-label={t("transform.measure")}
             aria-pressed={toolMode === "measure" && !textToolActive}
             onClick={() => setToolMode("measure")}
             style={{
@@ -205,8 +207,8 @@ export function TransformBar({
           {showTextTool && (
             <button
               type="button"
-              title="Text settings (double-click mesh)"
-              aria-label="Text"
+              title={t("transform.textTitle")}
+              aria-label={t("transform.text")}
               aria-pressed={textToolActive}
               onClick={onTextTool}
               style={{
@@ -239,24 +241,24 @@ export function TransformBar({
             {showDropButton && (
               <button
                 type="button"
-                title="Drop selected to build plate Z=0 (D)"
+                title={t("transform.dropTitle")}
                 onClick={handleDropToPlate}
                 style={contextualBtnStyle(false)}
               >
                 <Icon name="drop" size={15} />
-                <span>Drop</span>
+                <span>{t("transform.drop")}</span>
               </button>
             )}
             {showCenterButton &&
               (toolMode === "transform" || toolMode === "move") && (
                 <button
                   type="button"
-                  title="Center selected on build plate (X=0, Y=0)"
+                  title={t("transform.centerTitle")}
                   onClick={handleCenterOnPlate}
                   style={contextualBtnStyle(false)}
                 >
                   <Icon name="center" size={15} />
-                  <span>Center</span>
+                  <span>{t("transform.center")}</span>
                 </button>
               )}
           </div>
@@ -266,12 +268,12 @@ export function TransformBar({
         <div style={{ display: "flex", gap: 5 }}>
           <button
             type="button"
-            title="Reset scale to 100% (1, 1, 1)"
+            title={t("transform.resetScaleTitle")}
             onClick={handleResetScale}
             style={contextualBtnStyle(false)}
           >
             <Icon name="reset" size={15} />
-            <span>Reset</span>
+            <span>{t("menu.reset")}</span>
           </button>
         </div>
       )}
@@ -289,7 +291,7 @@ export function TransformBar({
             <button
               key={ax}
               type="button"
-              title={`Mirror along ${ax.toUpperCase()} axis`}
+              title={t("transform.mirrorAxis", { axis: ax.toUpperCase() })}
               onClick={() => handleMirrorAxis(ax)}
               style={{
                 ...contextualBtnStyle(false),
@@ -307,7 +309,7 @@ export function TransformBar({
           ))}
           <button
             type="button"
-            title="Hover & tap/click any surface to lay it flat on the plate"
+            title={t("transform.layOnFaceTitle")}
             onClick={() => setLayOnFaceMode((v) => !v)}
             style={contextualBtnStyle(layOnFaceMode)}
           >
@@ -316,7 +318,7 @@ export function TransformBar({
               size={15}
               accent={layOnFaceMode ? "#FFFFFF" : accentBorder}
             />
-            <span>Lay on Face</span>
+            <span>{t("transform.layOnFace")}</span>
           </button>
         </div>
       )}

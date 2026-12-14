@@ -17,6 +17,7 @@ import {
   sectionHead,
   sectionTitle,
 } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 export interface EdgeBevelSectionProps {
   selectedObj: SceneObject
@@ -51,6 +52,7 @@ export function EdgeBevelSection({
   updateEdgeSize,
   patchObject,
 }: EdgeBevelSectionProps) {
+  const t = useT()
   return (
     <div
       style={{
@@ -63,11 +65,11 @@ export function EdgeBevelSection({
     >
       <div style={sectionHead}>
         <span style={sectionTitle}>
-          {PRIMITIVE_EDGE_SECTION_LABELS[edgeKind]} edges
+          {t("inspector.edges.suffix", { kind: PRIMITIVE_EDGE_SECTION_LABELS[edgeKind] })}
         </span>
         <TransformSectionActions
           modified={edgeTreatment !== "none"}
-          acceptTitle="Accept edge treatment as mesh"
+          acceptTitle={t("inspector.edges.accept")}
           onAccept={() =>
             patchObject(selectedObj.id, (object) => ({
               ...object,
@@ -75,16 +77,16 @@ export function EdgeBevelSection({
               ...clearedPrimitiveEdgeFields(),
             }))
           }
-          resetTitle="Reset edge treatment"
+          resetTitle={t("inspector.edges.reset")}
           onReset={() => updateEdgeTreatment("none")}
         />
       </div>
       <div style={{ display: "flex", gap: 5 }}>
         {(
           [
-            { value: "none", label: "None" },
-            { value: "chamfer", label: "Chamfer" },
-            { value: "fillet", label: "Fillet" },
+            { value: "none", label: t("inspector.edges.none") },
+            { value: "chamfer", label: t("inspector.edges.chamfer") },
+            { value: "fillet", label: t("inspector.edges.fillet") },
           ] as const
         ).map(({ value, label }) => (
           <button
@@ -106,12 +108,12 @@ export function EdgeBevelSection({
       </div>
       {edgeTreatment !== "none" && (
         <label style={lbl}>
-          <span>Edge size ({lengthUnit})</span>
+          <span>{t("inspector.edges.size", { unit: lengthUnit })}</span>
           <StepperNumberInput
             segmented
             className="adivi-num-input"
             type="number"
-            aria-label={`Edge size (${lengthUnit})`}
+            aria-label={t("inspector.edges.size", { unit: lengthUnit })}
             min={lengthUnit === "mm" ? 0.5 : 0.05}
             max={lengthToDisplay(
               Math.max(

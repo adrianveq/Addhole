@@ -15,6 +15,7 @@ import {
   sectionHead,
   sectionTitle,
 } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 const REMESH_PRESETS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const
 const POLISH_PRESETS = [1, 2, 3, 4, 5] as const
@@ -126,6 +127,7 @@ export function RemeshAndMeshSection({
   handleSimplifySelected,
   patchObject,
 }: RemeshAndMeshSectionProps) {
+  const t = useT()
   return (
     <div
       style={{
@@ -147,12 +149,12 @@ export function RemeshAndMeshSection({
           }}
         >
           <div style={sectionHead}>
-            <span style={sectionTitle}>Remesh resolution</span>
+            <span style={sectionTitle}>{t("inspector.remesh.title")}</span>
             {showRemeshReset && (
               <button
                 type="button"
-                title="Revert last Remesh on this object"
-                aria-label="Reset remesh"
+                title={t("inspector.remesh.reset")}
+                aria-label={t("inspector.remesh.reset")}
                 onClick={() => {
                   const snap = remeshRestoreRef.current
                   if (!snap || snap.objectId !== selectedObj.id) return
@@ -179,7 +181,7 @@ export function RemeshAndMeshSection({
             <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
               <button
                 type="button"
-                title="Decrease remesh level"
+                title={t("inspector.remesh.dec")}
                 onClick={() =>
                   setRemeshInput(String(getNextRemeshPreset(remeshValue, "down")))
                 }
@@ -230,7 +232,7 @@ export function RemeshAndMeshSection({
               />
               <button
                 type="button"
-                title="Increase remesh level"
+                title={t("inspector.remesh.inc")}
                 onClick={() =>
                   setRemeshInput(String(getNextRemeshPreset(remeshValue, "up")))
                 }
@@ -253,7 +255,7 @@ export function RemeshAndMeshSection({
             </div>
             <button
               type="button"
-              title="Rebuild the mesh at this level"
+              title={t("inspector.remesh.apply")}
               disabled={!canRemesh}
               onClick={() => {
                 inflateEditSessionRef.current = null
@@ -317,12 +319,12 @@ export function RemeshAndMeshSection({
           }}
         >
           <div style={sectionHead}>
-            <span style={sectionTitle}>Clay Polish</span>
+            <span style={sectionTitle}>{t("inspector.polish.title")}</span>
             {showPolishReset && (
               <button
                 type="button"
-                title="Revert last Clay Polish on this object"
-                aria-label="Reset polish"
+                title={t("inspector.polish.reset")}
+                aria-label={t("inspector.polish.reset")}
                 onClick={() => {
                   const snap = polishRestoreRef.current
                   if (!snap || snap.objectId !== selectedObj.id) return
@@ -349,7 +351,7 @@ export function RemeshAndMeshSection({
             <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
               <button
                 type="button"
-                title="Decrease clay polish level"
+                title={t("inspector.polish.dec")}
                 onClick={() =>
                   setPolishInput(String(getNextPolishPreset(polishValue, "down")))
                 }
@@ -400,7 +402,7 @@ export function RemeshAndMeshSection({
               />
               <button
                 type="button"
-                title="Increase clay polish level"
+                title={t("inspector.polish.inc")}
                 onClick={() =>
                   setPolishInput(String(getNextPolishPreset(polishValue, "up")))
                 }
@@ -423,7 +425,7 @@ export function RemeshAndMeshSection({
             </div>
             <button
               type="button"
-              title="Polish the selected mesh"
+              title={t("inspector.polish.apply")}
               disabled={!canPolish}
               onClick={() => {
                 inflateEditSessionRef.current = null
@@ -500,8 +502,8 @@ export function RemeshAndMeshSection({
         >
           <button
             type="button"
-            title="Show triangle wireframe"
-            aria-label="Show triangle wireframe"
+            title={t("bottom.wireframe")}
+            aria-label={t("bottom.wireframe")}
             onClick={() => {
               setShowQuads(false)
               setShowWireframe((value) => !value)
@@ -549,7 +551,7 @@ export function RemeshAndMeshSection({
           }}
         >
           <Icon name="simplify" size={13} />
-          <span>Simplify</span>
+          <span>{t("inspector.simplify.title")}</span>
         </button>
       </div>
 
@@ -573,7 +575,7 @@ export function RemeshAndMeshSection({
               color: "#CBD5E1",
             }}
           >
-            <span>Reduce Triangles</span>
+            <span>{t("inspector.simplify.reduce")}</span>
             <strong style={{ color: accentBorder }}>{simplifyPercent}%</strong>
           </div>
           <input

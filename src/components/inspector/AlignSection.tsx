@@ -1,5 +1,6 @@
 import { Icon } from "../Icon"
 import { axisInk } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 export interface AlignSectionProps {
   rSm: number
@@ -12,6 +13,7 @@ export function AlignSection({
   accentBorder,
   handleAlignSelected,
 }: AlignSectionProps) {
+  const t = useT()
   return (
     <div
       style={{
@@ -23,7 +25,7 @@ export function AlignSection({
       }}
     >
       <span style={{ fontSize: 12.5, fontWeight: 700, color: "#94A3B8" }}>
-        Align Selection
+        {t("inspector.align.title")}
       </span>
       {(["x", "y", "z"] as const).map((ax) => (
         <div
@@ -49,7 +51,10 @@ export function AlignSection({
             <button
               key={mode}
               type="button"
-              title={`Align ${ax.toUpperCase()} ${mode}`}
+              title={t("inspector.align.btn", {
+                axis: ax.toUpperCase(),
+                mode: t(`inspector.align.${mode}` as const),
+              })}
               onClick={() => handleAlignSelected(ax, mode)}
               style={{
                 height: 26,

@@ -10,6 +10,7 @@ import {
   sectionHead,
   sectionTitle,
 } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 export interface PositionSectionProps {
   selectedObj: SceneObject
@@ -38,6 +39,7 @@ export function PositionSection({
   finePosCommitRef,
   patchObject,
 }: PositionSectionProps) {
+  const t = useT()
   return (
     <div
       style={{
@@ -49,12 +51,12 @@ export function PositionSection({
       }}
     >
       <div style={sectionHead}>
-        <span style={sectionTitle}>Position</span>
+        <span style={sectionTitle}>{t("inspector.pos.title")}</span>
         <TransformSectionActions
           modified={isPosModified}
-          acceptTitle="Apply position and reset to X=0, Y=0, Z=0"
+          acceptTitle={t("inspector.pos.accept")}
           onAccept={onAcceptPos}
-          resetTitle="Reset Position"
+          resetTitle={t("inspector.pos.reset")}
           onReset={() =>
             patchObject(selectedObj.id, (o) => ({
               ...o,

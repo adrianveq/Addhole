@@ -16,6 +16,7 @@ import {
 import { iconBtn, UiTheme } from "../styles/uiStyles"
 import { Icon, ObjectMiniature } from "./Icon"
 import { GroupMiniatureDots } from "./toolbar/GroupMiniatureDots"
+import { useLanguage } from "../i18n/LanguageContext"
 import { ObjectsListAppearancePopover } from "./AppearancePopover"
 
 export function TopToolbar({
@@ -193,6 +194,7 @@ export function TopToolbar({
   onDeleteMeasurement?: (id: string) => void
   onClearMeasurements?: () => void
 }) {
+  const { lang, setLang, t } = useLanguage()
   const [mainMenuOpen, setMainMenuOpen] = React.useState(false)
   const [measurementsExpanded, setMeasurementsExpanded] = React.useState(true)
   const [editingMeasureId, setEditingMeasureId] = React.useState<string | null>(null)
@@ -530,7 +532,7 @@ export function TopToolbar({
               setSelectedIds([object.id])
             }
           }}
-          title={isGroup ? "Double-click bar to enter group" : undefined}
+          title={isGroup ? t("objects.doubleClickGroup") : undefined}
           style={{
             display: "flex",
             alignItems: "center",
@@ -613,7 +615,7 @@ export function TopToolbar({
                 event.stopPropagation()
                 if (object.vectorData) enterVectorEditor(object.id)
               }}
-              title={isGroup ? "Group" : "Object color"}
+              title={isGroup ? t("objects.group") : t("objects.objectColor")}
               style={{
                 position: "relative",
                 width: 16,
@@ -770,8 +772,8 @@ export function TopToolbar({
               onPointerDown={(event) => event.stopPropagation()}
               title={
                 object.instanceGroupId
-                  ? "Linked Instance (click to unlink)"
-                  : "Link as Instance (duplicates share geometry & edits)"
+                  ? t("objects.linkedInstance")
+                  : t("objects.linkAsInstance")
               }
               onClick={(event) => {
                 event.stopPropagation()
@@ -958,7 +960,7 @@ export function TopToolbar({
         >
           <button
             type="button"
-            title="Menu"
+            title={t("menu.label")}
             onClick={() => setMainMenuOpen((open) => !open)}
             style={sqToolBtn(mainMenuOpen)}
           >
@@ -995,14 +997,14 @@ export function TopToolbar({
                 boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
               }}
             >
-              {menuItem("New Project", "filePlus", onNewProject)}
-              {menuItem("Open / Import", "upload", onTriggerFileInput)}
+              {menuItem(t("menu.newProject"), "filePlus", onNewProject)}
+              {menuItem(t("menu.openImport"), "upload", onTriggerFileInput)}
               <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-                {menuItem("Snapshot", "camera", onSnapshot, false, { flex: 1, width: "auto" })}
+                {menuItem(t("menu.snapshot"), "camera", onSnapshot, false, { flex: 1, width: "auto" })}
                 <button
                   type="button"
-                  title="Snapshot Settings"
-                  aria-label="Snapshot Settings"
+                  title={t("menu.snapshotSettings")}
+                  aria-label={t("menu.snapshotSettings")}
                   onClick={() => {
                     closeMenu()
                     onSnapshotSettings()
@@ -1025,9 +1027,9 @@ export function TopToolbar({
                   <Icon name="gear" size={14} />
                 </button>
               </div>
-              {menuItem("Save", "save", onSaveProject, !canSaveProject)}
-              {menuItem("Export STL", "download", onExport, !canSaveProject)}
-              {menuItem("Export 3MF", "download", onExport3mf, !canSaveProject)}
+              {menuItem(t("menu.save"), "save", onSaveProject, !canSaveProject)}
+              {menuItem(t("menu.exportStl"), "download", onExport, !canSaveProject)}
+              {menuItem(t("menu.export3mf"), "download", onExport3mf, !canSaveProject)}
 
               <div
                 style={{
@@ -1057,7 +1059,7 @@ export function TopToolbar({
                   }}
                 >
                   <Icon name="palette" size={14} />
-                  Colors
+                  {t("menu.colors")}
                 </span>
                 <button
                   type="button"
@@ -1072,14 +1074,14 @@ export function TopToolbar({
                     cursor: "pointer",
                   }}
                 >
-                  Reset
+                  {t("menu.reset")}
                 </button>
               </div>
               {(
                 [
-                  ["Accent", "accent"],
-                  ["Background", "background"],
-                  ["Panels", "surface"],
+                  [t("menu.theme.accent"), "accent"],
+                  [t("menu.theme.background"), "background"],
+                  [t("menu.theme.panels"), "surface"],
                 ] as const
               ).map(([label, key]) => (
                 <label
@@ -1139,7 +1141,50 @@ export function TopToolbar({
                   backgroundColor: "rgba(255,255,255,0.1)",
                 }}
               />
-              {menuItem("Info", "info", () => setAboutModalOpen(true))}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  padding: "4px 10px",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ color: "#CBD5E1" }}>{t("menu.language")}</span>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    borderRadius: Math.min(5, rSm),
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    overflow: "hidden",
+                  }}
+                >
+                  {(["en", "pl"] as const).map((code) => {
+                    const active = lang === code
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => setLang(code)}
+                        style={{
+                          border: "none",
+                          padding: "2px 8px",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          background: active ? accentBorder : "transparent",
+                          color: active ? "#0F172A" : "#94A3B8",
+                        }}
+                      >
+                        {code.toUpperCase()}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              {menuItem(t("menu.info"), "info", () => setAboutModalOpen(true))}
               <div
                 style={{
                   padding: "0 10px 4px",
@@ -1156,7 +1201,7 @@ export function TopToolbar({
 
         <button
           type="button"
-          title="Add Shape or SVG"
+          title={t("toolbar.addShape")}
           onClick={() => setAddMenuOpen(true)}
           style={sqToolBtn(addMenuOpen)}
         >
@@ -1165,7 +1210,7 @@ export function TopToolbar({
 
         <button
           type="button"
-          title="Multi-Select Mode (drag box or tap multiple objects on touch screens)"
+          title={t("toolbar.multiSelect")}
           onClick={() => setMarqueeSelectMode((v) => !v)}
           style={sqToolBtn(marqueeSelectMode)}
         >
@@ -1178,7 +1223,7 @@ export function TopToolbar({
 
         <button
           type="button"
-          title="Undo (Ctrl+Z)"
+          title={t("toolbar.undo")}
           disabled={!histFlags.canUndo}
           onClick={handleUndo}
           style={{
@@ -1190,7 +1235,7 @@ export function TopToolbar({
         </button>
         <button
           type="button"
-          title="Redo (Ctrl+Y)"
+          title={t("toolbar.redo")}
           disabled={!histFlags.canRedo}
           onClick={handleRedo}
           style={{
@@ -1202,8 +1247,8 @@ export function TopToolbar({
         </button>
         <button
           type="button"
-          title="Copy (Ctrl+C)"
-          aria-label="Copy"
+          title={t("toolbar.copyTitle")}
+          aria-label={t("toolbar.copy")}
           disabled={selectedIds.length === 0}
           onClick={copySelected}
           style={{ ...sqToolBtn(false), opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
@@ -1212,8 +1257,8 @@ export function TopToolbar({
         </button>
         <button
           type="button"
-          title="Paste (Ctrl+V)"
-          aria-label="Paste"
+          title={t("toolbar.pasteTitle")}
+          aria-label={t("toolbar.paste")}
           disabled={!hasClipboard}
           onClick={pasteSelected}
           style={{ ...sqToolBtn(false), opacity: hasClipboard ? 1 : 0.35, cursor: hasClipboard ? "pointer" : "default" }}
@@ -1222,8 +1267,8 @@ export function TopToolbar({
         </button>
         <button
           type="button"
-          title="Duplicate (Ctrl+D)"
-          aria-label="Duplicate"
+          title={t("toolbar.duplicateTitle")}
+          aria-label={t("toolbar.duplicate")}
           disabled={selectedIds.length === 0}
           onClick={duplicateSelected}
           style={{ ...sqToolBtn(false), opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
@@ -1267,8 +1312,8 @@ export function TopToolbar({
             <button
               type="button"
               onPointerDown={(event) => event.stopPropagation()}
-              title={objectsCollapsed ? "Expand Objects panel" : "Collapse Objects panel"}
-              aria-label={objectsCollapsed ? "Expand Objects panel" : "Collapse Objects panel"}
+              title={objectsCollapsed ? t("objects.expand") : t("objects.collapse")}
+              aria-label={objectsCollapsed ? t("objects.expand") : t("objects.collapse")}
               onClick={() => setObjectsCollapsed((v) => !v)}
               style={{
                 background: "none",
@@ -1288,9 +1333,9 @@ export function TopToolbar({
               }}
             >
               <Icon name="objects" size={16} />
-              <span>Objects</span>
+              <span>{t("objects.title")}</span>
               <span
-                aria-label={`${visibleListObjects.length} objects`}
+                aria-label={t("objects.count", { count: visibleListObjects.length })}
                 style={{
                   fontSize: 11,
                   fontWeight: 700,
@@ -1333,14 +1378,14 @@ export function TopToolbar({
                   }}
                 >
                   <Icon name="check" size={12} />
-                  <span>Done</span>
+                  <span>{t("objects.done")}</span>
                 </button>
               ) : (
                 <>
                   {currentFolderId && (
                     <button
                       type="button"
-                      title="Step up one level (Esc)"
+                      title={t("objects.stepUp")}
                       onClick={navigateFolderBack}
                       style={{
                         height: 24,
@@ -1357,14 +1402,14 @@ export function TopToolbar({
                         cursor: "pointer",
                       }}
                     >
-                      <span>Done</span>
+                      <span>{t("objects.done")}</span>
                     </button>
                   )}
                   {canGroupSelected && (
                     <button
                       type="button"
-                      title="Group selected objects"
-                      aria-label={`Group selected objects (${selectedIds.length})`}
+                      title={t("objects.groupTitle")}
+                      aria-label={t("objects.groupAria", { count: selectedIds.length })}
                       onClick={handleGroupSelected}
                       style={{
                         height: 24,
@@ -1381,15 +1426,15 @@ export function TopToolbar({
                       }}
                     >
                       <span style={{ fontSize: 11.5 }}>
-                        Group ({selectedIds.length})
+                        {t("objects.group")} ({selectedIds.length})
                       </span>
                     </button>
                   )}
                   {canUngroupSelected && (
                     <button
                       type="button"
-                      title={`Ungroup into ${ungroupCount} objects`}
-                      aria-label={`Ungroup into ${ungroupCount} objects`}
+                      title={t("objects.ungroupTitle", { count: ungroupCount })}
+                      aria-label={t("objects.ungroupTitle", { count: ungroupCount })}
                       onClick={handleUngroupSelected}
                       style={{
                         height: 24,
@@ -1406,7 +1451,7 @@ export function TopToolbar({
                       }}
                     >
                       <span style={{ fontSize: 11.5 }}>
-                        Ungroup ({ungroupCount})
+                        {t("objects.ungroup")} ({ungroupCount})
                       </span>
                     </button>
                   )}
@@ -1415,10 +1460,10 @@ export function TopToolbar({
                       type="button"
                       title={
                         selectedObj.isAssembly || selectedObj.groupChildren?.length
-                          ? "Split group into separate meshes"
-                          : "Split disconnected parts"
+                          ? t("objects.splitGroupTitle")
+                          : t("objects.splitPartsTitle")
                       }
-                      aria-label={`Split into ${splitCount} meshes`}
+                      aria-label={t("objects.splitAria", { count: splitCount })}
                       onClick={handleSplitSelected}
                       style={{
                         minWidth: 40,
@@ -1443,8 +1488,8 @@ export function TopToolbar({
                     <button
                       type="button"
                       onPointerDown={(e) => e.stopPropagation()}
-                      title="Unify group into one mesh"
-                      aria-label="Unify group into one mesh"
+                      title={t("objects.unifyTitle")}
+                      aria-label={t("objects.unifyTitle")}
                       onClick={handleUnifySelected}
                       style={{
                         width: 26,
@@ -1632,7 +1677,7 @@ export function TopToolbar({
                         }}
                         title={
                           isGroup
-                            ? "Double-click bar to enter group"
+                            ? t("objects.doubleClickGroup")
                             : undefined
                         }
                         style={{
@@ -1732,7 +1777,7 @@ export function TopToolbar({
                                 )
                               }}
                               onDoubleClick={(e) => e.stopPropagation()}
-                              title="Group"
+                              title={t("objects.group")}
                               style={{
                                 position: "relative",
                                 width: 16,
@@ -1902,8 +1947,8 @@ export function TopToolbar({
                             onPointerDown={(e) => e.stopPropagation()}
                             title={
                               o.instanceGroupId
-                                ? "Linked Instance (click to unlink)"
-                                : "Link as Instance (duplicates share geometry & edits)"
+                                ? t("objects.linkedInstance")
+                                : t("objects.linkAsInstance")
                             }
                             onClick={(e) => {
                               e.stopPropagation()
@@ -1951,7 +1996,7 @@ export function TopToolbar({
                           </button>
                           <button
                             type="button"
-                            title="Hide / Show (H)"
+                            title={t("objects.hideShow")}
                             onClick={(e) => {
                               e.stopPropagation()
                               patchObject(o.id, (it) => ({
@@ -1965,7 +2010,7 @@ export function TopToolbar({
                           </button>
                           <button
                             type="button"
-                            title="Delete (Del)"
+                            title={t("objects.deleteTitle")}
                             onClick={(e) => {
                               e.stopPropagation()
                               requestDeleteObjects([o.id])
@@ -2012,7 +2057,7 @@ export function TopToolbar({
                                 e.stopPropagation()
                                 enterGroupIsolation(o.id, cIdx)
                               }}
-                              title="Click to edit this part inside group"
+                              title={t("objects.editPartInGroup")}
                               style={{
                                 display: "flex",
                                 alignItems: "center",
@@ -2135,7 +2180,7 @@ export function TopToolbar({
                               whiteSpace: "nowrap",
                             }}
                           >
-                            Measurements{" "}
+                            {t("measure.title")}{" "}
                             <span style={{ color: "#A855F7", fontWeight: 700 }}>
                               ({measurements.length})
                             </span>
@@ -2147,10 +2192,10 @@ export function TopToolbar({
                               type="button"
                               title={
                                 measureProportional
-                                  ? "Proportional scaling ON (click to scale single axis)"
-                                  : "Proportional scaling OFF (scales only measured axis)"
+                                  ? t("measure.propOn")
+                                  : t("measure.propOff")
                               }
-                              aria-label="Toggle proportional measurement scaling"
+                              aria-label={t("measure.propAria")}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 onToggleMeasureProportional()
@@ -2163,8 +2208,8 @@ export function TopToolbar({
                           {onToggleMeasurementVisible && (
                             <button
                               type="button"
-                              title={anyVisible ? "Hide all measurements" : "Show all measurements"}
-                              aria-label={anyVisible ? "Hide all measurements" : "Show all measurements"}
+                              title={anyVisible ? t("measure.hideAll") : t("measure.showAll")}
+                              aria-label={anyVisible ? t("measure.hideAll") : t("measure.showAll")}
                               onClick={(e) => {
                                 e.stopPropagation()
                                 const target = !anyVisible
@@ -2184,8 +2229,8 @@ export function TopToolbar({
                                 e.stopPropagation()
                                 onClearMeasurements()
                               }}
-                              title="Delete all measurements"
-                              aria-label="Delete all measurements"
+                              title={t("measure.deleteAll")}
+                              aria-label={t("measure.deleteAll")}
                               style={iconBtn("#FCA5A5")}
                             >
                               <Icon name="trash" size={13} />
@@ -2230,7 +2275,7 @@ export function TopToolbar({
                                   textOverflow: "ellipsis",
                                   whiteSpace: "nowrap",
                                 }}
-                                title={`Measurement ${i + 1}: ${m.distanceCm.toFixed(2)} mm`}
+                                title={t("measure.itemTitle", { index: i + 1, dist: m.distanceCm.toFixed(2) })}
                               >
                                 <span
                                   style={{
@@ -2290,7 +2335,7 @@ export function TopToolbar({
                                       setEditingMeasureId(m.id)
                                       setEditingMeasureText(m.distanceCm.toFixed(2))
                                     }}
-                                    title="Double-click to edit dimension"
+                                    title={t("measure.editDim")}
                                     style={{
                                       fontVariantNumeric: "tabular-nums",
                                       cursor: "text",
@@ -2308,8 +2353,8 @@ export function TopToolbar({
                                       e.stopPropagation()
                                       onToggleMeasurementVisible(m.id)
                                     }}
-                                    title={m.visible ? "Hide measurement" : "Show measurement"}
-                                    aria-label={m.visible ? "Hide measurement" : "Show measurement"}
+                                    title={m.visible ? t("measure.hide") : t("measure.show")}
+                                    aria-label={m.visible ? t("measure.hide") : t("measure.show")}
                                     style={iconBtn("#94A3B8")}
                                   >
                                     <Icon name={m.visible ? "eye" : "eye-off"} size={13} />
@@ -2322,8 +2367,8 @@ export function TopToolbar({
                                       e.stopPropagation()
                                       onDeleteMeasurement(m.id)
                                     }}
-                                    title="Delete measurement"
-                                    aria-label="Delete measurement"
+                                    title={t("measure.delete")}
+                                    aria-label={t("measure.delete")}
                                     style={iconBtn("#FCA5A5")}
                                   >
                                     <Icon name="trash" size={13} />
@@ -2340,7 +2385,7 @@ export function TopToolbar({
               </div>
 
               <div
-                title="Drag vertically to resize Objects panel"
+                title={t("objects.resizeVert")}
                 onPointerDown={(e) => {
                   e.stopPropagation()
                   const startY = e.clientY
@@ -2380,7 +2425,7 @@ export function TopToolbar({
           {!objectsCollapsed && (
             <div
               className="adivi-panel-width-resize-handle"
-              title="Drag horizontally to resize Objects panel"
+              title={t("objects.resizeHoriz")}
               onPointerDown={(event) => {
                 event.stopPropagation()
                 const startX = event.clientX

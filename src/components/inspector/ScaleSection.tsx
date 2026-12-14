@@ -17,6 +17,7 @@ import {
   sectionHead,
   sectionTitle,
 } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 export interface ScaleSectionProps {
   selectedObj: SceneObject
@@ -64,14 +65,15 @@ export function ScaleSection({
   commitScaleAxis,
   patchObject,
 }: ScaleSectionProps) {
+  const t = useT()
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={sectionHead}>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <span style={sectionTitle}>Scale</span>
+          <span style={sectionTitle}>{t("inspector.scale.title")}</span>
           <button
             type="button"
-            title="Lock Proportions"
+            title={t("inspector.scale.lock")}
             onClick={() => setLockProp((v) => !v)}
             style={{
               display: "inline-flex",
@@ -89,9 +91,9 @@ export function ScaleSection({
         </div>
         <TransformSectionActions
           modified={isScaleModified}
-          acceptTitle="Apply scale and reset to 100%"
+          acceptTitle={t("inspector.scale.accept")}
           onAccept={onAcceptScale}
-          resetTitle="Reset Scale"
+          resetTitle={t("inspector.scale.reset")}
           onReset={() =>
             patchObject(selectedObj.id, (o) => {
               const home = getTransformHome(o).scale
@@ -114,7 +116,7 @@ export function ScaleSection({
               <span style={{ position: "relative", marginLeft: 2 }}>
                 <button
                   type="button"
-                  title="Cycle scale units; cm and mm also change position units"
+                  title={t("inspector.scale.cycleUnit")}
                   aria-label={`Scale unit for ${ax.toUpperCase()}: ${scaleUnit}. Click to change`}
                   onClick={() => {
                     const nextUnit =

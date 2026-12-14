@@ -100,6 +100,7 @@ import {
   appearanceInspectorColorPopoverStyle,
   useAppearanceLiveEdit,
 } from "./AppearancePopover"
+import { useT } from "../i18n/LanguageContext"
 
 function inspectorPanelToolIcon(toolMode: ToolMode): string {
   switch (toolMode) {
@@ -245,6 +246,7 @@ export function InspectorPanel({
   clippingPreview: ClippingPreviewState
   setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
 }) {
+  const t = useT()
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
   const [inspectorListHeight, setInspectorListHeight] = React.useState<number>(() => {
     if (typeof window === "undefined") return 235
@@ -1078,20 +1080,20 @@ export function InspectorPanel({
           title={
             inspectorCollapsed
               ? selectedIds.length > 1
-                ? `Expand Align & Transform panel (${selectedIds.length} selected)`
-                : "Expand Mesh panel"
+                ? t("inspector.panel.expandAlign", { count: selectedIds.length })
+                : t("inspector.panel.expandMesh")
               : selectedIds.length > 1
-                ? `Collapse Align & Transform panel (${selectedIds.length} selected)`
-                : "Collapse Mesh panel"
+                ? t("inspector.panel.collapseAlign", { count: selectedIds.length })
+                : t("inspector.panel.collapseMesh")
           }
           aria-label={
             inspectorCollapsed
               ? selectedIds.length > 1
-                ? `Expand Align & Transform panel (${selectedIds.length} selected)`
-                : "Expand Mesh panel"
+                ? t("inspector.panel.expandAlign", { count: selectedIds.length })
+                : t("inspector.panel.expandMesh")
               : selectedIds.length > 1
-                ? `Collapse Align & Transform panel (${selectedIds.length} selected)`
-                : "Collapse Mesh panel"
+                ? t("inspector.panel.collapseAlign", { count: selectedIds.length })
+                : t("inspector.panel.collapseMesh")
           }
           onClick={() => setInspectorCollapsed((v) => !v)}
           style={{
@@ -1115,12 +1117,12 @@ export function InspectorPanel({
            />
            <span>
              {isEditingText
-               ? "Text"
+               ? t("transform.text")
                : toolMode === "inflate"
-                 ? "Inflate & Remesh"
+                 ? t("transform.inflate")
                  : toolMode === "hollow"
-                   ? "Hollow"
-                   : "Transform"}
+                   ? t("transform.hollow")
+                   : t("transform.transform")}
           </span>
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
@@ -1162,8 +1164,8 @@ export function InspectorPanel({
             }}
           >
             {[
-              { kind: "solid", label: "Add" },
-              { kind: "hole", label: "Hole" },
+              { kind: "solid", label: t("appearance.add") },
+              { kind: "hole", label: t("appearance.hole") },
             ].map((option) => {
               const active =
                 option.kind === "solid"
@@ -1173,7 +1175,7 @@ export function InspectorPanel({
                 <button
                   key={option.kind}
                   type="button"
-                  title={option.kind === "solid" ? "Set as solid" : "Set as hole"}
+                  title={option.kind === "solid" ? t("appearance.setAsSolid") : t("appearance.setAsHole")}
                   aria-label={option.label}
                   onClick={() => {
                     if (option.kind === "solid") {
@@ -1221,7 +1223,7 @@ export function InspectorPanel({
             })}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <span style={textFieldTitle}>Content</span>
+            <span style={textFieldTitle}>{t("inspector.text.content")}</span>
             <input
               type="text"
               value={textSettings.content}
@@ -1262,7 +1264,7 @@ export function InspectorPanel({
             />
           </div>
           <TextMmField
-            label={`Size (${lengthUnit})`}
+            label={t("inspector.text.size", { unit: lengthUnit })}
             valueMm={textSettings.sizeMm}
             lengthUnit={lengthUnit}
             minMm={lengthUnit === "mm" ? 0.5 : 0.05}
@@ -1273,7 +1275,7 @@ export function InspectorPanel({
             }}
           />
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <span style={textFieldTitle}>Font</span>
+            <span style={textFieldTitle}>{t("inspector.text.font")}</span>
             <TextFontPicker
               value={textSettings.fontId}
               rSm={rSm}
@@ -1281,7 +1283,7 @@ export function InspectorPanel({
             />
           </div>
           <TextMmField
-            label={`Height (${lengthUnit})`}
+            label={t("inspector.text.height", { unit: lengthUnit })}
             valueMm={textSettings.heightMm}
             lengthUnit={lengthUnit}
             minMm={lengthUnit === "mm" ? 0.1 : 0.01}
@@ -1292,7 +1294,7 @@ export function InspectorPanel({
             }}
           />
           <TextMmField
-            label={`Bold Chamfer (${lengthUnit})`}
+            label={t("inspector.text.chamfer", { unit: lengthUnit })}
             valueMm={textSettings.chamferMm ?? 0}
             lengthUnit={lengthUnit}
             minMm={0}
@@ -1316,7 +1318,7 @@ export function InspectorPanel({
           }}
         >
           <div style={sectionHead}>
-            <span style={sectionTitle}>Vector</span>
+            <span style={sectionTitle}>{t("inspector.vector.title")}</span>
             <Icon name="vector" size={14} />
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
@@ -1355,7 +1357,7 @@ export function InspectorPanel({
                 cursor: "pointer",
               }}
             >
-              Shape
+              {t("inspector.vector.shape")}
             </button>
             <button
               type="button"
@@ -1392,12 +1394,12 @@ export function InspectorPanel({
                 cursor: "pointer",
               }}
             >
-              Border
+              {t("inspector.vector.border")}
             </button>
           </div>
           <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <span style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "#CBD5E1" }}>
-              <span>Border width</span>
+              <span>{t("inspector.vector.borderWidth")}</span>
               <strong style={{ color: accentBorder }}>{fmt(selectedObj.vectorData.borderWidthMm)} mm</strong>
             </span>
             <input
@@ -1732,7 +1734,7 @@ export function InspectorPanel({
       {!inspectorCollapsed && (
         <div
           className="adivi-panel-resize-handle"
-          title="Drag vertically to resize Mesh panel (double-click to auto-fit)"
+          title={t("inspector.panel.resizeVert")}
           onDoubleClick={(event) => {
             event.stopPropagation()
             if (!window.matchMedia("(max-width: 900px)").matches) {
@@ -1815,7 +1817,7 @@ export function InspectorPanel({
       {!inspectorCollapsed && (
         <div
           className="adivi-panel-width-resize-handle"
-          title="Drag horizontally to resize Mesh panel"
+          title={t("inspector.panel.resizeHoriz")}
           style={{ left: -5, right: "auto" }}
           onPointerDown={(event) => {
             event.stopPropagation()

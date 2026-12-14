@@ -19,6 +19,7 @@ import {
   sectionHead,
   sectionTitle,
 } from "./shared"
+import { useT } from "../../i18n/LanguageContext"
 
 export interface InflateSectionProps {
   selectedObj: SceneObject
@@ -67,6 +68,7 @@ export function InflateSection({
   inflateEditSessionRef,
   patchObject,
 }: InflateSectionProps) {
+  const t = useT()
   const inflateDisabled =
     !isSingleMeshSelected ||
     selectedObj.isAssembly ||
@@ -112,12 +114,12 @@ export function InflateSection({
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={sectionHead}>
-          <span style={sectionTitle}>Inflate (mm)</span>
+          <span style={sectionTitle}>{t("inspector.inflate.title")} (mm)</span>
           <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
             <button
               type="button"
-              title="Apply inflate and reset to 0.00"
-              aria-label="Apply inflate"
+              title={t("inspector.inflate.accept")}
+              aria-label={t("inspector.inflate.accept")}
               disabled={inflateDisabled}
               onClick={() => {
                 inflateEditSessionRef.current = null
@@ -134,8 +136,8 @@ export function InflateSection({
             </button>
             <button
               type="button"
-              title="Reset Inflate to 0.00"
-              aria-label="Reset inflate"
+              title={t("inspector.inflate.reset")}
+              aria-label={t("inspector.inflate.reset")}
               disabled={inflateDisabled}
               onClick={() => {
                 inflateEditSessionRef.current = null

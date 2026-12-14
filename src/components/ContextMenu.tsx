@@ -1,6 +1,7 @@
 import * as React from "react"
 import { EditingGroupState, SceneObject } from "../types/editor"
 import { Icon } from "./Icon"
+import { useT } from "../i18n/LanguageContext"
 
 export function ContextMenu({
   contextMenu,
@@ -63,6 +64,7 @@ export function ContextMenu({
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
   onTriggerFileInput: () => void
 }) {
+  const t = useT()
   return (
     <div
       onClick={(e) => e.stopPropagation()}
@@ -94,7 +96,7 @@ export function ContextMenu({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Icon name="plus" size={13} />
-            <span>Add Shape or SVG...</span>
+            <span>{t("ctx.addShape")}</span>
           </span>
         </button>
         <button
@@ -108,7 +110,7 @@ export function ContextMenu({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Icon name="upload" size={13} />
-            <span>Open / Import...</span>
+            <span>{t("ctx.openImport")}</span>
           </span>
         </button>
       </div>
@@ -131,7 +133,7 @@ export function ContextMenu({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Icon name="group" size={13} />
-            <span>Group ({selectedIds.length})</span>
+            <span>{t("objects.group")} ({selectedIds.length})</span>
           </span>
         </button>
       )}
@@ -147,7 +149,7 @@ export function ContextMenu({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Icon name="ungroup" size={13} />
-            <span>Ungroup</span>
+            <span>{t("objects.ungroup")}</span>
           </span>
         </button>
       )}
@@ -163,7 +165,7 @@ export function ContextMenu({
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Icon name="split" size={13} />
-            <span>Split ({splitCount})</span>
+            <span>{t("ctx.split", { count: splitCount })}</span>
           </span>
         </button>
       )}
@@ -181,7 +183,7 @@ export function ContextMenu({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
               <Icon name="copy" size={13} />
-              <span>Copy</span>
+              <span>{t("toolbar.copy")}</span>
             </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+C</span>
           </button>
@@ -197,7 +199,7 @@ export function ContextMenu({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
               <Icon name="paste" size={13} />
-              <span>Paste</span>
+              <span>{t("toolbar.paste")}</span>
             </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+V</span>
           </button>
@@ -213,7 +215,7 @@ export function ContextMenu({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
               <Icon name="duplicate" size={13} />
-              <span>Duplicate</span>
+              <span>{t("toolbar.duplicate")}</span>
             </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+D</span>
           </button>
@@ -234,7 +236,7 @@ export function ContextMenu({
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                 <Icon name="link" size={13} />
-                <span>Convert to Instance</span>
+                <span>{t("ctx.convertToInstance")}</span>
               </span>
             </button>
           )}
@@ -254,7 +256,7 @@ export function ContextMenu({
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
                 <Icon name="link" size={13} />
-                <span>Apply Instance</span>
+                <span>{t("ctx.applyInstance")}</span>
               </span>
             </button>
           )}
@@ -270,7 +272,7 @@ export function ContextMenu({
           >
             <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
               <Icon name="cut" size={13} />
-              <span>Cut</span>
+              <span>{t("toolbar.cut")}</span>
             </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+X</span>
           </button>
@@ -284,7 +286,7 @@ export function ContextMenu({
             }}
             style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
-            <span>Drop to Plate</span>
+            <span>{t("ctx.dropToPlate")}</span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>D</span>
           </button>
           <button
@@ -297,7 +299,7 @@ export function ContextMenu({
             }}
             style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
-            <span>Center on Plate</span>
+            <span>{t("ctx.centerOnPlate")}</span>
           </button>
           <button
             type="button"
@@ -311,8 +313,8 @@ export function ContextMenu({
           >
             <span>
               {selectedObj?.isHole
-                ? "Convert to Solid (+)"
-                : "Convert to Hole (−)"}
+                ? t("ctx.convertToSolid")
+                : t("ctx.convertToHole")}
             </span>
           </button>
           <div
@@ -332,7 +334,7 @@ export function ContextMenu({
             }}
             style={{ ...ctxMenuItemStyle, color: "#FCA5A5", opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
-            <span>Delete</span>
+            <span>{t("objects.delete")}</span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Del</span>
           </button>
         </>
