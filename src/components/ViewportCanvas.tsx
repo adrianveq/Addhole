@@ -1410,15 +1410,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         rect.height,
         12
       )
-      if (!snapped) {
-        if (hits.length > 0) {
-          snapped = snapMeasureHit(hits[0], cam, rect.height)
-        } else {
-          const plateHit = new THREE.Vector3()
-          if (raycaster.ray.intersectPlane(platePlane, plateHit)) {
-            snapped = snapMeasurePlatePoint(plateHit, snapEnabled)
-          }
-        }
+      if (!snapped && hits.length > 0) {
+        snapped = snapMeasureHit(hits[0], cam, rect.height)
       }
       if (snapped && shiftKey && measureStateRef.current.pointA && !measureStateRef.current.pointB) {
         snapped = {
