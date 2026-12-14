@@ -7136,6 +7136,45 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }}
         onScaleByFactor={(factor) => {
           const ms = measureStateRef.current
+          if (
+            ms.pointA?.objectId &&
+            ms.pointB?.objectId &&
+            ms.pointA.objectId !== ms.pointB.objectId
+          ) {
+            const moveWorld = ms.pointB.point
+              .clone()
+              .sub(ms.pointA.point)
+              .multiplyScalar(factor - 1)
+            const targetId = ms.pointB.objectId
+            commitObjects(
+              (prev) =>
+                prev.map((obj) => {
+                  if (obj.id !== targetId) return obj
+                  let moveLocal = moveWorld
+                  if (obj.parentId) {
+                    const parentMesh = sceneRef.current?.meshMap?.get(obj.parentId)
+                    if (parentMesh) {
+                      const inv = new THREE.Matrix4().copy(parentMesh.matrixWorld).invert()
+                      const origin = new THREE.Vector3(0, 0, 0).applyMatrix4(inv)
+                      moveLocal = moveWorld.clone().applyMatrix4(inv).sub(origin)
+                    }
+                  }
+                  return {
+                    ...obj,
+                    pos: {
+                      x: obj.pos.x + moveLocal.x,
+                      y: obj.pos.y + moveLocal.y,
+                      z: obj.pos.z + moveLocal.z,
+                    },
+                  }
+                }),
+              true
+            )
+            ms.pointA = null
+            ms.pointB = null
+            updateMeasureOverlayAndRig()
+            return
+          }
           const targetIds =
             ms.pointA?.objectId &&
             ms.pointB?.objectId &&

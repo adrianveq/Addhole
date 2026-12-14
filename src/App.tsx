@@ -544,7 +544,70 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           } else if (m.objectIdA === m.objectIdB) {
             targetIds = [m.objectIdA]
           } else {
-            targetIds = selectedIdsRef.current
+            // Measuring between two different objects: translate one object instead of scaling
+            const getWorldMatrix = (objId: string): THREE.Matrix4 => {
+              const chain: SceneObject[] = []
+              let cur = byId.get(objId)
+              while (cur) {
+                chain.push(cur)
+                cur = cur.parentId ? byId.get(cur.parentId) : undefined
+              }
+              const mat = new THREE.Matrix4()
+              for (let i = chain.length - 1; i >= 0; i--) {
+                const o = chain[i]
+                const local = new THREE.Matrix4().compose(
+                  new THREE.Vector3(o.pos.x, o.pos.y, o.pos.z),
+                  new THREE.Quaternion().setFromEuler(
+                    new THREE.Euler(
+                      THREE.MathUtils.degToRad(o.rot.x),
+                      THREE.MathUtils.degToRad(o.rot.y),
+                      THREE.MathUtils.degToRad(o.rot.z)
+                    )
+                  ),
+                  new THREE.Vector3(o.scale.sx, o.scale.sy, o.scale.sz)
+                )
+                mat.multiply(local)
+              }
+              return mat
+            }
+            const a = m.localPointA
+              ? new THREE.Vector3(...m.localPointA).applyMatrix4(getWorldMatrix(m.objectIdA))
+              : new THREE.Vector3(...m.pointA)
+            const b = m.localPointB
+              ? new THREE.Vector3(...m.localPointB).applyMatrix4(getWorldMatrix(m.objectIdB))
+              : new THREE.Vector3(...m.pointB)
+            const delta = b.clone().sub(a)
+            const moveWorld =
+              m.axis === "x"
+                ? new THREE.Vector3(delta.x * (factor - 1), 0, 0)
+                : m.axis === "y"
+                  ? new THREE.Vector3(0, delta.y * (factor - 1), 0)
+                  : m.axis === "z"
+                    ? new THREE.Vector3(0, 0, delta.z * (factor - 1))
+                    : delta.multiplyScalar(factor - 1)
+            const sel = new Set(selectedIdsRef.current)
+            const aSelected = sel.has(m.objectIdA) || (rootA ? sel.has(rootA) : false)
+            const bSelected = sel.has(m.objectIdB) || (rootB ? sel.has(rootB) : false)
+            const moveA = aSelected && !bSelected
+            const movingId = moveA ? (rootA ?? m.objectIdA) : (rootB ?? m.objectIdB)
+            if (moveA) moveWorld.negate()
+            return prev.map((obj) => {
+              if (obj.id !== movingId) return obj
+              let moveLocal = moveWorld
+              if (obj.parentId) {
+                const inv = getWorldMatrix(obj.parentId).invert()
+                const origin = new THREE.Vector3(0, 0, 0).applyMatrix4(inv)
+                moveLocal = moveWorld.clone().applyMatrix4(inv).sub(origin)
+              }
+              return {
+                ...obj,
+                pos: {
+                  x: obj.pos.x + moveLocal.x,
+                  y: obj.pos.y + moveLocal.y,
+                  z: obj.pos.z + moveLocal.z,
+                },
+              }
+            })
           }
         } else {
           targetIds = selectedIdsRef.current
