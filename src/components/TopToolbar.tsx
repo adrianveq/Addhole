@@ -1658,6 +1658,7 @@ export function TopToolbar({
                                   ? "rgba(255,255,255,0.14)"
                                   : "transparent"
                           }`,
+                          borderLeftWidth: sel ? 3 : 1,
                           cursor: draggingObjectId === o.id ? "grabbing" : "grab",
                           touchAction: "pan-y",
                           fontSize: 12.5,

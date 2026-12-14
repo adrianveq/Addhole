@@ -5,10 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.81] - 2026-12-14
 ### Changed
 - **3MF Import**: Sped up 3MF parsing by eliminating redundant archive unzips and full-XML DOM parses, pre-allocating `Float32Array` buffers, and replacing per-vertex `groups.find()` lookups with $O(V + G)$ group color assignment.
 - **Import Progress & Cancel**: Added progress bar updates and a **Cancel** button (`AbortController`) for long-running file imports in `handleImportFiles` and `handleImportRefModel`.
+
+### Fixed
+- Fixed TypeScript build errors in `src/App.tsx` (undefined `group` references in group/SVG color checks, `Vec3` `x`/`y`/`z` property access in instance linking, and removed unused `onLinkInstances`/`onRequestUnlinkInstance` props on `InspectorPanel`).
 
 ## [0.1.80] - 2026-12-12
 ### Fixed

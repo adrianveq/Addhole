@@ -1526,7 +1526,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             geometry: packGeometry(child.geometry),
           })),
         })
-        if (!isGroupColorTransparent(group.color)) {
+        if (!isGroupColorTransparent(bakedSolids[0].color)) {
         resultGeom.deleteAttribute("color")
       }
       resultGeom.computeBoundingBox()
@@ -1537,7 +1537,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         const cy = (bb.min.y + bb.max.y) / 2
         const minZ = bb.min.z
         resultGeom.translate(-cx, -cy, -minZ)
-        if (!isGroupColorTransparent(group.color)) {
+        if (!isGroupColorTransparent(bakedSolids[0].color)) {
         resultGeom.deleteAttribute("color")
       }
       resultGeom.computeBoundingBox()
@@ -2380,9 +2380,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             o.scale.sx !== master.scale.sx ||
             o.scale.sy !== master.scale.sy ||
             o.scale.sz !== master.scale.sz ||
-            o.baseDim.w !== master.baseDim.w ||
-            o.baseDim.d !== master.baseDim.d ||
-            o.baseDim.h !== master.baseDim.h ||
+            o.baseDim.x !== master.baseDim.x ||
+            o.baseDim.y !== master.baseDim.y ||
+            o.baseDim.z !== master.baseDim.z ||
             (!o.primitiveKind && o.geometry !== master.geometry))
       )
       if (hasDifferentShape) {
@@ -3962,7 +3962,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           })),
           holes: [],
         })
-        if (!isGroupColorTransparent(group.color)) {
+        if (!isGroupColorTransparent(active[0]?.color || defaultModelHex)) {
         resultGeom.deleteAttribute("color")
       }
       resultGeom.computeBoundingBox()
@@ -3971,7 +3971,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         const cy = (bb.min.y + bb.max.y) / 2
         const minZ = bb.min.z
         resultGeom.translate(-cx, -cy, -minZ)
-        if (!isGroupColorTransparent(group.color)) {
+        if (!isGroupColorTransparent(active[0]?.color || defaultModelHex)) {
         resultGeom.deleteAttribute("color")
       }
       resultGeom.computeBoundingBox()
@@ -5606,8 +5606,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           rotInputs={rotInputs}
           setRotInputs={setRotInputs}
           patchObject={patchObject}
-        onLinkInstances={linkSelectedAsInstances}
-        onRequestUnlinkInstance={requestUnlinkInstance}
           beginHistorySession={beginHistorySession}
           sceneRef={sceneRef}
           applyTextShapeData={applyTextShapeData}
