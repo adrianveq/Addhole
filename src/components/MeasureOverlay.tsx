@@ -19,6 +19,7 @@ export interface SavedMeasurementScreenItem {
 export interface MeasureOverlayProps {
   active: boolean
   hoverScreen: { x: number; y: number } | null
+  objectCentersScreen?: Array<{ x: number; y: number }>
   hoverEdgeScreen?: [{ x: number; y: number }, { x: number; y: number }] | null
   hoverEdgeLabelScreen?: { x: number; y: number } | null
   hoverEdgeDistanceCm?: number
@@ -39,6 +40,7 @@ export interface MeasureOverlayProps {
 export interface MeasureOverlayState {
   active: boolean
   hoverScreen: { x: number; y: number } | null
+  objectCentersScreen?: Array<{ x: number; y: number }>
   hoverEdgeScreen: [{ x: number; y: number }, { x: number; y: number }] | null
   hoverEdgeLabelScreen?: { x: number; y: number } | null
   hoverEdgeDistanceCm?: number
@@ -100,6 +102,7 @@ export function MeasureOverlayHost({
 export function MeasureOverlay({
   active,
   hoverScreen,
+  objectCentersScreen,
   hoverEdgeScreen,
   hoverEdgeLabelScreen,
   hoverEdgeDistanceCm = 0,
@@ -306,6 +309,16 @@ export function MeasureOverlay({
             strokeLinecap="round"
           />
         )}
+        {objectCentersScreen?.map((c, idx) => (
+          <circle
+            key={`center-${idx}`}
+            cx={c.x}
+            cy={c.y}
+            r={3}
+            fill={MEASURE_COLOR_CSS}
+            opacity={0.75}
+          />
+        ))}
         {hoverScreen && (!pointBScreen || confirmed) && (
           <circle
             cx={hoverScreen.x}

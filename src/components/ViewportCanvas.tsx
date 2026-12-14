@@ -87,6 +87,7 @@ import {
   type MeasurePoint,
   type MeasureRig,
   snapMeasureHit,
+  snapMeasureObjectKeyPoints,
   snapMeasurePlatePoint,
 } from "../three/measureTool"
 import {
@@ -1295,9 +1296,23 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       !ms.pointA && ms.hover?.edgePoints
         ? ms.hover.edgePoints[0].distanceTo(ms.hover.edgePoints[1]) / 10
         : 0
+    const objectCentersScreen: Array<{ x: number; y: number }> = []
+    if (st.meshMap) {
+      const box = new THREE.Box3()
+      const center = new THREE.Vector3()
+      for (const m of st.meshMap.values()) {
+        if (!m.visible) continue
+        box.setFromObject(m)
+        if (box.isEmpty()) continue
+        box.getCenter(center)
+        const p = projectPt(center)
+        if (p) objectCentersScreen.push(p)
+      }
+    }
     measureOverlayUpdaterRef.current?.({
       active: true,
       hoverScreen: projectPt(ms.hover?.point),
+      objectCentersScreen,
       hoverEdgeScreen: e0 && e1 ? [e0, e1] : null,
       hoverEdgeLabelScreen: projectPt(hoverEdgeMid),
       hoverEdgeDistanceCm,
@@ -1376,10 +1391,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       let snapped: MeasurePoint | null = null
       if (hits.length > 0) {
         snapped = snapMeasureHit(hits[0], cam, rect.height)
+        if (snapped.snapKind !== "vertex" && snapped.snapKind !== "midpoint") {
+          const keyPt = snapMeasureObjectKeyPoints(meshes, ndc, cam, rect.width, rect.height, 12)
+          if (keyPt) snapped = keyPt
+        }
       } else {
-        const plateHit = new THREE.Vector3()
-        if (raycaster.ray.intersectPlane(platePlane, plateHit)) {
-          snapped = snapMeasurePlatePoint(plateHit, snapEnabled)
+        const keyPt = snapMeasureObjectKeyPoints(meshes, ndc, cam, rect.width, rect.height, 14)
+        if (keyPt) {
+          snapped = keyPt
+        } else {
+          const plateHit = new THREE.Vector3()
+          if (raycaster.ray.intersectPlane(platePlane, plateHit)) {
+            snapped = snapMeasurePlatePoint(plateHit, snapEnabled)
+          }
         }
       }
       if (snapped && shiftKey && measureStateRef.current.pointA && !measureStateRef.current.pointB) {

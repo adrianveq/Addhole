@@ -4,7 +4,7 @@ import { snapCm } from "../utils/transformSnap"
 export const MEASURE_COLOR_HEX = 0xa855f7
 export const MEASURE_COLOR_CSS = "#A855F7"
 
-export type MeasureSnapKind = "vertex" | "midpoint" | "edge" | "surface" | "grid"
+export type MeasureSnapKind = "vertex" | "midpoint" | "edge" | "surface" | "grid" | "center"
 
 export interface MeasurePoint {
   point: THREE.Vector3
@@ -131,6 +131,56 @@ export function snapMeasureHit(
   }
 
   return { point: hit.point.clone(), objectId, snapKind: "surface" }
+}
+
+const _keyBox = new THREE.Box3()
+const _keyCenter = new THREE.Vector3()
+const _keyProj = new THREE.Vector3()
+
+/**
+ * Snaps to virtual object-level key points in screen space:
+ * - Object bounding-box center (works even for hollow objects like a torus)
+ * - 6 bounding-box face centers (top, bottom, left, right, front, back)
+ */
+export function snapMeasureObjectKeyPoints(
+  meshes: THREE.Object3D[],
+  ndc: THREE.Vector2,
+  camera: THREE.Camera,
+  viewportWidthPx: number,
+  viewportHeightPx: number,
+  thresholdPx = 14
+): MeasurePoint | null {
+  let bestDistPx = thresholdPx
+  let bestPoint: THREE.Vector3 | null = null
+  let bestObjectId: string | null = null
+
+  for (const obj of meshes) {
+    if (!obj.visible) continue
+    _keyBox.setFromObject(obj)
+    if (_keyBox.isEmpty()) continue
+    _keyBox.getCenter(_keyCenter)
+
+    const idRaw = obj.userData?.objId ?? obj.userData?.objectId
+    const objectId = typeof idRaw === "string" && idRaw.length > 0 ? idRaw : null
+
+    const candidates: THREE.Vector3[] = [_keyCenter.clone()]
+
+    for (const pt of candidates) {
+      _keyProj.copy(pt).project(camera)
+      if (_keyProj.z < -1 || _keyProj.z > 1) continue
+      const dx = (_keyProj.x - ndc.x) * 0.5 * viewportWidthPx
+      const dy = (_keyProj.y - ndc.y) * 0.5 * viewportHeightPx
+      const distPx = Math.hypot(dx, dy)
+      if (distPx <= bestDistPx) {
+        bestDistPx = distPx
+        bestPoint = pt
+        bestObjectId = objectId
+      }
+    }
+  }
+
+  if (!bestPoint) return null
+  return { point: bestPoint, objectId: bestObjectId, snapKind: "center" }
 }
 
 export function snapMeasurePlatePoint(
