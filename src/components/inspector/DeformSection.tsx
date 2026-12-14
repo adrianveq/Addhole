@@ -106,6 +106,14 @@ export function DeformSection({
     !isSingleMeshSelected ||
     Boolean(selectedObj.isAssembly) ||
     !hasActiveDeform(selectedObj.deform)
+  const taperApplyDisabled =
+    !isSingleMeshSelected ||
+    Boolean(selectedObj.isAssembly) ||
+    Math.abs(current.taper) <= 1e-4
+  const twistApplyDisabled =
+    !isSingleMeshSelected ||
+    Boolean(selectedObj.isAssembly) ||
+    Math.abs(current.twistDeg) <= 1e-3
 
   const applyDeformPatch = (
     partial: Partial<DeformParams>,
@@ -138,42 +146,6 @@ export function DeformSection({
 
   return (
     <>
-      <AppearanceAddHoleRow
-        rSm={rSm}
-        accentBorder={accentBorder}
-        appearanceColor={appearanceColor}
-        isAssembly={selectedObj.isAssembly}
-        isHole={selectedObj.isHole}
-        onSelectKind={(kind) => {
-          if (kind === "solid") {
-            patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
-            setAppearanceOpen((open) => !open || selectedObj.isHole)
-          } else {
-            patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
-            setAppearanceOpen(false)
-          }
-        }}
-      />
-      {appearanceOpen && (
-        <div
-          onClick={(event) => event.stopPropagation()}
-          style={appearanceInspectorColorPopoverStyle(glass, rSm)}
-        >
-          <AppearanceColorPopoverPanel
-            accent={accent}
-            accentBorder={accentBorder}
-            appearanceColor={appearanceColor}
-            appearanceOpacity={appearanceOpacity}
-            isHole={selectedObj.isHole}
-            isAssembly={selectedObj.isAssembly}
-            applyAppearanceLive={applyAppearanceLive}
-            startColorEdit={startColorEdit}
-            appearanceColorPickingRef={appearanceColorPickingRef}
-            appearanceLiveRef={appearanceLiveRef}
-            colorEditSessionRef={colorEditSessionRef}
-          />
-        </div>
-      )}
       <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
         <div style={{ ...sectionHead, justifyContent: "flex-end" }}>
           <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
@@ -188,7 +160,7 @@ export function DeformSection({
               }}
               style={{
                 ...miniChip(false),
-                color: ACCEPT_GREEN,
+                color: deformDisabled ? "#94A3B8" : ACCEPT_GREEN,
                 opacity: deformDisabled ? 0.4 : 1,
                 cursor: deformDisabled ? "default" : "pointer",
               }}
@@ -302,6 +274,7 @@ export function DeformSection({
                 />
                 <button
                   type="button"
+                  disabled={taperApplyDisabled}
                   onClick={() => {
                     const parsed = parseFloat(taperInput.replace(",", "."))
                     const pct = Number.isFinite(parsed)
@@ -336,12 +309,17 @@ export function DeformSection({
                     width: 74,
                     padding: 0,
                     borderRadius: rSm,
-                    backgroundColor: accent,
-                    border: `1px solid ${accentBorder}`,
-                    color: "#FFFFFF",
+                    backgroundColor: taperApplyDisabled
+                      ? "rgba(255,255,255,0.06)"
+                      : accent,
+                    border: taperApplyDisabled
+                      ? "1px solid rgba(255,255,255,0.12)"
+                      : `1px solid ${accentBorder}`,
+                    color: taperApplyDisabled ? "#94A3B8" : "#FFFFFF",
                     fontWeight: 700,
                     fontSize: 12.5,
-                    cursor: "pointer",
+                    cursor: taperApplyDisabled ? "default" : "pointer",
+                    opacity: taperApplyDisabled ? 0.55 : 1,
                     flexShrink: 0,
                   }}
                 >
@@ -421,6 +399,7 @@ export function DeformSection({
                 />
                 <button
                   type="button"
+                  disabled={twistApplyDisabled}
                   onClick={() => {
                     const parsed = parseFloat(twistInput.replace(",", "."))
                     const deg = Number.isFinite(parsed)
@@ -455,12 +434,17 @@ export function DeformSection({
                     width: 74,
                     padding: 0,
                     borderRadius: rSm,
-                    backgroundColor: accent,
-                    border: `1px solid ${accentBorder}`,
-                    color: "#FFFFFF",
+                    backgroundColor: twistApplyDisabled
+                      ? "rgba(255,255,255,0.06)"
+                      : accent,
+                    border: twistApplyDisabled
+                      ? "1px solid rgba(255,255,255,0.12)"
+                      : `1px solid ${accentBorder}`,
+                    color: twistApplyDisabled ? "#94A3B8" : "#FFFFFF",
                     fontWeight: 700,
                     fontSize: 12.5,
-                    cursor: "pointer",
+                    cursor: twistApplyDisabled ? "default" : "pointer",
+                    opacity: twistApplyDisabled ? 0.55 : 1,
                     flexShrink: 0,
                   }}
                 >

@@ -79,6 +79,15 @@ export function mirrorBufferGeometry(
   const pos = base.attributes.position
   if (!pos || pos.count === 0) return base
 
+  let centerOffset = 0
+  if (recenter) {
+    base.computeBoundingBox()
+    const bb = base.boundingBox
+    if (bb && !bb.isEmpty()) {
+      centerOffset = bb.min[axis] + bb.max[axis]
+    }
+  }
+
   const sx = axis === "x" ? -1 : 1
   const sy = axis === "y" ? -1 : 1
   const sz = axis === "z" ? -1 : 1
@@ -119,12 +128,15 @@ export function mirrorBufferGeometry(
     attr.needsUpdate = true
   }
 
-  if (recenter) {
-    normalizeBottomCenter(base)
-  } else {
-    base.computeBoundingBox()
-    base.computeVertexNormals()
+  if (recenter && centerOffset !== 0) {
+    base.translate(
+      axis === "x" ? centerOffset : 0,
+      axis === "y" ? centerOffset : 0,
+      axis === "z" ? centerOffset : 0
+    )
   }
+  base.computeBoundingBox()
+  base.computeVertexNormals()
   base.computeBoundingSphere()
   return base
 }

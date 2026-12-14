@@ -8,6 +8,7 @@ import {
   ensureBoundingBox,
 } from "../three/meshBvh"
 import { mirrorBufferGeometry } from "../three/geometryUtils"
+import { symmetrizeBufferGeometry } from "../three/geometryOps"
 import { SceneObject } from "../types/editor"
 
 const GROUP_NUMBERED = /^Group (\d+)$/
@@ -1153,5 +1154,37 @@ export function mirrorSceneObjectsLocally(
   }
 
   return objects.map((o) => objectsById.get(o.id) ?? o)
+}
+
+/**
+ * Symmetrize each selected root object locally along its own `x`, `y`, or `z`
+ * axis by cutting at the center and mirroring the positive half.
+ */
+export function symmetrizeSceneObjectsLocally(
+  objects: SceneObject[],
+  selectedIds: string[],
+  axis: "x" | "y" | "z"
+): SceneObject[] {
+  const roots = selectionRoots(objects, selectedIds)
+  if (!roots.length) return objects
+
+  const targetIds = new Set<string>()
+  for (const root of roots) {
+    if (root.isAssembly) {
+      for (const d of descendantsOf(objects, root.id)) {
+        if (!d.isAssembly) targetIds.add(d.id)
+      }
+    } else {
+      targetIds.add(root.id)
+    }
+  }
+
+  return objects.map((o) => {
+    if (!targetIds.has(o.id)) return o
+    return {
+      ...o,
+      geometry: symmetrizeBufferGeometry(o.geometry, axis),
+    }
+  })
 }
 

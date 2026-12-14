@@ -222,7 +222,7 @@ export function remeshOffsetGeometry(
   const sizeX = bb.max.x - bb.min.x + 2 * pad
   const sizeY = bb.max.y - bb.min.y + 2 * pad
   const sizeZ = bb.max.z - bb.min.z + 2 * pad
-  const maxNodes = 2.5e6
+  const maxNodes = 8e6
   const nodesAt = (r: number) =>
     (Math.ceil(sizeX / r) + 1) * (Math.ceil(sizeY / r) + 1) * (Math.ceil(sizeZ / r) + 1)
   while (nodesAt(res) > maxNodes) res *= 1.1
@@ -482,8 +482,8 @@ export function calculateVoxelSizeFromTargetTriangles(
   const sz = bb.max.z - bb.min.z
   const surfaceArea = 2 * (sx * sy + sy * sz + sz * sx)
   const level = Math.max(1, Math.min(10, Math.round(targetTriangleLevel)))
-  const targetTriMultiplier = 5 * Math.pow(10, (level - 5) / 5)
-  return Math.max(0.02, Math.sqrt(surfaceArea) / Math.sqrt(targetTriMultiplier) * 0.04)
+  const targetTriMultiplier = 5 * Math.pow(2, level - 5)
+  return Math.max(0.005, Math.sqrt(surfaceArea) / Math.sqrt(targetTriMultiplier) * 0.04)
 }
 
 /**
@@ -502,7 +502,7 @@ export function calculateSafeMaxVoxelSize(
   const sizeX = bb.max.x - bb.min.x + 2 * pad
   const sizeY = bb.max.y - bb.min.y + 2 * pad
   const sizeZ = bb.max.z - bb.min.z + 2 * pad
-  const maxNodes = 2.5e6
+  const maxNodes = 8e6
   
   let safeSize = initialVoxelSize
   while ((Math.ceil(sizeX / safeSize) + 1) * (Math.ceil(sizeY / safeSize) + 1) * (Math.ceil(sizeZ / safeSize) + 1) > maxNodes) {

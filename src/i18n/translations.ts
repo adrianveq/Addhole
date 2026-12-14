@@ -117,9 +117,12 @@ export const translations = {
     "transform.centerTitle": "Center selected on build plate (X=0, Y=0)",
     "transform.center": "Center",
     "transform.resetScaleTitle": "Reset scale to 100% (1, 1, 1)",
-    "transform.mirrorAxis": "Mirror along {axis} axis",
+    "transform.mirrorGroup": "Mirror",
+    "transform.mirrorAxis": "Symmetrize along {axis} axis (cut at center & mirror)",
+    "transform.flipGroup": "Flip",
+    "transform.flipAxis": "Flip along {axis} axis",
     "transform.layOnFaceTitle": "Hover & tap/click any surface to lay it flat on the plate",
-    "transform.layOnFace": "Lay on Face",
+    "transform.layOnFace": "Lay",
 
     // Context Menu
     "ctx.addShape": "Add Shape or SVG...",
@@ -468,9 +471,12 @@ export const translations = {
     "transform.centerTitle": "Wyśrodkuj na stole (X=0, Y=0)",
     "transform.center": "Wyśrodkuj",
     "transform.resetScaleTitle": "Resetuj skalę do 100% (1, 1, 1)",
-    "transform.mirrorAxis": "Odbicie lustrzane w osi {axis}",
+    "transform.mirrorGroup": "Lustro",
+    "transform.mirrorAxis": "Symetria w osi {axis} (przetnij w środku i odbij)",
+    "transform.flipGroup": "Odbij",
+    "transform.flipAxis": "Odbij w osi {axis}",
     "transform.layOnFaceTitle": "Wskaż ściankę, aby położyć obiekt płasko na stole",
-    "transform.layOnFace": "Połóż na ścianie",
+    "transform.layOnFace": "Połóż",
 
     // Menu kontekstowe
     "ctx.addShape": "Dodaj",

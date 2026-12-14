@@ -69,6 +69,7 @@ import {
   lowestSolidWorldZ,
   maxSubtreeDepth,
   mirrorSceneObjectsLocally,
+  symmetrizeSceneObjectsLocally,
   objectsWithFolderGhost,
   nextGroupName,
   parentWorldMatrix,
@@ -3577,6 +3578,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     commitObjects((prev) => mirrorSceneObjectsLocally(prev, selectedIds, axis))
   }
 
+  const handleSymmetrizeAxis = (axis: "x" | "y" | "z") => {
+    if (!selectedIds.length) return
+    commitObjects((prev) => symmetrizeSceneObjectsLocally(prev, selectedIds, axis))
+  }
+
   const positionInCurrentFolder = (position: {
     x: number
     y: number
@@ -5184,6 +5190,67 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         </div>
       )}
 
+      {/* MULTI-SELECTION GROUP BANNER */}
+      {canGroupSelected &&
+        selectedIds.length >= 2 &&
+        !currentFolderId &&
+        !editingGroupState &&
+        !layOnFaceMode && (
+          <div
+            className="adivi-mode-banner"
+            style={{
+              ...glass,
+              position: "absolute",
+              bottom: 58,
+              left: "50%",
+              transform: "translateX(-50%)",
+              borderColor: accentBorder,
+              borderRadius: rSm,
+              padding: "6px 14px",
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              fontSize: 13,
+              fontWeight: 400,
+              zIndex: 18,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                fontSize: 11.5,
+                whiteSpace: "nowrap",
+              }}
+            >
+              <span style={{ color: "#CBD5E1", fontWeight: 500 }}>
+                Selected
+              </span>
+              <span style={{ color: accentBorder, fontWeight: 700 }}>
+                ({selectedIds.length})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleGroupSelected}
+              style={{
+                height: 24,
+                padding: "0 10px",
+                borderRadius: 4,
+                border: "none",
+                background: accent,
+                color: "#FFF",
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              Group
+            </button>
+          </div>
+        )}
+
       {/* LAY ON FACE PROMPT BANNER */}
       {layOnFaceMode && (
         <div
@@ -5372,6 +5439,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             })
           }}
           handleMirrorAxis={handleMirrorAxis}
+          handleSymmetrizeAxis={handleSymmetrizeAxis}
           layOnFaceMode={layOnFaceMode}
           setLayOnFaceMode={setLayOnFaceMode}
           contextualBtnStyle={contextualBtnStyle}

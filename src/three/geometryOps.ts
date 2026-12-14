@@ -4,7 +4,7 @@ import {
   mergeVertices,
   toCreasedNormals,
 } from "three/examples/jsm/utils/BufferGeometryUtils.js"
-import { SUBTRACTION, ADDITION, Brush, Evaluator } from "three-bvh-csg"
+import { SUBTRACTION, ADDITION, INTERSECTION, Brush, Evaluator } from "three-bvh-csg"
 import Module from "manifold-3d"
 import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
 import { unshrinkWeldedVertices } from "./hardEdgeUnshrink"
@@ -1164,4 +1164,65 @@ export {
   sanitizeDeformParams,
 } from "./deformOps"
 export { clearedPrimitiveEdgeFields } from "../types/editor"
+
+/**
+ * Cut a BufferGeometry in half at its bounding-box center along `axis`
+ * (keeping the positive half) and union it with its mirrored copy.
+ */
+export function symmetrizeBufferGeometry(
+  geometry: THREE.BufferGeometry,
+  axis: "x" | "y" | "z"
+): THREE.BufferGeometry {
+  geometry.computeBoundingBox()
+  const bb = geometry.boundingBox
+  if (!bb || bb.isEmpty()) return geometry.clone()
+
+  const center = (bb.min[axis] + bb.max[axis]) / 2
+  const size = new THREE.Vector3()
+  bb.getSize(size)
+  const margin = Math.max(size.x, size.y, size.z, 1) * 0.5 + 10
+
+  const boxW = axis === "x" ? size.x / 2 + margin : size.x + margin * 2
+  const boxH = axis === "y" ? size.y / 2 + margin : size.y + margin * 2
+  const boxD = axis === "z" ? size.z / 2 + margin : size.z + margin * 2
+  const halfBox = new THREE.BoxGeometry(boxW, boxH, boxD)
+  const cx = (bb.min.x + bb.max.x) / 2
+  const cy = (bb.min.y + bb.max.y) / 2
+  const cz = (bb.min.z + bb.max.z) / 2
+  halfBox.translate(
+    axis === "x" ? center + boxW / 2 : cx,
+    axis === "y" ? center + boxH / 2 : cy,
+    axis === "z" ? center + boxD / 2 : cz
+  )
+
+  const evaluator = new Evaluator()
+  evaluator.useGroups = false
+
+  const srcBrush = buildValidCsgBrush(geometry)
+  const cutBrush = buildValidCsgBrush(halfBox)
+  const halfBrush = evaluator.evaluate(srcBrush, cutBrush, INTERSECTION)
+  const halfGeom = halfBrush.geometry
+
+  const mirroredHalfGeom = mirrorBufferGeometry(halfGeom, axis, false)
+  if (center !== 0) {
+    mirroredHalfGeom.translate(
+      axis === "x" ? 2 * center : 0,
+      axis === "y" ? 2 * center : 0,
+      axis === "z" ? 2 * center : 0
+    )
+  }
+
+  const posBrush = buildValidCsgBrush(halfGeom)
+  const negBrush = buildValidCsgBrush(mirroredHalfGeom)
+  const unionBrush = evaluator.evaluate(posBrush, negBrush, ADDITION)
+  const result = unionBrush.geometry
+  result.computeBoundingBox()
+  result.computeVertexNormals()
+  result.computeBoundingSphere()
+
+  halfBox.dispose()
+  halfGeom.dispose()
+  mirroredHalfGeom.dispose()
+  return result
+}
 

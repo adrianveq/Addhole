@@ -11,6 +11,7 @@ import {
   isHoleWithinAssembly,
   isVisibleWithinAssembly,
   mirrorSceneObjectsLocally,
+  symmetrizeSceneObjectsLocally,
   ungroupAssembly,
   worldMatrixOf,
 } from "./objectGroups"
@@ -198,5 +199,38 @@ describe("objectGroups invariants (protective suite)", () => {
     // Child rotation Z flips sign across local X mirror
     expect(aAfter.rot.z).toBeCloseTo(-30, 4)
     expect(bAfter.rot.z).toBeCloseTo(-30, 4)
+  })
+
+  it("preserves bounding box when mirroring a non-bottom-centered mesh", () => {
+    const obj = makeBoxObj("off", { x: 0, y: 0, z: 0 })
+    obj.geometry.translate(3, -4, 15)
+    obj.geometry.computeBoundingBox()
+    const before = obj.geometry.boundingBox!.clone()
+
+    for (const axis of ["x", "y", "z"] as const) {
+      const mirrored = mirrorSceneObjectsLocally([obj], ["off"], axis)[0]
+      mirrored.geometry.computeBoundingBox()
+      const after = mirrored.geometry.boundingBox!
+      expect(after.min.x).toBeCloseTo(before.min.x, 4)
+      expect(after.max.x).toBeCloseTo(before.max.x, 4)
+      expect(after.min.y).toBeCloseTo(before.min.y, 4)
+      expect(after.max.y).toBeCloseTo(before.max.y, 4)
+      expect(after.min.z).toBeCloseTo(before.min.z, 4)
+      expect(after.max.z).toBeCloseTo(before.max.z, 4)
+      expect(mirrored.pos).toEqual({ x: 0, y: 0, z: 0 })
+    }
+  })
+
+  it("symmetrizes a mesh along X by cutting at center and mirroring the positive half", () => {
+    const obj = makeBoxObj("sym", { x: 0, y: 0, z: 0 })
+    const out = symmetrizeSceneObjectsLocally([obj], ["sym"], "x")[0]
+    out.geometry.computeBoundingBox()
+    const bb = out.geometry.boundingBox!
+    expect(bb.min.x).toBeCloseTo(-10, 3)
+    expect(bb.max.x).toBeCloseTo(10, 3)
+    expect(bb.min.y).toBeCloseTo(-10, 3)
+    expect(bb.max.y).toBeCloseTo(10, 3)
+    expect(bb.min.z).toBeCloseTo(0, 3)
+    expect(bb.max.z).toBeCloseTo(20, 3)
   })
 })

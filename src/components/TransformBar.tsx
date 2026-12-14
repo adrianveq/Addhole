@@ -2,6 +2,7 @@ import * as React from "react"
 import { ToolMode } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
+import { axisInk } from "./inspector/shared"
 
 export function TransformBar({
   topOffset,
@@ -20,6 +21,7 @@ export function TransformBar({
   handleCenterOnPlate,
   handleResetScale,
   handleMirrorAxis,
+  handleSymmetrizeAxis,
   layOnFaceMode,
   setLayOnFaceMode,
   contextualBtnStyle,
@@ -43,6 +45,7 @@ export function TransformBar({
   handleCenterOnPlate: () => void
   handleResetScale?: () => void
   handleMirrorAxis: (axis: "x" | "y" | "z") => void
+  handleSymmetrizeAxis: (axis: "x" | "y" | "z") => void
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
   contextualBtnStyle: (active?: boolean) => React.CSSProperties
@@ -311,29 +314,69 @@ export function TransformBar({
           style={{
             display: "flex",
             flexWrap: "wrap",
+            alignItems: "center",
             justifyContent: "center",
             gap: 5,
           }}
         >
-          {(["x", "y", "z"] as const).map((ax) => (
-            <button
-              key={ax}
-              type="button"
-              title={t("transform.mirrorAxis", { axis: ax.toUpperCase() })}
-              onClick={() => handleMirrorAxis(ax)}
+          {(
+            [
+              {
+                label: t("transform.mirrorGroup"),
+                titleKey: "transform.mirrorAxis",
+                onClick: handleSymmetrizeAxis,
+              },
+              {
+                label: t("transform.flipGroup"),
+                titleKey: "transform.flipAxis",
+                onClick: handleMirrorAxis,
+              },
+            ] as const
+          ).map((group) => (
+            <div
+              key={group.label}
               style={{
                 ...contextualBtnStyle(false),
-                padding: "0 7px",
-                gap: 4,
+                padding: "0 5px",
+                gap: 2,
+                cursor: "default",
               }}
             >
-              <Icon
-                name={`mirror-${ax}`}
-                size={16}
-                accent={accentBorder}
-              />
-              <span>{ax.toUpperCase()}</span>
-            </button>
+              <span
+                style={{
+                  fontWeight: 600,
+                  padding: "0 3px 0 1px",
+                  userSelect: "none",
+                }}
+              >
+                {group.label}
+              </span>
+              {(["x", "y", "z"] as const).map((ax) => (
+                <button
+                  key={ax}
+                  type="button"
+                  title={t(group.titleKey, { axis: ax.toUpperCase() })}
+                  onClick={() => group.onClick(ax)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    minWidth: 18,
+                    height: 20,
+                    padding: "0 3px",
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: axisInk(ax),
+                    borderRadius: 4,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {ax.toUpperCase()}
+                </button>
+              ))}
+            </div>
           ))}
           <button
             type="button"

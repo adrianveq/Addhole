@@ -76,42 +76,6 @@ export function InflateSection({
 
   return (
     <>
-      <AppearanceAddHoleRow
-        rSm={rSm}
-        accentBorder={accentBorder}
-        appearanceColor={appearanceColor}
-        isAssembly={selectedObj.isAssembly}
-        isHole={selectedObj.isHole}
-        onSelectKind={(kind) => {
-          if (kind === "solid") {
-            patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
-            setAppearanceOpen((open) => !open || selectedObj.isHole)
-          } else {
-            patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
-            setAppearanceOpen(false)
-          }
-        }}
-      />
-      {appearanceOpen && (
-        <div
-          onClick={(event) => event.stopPropagation()}
-          style={appearanceInspectorColorPopoverStyle(glass, rSm)}
-        >
-          <AppearanceColorPopoverPanel
-            accent={accent}
-            accentBorder={accentBorder}
-            appearanceColor={appearanceColor}
-            appearanceOpacity={appearanceOpacity}
-            isHole={selectedObj.isHole}
-            isAssembly={selectedObj.isAssembly}
-            applyAppearanceLive={applyAppearanceLive}
-            startColorEdit={startColorEdit}
-            appearanceColorPickingRef={appearanceColorPickingRef}
-            appearanceLiveRef={appearanceLiveRef}
-            colorEditSessionRef={colorEditSessionRef}
-          />
-        </div>
-      )}
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div style={sectionHead}>
           <span style={sectionTitle}>{t("inspector.inflate.title")} (mm)</span>
@@ -171,7 +135,7 @@ export function InflateSection({
               type="number"
               aria-label="Inflate (mm)"
               step={0.05}
-              stepBy={0.05}
+              stepBy={0.2}
               min={-5}
               max={5}
               value={inflateInput}
@@ -227,12 +191,38 @@ export function InflateSection({
               min={-5}
               max={5}
               step={0.05}
-              value={Math.max(-5, Math.min(5, selectedObj.inflateMm ?? 0))}
+              value={(() => {
+                const parsed = parseFloat(inflateInput)
+                const v = Number.isFinite(parsed) ? parsed : (selectedObj.inflateMm ?? 0)
+                return Math.max(-5, Math.min(5, v))
+              })()}
               onPointerDown={() => {
                 inflateEditSessionRef.current = selectedObj.id
               }}
-              onPointerUp={() => {
+              onPointerUp={(event) => {
+                const val = Math.round(Number(event.currentTarget.value) * 100) / 100
                 inflateEditSessionRef.current = null
+                setInflateInput(val.toFixed(2))
+                if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
+                  patchObject(selectedObj.id, (o) => applyInflateModifier(o, val), true)
+                }
+              }}
+              onKeyUp={(event) => {
+                if (
+                  event.key === "ArrowLeft" ||
+                  event.key === "ArrowRight" ||
+                  event.key === "ArrowUp" ||
+                  event.key === "ArrowDown" ||
+                  event.key === "Home" ||
+                  event.key === "End"
+                ) {
+                  const val = Math.round(Number(event.currentTarget.value) * 100) / 100
+                  inflateEditSessionRef.current = null
+                  setInflateInput(val.toFixed(2))
+                  if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
+                    patchObject(selectedObj.id, (o) => applyInflateModifier(o, val), true)
+                  }
+                }
               }}
               onBlur={() => {
                 inflateEditSessionRef.current = null
@@ -240,16 +230,6 @@ export function InflateSection({
               onInput={(event: React.FormEvent<HTMLInputElement>) => {
                 const val = Number(event.currentTarget.value)
                 setInflateInput(val.toFixed(2))
-                const firstInSession =
-                  inflateEditSessionRef.current !== `${selectedObj.id}:active`
-                if (firstInSession) {
-                  inflateEditSessionRef.current = `${selectedObj.id}:active`
-                }
-                patchObject(
-                  selectedObj.id,
-                  (o) => applyInflateModifier(o, val),
-                  firstInSession
-                )
               }}
               onChange={() => {}}
               style={{

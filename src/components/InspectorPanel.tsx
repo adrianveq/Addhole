@@ -1413,6 +1413,49 @@ export function InspectorPanel({
         </div>
       )}
 
+      {!inspectorCollapsed && !isEditingText && !selectedObj.vectorData && (
+        <>
+          <AppearanceAddHoleRow
+            rSm={rSm}
+            accentBorder={accentBorder}
+            appearanceColor={appearanceColor}
+            isAssembly={selectedObj.isAssembly}
+            isHole={selectedObj.isHole}
+            onSelectKind={(kind) => {
+              if (kind === "solid") {
+                patchSelected((o) => ({ ...o, isHole: false }))
+                setAppearanceOpen((open) => !open || selectedObj.isHole)
+              } else {
+                patchSelected((o) => ({ ...o, isHole: true }))
+                setAppearanceOpen(false)
+              }
+            }}
+          />
+
+          {appearanceOpen && (
+            <div
+              onClick={(event) => event.stopPropagation()}
+              style={appearanceInspectorColorPopoverStyle(glass, rSm)}
+            >
+              <AppearanceColorPopoverPanel
+                accent={accent}
+                accentBorder={accentBorder}
+                appearanceColor={appearanceColor}
+                appearanceOpacity={appearanceOpacity}
+                appearanceMaterialType={selectedObj.materialType}
+                isHole={selectedObj.isHole}
+                isAssembly={selectedObj.isAssembly}
+                applyAppearanceLive={applyAppearanceLive}
+                startColorEdit={startColorEdit}
+                appearanceColorPickingRef={appearanceColorPickingRef}
+                appearanceLiveRef={appearanceLiveRef}
+                colorEditSessionRef={colorEditSessionRef}
+              />
+            </div>
+          )}
+        </>
+      )}
+
       {!inspectorCollapsed && !isEditingText && toolMode === "inflate" && (
         <InflateSection
           selectedObj={selectedObj}
@@ -1509,47 +1552,6 @@ export function InspectorPanel({
               canDistribute={selectedIds.length >= 3}
               onAlignHoverChange={onAlignHoverChange}
             />
-          )}
-
-          {!selectedObj.vectorData && (
-            <AppearanceAddHoleRow
-              rSm={rSm}
-              accentBorder={accentBorder}
-              appearanceColor={appearanceColor}
-              isAssembly={selectedObj.isAssembly}
-              isHole={selectedObj.isHole}
-              onSelectKind={(kind) => {
-                if (kind === "solid") {
-                  patchSelected((o) => ({ ...o, isHole: false }))
-                  setAppearanceOpen((open) => !open || selectedObj.isHole)
-                } else {
-                  patchSelected((o) => ({ ...o, isHole: true }))
-                  setAppearanceOpen(false)
-                }
-              }}
-            />
-          )}
-
-          {appearanceOpen && (
-            <div
-              onClick={(event) => event.stopPropagation()}
-              style={appearanceInspectorColorPopoverStyle(glass, rSm)}
-            >
-              <AppearanceColorPopoverPanel
-                accent={accent}
-                accentBorder={accentBorder}
-                appearanceColor={appearanceColor}
-                appearanceOpacity={appearanceOpacity}
-                appearanceMaterialType={selectedObj.materialType}
-                isHole={selectedObj.isHole}
-                isAssembly={selectedObj.isAssembly}
-                applyAppearanceLive={applyAppearanceLive}
-                startColorEdit={startColorEdit}
-                appearanceColorPickingRef={appearanceColorPickingRef}
-                appearanceLiveRef={appearanceLiveRef}
-                colorEditSessionRef={colorEditSessionRef}
-              />
-            </div>
           )}
 
           <ScaleSection
