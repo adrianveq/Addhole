@@ -5407,6 +5407,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             top: "50%",
             transform: "translate(-50%, -50%)",
             padding: "24px 30px",
+            minWidth: "min(360px, calc(100vw - 32px))",
+            boxSizing: "border-box",
             borderRadius: radius,
             border: `2px dashed ${isDragOver ? accentBorder : "rgba(255,255,255,0.28)"}`,
             backgroundColor: isDragOver
@@ -5506,7 +5508,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
               }}
             >
-              STL, 3MF, STEP, SVG, PNG, JPG, .ah3d
+              STL, 3MF, STEP, SVG, PNG, JPG
               <br />
               {t("app.dropzone.orClick")}
             </div>
