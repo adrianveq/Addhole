@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.93] - 2026-12-14
+### Added
+- **Welcome Screen Typewriter Greeting**: Added `TypewriterGreeting` animation (`Hello, as` → `Hello, Addhole!`) under the logo on the empty-scene welcome card.
+- **Hover Feedback & External Links**: Added subtle background hover brightening to the welcome drop box and `AddShapeModal` buttons, made the Author card in `AboutModal` link to `https://www.adivi.pl/`, and added an `Adivi Studio` link under `Info` in the main menu.
+
+### Changed
+- **Welcome Screen & About Modal**: Enlarged and unified the welcome screen logo/typography (`clamp` sizing, monospace subtitle/formats, minimum card width) and added Polish translations for the `AboutModal` description.
+
 ## [0.1.92] - 2026-12-14
 ### Fixed
 - **Measure Dimension Translation**: Fixed unit mismatch (`cm` vs `mm`) and Euler rotation order (`ZYX`) in `handleScaleMeasurement` and `onScaleByFactor` when editing a measurement between two different objects or groups, so typing a target distance translates the selected object/group accurately instead of jumping or scaling incorrectly.
