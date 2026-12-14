@@ -5440,7 +5440,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             <div style={{ textAlign: "left", lineHeight: 1.05 }}>
               <div
                 style={{
-                  fontSize: "clamp(18px, 2.2vw, 21px)",
+                  fontSize: "clamp(18px, 2.2vw, 22px)",
                   fontWeight: 800,
                   color: "#F8FAFC",
                 }}
@@ -5460,7 +5460,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                   padding: 0,
                   margin: 0,
                   cursor: "pointer",
-                  fontSize: "clamp(10px, 1.1vw, 11px)",
+                  fontSize: "clamp(10px, 1.1vw, 12px)",
                   fontWeight: 500,
                   fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
                   letterSpacing: "0.02em",
