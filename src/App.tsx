@@ -2926,7 +2926,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 ...o,
                 pos: {
                   ...o.pos,
-                  [axis]: snapPositionValue(o.pos[axis] + d),
+                  [axis]: Number((o.pos[axis] + d).toFixed(4)),
                 },
               }
         })

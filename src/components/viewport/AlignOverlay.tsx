@@ -11,6 +11,7 @@ export interface AlignHandlePoint {
   x: number
   y: number
   aligned: boolean
+  occluded?: boolean
 }
 
 export interface AlignOverlayHostProps {
@@ -51,6 +52,7 @@ export const AlignOverlayHost = React.memo(function AlignOverlayHost({
         latestCoordsRef.current.set(key, { x: h.x, y: h.y })
         const el = btnRefs.current.get(key)
         if (el) {
+          el.style.display = h.occluded ? "none" : ""
           const hovered =
             activePreviewRef.current?.axis === h.axis &&
             activePreviewRef.current?.mode === h.mode
@@ -116,6 +118,7 @@ export const AlignOverlayHost = React.memo(function AlignOverlayHost({
               position: "absolute",
               left: 0,
               top: 0,
+              display: h.occluded ? "none" : undefined,
               width: 14,
               height: 14,
               borderRadius: "50%",

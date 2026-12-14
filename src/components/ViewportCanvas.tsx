@@ -131,13 +131,6 @@ import {
   blockIdlePointer,
   CornerDimensionCallout,
 } from "./viewport/CalloutOverlays"
-import {
-  AlignOverlayHost,
-  type AlignAxis,
-  type AlignHandlePoint,
-  type AlignMode,
-  type AlignPreviewMode,
-} from "./viewport/AlignOverlay"
 
 type DimAxis = "x" | "y" | "z"
 
@@ -982,11 +975,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   placementPreviewRef.current = placementPreview
   const alignPreviewRef = React.useRef(alignPreview)
   alignPreviewRef.current = alignPreview
-  const alignModeRef = React.useRef(alignMode)
-  alignModeRef.current = alignMode
-  const alignOverlayUpdaterRef = React.useRef<
-    ((handles: AlignHandlePoint[]) => void) | null
-  >(null)
+  const onAlignSelectRef = React.useRef(onAlignSelect)
+  onAlignSelectRef.current = onAlignSelect
+  const onAlignHoverChangeRef = React.useRef(onAlignHoverChange)
+  onAlignHoverChangeRef.current = onAlignHoverChange
   const snapSettingsRef = React.useRef({
     enabled: snapEnabled,
     stepCm: snapStepMm / 10,
@@ -1996,12 +1988,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     let tempOrthoFromPreset = false
+    const tempOrthoQuat = new THREE.Quaternion()
 
     const onControlsStart = () => {
-      if (tempOrthoFromPreset) {
-        tempOrthoFromPreset = false
-        internalHandle.setOrthoMode(false)
-      }
       controlsInteracting = true
       scheduleFrame()
       if (sceneRef.current?.isEditingVector && sceneRef.current.toolMode !== "pen") {
@@ -2012,9 +2001,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       controlsInteracting = false
       scheduleFrame()
     }
+    const onControlsChange = () => {
+      if (tempOrthoFromPreset && activeCam.quaternion.angleTo(tempOrthoQuat) > 1e-4) {
+        tempOrthoFromPreset = false
+        internalHandle.setOrthoMode(false)
+      }
+      scheduleFrame()
+    }
     controls.addEventListener("start", onControlsStart)
     controls.addEventListener("end", onControlsEnd)
-    controls.addEventListener("change", scheduleFrame)
+    controls.addEventListener("change", onControlsChange)
     const updateVectorOverlay = () => {
       if (!sceneRef.current?.isEditingVector) return
       if (vectorOverlayFrameRef.current !== null) return
@@ -2058,7 +2054,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       gapSize: 3,
       transparent: true,
       opacity: 0.9,
-      depthTest: false,
+      depthTest: true,
     })
     const clearAlignGuides = () => {
       for (const ch of alignGuideGroup.children) {
@@ -2067,27 +2063,27 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       alignGuideGroup.clear()
     }
     const alignRigGroup = new THREE.Group()
-    alignRigGroup.renderOrder = 19
     scene.add(alignRigGroup)
     let lastAlignRigKey = ""
-    const alignRigBaseMat = new THREE.LineDashedMaterial({
-      color: 0x94a3b8,
-      dashSize: 3.5,
-      gapSize: 2.5,
-      transparent: true,
-      opacity: 0.75,
-      depthTest: false,
-    })
+    let hoveredAlignDot: { axis: "x" | "y" | "z"; mode: "min" | "center" | "max" } | null = null
+    const alignDotGeo = new THREE.SphereGeometry(1, 16, 12)
+    const alignDotMeshes: THREE.Mesh[] = []
+    const alignDotMats = {
+      x: new THREE.MeshBasicMaterial({ color: 0xeb9090 }),
+      y: new THREE.MeshBasicMaterial({ color: 0x78d896 }),
+      z: new THREE.MeshBasicMaterial({ color: 0x84b4f8 }),
+    }
     const alignRigAxisMats = {
-      x: new THREE.LineBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.9, depthTest: false }),
-      y: new THREE.LineBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.9, depthTest: false }),
-      z: new THREE.LineBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.9, depthTest: false }),
+      x: new THREE.LineBasicMaterial({ color: 0xeb9090, depthTest: true }),
+      y: new THREE.LineBasicMaterial({ color: 0x78d896, depthTest: true }),
+      z: new THREE.LineBasicMaterial({ color: 0x84b4f8, depthTest: true }),
     }
     const clearAlignRig = () => {
       for (const ch of alignRigGroup.children) {
         if (ch instanceof THREE.LineSegments) ch.geometry.dispose()
       }
       alignRigGroup.clear()
+      alignDotMeshes.length = 0
     }
     let lastAlignGhostKey = ""
     const alignGhostMaterial = new THREE.MeshStandardMaterial({
@@ -2677,6 +2673,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         onCanvas: e.target === renderer.domElement,
       }
       updateRay(e)
+
+      if (alignDotMeshes.length > 0 && !sceneRef.current?.isEditingVector) {
+        const alignHits = raycaster.intersectObjects(alignDotMeshes, false)
+        if (alignHits.length > 0) {
+          const { alignAxis, alignMode: md } = alignHits[0].object.userData as {
+            alignAxis: "x" | "y" | "z"
+            alignMode: "min" | "center" | "max"
+          }
+          hoveredAlignDot = null
+          onAlignSelectRef.current?.(alignAxis, md)
+          return
+        }
+      }
 
       if (sceneRef.current?.isEditingVector && sceneRef.current.toolMode === "pen") {
         const rect = renderer.domElement.getBoundingClientRect()
@@ -3395,6 +3404,37 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const onPointerMove = (e: PointerEvent) => {
       updateRay(e)
+
+      if (
+        !activeDrag &&
+        alignDotMeshes.length > 0 &&
+        e.target === renderer.domElement &&
+        !sceneRef.current?.isEditingVector
+      ) {
+        const alignHits = raycaster.intersectObjects(alignDotMeshes, false)
+        if (alignHits.length > 0) {
+          const { alignAxis, alignMode: md } = alignHits[0].object.userData as {
+            alignAxis: "x" | "y" | "z"
+            alignMode: "min" | "center" | "max"
+          }
+          if (
+            !hoveredAlignDot ||
+            hoveredAlignDot.axis !== alignAxis ||
+            hoveredAlignDot.mode !== md
+          ) {
+            hoveredAlignDot = { axis: alignAxis, mode: md }
+            onAlignHoverChangeRef.current?.({ axis: alignAxis, mode: md })
+          }
+          renderer.domElement.style.cursor = "pointer"
+          return
+        } else if (hoveredAlignDot) {
+          hoveredAlignDot = null
+          onAlignHoverChangeRef.current?.(null)
+        }
+      } else if (hoveredAlignDot) {
+        hoveredAlignDot = null
+        onAlignHoverChangeRef.current?.(null)
+      }
 
       if (
         touchLongPressTimer != null &&
@@ -4969,7 +5009,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 new THREE.Float32BufferAttribute(guideVerts, 3)
               )
               alignGuideMat.color.setHex(
-                axis === "x" ? 0xef4444 : axis === "y" ? 0x22c55e : 0x3b82f6
+                axis === "x" ? 0xeb9090 : axis === "y" ? 0x78d896 : 0x84b4f8
               )
               const guideLines = new THREE.LineSegments(guideGeo, alignGuideMat)
               guideLines.computeLineDistances()
@@ -4991,8 +5031,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           globalBox.union(box)
         }
         if (boxes.length >= 2) {
-          const w = container.clientWidth
-          const h = container.clientHeight
           const tick = 10
           const baseZ = globalBox.min.z
           const xEdgeY = globalBox.min.y
@@ -5001,14 +5039,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           const zPoleY = globalBox.min.y
           const zTickX = zPoleX - tick
 
-          const axes: AlignAxis[] = ["x", "y", "z"]
-          const modes: AlignMode[] = ["min", "center", "max"]
-          const alignedMap: Record<AlignAxis, Record<AlignMode, boolean>> = {
+          const axes: Array<"x" | "y" | "z"> = ["x", "y", "z"]
+          const modes: Array<"min" | "center" | "max"> = ["min", "center", "max"]
+          const alignedMap: Record<"x" | "y" | "z", Record<"min" | "center" | "max", boolean>> = {
             x: { min: false, center: false, max: false },
             y: { min: false, center: false, max: false },
             z: { min: false, center: false, max: false },
           }
-          const targetMap: Record<AlignAxis, Record<AlignMode, number>> = {
+          const targetMap: Record<"x" | "y" | "z", Record<"min" | "center" | "max", number>> = {
             x: { min: 0, center: 0, max: 0 },
             y: { min: 0, center: 0, max: 0 },
             z: { min: 0, center: 0, max: 0 },
@@ -5045,6 +5083,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             clearAlignRig()
             const { min, max } = globalBox
 
+            const addDot = (
+              ax: "x" | "y" | "z",
+              md: "min" | "center" | "max",
+              x: number,
+              y: number,
+              z: number
+            ) => {
+              const dot = new THREE.Mesh(alignDotGeo, alignDotMats[ax])
+              dot.position.set(x, y, z)
+              dot.userData = { alignAxis: ax, alignMode: md }
+              alignRigGroup.add(dot)
+              alignDotMeshes.push(dot)
+            }
+
             if (!alignedMap.x.min || !alignedMap.x.center || !alignedMap.x.max) {
               const xTickEndY = xEdgeY - tick
               const verts: number[] = [min.x, xEdgeY, baseZ, max.x, xEdgeY, baseZ]
@@ -5052,11 +5104,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 if (alignedMap.x[md]) continue
                 const vx = targetMap.x[md]
                 verts.push(vx, xEdgeY, baseZ, vx, xTickEndY, baseZ)
+                addDot("x", md, vx, xTickEndY, baseZ)
               }
               const xTickGeo = new THREE.BufferGeometry()
               xTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
               const xTicks = new THREE.LineSegments(xTickGeo, alignRigAxisMats.x)
-              xTicks.renderOrder = 19
               alignRigGroup.add(xTicks)
             }
 
@@ -5067,11 +5119,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 if (alignedMap.y[md]) continue
                 const vy = targetMap.y[md]
                 verts.push(yEdgeX, vy, baseZ, yTickEndX, vy, baseZ)
+                addDot("y", md, yTickEndX, vy, baseZ)
               }
               const yTickGeo = new THREE.BufferGeometry()
               yTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
               const yTicks = new THREE.LineSegments(yTickGeo, alignRigAxisMats.y)
-              yTicks.renderOrder = 19
               alignRigGroup.add(yTicks)
             }
 
@@ -5081,55 +5133,33 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 if (alignedMap.z[md]) continue
                 const vz = targetMap.z[md]
                 verts.push(zPoleX, zPoleY, vz, zTickX, zPoleY, vz)
+                addDot("z", md, zTickX, zPoleY, vz)
               }
               const zTickGeo = new THREE.BufferGeometry()
               zTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
               const zTicks = new THREE.LineSegments(zTickGeo, alignRigAxisMats.z)
-              zTicks.renderOrder = 19
               alignRigGroup.add(zTicks)
             }
           }
 
-          activeCam.updateMatrixWorld()
-          const nextHandles: AlignHandlePoint[] = []
-          const tmpV = new THREE.Vector3()
-          for (const ax of axes) {
-            for (const md of modes) {
-              if (alignedMap[ax][md]) continue
-              const targetVal = targetMap[ax][md]
-              if (ax === "x") {
-                tmpV.set(targetVal, xEdgeY - tick, baseZ)
-              } else if (ax === "y") {
-                tmpV.set(yEdgeX + tick, targetVal, baseZ)
-              } else {
-                tmpV.set(zTickX, zPoleY, targetVal)
-              }
-              tmpV.project(activeCam)
-              if (tmpV.z >= -1 && tmpV.z <= 1) {
-                nextHandles.push({
-                  axis: ax,
-                  mode: md,
-                  x: (tmpV.x * 0.5 + 0.5) * w,
-                  y: (-tmpV.y * 0.5 + 0.5) * h,
-                  aligned: false,
-                })
-              }
-            }
+          const activePrev = alignPreviewRef.current
+          for (const dot of alignDotMeshes) {
+            const baseScale =
+              activeCam instanceof THREE.PerspectiveCamera
+                ? activeCam.position.distanceTo(dot.position) * 0.0045
+                : ((orthoCam.top - orthoCam.bottom) / orthoCam.zoom) * 0.0045
+            const isHovered =
+              activePrev?.axis === dot.userData.alignAxis &&
+              activePrev?.mode === dot.userData.alignMode
+            dot.scale.setScalar(isHovered ? baseScale * 1.35 : baseScale)
           }
-          alignOverlayUpdaterRef.current?.(nextHandles)
-        } else {
-          if (lastAlignRigKey) {
-            lastAlignRigKey = ""
-            clearAlignRig()
-          }
-          alignOverlayUpdaterRef.current?.([])
-        }
-      } else {
-        if (lastAlignRigKey) {
+        } else if (lastAlignRigKey) {
           lastAlignRigKey = ""
           clearAlignRig()
         }
-        alignOverlayUpdaterRef.current?.([])
+      } else if (lastAlignRigKey) {
+        lastAlignRigKey = ""
+        clearAlignRig()
       }
       const preview = placementPreviewRef.current
       if (preview) {
@@ -5592,6 +5622,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         if (activeCam === perspCam) {
           internalHandle.setOrthoMode(true)
           tempOrthoFromPreset = true
+          tempOrthoQuat.copy(activeCam.quaternion)
         } else {
           requestSceneRender()
         }
@@ -5837,7 +5868,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setVisible(false)
       if (st.transformRig.hasTargets()) st.gizmoCtrl.root.visible = true
     }
-    st.setOrthoMode(isOrtho)
     requestViewportRender()
   }, [
     toolMode,
@@ -5859,9 +5889,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onVectorPointMove,
     onVectorHandleMove,
     onVectorCameraRotate,
-    isOrtho,
     requestViewportRender,
   ])
+
+  React.useEffect(() => {
+    const st = sceneRef.current as any
+    if (!st) return
+    st.setOrthoMode(isOrtho)
+    requestViewportRender()
+  }, [isOrtho, requestViewportRender])
 
   React.useEffect(() => {
     requestViewportRender()
@@ -7389,12 +7425,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           />
         )
       )}
-      <AlignOverlayHost
-        updaterRef={alignOverlayUpdaterRef}
-        activePreview={alignPreview}
-        onHover={(p) => onAlignHoverChange?.(p)}
-        onSelect={(axis, mode) => onAlignSelect?.(axis, mode)}
-      />
       <MeasureOverlayHost
         updaterRef={measureOverlayUpdaterRef}
         lengthUnit={lengthUnit}
