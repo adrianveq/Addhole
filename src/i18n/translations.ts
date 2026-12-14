@@ -229,7 +229,7 @@ export const translations = {
     "inspector.hollow.openTopTitle": "Cut through the top face for open boxes and trays",
     "inspector.hollow.openBottom": "Open Bottom",
     "inspector.hollow.openBottomTitle": "Cut through the bottom face (build-plate side)",
-    "inspector.hollow.clipPreview": "Clip preview",
+    "inspector.hollow.clipPreview": "Clip",
     "inspector.hollow.clipTitle": "Slice the view with world X / Y / Z planes",
     "inspector.hollow.clipPlane": "{axis} plane",
     "inspector.hollow.clipApply": "Apply {axis} clip permanently",

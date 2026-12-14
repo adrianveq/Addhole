@@ -130,8 +130,7 @@ export function DeformSection({
   }
 
   const subLabelStyle: React.CSSProperties = {
-    fontSize: 11,
-    color: "#94A3B8",
+    ...sectionTitle,
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
@@ -176,8 +175,7 @@ export function DeformSection({
         </div>
       )}
       <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
-        <div style={sectionHead}>
-          <span style={sectionTitle}>{t("inspector.deform.title")}</span>
+        <div style={{ ...sectionHead, justifyContent: "flex-end" }}>
           <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
             <button
               type="button"

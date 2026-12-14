@@ -451,13 +451,8 @@ export function HollowSection({
             onPointerDown={() => {
               hollowEditSessionRef.current = selectedObj.id
             }}
-            onPointerUp={() => {
+            onPointerUp={(event) => {
               hollowEditSessionRef.current = null
-            }}
-            onBlur={() => {
-              hollowEditSessionRef.current = null
-            }}
-            onInput={(event: React.FormEvent<HTMLInputElement>) => {
               const thickness = Math.min(
                 3,
                 Math.max(0, Number(event.currentTarget.value))
@@ -470,6 +465,42 @@ export function HollowSection({
                 openTop,
                 openBottom
               )
+            }}
+            onPointerCancel={() => {
+              hollowEditSessionRef.current = null
+            }}
+            onKeyUp={(event) => {
+              if (
+                event.key === "ArrowLeft" ||
+                event.key === "ArrowRight" ||
+                event.key === "ArrowUp" ||
+                event.key === "ArrowDown" ||
+                event.key === "Home" ||
+                event.key === "End"
+              ) {
+                const thickness = Math.min(
+                  3,
+                  Math.max(0, Number(event.currentTarget.value))
+                )
+                setWallInput(thickness.toFixed(2))
+                beginHollowEdit(selectedObj.id)
+                queueHollowPreview(
+                  selectedObj.id,
+                  thickness,
+                  openTop,
+                  openBottom
+                )
+              }
+            }}
+            onBlur={() => {
+              hollowEditSessionRef.current = null
+            }}
+            onInput={(event: React.FormEvent<HTMLInputElement>) => {
+              const thickness = Math.min(
+                3,
+                Math.max(0, Number(event.currentTarget.value))
+              )
+              setWallInput(thickness.toFixed(2))
             }}
             onChange={() => {}}
             style={{
