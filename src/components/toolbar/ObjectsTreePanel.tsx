@@ -708,7 +708,7 @@ export function ObjectsTreePanel({
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 4,
+              gap: 6,
               flexShrink: 0,
             }}
           >
@@ -1517,7 +1517,7 @@ export function ObjectsTreePanel({
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
-                        gap: 4,
+                        gap: 6,
                         flexShrink: 0,
                       }}
                     >
@@ -1769,7 +1769,7 @@ export function ObjectsTreePanel({
                         style={{
                           display: "inline-flex",
                           alignItems: "center",
-                          gap: 4,
+                          gap: 6,
                           flexShrink: 0,
                         }}
                       >

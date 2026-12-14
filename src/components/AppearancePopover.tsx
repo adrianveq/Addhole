@@ -61,6 +61,10 @@ export function appearanceObjectsListColorPopoverStyle(
     position: "fixed",
     left: 0,
     top: 0,
+    zIndex: 9995,
+    fontFamily: "Inter, system-ui, sans-serif",
+    color: "#F8FAFC",
+    userSelect: "none",
   }
 }
 

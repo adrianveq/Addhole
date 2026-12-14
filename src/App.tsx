@@ -829,6 +829,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     mode: "min" | "center" | "max" | "distribute"
   } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
+  const [showLoadingOverlay, setShowLoadingOverlay] = React.useState(false)
   const [loadingProgress, setLoadingProgress] = React.useState<number | null>(null)
   const [canCancelCsgTask, setCanCancelCsgTask] = React.useState(false)
   const [canCancelImportTask, setCanCancelImportTask] = React.useState(false)
@@ -868,9 +869,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   React.useEffect(() => {
     if (!loadingText) {
+      setShowLoadingOverlay(false)
       setLoadingProgress(null)
       return
     }
+    const showTimer = window.setTimeout(() => {
+      setShowLoadingOverlay(true)
+    }, 180)
     setLoadingProgress((prev) => (prev === null ? 6 : prev))
     const timer = window.setInterval(() => {
       setLoadingProgress((prev) => {
@@ -879,7 +884,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         return Math.min(88, prev + Math.max(0.4, (88 - prev) * 0.08))
       })
     }, 180)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearTimeout(showTimer)
+      window.clearInterval(timer)
+    }
   }, [loadingText])
 
   const advanceLoadingProgress = React.useCallback((fraction: number) => {
@@ -3477,13 +3485,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         pos: { ...group.pos },
         rot: { ...group.rot },
       }
+      const removedIds = new Set([
+        group.id,
+        ...descendants.map((object) => object.id),
+      ])
       commitObjects((prev) => {
         const groupIndex = prev.findIndex((o) => o.id === group.id)
         if (groupIndex < 0) return prev
-        const removedIds = new Set([
-          group.id,
-          ...descendants.map((object) => object.id),
-        ])
         const remaining = prev.filter((o) => !removedIds.has(o.id))
         const insertionIndex = prev
           .slice(0, groupIndex)
@@ -3494,6 +3502,68 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           ...remaining.slice(insertionIndex),
         ]
       })
+      const groupWorld = worldMatrixOf(objects, group)
+      const groupWorldInv = groupWorld.clone().invert()
+      const remapEndpoint = (
+        objId: string | undefined,
+        localPt: [number, number, number] | undefined,
+        worldFallback: [number, number, number]
+      ): {
+        objectId: string | undefined
+        localPoint: [number, number, number] | undefined
+        point: [number, number, number]
+      } => {
+        if (!objId || !removedIds.has(objId)) {
+          return { objectId: objId, localPoint: localPt, point: worldFallback }
+        }
+        if (objId === group.id) {
+          if (!localPt) {
+            return { objectId: unified.id, localPoint: undefined, point: worldFallback }
+          }
+          const worldPt = new THREE.Vector3(localPt[0], localPt[1], localPt[2]).applyMatrix4(
+            groupWorld
+          )
+          return {
+            objectId: unified.id,
+            localPoint: localPt,
+            point: [worldPt.x, worldPt.y, worldPt.z],
+          }
+        }
+        if (!localPt) {
+          return { objectId: unified.id, localPoint: undefined, point: worldFallback }
+        }
+        const srcObj = objects.find((o) => o.id === objId)
+        if (!srcObj) {
+          return { objectId: unified.id, localPoint: localPt, point: worldFallback }
+        }
+        const worldPt = new THREE.Vector3(localPt[0], localPt[1], localPt[2]).applyMatrix4(
+          worldMatrixOf(objects, srcObj)
+        )
+        const nextLocal = worldPt.clone().applyMatrix4(groupWorldInv)
+        return {
+          objectId: unified.id,
+          localPoint: [nextLocal.x, nextLocal.y, nextLocal.z],
+          point: [worldPt.x, worldPt.y, worldPt.z],
+        }
+      }
+      setMeasurements((prev) =>
+        prev.map((m) => {
+          const hitA = Boolean(m.objectIdA && removedIds.has(m.objectIdA))
+          const hitB = Boolean(m.objectIdB && removedIds.has(m.objectIdB))
+          if (!hitA && !hitB) return m
+          const nextA = remapEndpoint(m.objectIdA, m.localPointA, m.pointA)
+          const nextB = remapEndpoint(m.objectIdB, m.localPointB, m.pointB)
+          return {
+            ...m,
+            pointA: nextA.point,
+            objectIdA: nextA.objectId,
+            localPointA: nextA.localPoint,
+            pointB: nextB.point,
+            objectIdB: nextB.objectId,
+            localPointB: nextB.localPoint,
+          }
+        })
+      )
       setSelectedIds([unified.id])
     } catch (error) {
       if (!(error instanceof Error && error.name === "AbortError")) {
@@ -5717,7 +5787,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         />
       )}
 
-      {loadingText && (
+      {loadingText && showLoadingOverlay && (
         <div
           style={{
             position: "absolute",
