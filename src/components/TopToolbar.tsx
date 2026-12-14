@@ -575,18 +575,20 @@ export function TopToolbar({
           <Icon name="plus" size={18} />
         </button>
 
-        <button
-          type="button"
-          title={t("toolbar.multiSelect")}
-          onClick={() => setMarqueeSelectMode((v) => !v)}
-          style={sqToolBtn(marqueeSelectMode)}
-        >
-          <Icon
-            name="marquee"
-            size={18}
-            accent={marqueeSelectMode ? "#FFFFFF" : accentBorder}
-          />
-        </button>
+        {false && (
+          <button
+            type="button"
+            title={t("toolbar.multiSelect")}
+            onClick={() => setMarqueeSelectMode((v) => !v)}
+            style={sqToolBtn(marqueeSelectMode)}
+          >
+            <Icon
+              name="marquee"
+              size={18}
+              accent={marqueeSelectMode ? "#FFFFFF" : accentBorder}
+            />
+          </button>
+        )}
 
         <button
           type="button"
