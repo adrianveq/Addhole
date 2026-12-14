@@ -2,7 +2,28 @@ import * as THREE from "three"
 import * as React from "react"
 import type { MaterialType } from "../three/materialTypes"
 
-export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "pen" | "measure"
+export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "deform" | "pen" | "measure"
+export type DeformAxis = "x" | "y" | "z"
+
+export interface DeformParams {
+  axis: DeformAxis
+  /** Linear taper factor (-1 to +1, where 0 = no taper, +1 = 2x at max end, -1 = 0x at max end). */
+  taper: number
+  /** Twist angle in degrees across the active zone. */
+  twistDeg: number
+  /** Normalized start of deformation zone along local axis (0..1). */
+  rangeMin: number
+  /** Normalized end of deformation zone along local axis (0..1). */
+  rangeMax: number
+}
+
+export const DEFAULT_DEFORM_PARAMS: DeformParams = {
+  axis: "z",
+  taper: 0,
+  twistDeg: 0,
+  rangeMin: 0,
+  rangeMax: 1,
+}
 export type LengthUnit = "cm" | "mm"
 export type ScaleDimUnit = LengthUnit | "%"
 /** Scale can use %; position and mesh size use {@link LengthUnit}. */
@@ -296,6 +317,8 @@ export interface SceneObject {
   edgeSizeMm?: number
   inflateMm?: number
   inflateBaseGeometry?: THREE.BufferGeometry
+  deform?: DeformParams
+  deformBaseGeometry?: THREE.BufferGeometry
   /** Unaccepted hollow preview. Cleared when the shell is accepted or reset. */
   hollowMm?: number
   hollowOpenTop?: boolean

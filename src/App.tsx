@@ -114,6 +114,7 @@ import {
   evaluateCsgUnion,
   findConnectedComponents,
   getTriangleCount,
+  applyDeformModifier,
   applyHollowModifier,
   inflateGeometry,
   mergeBakedGeometries,
@@ -1216,15 +1217,22 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             ? { prismWalls: object.prismWalls }
             : undefined
         )
-        const regenerated = {
+        let regenerated: SceneObject = {
           ...object,
           hollowBaseGeometry: undefined,
+          deformBaseGeometry: undefined,
           ...(object.inflateMm
             ? {
                 inflateBaseGeometry: edgeGeom,
                 geometry: inflateGeometry(edgeGeom, object.inflateMm),
               }
             : { geometry: edgeGeom }),
+        }
+        if (object.deform) {
+          regenerated = applyDeformModifier(
+            { ...regenerated, deform: undefined, deformBaseGeometry: undefined },
+            object.deform
+          )
         }
         if (!object.hollowMm) return regenerated
         return applyHollowModifier(
@@ -1296,6 +1304,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             edgeSizeMm: src.edgeSizeMm,
             inflateMm: src.inflateMm,
             inflateBaseGeometry: src.inflateBaseGeometry,
+            deform: src.deform ? { ...src.deform } : undefined,
+            deformBaseGeometry: src.deformBaseGeometry,
             hollowMm: src.hollowMm,
             hollowOpenTop: src.hollowOpenTop,
             hollowOpenBottom: src.hollowOpenBottom,
@@ -2016,6 +2026,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     "edgeSizeMm",
     "inflateMm",
     "inflateBaseGeometry",
+    "deform",
+    "deformBaseGeometry",
     "hollowMm",
     "hollowOpenTop",
     "hollowOpenBottom",
@@ -2357,6 +2369,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             edgeSizeMm: master.edgeSizeMm,
             inflateMm: master.inflateMm,
             inflateBaseGeometry: master.inflateBaseGeometry,
+            deform: master.deform ? { ...master.deform } : undefined,
+            deformBaseGeometry: master.deformBaseGeometry,
             hollowMm: master.hollowMm,
             hollowOpenTop: master.hollowOpenTop,
             hollowOpenBottom: master.hollowOpenBottom,

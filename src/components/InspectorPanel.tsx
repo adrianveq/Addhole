@@ -25,6 +25,7 @@ import {
   ClippingPreviewState,
 } from "../types/editor"
 import {
+  applyDeformModifier,
   applyInflateModifier,
   applyHollowModifier,
   baseDimCmFromGeometry,
@@ -89,6 +90,7 @@ import { RotationSection, rotateObjectAroundCenter } from "./inspector/RotationS
 import { EdgeBevelSection } from "./inspector/EdgeBevelSection"
 import { PrimitiveDimensionsSection } from "./inspector/PrimitiveDimensionsSection"
 import { InflateSection } from "./inspector/InflateSection"
+import { DeformSection } from "./inspector/DeformSection"
 import { HollowSection, SHOW_OPEN_FACES } from "./inspector/HollowSection"
 import { RemeshAndMeshSection } from "./inspector/RemeshAndMeshSection"
 import { SnappingSection } from "./inspector/SnappingSection"
@@ -116,6 +118,8 @@ function inspectorPanelToolIcon(toolMode: ToolMode): string {
       return "inflate"
     case "hollow":
       return "hollow"
+    case "deform":
+      return "deform"
     case "pen":
       return "vector"
     default:
@@ -767,23 +771,47 @@ export function InspectorPanel({
       geometry.dispose()
       throw new Error(`${ringKind} geometry has no measurable bounds.`)
     }
+    const applyModifiersOnBase = (object: SceneObject, baseGeometry: THREE.BufferGeometry): SceneObject => {
+      let next: SceneObject = {
+        ...object,
+        geometry: baseGeometry,
+        inflateBaseGeometry: undefined,
+        deformBaseGeometry: undefined,
+        hollowBaseGeometry: undefined,
+      }
+      if (object.inflateMm) {
+        next = applyInflateModifier(
+          { ...next, inflateMm: undefined, inflateBaseGeometry: undefined },
+          object.inflateMm
+        )
+      }
+      if (object.deform) {
+        next = applyDeformModifier(
+          { ...next, deform: undefined, deformBaseGeometry: undefined },
+          object.deform
+        )
+      }
+      return next
+    }
     const recordHistory = ringEditSessionRef.current !== selectedObj.id
     patchObject(
       selectedObj.id,
       (object) =>
         object.primitiveKind === ringKind
-          ? {
-              ...object,
-              geometry,
-              ...(ringKind === "pipe"
-                ? { pipeDimensions: nextDimensions }
-                : { torusDimensions: nextDimensions }),
-              baseDim: {
-                x: (bounds.max.x - bounds.min.x) / 10,
-                y: (bounds.max.y - bounds.min.y) / 10,
-                z: (bounds.max.z - bounds.min.z) / 10,
+          ? applyModifiersOnBase(
+              {
+                ...object,
+                ...(ringKind === "pipe"
+                  ? { pipeDimensions: nextDimensions }
+                  : { torusDimensions: nextDimensions }),
+                baseDim: {
+                  x: (bounds.max.x - bounds.min.x) / 10,
+                  y: (bounds.max.y - bounds.min.y) / 10,
+                  z: (bounds.max.z - bounds.min.z) / 10,
+                },
               },
-            }
+              geometry
+            )
           : object,
       recordHistory
     )
@@ -866,15 +894,30 @@ export function InspectorPanel({
             treatment,
             edgeKind === "prism" ? { prismWalls } : undefined
           )
-    patchObject(selectedObj.id, (object) =>
-      object.primitiveKind === edgeKind
-        ? {
-            ...object,
-            geometry,
-            ...primitiveEdgeStatePatch(edgeKind, treatment, edgeSizeMm),
-          }
-        : object
-    )
+    patchObject(selectedObj.id, (object) => {
+      if (object.primitiveKind !== edgeKind) return object
+      let next: SceneObject = {
+        ...object,
+        geometry,
+        inflateBaseGeometry: undefined,
+        deformBaseGeometry: undefined,
+        hollowBaseGeometry: undefined,
+        ...primitiveEdgeStatePatch(edgeKind, treatment, edgeSizeMm),
+      }
+      if (object.inflateMm) {
+        next = applyInflateModifier(
+          { ...next, inflateMm: undefined, inflateBaseGeometry: undefined },
+          object.inflateMm
+        )
+      }
+      if (object.deform) {
+        next = applyDeformModifier(
+          { ...next, deform: undefined, deformBaseGeometry: undefined },
+          object.deform
+        )
+      }
+      return next
+    })
     edgeEditSessionRef.current = null
   }
 
@@ -919,19 +962,35 @@ export function InspectorPanel({
     const recordHistory = prismEditSessionRef.current !== selectedObj.id
     patchObject(
       selectedObj.id,
-      (object) =>
-        object.primitiveKind === "prism"
-          ? {
-              ...object,
-              geometry,
-              prismWalls: walls,
-              baseDim: {
-                x: (bounds.max.x - bounds.min.x) / 10,
-                y: (bounds.max.y - bounds.min.y) / 10,
-                z: (bounds.max.z - bounds.min.z) / 10,
-              },
-            }
-          : object,
+      (object) => {
+        if (object.primitiveKind !== "prism") return object
+        let next: SceneObject = {
+          ...object,
+          geometry,
+          inflateBaseGeometry: undefined,
+          deformBaseGeometry: undefined,
+          hollowBaseGeometry: undefined,
+          prismWalls: walls,
+          baseDim: {
+            x: (bounds.max.x - bounds.min.x) / 10,
+            y: (bounds.max.y - bounds.min.y) / 10,
+            z: (bounds.max.z - bounds.min.z) / 10,
+          },
+        }
+        if (object.inflateMm) {
+          next = applyInflateModifier(
+            { ...next, inflateMm: undefined, inflateBaseGeometry: undefined },
+            object.inflateMm
+          )
+        }
+        if (object.deform) {
+          next = applyDeformModifier(
+            { ...next, deform: undefined, deformBaseGeometry: undefined },
+            object.deform
+          )
+        }
+        return next
+      },
       recordHistory
     )
     prismEditSessionRef.current = selectedObj.id
@@ -1127,7 +1186,9 @@ export function InspectorPanel({
                  ? t("transform.inflate")
                  : toolMode === "hollow"
                    ? t("transform.hollow")
-                   : t("transform.transform")}
+                   : toolMode === "deform"
+                     ? t("transform.deform")
+                     : t("transform.transform")}
           </span>
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
@@ -1554,7 +1615,32 @@ export function InspectorPanel({
         />
       )}
 
-      {!inspectorCollapsed && !isEditingText && toolMode !== "inflate" && toolMode !== "hollow" && (
+      {!inspectorCollapsed && !isEditingText && toolMode === "deform" && (
+        <DeformSection
+          selectedObj={selectedObj}
+          isSingleMeshSelected={isSingleMeshSelected}
+          rSm={rSm}
+          glass={glass}
+          accent={accent}
+          accentBorder={accentBorder}
+          appearanceColor={appearanceColor}
+          appearanceOpacity={appearanceOpacity}
+          appearanceOpen={appearanceOpen}
+          setAppearanceOpen={setAppearanceOpen}
+          applyAppearanceLive={applyAppearanceLive}
+          startColorEdit={startColorEdit}
+          appearanceColorPickingRef={appearanceColorPickingRef}
+          appearanceLiveRef={appearanceLiveRef}
+          colorEditSessionRef={colorEditSessionRef}
+          patchObject={patchObject}
+        />
+      )}
+
+      {!inspectorCollapsed &&
+        !isEditingText &&
+        toolMode !== "inflate" &&
+        toolMode !== "hollow" &&
+        toolMode !== "deform" && (
         <>
           {selectedIds.length >= 2 && (
             <AlignSection
@@ -1721,7 +1807,11 @@ export function InspectorPanel({
         />
       )}
 
-      {!inspectorCollapsed && !isEditingText && toolMode !== "inflate" && toolMode !== "hollow" && (
+      {!inspectorCollapsed &&
+        !isEditingText &&
+        toolMode !== "inflate" &&
+        toolMode !== "hollow" &&
+        toolMode !== "deform" && (
         <SnappingSection
           snapEnabled={snapEnabled}
           setSnapEnabled={setSnapEnabled}

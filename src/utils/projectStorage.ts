@@ -7,7 +7,11 @@ import {
   TEXT_FONT_IDS,
   TextFontId,
 } from "../types/editor"
-import { connectedComponentCount } from "../three/geometryOps"
+import {
+  connectedComponentCount,
+  hasActiveDeform,
+  sanitizeDeformParams,
+} from "../three/geometryOps"
 import { compactIndexedGeometry } from "../three/meshTopology"
 import { uid } from "./format"
 
@@ -309,6 +313,13 @@ export function serializeProjectPayload(
       inflateBaseVertexColors: o.inflateBaseGeometry
         ? serializeVertexColors(o.inflateBaseGeometry, binary)
         : undefined,
+      deform: o.deform ? { ...o.deform } : undefined,
+      deformBaseCoords: o.deformBaseGeometry
+        ? serializeGeometry(o.deformBaseGeometry, binary)
+        : undefined,
+      deformBaseVertexColors: o.deformBaseGeometry
+        ? serializeVertexColors(o.deformBaseGeometry, binary)
+        : undefined,
       hollowMm: o.hollowMm,
       hollowOpenTop: o.hollowOpenTop,
       hollowOpenBottom: o.hollowOpenBottom,
@@ -484,6 +495,20 @@ export function deserializeProjectPayload(data: any): {
               raw.inflateBaseGeomRef,
               raw.inflateBaseCoords,
               raw.inflateBaseVertexColors
+            )
+          : undefined,
+      deform:
+        raw.deform && typeof raw.deform === "object" && hasActiveDeform(raw.deform)
+          ? sanitizeDeformParams(raw.deform)
+          : undefined,
+      deformBaseGeometry:
+        typeof raw.deformBaseGeomRef === "string" ||
+        Array.isArray(raw.deformBaseCoords) ||
+        raw.deformBaseCoords instanceof Float32Array
+          ? resolveGeometry(
+              raw.deformBaseGeomRef,
+              raw.deformBaseCoords,
+              raw.deformBaseVertexColors
             )
           : undefined,
       hollowMm:
@@ -698,6 +723,10 @@ export function buildIncrementalAutosaveManifest(
       inflateBaseGeomRef: o.inflateBaseGeometry
         ? register(o.inflateBaseGeometry)
         : undefined,
+      deform: o.deform ? { ...o.deform } : undefined,
+      deformBaseGeomRef: o.deformBaseGeometry
+        ? register(o.deformBaseGeometry)
+        : undefined,
       hollowMm: o.hollowMm,
       hollowOpenTop: o.hollowOpenTop,
       hollowOpenBottom: o.hollowOpenBottom,
@@ -820,6 +849,9 @@ function collectManifestGeomRefs(data: any): Set<string> {
     if (typeof obj?.geomRef === "string") refs.add(obj.geomRef)
     if (typeof obj?.inflateBaseGeomRef === "string") {
       refs.add(obj.inflateBaseGeomRef)
+    }
+    if (typeof obj?.deformBaseGeomRef === "string") {
+      refs.add(obj.deformBaseGeomRef)
     }
     if (typeof obj?.hollowBaseGeomRef === "string") {
       refs.add(obj.hollowBaseGeomRef)

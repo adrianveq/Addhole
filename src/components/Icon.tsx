@@ -98,6 +98,13 @@ export function Icon({
         <path d="m17.5 15.5 2-2" />
       </>
     ),
+    deform: (
+      <>
+        <path d="M12 4h9c-2.5 5-2.5 11 0 16h-9c2.5-5 2.5-11 0-16Z" />
+        <line x1="2" y1="12" x2="9.5" y2="12" />
+        <polyline points="6 8.5 9.5 12 6 15.5" />
+      </>
+    ),
     solidIcon: (
       <>
         <circle cx="12" cy="12" r="8" fill="currentColor" stroke="none" />

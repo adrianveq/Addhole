@@ -67,6 +67,13 @@ function bakeAcceptedTransform(
     inflateBaseGeometry.computeBoundingBox()
     inflateBaseGeometry.computeVertexNormals()
   }
+  const deformBaseGeometry = o.deformBaseGeometry
+    ? o.deformBaseGeometry.clone().applyMatrix4(bake)
+    : undefined
+  if (deformBaseGeometry) {
+    deformBaseGeometry.computeBoundingBox()
+    deformBaseGeometry.computeVertexNormals()
+  }
   const hollowBaseGeometry = o.hollowBaseGeometry
     ? o.hollowBaseGeometry.clone().applyMatrix4(bake)
     : undefined
@@ -78,6 +85,7 @@ function bakeAcceptedTransform(
     ...updated,
     geometry,
     ...(inflateBaseGeometry ? { inflateBaseGeometry } : {}),
+    ...(deformBaseGeometry ? { deformBaseGeometry } : {}),
     ...(hollowBaseGeometry ? { hollowBaseGeometry } : {}),
     baseDim: baseDimCmFromGeometry(geometry),
     partCount: findConnectedComponents(geometry).length,

@@ -1154,5 +1154,12 @@ export {
   clayPolishObject,
 } from "./meshModifiers"
 export { applyHollowModifier, bakeHollowModifier } from "./hollowOps"
+export {
+  applyDeformModifier,
+  bakeDeformModifier,
+  deformGeometry,
+  hasActiveDeform,
+  sanitizeDeformParams,
+} from "./deformOps"
 export { clearedPrimitiveEdgeFields } from "../types/editor"
 

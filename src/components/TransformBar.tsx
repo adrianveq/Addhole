@@ -122,6 +122,34 @@ export function TransformBar({
         >
           <button
             type="button"
+            title={t("transform.measureTitle")}
+            aria-label={t("transform.measure")}
+            aria-pressed={toolMode === "measure" && !textToolActive}
+            onClick={() => setToolMode("measure")}
+            style={{
+              height: 30,
+              width: 32,
+              padding: 0,
+              borderRadius: Math.max(2, rSm - 2),
+              border: "none",
+              backgroundColor:
+                toolMode === "measure" && !textToolActive
+                  ? "#A855F7"
+                  : "transparent",
+              color:
+                toolMode === "measure" && !textToolActive
+                  ? "#FFFFFF"
+                  : "#CBD5E1",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <Icon name="measure" size={18} />
+          </button>
+          <button
+            type="button"
             title={t("transform.inflateTitle")}
             aria-label={t("transform.inflate")}
             aria-pressed={toolMode === "inflate" && !textToolActive}
@@ -178,10 +206,10 @@ export function TransformBar({
           </button>
           <button
             type="button"
-            title={t("transform.measureTitle")}
-            aria-label={t("transform.measure")}
-            aria-pressed={toolMode === "measure" && !textToolActive}
-            onClick={() => setToolMode("measure")}
+            title={t("transform.deformTitle")}
+            aria-label={t("transform.deform")}
+            aria-pressed={toolMode === "deform" && !textToolActive}
+            onClick={() => setToolMode("deform")}
             style={{
               height: 30,
               width: 32,
@@ -189,11 +217,11 @@ export function TransformBar({
               borderRadius: Math.max(2, rSm - 2),
               border: "none",
               backgroundColor:
-                toolMode === "measure" && !textToolActive
-                  ? "#A855F7"
+                toolMode === "deform" && !textToolActive
+                  ? accent
                   : "transparent",
               color:
-                toolMode === "measure" && !textToolActive
+                toolMode === "deform" && !textToolActive
                   ? "#FFFFFF"
                   : "#CBD5E1",
               display: "inline-flex",
@@ -202,7 +230,7 @@ export function TransformBar({
               cursor: "pointer",
             }}
           >
-            <Icon name="measure" size={18} />
+            <Icon name="deform" size={18} />
           </button>
           {showTextTool && (
             <button

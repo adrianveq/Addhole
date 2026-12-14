@@ -184,6 +184,9 @@ export function sceneObjectStructuralKey(object: SceneObject): string {
     object.partCount,
     object.primitiveKind ?? "",
     object.inflateMm ?? "",
+    object.deform
+      ? `${object.deform.axis}:${object.deform.taper}:${object.deform.twistDeg}:${object.deform.rangeMin}:${object.deform.rangeMax}`
+      : "",
     object.hollowMm ?? "",
     object.edgeTreatment ?? object.boxEdgeTreatment ?? object.cylinderEdgeTreatment ?? "",
     object.edgeSizeMm ?? object.boxEdgeSizeMm ?? object.cylinderEdgeSizeMm ?? "",

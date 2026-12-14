@@ -78,6 +78,10 @@ export function cloneSceneObject(o: SceneObject, retain = false): SceneObject {
     inflateBaseGeometry: o.inflateBaseGeometry
       ? cloneGeom(o.inflateBaseGeometry)
       : undefined,
+    deform: o.deform ? { ...o.deform } : undefined,
+    deformBaseGeometry: o.deformBaseGeometry
+      ? cloneGeom(o.deformBaseGeometry)
+      : undefined,
     hollowMm: o.hollowMm,
     hollowOpenTop: o.hollowOpenTop,
     hollowOpenBottom: o.hollowOpenBottom,
@@ -134,6 +138,10 @@ function snapshotSceneObject(
     inflateMm: o.inflateMm,
     inflateBaseGeometry: o.inflateBaseGeometry
       ? holdGeom(o.inflateBaseGeometry)
+      : undefined,
+    deform: o.deform ? { ...o.deform } : undefined,
+    deformBaseGeometry: o.deformBaseGeometry
+      ? holdGeom(o.deformBaseGeometry)
       : undefined,
     hollowMm: o.hollowMm,
     hollowOpenTop: o.hollowOpenTop,
@@ -240,6 +248,7 @@ export function collectSceneObjectGeometries(
   }
   add(o.geometry)
   add(o.inflateBaseGeometry)
+  add(o.deformBaseGeometry)
   add(o.hollowBaseGeometry)
   o.groupChildren?.forEach((c) => add(c.geometry))
 }
@@ -255,6 +264,7 @@ export function releaseSceneObjectGeometries(
   }
   release(o.geometry)
   release(o.inflateBaseGeometry)
+  release(o.deformBaseGeometry)
   release(o.hollowBaseGeometry)
   o.groupChildren?.forEach((c) => release(c.geometry))
 }

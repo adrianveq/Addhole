@@ -459,6 +459,8 @@ export function retopologyObject(obj: SceneObject, level: number): SceneObject {
     groupOriginWorld: undefined,
     inflateBaseGeometry: undefined,
     inflateMm: undefined,
+    deformBaseGeometry: undefined,
+    deform: undefined,
     hollowBaseGeometry: undefined,
     hollowMm: undefined,
     hollowOpenTop: undefined,

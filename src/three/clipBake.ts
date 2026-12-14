@@ -85,6 +85,8 @@ export function bakeClipPlane(
     partCount: Math.max(1, findConnectedComponents(result).length),
     inflateBaseGeometry: undefined,
     inflateMm: undefined,
+    deformBaseGeometry: undefined,
+    deform: undefined,
     hollowBaseGeometry: undefined,
     hollowMm: undefined,
     hollowOpenTop: undefined,

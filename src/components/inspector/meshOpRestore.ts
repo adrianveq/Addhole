@@ -18,6 +18,8 @@ export type MeshOpRestore = {
   groupOriginWorld?: SceneObject["groupOriginWorld"]
   inflateBaseGeometry?: THREE.BufferGeometry
   inflateMm?: number
+  deformBaseGeometry?: THREE.BufferGeometry
+  deform?: SceneObject["deform"]
   hollowBaseGeometry?: THREE.BufferGeometry
   hollowMm?: number
   hollowOpenTop?: boolean
@@ -51,6 +53,8 @@ export function captureMeshOpRestore(o: SceneObject): MeshOpRestore {
       : undefined,
     inflateBaseGeometry: hold(o.inflateBaseGeometry),
     inflateMm: o.inflateMm,
+    deformBaseGeometry: hold(o.deformBaseGeometry),
+    deform: o.deform ? { ...o.deform } : undefined,
     hollowBaseGeometry: hold(o.hollowBaseGeometry),
     hollowMm: o.hollowMm,
     hollowOpenTop: o.hollowOpenTop,
@@ -68,6 +72,7 @@ export function disposeMeshOpRestore(snap: MeshOpRestore) {
   }
   drop(snap.geometry)
   drop(snap.inflateBaseGeometry)
+  drop(snap.deformBaseGeometry)
   drop(snap.hollowBaseGeometry)
 }
 
@@ -93,6 +98,8 @@ export function restoreFromMeshOp(
       : undefined,
     inflateBaseGeometry: snap.inflateBaseGeometry,
     inflateMm: snap.inflateMm,
+    deformBaseGeometry: snap.deformBaseGeometry,
+    deform: snap.deform ? { ...snap.deform } : undefined,
     hollowBaseGeometry: snap.hollowBaseGeometry,
     hollowMm: snap.hollowMm,
     hollowOpenTop: snap.hollowOpenTop,
