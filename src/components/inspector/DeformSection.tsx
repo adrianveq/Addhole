@@ -261,46 +261,95 @@ export function DeformSection({
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.taper")} (%)</span>
               </div>
-              <StepperNumberInput
-                className="adivi-num-input"
-                type="number"
-                aria-label={`${t("inspector.deform.taper")} (%)`}
-                step={5}
-                stepBy={5}
-                min={-95}
-                max={200}
-                value={taperInput}
-                onFocus={() => {
-                  editSessionRef.current = selectedObj.id
-                }}
-                onChange={(event) => {
-                  const raw = event.currentTarget.value
-                  setTaperInput(raw)
-                  const parsed = parseFloat(raw.replace(",", "."))
-                  if (!Number.isFinite(parsed)) return
-                  commitContinuous({ taper: parsed / 100 })
-                }}
-                onBlur={(event) => {
-                  const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
-                  const pct = Number.isFinite(parsed)
-                    ? Math.max(-95, Math.min(200, Math.round(parsed)))
-                    : Math.round(current.taper * 100)
-                  const firstInSession =
-                    editSessionRef.current !== `${selectedObj.id}:active`
-                  editSessionRef.current = null
-                  setTaperInput(String(pct))
-                  if (Math.abs(pct / 100 - current.taper) > 1e-4) {
-                    applyDeformPatch({ taper: pct / 100 }, firstInSession)
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault()
-                    event.currentTarget.blur()
-                  }
-                }}
-                style={inp}
-              />
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <StepperNumberInput
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label={`${t("inspector.deform.taper")} (%)`}
+                  step={5}
+                  stepBy={5}
+                  min={-95}
+                  max={200}
+                  value={taperInput}
+                  onFocus={() => {
+                    editSessionRef.current = selectedObj.id
+                  }}
+                  onChange={(event) => {
+                    const raw = event.currentTarget.value
+                    setTaperInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed)) return
+                    commitContinuous({ taper: parsed / 100 })
+                  }}
+                  onBlur={(event) => {
+                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                    const pct = Number.isFinite(parsed)
+                      ? Math.max(-95, Math.min(200, Math.round(parsed)))
+                      : Math.round(current.taper * 100)
+                    const firstInSession =
+                      editSessionRef.current !== `${selectedObj.id}:active`
+                    editSessionRef.current = null
+                    setTaperInput(String(pct))
+                    if (Math.abs(pct / 100 - current.taper) > 1e-4) {
+                      applyDeformPatch({ taper: pct / 100 }, firstInSession)
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={{ ...inp, flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const parsed = parseFloat(taperInput.replace(",", "."))
+                    const pct = Number.isFinite(parsed)
+                      ? Math.max(-95, Math.min(200, Math.round(parsed)))
+                      : Math.round(current.taper * 100)
+                    editSessionRef.current = null
+                    patchObject(
+                      selectedObj.id,
+                      (o) => {
+                        const baseParams = sanitizeDeformParams(
+                          o.deform ?? DEFAULT_DEFORM_PARAMS
+                        )
+                        const taperOnly = applyDeformModifier(o, {
+                          ...baseParams,
+                          taper: pct / 100,
+                          twistDeg: 0,
+                        })
+                        const baked = bakeDeformModifier(taperOnly)
+                        if (Math.abs(baseParams.twistDeg) > 1e-3) {
+                          return applyDeformModifier(baked, {
+                            ...baseParams,
+                            taper: 0,
+                          })
+                        }
+                        return baked
+                      },
+                      true
+                    )
+                  }}
+                  style={{
+                    height: 32,
+                    width: 74,
+                    padding: 0,
+                    borderRadius: rSm,
+                    backgroundColor: accent,
+                    border: `1px solid ${accentBorder}`,
+                    color: "#FFFFFF",
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  {t("inspector.deform.applyBtn")}
+                </button>
+              </div>
               <input
                 type="range"
                 aria-label={t("inspector.deform.taper")}
@@ -331,46 +380,95 @@ export function DeformSection({
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.twist")} (°)</span>
               </div>
-              <StepperNumberInput
-                className="adivi-num-input"
-                type="number"
-                aria-label={`${t("inspector.deform.twist")} (°)`}
-                step={5}
-                stepBy={5}
-                min={-720}
-                max={720}
-                value={twistInput}
-                onFocus={() => {
-                  editSessionRef.current = selectedObj.id
-                }}
-                onChange={(event) => {
-                  const raw = event.currentTarget.value
-                  setTwistInput(raw)
-                  const parsed = parseFloat(raw.replace(",", "."))
-                  if (!Number.isFinite(parsed)) return
-                  commitContinuous({ twistDeg: parsed })
-                }}
-                onBlur={(event) => {
-                  const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
-                  const deg = Number.isFinite(parsed)
-                    ? Math.max(-720, Math.min(720, Math.round(parsed)))
-                    : Math.round(current.twistDeg)
-                  const firstInSession =
-                    editSessionRef.current !== `${selectedObj.id}:active`
-                  editSessionRef.current = null
-                  setTwistInput(String(deg))
-                  if (Math.abs(deg - current.twistDeg) > 1e-3) {
-                    applyDeformPatch({ twistDeg: deg }, firstInSession)
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault()
-                    event.currentTarget.blur()
-                  }
-                }}
-                style={inp}
-              />
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <StepperNumberInput
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label={`${t("inspector.deform.twist")} (°)`}
+                  step={5}
+                  stepBy={5}
+                  min={-720}
+                  max={720}
+                  value={twistInput}
+                  onFocus={() => {
+                    editSessionRef.current = selectedObj.id
+                  }}
+                  onChange={(event) => {
+                    const raw = event.currentTarget.value
+                    setTwistInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed)) return
+                    commitContinuous({ twistDeg: parsed })
+                  }}
+                  onBlur={(event) => {
+                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                    const deg = Number.isFinite(parsed)
+                      ? Math.max(-720, Math.min(720, Math.round(parsed)))
+                      : Math.round(current.twistDeg)
+                    const firstInSession =
+                      editSessionRef.current !== `${selectedObj.id}:active`
+                    editSessionRef.current = null
+                    setTwistInput(String(deg))
+                    if (Math.abs(deg - current.twistDeg) > 1e-3) {
+                      applyDeformPatch({ twistDeg: deg }, firstInSession)
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={{ ...inp, flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const parsed = parseFloat(twistInput.replace(",", "."))
+                    const deg = Number.isFinite(parsed)
+                      ? Math.max(-720, Math.min(720, Math.round(parsed)))
+                      : Math.round(current.twistDeg)
+                    editSessionRef.current = null
+                    patchObject(
+                      selectedObj.id,
+                      (o) => {
+                        const baseParams = sanitizeDeformParams(
+                          o.deform ?? DEFAULT_DEFORM_PARAMS
+                        )
+                        const twistOnly = applyDeformModifier(o, {
+                          ...baseParams,
+                          taper: 0,
+                          twistDeg: deg,
+                        })
+                        const baked = bakeDeformModifier(twistOnly)
+                        if (Math.abs(baseParams.taper) > 1e-4) {
+                          return applyDeformModifier(baked, {
+                            ...baseParams,
+                            twistDeg: 0,
+                          })
+                        }
+                        return baked
+                      },
+                      true
+                    )
+                  }}
+                  style={{
+                    height: 32,
+                    width: 74,
+                    padding: 0,
+                    borderRadius: rSm,
+                    backgroundColor: accent,
+                    border: `1px solid ${accentBorder}`,
+                    color: "#FFFFFF",
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  {t("inspector.deform.applyBtn")}
+                </button>
+              </div>
               <input
                 type="range"
                 aria-label={t("inspector.deform.twist")}
