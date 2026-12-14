@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest"
+import * as THREE from "three"
+import type { SavedMeasurement, SceneObject } from "../types/editor"
+import {
+  deserializeProjectPayload,
+  serializeProjectPayload,
+} from "./projectStorage"
+
+describe("projectStorage round-trip", () => {
+  it("preserves objects, assembly hierarchy, instanceGroupId, and saved measurements", () => {
+    const geom = new THREE.BoxGeometry(10, 20, 30)
+    geom.computeBoundingBox()
+
+    const groupObj: SceneObject = {
+      id: "grp-1",
+      name: "Assembly 1",
+      color: "transparent",
+      opacity: 1,
+      isHole: false,
+      isAssembly: true,
+      type: "group",
+      parentId: null,
+      partCount: 0,
+      visible: true,
+      geometry: new THREE.BufferGeometry(),
+      baseDim: { x: 1, y: 2, z: 3 },
+      scale: { sx: 1, sy: 1, sz: 1 },
+      pos: { x: 2, y: -1, z: 0 },
+      rot: { x: 0, y: 0, z: 0 },
+    }
+
+    const childObj: SceneObject = {
+      id: "part-1",
+      name: "Part 1",
+      color: "#38bdf8",
+      opacity: 0.9,
+      materialType: "metal",
+      instanceGroupId: "inst-abc",
+      isHole: false,
+      type: "mesh",
+      parentId: "grp-1",
+      partCount: 1,
+      visible: true,
+      geometry: geom,
+      baseDim: { x: 1, y: 2, z: 3 },
+      scale: { sx: 1.5, sy: 1, sz: 1 },
+      pos: { x: 0, y: 0, z: 1.5 },
+      rot: { x: 0, y: 0, z: 30 },
+    }
+
+    const measurements: SavedMeasurement[] = [
+      {
+        id: "m-1",
+        pointA: [0, 0, 0],
+        pointB: [20, 0, 15],
+        objectIdA: "grp-1",
+        localPointA: [0, 0, 0],
+        objectIdB: "part-1",
+        localPointB: [5, 0, 0],
+        offset: [0, 10, 0],
+        axis: "x",
+        distanceCm: 20,
+        visible: true,
+        label: "20 mm",
+      },
+    ]
+
+    const payload = serializeProjectPayload(
+      [groupObj, childObj],
+      22,
+      1,
+      "CustomPlate",
+      { x: true, y: false, z: true },
+      false,
+      measurements
+    )
+    const json = JSON.parse(JSON.stringify(payload))
+    const restored = deserializeProjectPayload(json)
+
+    expect(restored.gridSizeCm).toBe(22)
+    expect(restored.plateName).toBe("CustomPlate")
+    expect(restored.plateAxes).toEqual({ x: true, y: false, z: true })
+    expect(restored.objects).toHaveLength(2)
+
+    const rGroup = restored.objects.find((o) => o.id === "grp-1")!
+    const rChild = restored.objects.find((o) => o.id === "part-1")!
+    expect(rGroup.isAssembly).toBe(true)
+    expect(rChild.parentId).toBe("grp-1")
+    expect(rChild.instanceGroupId).toBe("inst-abc")
+    expect(rChild.materialType).toBe("metal")
+
+    expect(restored.measurements).toHaveLength(1)
+    expect(restored.measurements[0].objectIdA).toBe("grp-1")
+    expect(restored.measurements[0].localPointA).toEqual([0, 0, 0])
+    expect(restored.measurements[0].axis).toBe("x")
+    expect(restored.measurements[0].label).toBe("20 mm")
+  })
+})

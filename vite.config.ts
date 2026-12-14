@@ -25,6 +25,9 @@ export default defineConfig({
           if (id.includes("three-bvh-csg") || id.includes("three-mesh-bvh")) {
             return "vendor-three-bvh"
           }
+          if (id.includes("three/examples/jsm") || id.includes("three\\examples\\jsm")) {
+            return "vendor-three-addons"
+          }
           if (id.includes("three")) return "vendor-three"
           if (id.includes("opentype.js") || id.includes("fflate")) {
             return "vendor-formats"

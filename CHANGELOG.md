@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.92] - 2026-12-14
+### Fixed
+- **Measure Dimension Translation**: Fixed unit mismatch (`cm` vs `mm`) and Euler rotation order (`ZYX`) in `handleScaleMeasurement` and `onScaleByFactor` when editing a measurement between two different objects or groups, so typing a target distance translates the selected object/group accurately instead of jumping or scaling incorrectly.
+
 ## [0.1.91] - 2026-12-14
 ### Changed
 - **Code Splitting & Modularity**: Configured Vite `manualChunks` (`vendor-react`, `vendor-three`, `vendor-three-bvh`, `vendor-manifold`, `vendor-formats`), reducing the main app bundle from ~1.7 MB to ~587 kB. Split `Modals.tsx` into `src/components/modals/`, extracted `ObjectsTreePanel.tsx` from `TopToolbar.tsx`, extracted `viewportSceneHelpers.ts` and `TransformAxisValueLabel.tsx` from `ViewportCanvas.tsx`, and extracted `appHelpers.ts` and `alignHelpers.ts` from `App.tsx`.

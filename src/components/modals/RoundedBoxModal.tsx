@@ -6,8 +6,13 @@ import { iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../../styles/u
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
-import { RoundedBox3DPreview } from "../RoundedBox3DPreview"
 import { displayLengthText, storeLengthText } from "./modalUtils"
+
+const RoundedBox3DPreview = React.lazy(() =>
+  import("../RoundedBox3DPreview").then((m) => ({
+    default: m.RoundedBox3DPreview,
+  }))
+)
 
 export function RoundedBoxModal({
   glass,
@@ -81,16 +86,18 @@ export function RoundedBoxModal({
             alignItems: "center",
           }}
         >
-          <RoundedBox3DPreview
-            dimCm={{
-              x: Math.max(0.1, parseFloat(rbDimCm.x) || 2),
-              y: Math.max(0.1, parseFloat(rbDimCm.y) || 2),
-              z: Math.max(0.1, parseFloat(rbDimCm.z) || 2),
-            }}
-            bevelMm={bevelRadiusMm}
-            mode={bevelMode}
-            accentBorder={accentBorder}
-          />
+          <React.Suspense fallback={<div style={{ width: 150, height: 150 }} />}>
+            <RoundedBox3DPreview
+              dimCm={{
+                x: Math.max(0.1, parseFloat(rbDimCm.x) || 2),
+                y: Math.max(0.1, parseFloat(rbDimCm.y) || 2),
+                z: Math.max(0.1, parseFloat(rbDimCm.z) || 2),
+              }}
+              bevelMm={bevelRadiusMm}
+              mode={bevelMode}
+              accentBorder={accentBorder}
+            />
+          </React.Suspense>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div
               style={{

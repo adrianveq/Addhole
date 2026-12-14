@@ -38,7 +38,12 @@ import {
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import { loadTextFont, onTextFontLoaded } from "./three/textShape"
 import { loadImageFromBuffer } from "./three/imageTo3d"
-import { ImageImportModal, ImageModalState } from "./components/ImageImportModal"
+import type { ImageModalState } from "./components/ImageImportModal"
+const ImageImportModal = React.lazy(() =>
+  import("./components/ImageImportModal").then((m) => ({
+    default: m.ImageImportModal,
+  }))
+)
 import {
   applyWorldMatrixToObject,
   applyLocalMatrix,
@@ -159,12 +164,17 @@ import {
   HISTORY_CAP,
   PRIMITIVE_LABELS,
   contentLabelForTextName,
-  copyDataViewBuffer,
   flipGeometryWinding,
   isPrimitiveKind,
   makeSnapshot,
   shouldAutoSyncTextObjectName,
 } from "./utils/appHelpers"
+import {
+  buildExportFilename,
+  exportPartsTo3mfBlob,
+  exportPartsToStlBlob,
+  saveProjectToFile,
+} from "./utils/projectFileActions"
 import { computeAlignDeltas, computeDistributeDeltas } from "./utils/alignHelpers"
 
 type HistoryStacks = { past: EditorSnapshot[]; future: EditorSnapshot[] }
@@ -475,37 +485,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             targetIds = [m.objectIdA]
           } else {
             // Measuring between two different objects: translate one object instead of scaling
-            const getWorldMatrix = (objId: string): THREE.Matrix4 => {
-              const chain: SceneObject[] = []
-              let cur = byId.get(objId)
-              while (cur) {
-                chain.push(cur)
-                cur = cur.parentId ? byId.get(cur.parentId) : undefined
-              }
-              const mat = new THREE.Matrix4()
-              for (let i = chain.length - 1; i >= 0; i--) {
-                const o = chain[i]
-                const local = new THREE.Matrix4().compose(
-                  new THREE.Vector3(o.pos.x, o.pos.y, o.pos.z),
-                  new THREE.Quaternion().setFromEuler(
-                    new THREE.Euler(
-                      THREE.MathUtils.degToRad(o.rot.x),
-                      THREE.MathUtils.degToRad(o.rot.y),
-                      THREE.MathUtils.degToRad(o.rot.z)
-                    )
-                  ),
-                  new THREE.Vector3(o.scale.sx, o.scale.sy, o.scale.sz)
-                )
-                mat.multiply(local)
-              }
-              return mat
-            }
-            const a = m.localPointA
-              ? new THREE.Vector3(...m.localPointA).applyMatrix4(getWorldMatrix(m.objectIdA))
-              : new THREE.Vector3(...m.pointA)
-            const b = m.localPointB
-              ? new THREE.Vector3(...m.localPointB).applyMatrix4(getWorldMatrix(m.objectIdB))
-              : new THREE.Vector3(...m.pointB)
+            const objA = byId.get(m.objectIdA)
+            const objB = byId.get(m.objectIdB)
+            const a =
+              m.localPointA && objA
+                ? new THREE.Vector3(...m.localPointA).applyMatrix4(worldMatrixOf(prev, objA))
+                : new THREE.Vector3(...m.pointA)
+            const b =
+              m.localPointB && objB
+                ? new THREE.Vector3(...m.localPointB).applyMatrix4(worldMatrixOf(prev, objB))
+                : new THREE.Vector3(...m.pointB)
             const delta = b.clone().sub(a)
             const moveWorld =
               m.axis === "x"
@@ -525,16 +514,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               if (obj.id !== movingId) return obj
               let moveLocal = moveWorld
               if (obj.parentId) {
-                const inv = getWorldMatrix(obj.parentId).invert()
+                const inv = parentWorldMatrix(prev, obj.parentId).invert()
                 const origin = new THREE.Vector3(0, 0, 0).applyMatrix4(inv)
                 moveLocal = moveWorld.clone().applyMatrix4(inv).sub(origin)
               }
               return {
                 ...obj,
                 pos: {
-                  x: obj.pos.x + moveLocal.x,
-                  y: obj.pos.y + moveLocal.y,
-                  z: obj.pos.z + moveLocal.z,
+                  x: obj.pos.x + moveLocal.x / 10,
+                  y: obj.pos.y + moveLocal.y / 10,
+                  z: obj.pos.z + moveLocal.z / 10,
                 },
               }
             })
@@ -3707,25 +3696,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }
 
   const handleSaveProjectFile = () => {
-    downloadBlob(
-      new Blob(
-        [
-          JSON.stringify(
-            serializeProjectPayload(
-              objects,
-              gridSizeCm,
-              gridStepCm,
-              plateName,
-              plateAxes,
-              false,
-              measurements
-            )
-          ),
-        ],
-        { type: "application/json" }
-      ),
-      `addhole_project_${new Date().toISOString().slice(0, 10)}.ah3d`
-    )
+    saveProjectToFile({
+      objects,
+      gridSizeCm,
+      gridStepCm,
+      plateName,
+      plateAxes,
+      measurements,
+    })
     setSavedBadge(true)
     setTimeout(() => setSavedBadge(false), 1600)
   }
@@ -4122,21 +4100,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     try {
       const parts = await prepareExportParts(roots)
       if (!parts.length) throw new Error(t("app.err.noExportGeom"))
-      const geometry = mergeBakedGeometries(parts.map((part) => part.geometry))
-      const stl = new STLExporter().parse(new THREE.Mesh(geometry), {
-        binary: true,
-      })
-      geometry.dispose()
-      for (const part of parts) part.geometry.dispose()
       downloadBlob(
-        new Blob([copyDataViewBuffer(stl)], {
-          type: "application/octet-stream",
-        }),
-        hasSel
-          ? roots.length === 1
-            ? `${roots[0].name.replace(/\.[^/.]+$/, "")}.stl`
-            : `${roots[0].name.replace(/\.[^/.]+$/, "")}_selected.stl`
-          : "adivi_plate_all.stl"
+        exportPartsToStlBlob(parts),
+        buildExportFilename(roots, hasSel, "stl")
       )
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return
@@ -4158,28 +4124,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     try {
       const parts = await prepareExportParts(roots)
       if (!parts.length) throw new Error(t("app.err.noExportGeom"))
-      const meshes = parts.map((part) => ({
-        mesh: new THREE.Mesh(
-          part.geometry,
-          new THREE.MeshStandardMaterial({ color: part.color, flatShading: true })
-        ),
-        name: part.name,
-      }))
-      const filename =
-        hasSel && roots.length === 1
-          ? `${roots[0].name.replace(/\.[^/.]+$/, "")}.3mf`
-          : hasSel
-            ? `${roots[0].name.replace(/\.[^/.]+$/, "")}_selected.3mf`
-            : "adivi_plate_all.3mf"
-      downloadBlob(export3mf(meshes), filename)
-      for (const { mesh } of meshes) {
-        mesh.geometry.dispose()
-        if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => m.dispose())
-        } else {
-          mesh.material.dispose()
-        }
-      }
+      downloadBlob(
+        exportPartsTo3mfBlob(parts),
+        buildExportFilename(roots, hasSel, "3mf")
+      )
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return
       console.error(error)
@@ -5765,26 +5713,28 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       />
 
       {imageModal && (
-        <ImageImportModal
-          modal={imageModal}
-          onClose={() => setImageModal(null)}
-          onConfirm={(geometry, name) => {
-            addSceneObject(
-              geometry,
-              name,
-              defaultModelHex,
-              positionInCurrentFolder(getPlacementPosition())
-            )
-            setImageModal(null)
-          }}
-          glass={glass}
-          radius={radius}
-          rSm={rSm}
-          accent={accent}
-          accentBorder={accentBorder}
-          lengthUnit={lengthUnit}
-          defaultHeightCm={svgHeightCm}
-        />
+        <React.Suspense fallback={null}>
+          <ImageImportModal
+            modal={imageModal}
+            onClose={() => setImageModal(null)}
+            onConfirm={(geometry, name) => {
+              addSceneObject(
+                geometry,
+                name,
+                defaultModelHex,
+                positionInCurrentFolder(getPlacementPosition())
+              )
+              setImageModal(null)
+            }}
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
+            lengthUnit={lengthUnit}
+            defaultHeightCm={svgHeightCm}
+          />
+        </React.Suspense>
       )}
 
       {loadingText && showLoadingOverlay && (
