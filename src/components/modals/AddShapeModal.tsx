@@ -227,6 +227,12 @@ export function AddShapeModal({
                   active: false,
                 }
               }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.11)"
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.05)"
+              }}
               style={{
                 height: 58,
                 borderRadius: rSm,
@@ -242,6 +248,7 @@ export function AddShapeModal({
                 fontWeight: 600,
                 cursor: "grab",
                 touchAction: "none",
+                transition: "background-color 0.15s ease",
               }}
             >
               <PrimitivePreview kind={p.k} color="#E2E8F0" />
@@ -264,6 +271,12 @@ export function AddShapeModal({
               setDraggingPrimitive(false)
               onTriggerFileInput()
             }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.14)"
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)"
+            }}
             style={{
               height: 52,
               borderRadius: rSm,
@@ -277,6 +290,7 @@ export function AddShapeModal({
               fontSize: 12,
               fontWeight: 700,
               cursor: "pointer",
+              transition: "background-color 0.15s ease",
             }}
           >
             <Icon name="upload" size={16} />
@@ -288,6 +302,12 @@ export function AddShapeModal({
               setAddMenuOpen(false)
               onTriggerSvgInput()
             }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.14)"
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)"
+            }}
             style={{
               height: 52,
               borderRadius: rSm,
@@ -301,6 +321,7 @@ export function AddShapeModal({
               fontSize: 12,
               fontWeight: 700,
               cursor: "pointer",
+              transition: "background-color 0.15s ease",
             }}
           >
             <Icon name="svgFile" size={16} />

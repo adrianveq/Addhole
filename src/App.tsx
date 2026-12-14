@@ -38,6 +38,7 @@ import {
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import { loadTextFont, onTextFontLoaded } from "./three/textShape"
 import { loadImageFromBuffer } from "./three/imageTo3d"
+import { TypewriterGreeting } from "./components/TypewriterGreeting"
 import type { ImageModalState } from "./components/ImageImportModal"
 const ImageImportModal = React.lazy(() =>
   import("./components/ImageImportModal").then((m) => ({
@@ -5451,7 +5452,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                   cursor: "pointer",
                   fontSize: 10,
                   fontWeight: 500,
-                  fontFamily: '"Inter", "Segoe UI", system-ui, -apple-system, sans-serif',
+                  fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
                   letterSpacing: "0.02em",
                   display: "block",
                   textAlign: "left",
@@ -5462,27 +5463,43 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               </button>
             </div>
           </div>
+          <TypewriterGreeting accentColor={accentBorder} />
           <div
+            onMouseEnter={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(148,163,184,0.18)"
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.backgroundColor = "rgba(148,163,184,0.12)"
+            }}
             style={{
               display: "flex",
+              flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              padding: 10,
+              textAlign: "center",
+              padding: "14px 16px",
               borderRadius: rSm,
-              backgroundColor: "rgba(148,163,184,0.18)",
+              backgroundColor: "rgba(148,163,184,0.12)",
               color: accentBorder,
-              marginBottom: 10,
+              transition: "background-color 0.15s ease",
             }}
           >
             <Icon name="upload" size={22} />
-          </div>
-          <div style={{ fontSize: 15, fontWeight: 700 }}>
-            {texts?.emptyTitle || t("app.dropzone.title")}
-          </div>
-          <div style={{ fontSize: 13, color: "#94A3B8", marginTop: 4 }}>
-            STL, 3MF, STEP, SVG, PNG, JPG, .ah3d
-            <br />
-            {t("app.dropzone.orClick")}
+            <div style={{ fontSize: 15, fontWeight: 700, marginTop: 8, color: "#F8FAFC" }}>
+              {texts?.emptyTitle || t("app.dropzone.title")}
+            </div>
+            <div
+              style={{
+                fontSize: 13,
+                color: "#94A3B8",
+                marginTop: 10,
+                fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
+              }}
+            >
+              STL, 3MF, STEP, SVG, PNG, JPG, .ah3d
+              <br />
+              {t("app.dropzone.orClick")}
+            </div>
           </div>
         </div>
       )}
@@ -5764,7 +5781,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  color: "#CBD5E1",
+                  color: "#94A3B8",
                   fontVariantNumeric: "tabular-nums",
                 }}
               >

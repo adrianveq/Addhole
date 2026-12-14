@@ -255,6 +255,9 @@ export const translations = {
     "inspector.panel.resizeHoriz": "Drag horizontally to resize Mesh panel",
 
     // Modals: About, Add Shape, Rounded Box, Snapshot, Confirm, SVG
+    "modal.about.headline": "W-hole new possibilities for fast 3D creation.",
+    "modal.about.body": "Add holes, group, hollow and extrude SVGs or Images. Everything runs locally on your PC, tablet or mobile with print-ready STL and 3MF export.",
+    "modal.about.tagline": "Time to be a complete Addhole.",
     "modal.about.createdBy": "Created by",
     "modal.about.reportBug": "Report a bug or suggestion:",
     "modal.about.copied": "Copied",
@@ -603,6 +606,9 @@ export const translations = {
     "inspector.panel.resizeHoriz": "Przeciągnij poziomo, aby zmienić szerokość",
 
     // Okna modalne: Info, Dodaj kształt, Zaokrąglone pudełko, Zrzut, Potwierdź, SVG
+    "modal.about.headline": "W-dziurę nowych możliwości tworzenia w 3D.",
+    "modal.about.body": "Wycinaj otwory, grupuj, wydrążaj i przetwarzaj pliki SVG oraz zwykłe obrazki. Wszystko działa lokalnie na Twoim komputerze, tablecie lub telefonie z eksportem STL i 3MF gotowym do druku.",
+    "modal.about.tagline": "Addhole - Polski DziurCAD",
     "modal.about.createdBy": "Autor",
     "modal.about.reportBug": "Zgłoś błąd lub sugestię:",
     "modal.about.copied": "Skopiowano",

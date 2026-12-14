@@ -21,6 +21,7 @@ export function AboutModal({
 }) {
   const t = useT()
   const [copiedEmail, setCopiedEmail] = React.useState(false)
+  const [hoveredAuthor, setHoveredAuthor] = React.useState(false)
 
   return (
     <div onClick={onClose} style={modalBackdrop}>
@@ -98,25 +99,33 @@ export function AboutModal({
           }}
         >
           <div style={{ color: "#F1F5F9", fontWeight: 600 }}>
-            W-hole new possibilities for fast 3D creation.
+            {t("modal.about.headline")}
           </div>
           <div>
-            Add holes, group, hollow and extrude SVGs or Images. Everything runs
-            locally on your PC, tablet or mobile with print-ready STL and 3MF
-            export.
+            {t("modal.about.body")}
           </div>
-          <div>Time to be a complete Addhole.</div>
+          <div>{t("modal.about.tagline")}</div>
         </div>
-        <div
+        <a
+          href="https://www.adivi.pl/"
+          target="_blank"
+          rel="noopener noreferrer"
+          onMouseEnter={() => setHoveredAuthor(true)}
+          onMouseLeave={() => setHoveredAuthor(false)}
           style={{
             padding: "10px 12px",
             borderRadius: rSm,
-            backgroundColor: "rgba(0,0,0,0.55)",
+            backgroundColor: hoveredAuthor
+              ? "rgba(255,255,255,0.04)"
+              : "rgba(0,0,0,0.55)",
             border: "1px solid rgba(255,255,255,0.08)",
             fontSize: 12.5,
             display: "flex",
             flexDirection: "column",
             gap: 3,
+            textDecoration: "none",
+            cursor: "pointer",
+            transition: "background-color 0.15s ease",
           }}
         >
           <div style={{ color: "#94A3B8", fontSize: 11.5 }}>
@@ -125,7 +134,7 @@ export function AboutModal({
           <div style={{ fontWeight: 700, color: "#F8FAFC" }}>
             Adrian Fałkowski - Adivi Studio
           </div>
-        </div>
+        </a>
         <div
           style={{
             display: "flex",
