@@ -131,6 +131,13 @@ import {
   blockIdlePointer,
   CornerDimensionCallout,
 } from "./viewport/CalloutOverlays"
+import {
+  AlignOverlayHost,
+  type AlignAxis,
+  type AlignHandlePoint,
+  type AlignMode,
+  type AlignPreviewMode,
+} from "./viewport/AlignOverlay"
 
 type DimAxis = "x" | "y" | "z"
 
@@ -462,8 +469,13 @@ export interface ViewportCanvasProps {
   } | null
   alignPreview: {
     axis: "x" | "y" | "z"
-    mode: "min" | "center" | "max"
+    mode: "min" | "center" | "max" | "distribute"
   } | null
+  alignMode?: boolean
+  onAlignSelect?: (axis: "x" | "y" | "z", mode: "min" | "center" | "max") => void
+  onAlignHoverChange?: (
+    preview: { axis: "x" | "y" | "z"; mode: "min" | "center" | "max" | "distribute" } | null
+  ) => void
   objects: SceneObject[]
   selectedIds: string[]
   duplicatePulseNonce: number
@@ -794,6 +806,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onRenamePlate,
     placementPreview,
     alignPreview,
+    alignMode = false,
+    onAlignSelect,
+    onAlignHoverChange,
     objects,
     selectedIds,
     duplicatePulseNonce,
@@ -967,6 +982,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   placementPreviewRef.current = placementPreview
   const alignPreviewRef = React.useRef(alignPreview)
   alignPreviewRef.current = alignPreview
+  const alignModeRef = React.useRef(alignMode)
+  alignModeRef.current = alignMode
+  const alignOverlayUpdaterRef = React.useRef<
+    ((handles: AlignHandlePoint[]) => void) | null
+  >(null)
   const snapSettingsRef = React.useRef({
     enabled: snapEnabled,
     stepCm: snapStepMm / 10,
@@ -2029,6 +2049,46 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const alignGhostGroup = new THREE.Group()
     alignGhostGroup.renderOrder = 20
     scene.add(alignGhostGroup)
+    const alignGuideGroup = new THREE.Group()
+    alignGuideGroup.renderOrder = 21
+    scene.add(alignGuideGroup)
+    const alignGuideMat = new THREE.LineDashedMaterial({
+      color: 0xffffff,
+      dashSize: 4,
+      gapSize: 3,
+      transparent: true,
+      opacity: 0.9,
+      depthTest: false,
+    })
+    const clearAlignGuides = () => {
+      for (const ch of alignGuideGroup.children) {
+        if (ch instanceof THREE.LineSegments) ch.geometry.dispose()
+      }
+      alignGuideGroup.clear()
+    }
+    const alignRigGroup = new THREE.Group()
+    alignRigGroup.renderOrder = 19
+    scene.add(alignRigGroup)
+    let lastAlignRigKey = ""
+    const alignRigBaseMat = new THREE.LineDashedMaterial({
+      color: 0x94a3b8,
+      dashSize: 3.5,
+      gapSize: 2.5,
+      transparent: true,
+      opacity: 0.75,
+      depthTest: false,
+    })
+    const alignRigAxisMats = {
+      x: new THREE.LineBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.9, depthTest: false }),
+      y: new THREE.LineBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.9, depthTest: false }),
+      z: new THREE.LineBasicMaterial({ color: 0x3b82f6, transparent: true, opacity: 0.9, depthTest: false }),
+    }
+    const clearAlignRig = () => {
+      for (const ch of alignRigGroup.children) {
+        if (ch instanceof THREE.LineSegments) ch.geometry.dispose()
+      }
+      alignRigGroup.clear()
+    }
     let lastAlignGhostKey = ""
     const alignGhostMaterial = new THREE.MeshStandardMaterial({
       color: themeColorsRef.current.accentBorder,
@@ -4792,6 +4852,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (alignGhostKey !== lastAlignGhostKey) {
         lastAlignGhostKey = alignGhostKey
         alignGhostGroup.clear()
+        clearAlignGuides()
         if (alignPrev && currentSelectedIds.length >= 2) {
           const entries: Array<{ obj: THREE.Object3D; box: THREE.Box3 }> = []
           const globalBox = new THREE.Box3()
@@ -4805,21 +4866,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
           if (entries.length >= 2) {
             const { axis, mode } = alignPrev
-            const targetVal =
-              mode === "min"
-                ? globalBox.min[axis]
-                : mode === "max"
-                  ? globalBox.max[axis]
-                  : (globalBox.min[axis] + globalBox.max[axis]) / 2
-            for (const { obj, box } of entries) {
-              const curVal =
-                mode === "min"
-                  ? box.min[axis]
-                  : mode === "max"
-                    ? box.max[axis]
-                    : (box.min[axis] + box.max[axis]) / 2
-              const deltaMm = targetVal - curVal
-              if (Math.abs(deltaMm) < 0.01) continue
+            const guideVerts: number[] = []
+            const addGhostForObj = (obj: THREE.Object3D, deltaMm: number) => {
               obj.traverse((child) => {
                 if (child instanceof THREE.Mesh && child.geometry) {
                   const ghostMesh = new THREE.Mesh(
@@ -4835,8 +4883,253 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 }
               })
             }
+
+            if (mode === "distribute") {
+              if (entries.length >= 3) {
+                const distEntries = entries
+                  .map(({ obj, box }) => ({
+                    obj,
+                    box,
+                    center: (box.min[axis] + box.max[axis]) / 2,
+                    size: box.max[axis] - box.min[axis],
+                  }))
+                  .sort((a, b) => a.center - b.center)
+                const firstMin = distEntries[0].box.min[axis]
+                const lastMax = distEntries[distEntries.length - 1].box.max[axis]
+                const sumSizes = distEntries.reduce((acc, e) => acc + e.size, 0)
+                const gap = (lastMax - firstMin - sumSizes) / (distEntries.length - 1)
+                let cursor = firstMin + distEntries[0].size + gap
+                const centerPt = new THREE.Vector3()
+                for (let i = 1; i < distEntries.length - 1; i++) {
+                  const e = distEntries[i]
+                  const deltaMm = cursor - e.box.min[axis]
+                  cursor += e.size + gap
+                  if (Math.abs(deltaMm) < 0.01) continue
+                  addGhostForObj(e.obj, deltaMm)
+                  e.box.getCenter(centerPt)
+                  const startPt = centerPt.clone()
+                  const endPt = centerPt.clone()
+                  endPt[axis] += deltaMm
+                  guideVerts.push(
+                    startPt.x, startPt.y, startPt.z,
+                    endPt.x, endPt.y, endPt.z
+                  )
+                }
+              }
+            } else {
+              const targetVal =
+                mode === "min"
+                  ? globalBox.min[axis]
+                  : mode === "max"
+                    ? globalBox.max[axis]
+                    : (globalBox.min[axis] + globalBox.max[axis]) / 2
+              const pad = 8
+              if (axis === "x") {
+                guideVerts.push(
+                  targetVal, globalBox.min.y - pad, globalBox.min.z,
+                  targetVal, globalBox.max.y + pad, globalBox.min.z
+                )
+              } else if (axis === "y") {
+                guideVerts.push(
+                  globalBox.min.x - pad, targetVal, globalBox.min.z,
+                  globalBox.max.x + pad, targetVal, globalBox.min.z
+                )
+              } else {
+                guideVerts.push(
+                  globalBox.min.x - pad, globalBox.min.y, targetVal,
+                  globalBox.max.x + pad, globalBox.min.y, targetVal
+                )
+              }
+              const centerPt = new THREE.Vector3()
+              for (const { obj, box } of entries) {
+                const curVal =
+                  mode === "min"
+                    ? box.min[axis]
+                    : mode === "max"
+                      ? box.max[axis]
+                      : (box.min[axis] + box.max[axis]) / 2
+                const deltaMm = targetVal - curVal
+                if (Math.abs(deltaMm) < 0.01) continue
+                box.getCenter(centerPt)
+                const startPt = centerPt.clone()
+                startPt[axis] = curVal
+                const endPt = centerPt.clone()
+                endPt[axis] = targetVal
+                guideVerts.push(
+                  startPt.x, startPt.y, startPt.z,
+                  endPt.x, endPt.y, endPt.z
+                )
+                addGhostForObj(obj, deltaMm)
+              }
+            }
+            if (guideVerts.length > 0) {
+              const guideGeo = new THREE.BufferGeometry()
+              guideGeo.setAttribute(
+                "position",
+                new THREE.Float32BufferAttribute(guideVerts, 3)
+              )
+              alignGuideMat.color.setHex(
+                axis === "x" ? 0xef4444 : axis === "y" ? 0x22c55e : 0x3b82f6
+              )
+              const guideLines = new THREE.LineSegments(guideGeo, alignGuideMat)
+              guideLines.computeLineDistances()
+              guideLines.renderOrder = 21
+              alignGuideGroup.add(guideLines)
+            }
           }
         }
+      }
+      if (currentSelectedIds.length >= 2) {
+        const boxes: THREE.Box3[] = []
+        const globalBox = new THREE.Box3()
+        for (const id of currentSelectedIds) {
+          const srcObj = objectMap.get(id) || meshMap.get(id)
+          if (!srcObj) continue
+          srcObj.updateMatrixWorld(true)
+          const box = new THREE.Box3().setFromObject(srcObj)
+          boxes.push(box)
+          globalBox.union(box)
+        }
+        if (boxes.length >= 2) {
+          const w = container.clientWidth
+          const h = container.clientHeight
+          const tick = 10
+          const baseZ = globalBox.min.z
+          const xEdgeY = globalBox.min.y
+          const yEdgeX = globalBox.max.x
+          const zPoleX = globalBox.min.x
+          const zPoleY = globalBox.min.y
+          const zTickX = zPoleX - tick
+
+          const axes: AlignAxis[] = ["x", "y", "z"]
+          const modes: AlignMode[] = ["min", "center", "max"]
+          const alignedMap: Record<AlignAxis, Record<AlignMode, boolean>> = {
+            x: { min: false, center: false, max: false },
+            y: { min: false, center: false, max: false },
+            z: { min: false, center: false, max: false },
+          }
+          const targetMap: Record<AlignAxis, Record<AlignMode, number>> = {
+            x: { min: 0, center: 0, max: 0 },
+            y: { min: 0, center: 0, max: 0 },
+            z: { min: 0, center: 0, max: 0 },
+          }
+          let alignMask = 0
+          let bit = 1
+          for (const ax of axes) {
+            for (const md of modes) {
+              const tv =
+                md === "min"
+                  ? globalBox.min[ax]
+                  : md === "max"
+                    ? globalBox.max[ax]
+                    : (globalBox.min[ax] + globalBox.max[ax]) / 2
+              targetMap[ax][md] = tv
+              const isAl = boxes.every((b) => {
+                const v =
+                  md === "min"
+                    ? b.min[ax]
+                    : md === "max"
+                      ? b.max[ax]
+                      : (b.min[ax] + b.max[ax]) / 2
+                return Math.abs(v - tv) < 0.05
+              })
+              alignedMap[ax][md] = isAl
+              if (isAl) alignMask |= bit
+              bit <<= 1
+            }
+          }
+
+          const rigKey = `${currentSelectedIds.join(",")}:${alignMask}:${globalBox.min.x.toFixed(2)},${globalBox.min.y.toFixed(2)},${globalBox.min.z.toFixed(2)},${globalBox.max.x.toFixed(2)},${globalBox.max.y.toFixed(2)},${globalBox.max.z.toFixed(2)}`
+          if (rigKey !== lastAlignRigKey) {
+            lastAlignRigKey = rigKey
+            clearAlignRig()
+            const { min, max } = globalBox
+
+            if (!alignedMap.x.min || !alignedMap.x.center || !alignedMap.x.max) {
+              const xTickEndY = xEdgeY - tick
+              const verts: number[] = [min.x, xEdgeY, baseZ, max.x, xEdgeY, baseZ]
+              for (const md of modes) {
+                if (alignedMap.x[md]) continue
+                const vx = targetMap.x[md]
+                verts.push(vx, xEdgeY, baseZ, vx, xTickEndY, baseZ)
+              }
+              const xTickGeo = new THREE.BufferGeometry()
+              xTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
+              const xTicks = new THREE.LineSegments(xTickGeo, alignRigAxisMats.x)
+              xTicks.renderOrder = 19
+              alignRigGroup.add(xTicks)
+            }
+
+            if (!alignedMap.y.min || !alignedMap.y.center || !alignedMap.y.max) {
+              const yTickEndX = yEdgeX + tick
+              const verts: number[] = [yEdgeX, min.y, baseZ, yEdgeX, max.y, baseZ]
+              for (const md of modes) {
+                if (alignedMap.y[md]) continue
+                const vy = targetMap.y[md]
+                verts.push(yEdgeX, vy, baseZ, yTickEndX, vy, baseZ)
+              }
+              const yTickGeo = new THREE.BufferGeometry()
+              yTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
+              const yTicks = new THREE.LineSegments(yTickGeo, alignRigAxisMats.y)
+              yTicks.renderOrder = 19
+              alignRigGroup.add(yTicks)
+            }
+
+            if (!alignedMap.z.min || !alignedMap.z.center || !alignedMap.z.max) {
+              const verts: number[] = [zPoleX, zPoleY, min.z, zPoleX, zPoleY, max.z]
+              for (const md of modes) {
+                if (alignedMap.z[md]) continue
+                const vz = targetMap.z[md]
+                verts.push(zPoleX, zPoleY, vz, zTickX, zPoleY, vz)
+              }
+              const zTickGeo = new THREE.BufferGeometry()
+              zTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
+              const zTicks = new THREE.LineSegments(zTickGeo, alignRigAxisMats.z)
+              zTicks.renderOrder = 19
+              alignRigGroup.add(zTicks)
+            }
+          }
+
+          activeCam.updateMatrixWorld()
+          const nextHandles: AlignHandlePoint[] = []
+          const tmpV = new THREE.Vector3()
+          for (const ax of axes) {
+            for (const md of modes) {
+              if (alignedMap[ax][md]) continue
+              const targetVal = targetMap[ax][md]
+              if (ax === "x") {
+                tmpV.set(targetVal, xEdgeY - tick, baseZ)
+              } else if (ax === "y") {
+                tmpV.set(yEdgeX + tick, targetVal, baseZ)
+              } else {
+                tmpV.set(zTickX, zPoleY, targetVal)
+              }
+              tmpV.project(activeCam)
+              if (tmpV.z >= -1 && tmpV.z <= 1) {
+                nextHandles.push({
+                  axis: ax,
+                  mode: md,
+                  x: (tmpV.x * 0.5 + 0.5) * w,
+                  y: (-tmpV.y * 0.5 + 0.5) * h,
+                  aligned: false,
+                })
+              }
+            }
+          }
+          alignOverlayUpdaterRef.current?.(nextHandles)
+        } else {
+          if (lastAlignRigKey) {
+            lastAlignRigKey = ""
+            clearAlignRig()
+          }
+          alignOverlayUpdaterRef.current?.([])
+        }
+      } else {
+        if (lastAlignRigKey) {
+          lastAlignRigKey = ""
+          clearAlignRig()
+        }
+        alignOverlayUpdaterRef.current?.([])
       }
       const preview = placementPreviewRef.current
       if (preview) {
@@ -5572,7 +5865,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
   React.useEffect(() => {
     requestViewportRender()
-  }, [placementPreview, alignPreview, requestViewportRender])
+  }, [placementPreview, alignPreview, alignMode, requestViewportRender])
 
   // Sync scene meshes, overlays, and gizmo center
   React.useEffect(() => {
@@ -7096,6 +7389,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           />
         )
       )}
+      <AlignOverlayHost
+        updaterRef={alignOverlayUpdaterRef}
+        activePreview={alignPreview}
+        onHover={(p) => onAlignHoverChange?.(p)}
+        onSelect={(axis, mode) => onAlignSelect?.(axis, mode)}
+      />
       <MeasureOverlayHost
         updaterRef={measureOverlayUpdaterRef}
         lengthUnit={lengthUnit}

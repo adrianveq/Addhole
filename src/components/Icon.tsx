@@ -471,6 +471,27 @@ export function Icon({
         <rect x="14" y="6.5" width="4.5" height="7.5" rx="1.2" fill="currentColor" stroke="none" />
       </>
     ),
+    "distribute-x": (
+      <>
+        <line x1="4.5" y1="3.5" x2="4.5" y2="20.5" stroke={accent} strokeWidth={2.4} strokeLinecap="round" />
+        <rect x="8.5" y="5.5" width="7" height="13" rx="2" fill={accent} stroke="none" />
+        <line x1="19.5" y1="3.5" x2="19.5" y2="20.5" stroke={accent} strokeWidth={2.4} strokeLinecap="round" />
+      </>
+    ),
+    "distribute-y": (
+      <>
+        <line x1="3.5" y1="4.5" x2="20.5" y2="4.5" stroke={accent} strokeWidth={2.4} strokeLinecap="round" />
+        <rect x="5.5" y="8.5" width="13" height="7" rx="2" fill={accent} stroke="none" />
+        <line x1="3.5" y1="19.5" x2="20.5" y2="19.5" stroke={accent} strokeWidth={2.4} strokeLinecap="round" />
+      </>
+    ),
+    "distribute-z": (
+      <g transform="rotate(-45 12 12)">
+        <line x1="4.5" y1="3.5" x2="4.5" y2="20.5" stroke={accent} strokeWidth={2.4} strokeLinecap="round" />
+        <rect x="8.5" y="5.5" width="7" height="13" rx="2" fill={accent} stroke="none" />
+        <line x1="19.5" y1="3.5" x2="19.5" y2="20.5" stroke={accent} strokeWidth={2.4} strokeLinecap="round" />
+      </g>
+    ),
     box: (
       <>
         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />

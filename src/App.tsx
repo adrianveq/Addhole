@@ -909,7 +909,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   } | null>(null)
   const [alignPreview, setAlignPreview] = React.useState<{
     axis: "x" | "y" | "z"
-    mode: "min" | "center" | "max"
+    mode: "min" | "center" | "max" | "distribute"
   } | null>(null)
   const [loadingText, setLoadingText] = React.useState("")
   const [loadingProgress, setLoadingProgress] = React.useState<number | null>(null)
@@ -2934,6 +2934,56 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setAlignPreview(null)
   }
 
+  const handleDistributeSelected = (axis: "x" | "y" | "z") => {
+    if (selectedIds.length < 3 || !sceneRef.current) return
+    const entries: Array<{ id: string; box: THREE.Box3; center: number; size: number }> = []
+    for (const id of selectedIds) {
+      const mesh =
+        sceneRef.current.objectMap.get(id) ||
+        sceneRef.current.meshMap.get(id)
+      if (!mesh) continue
+      mesh.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(mesh)
+      entries.push({
+        id,
+        box,
+        center: (box.min[axis] + box.max[axis]) / 2,
+        size: box.max[axis] - box.min[axis],
+      })
+    }
+    if (entries.length < 3) return
+    entries.sort((a, b) => a.center - b.center)
+    const firstMin = entries[0].box.min[axis]
+    const lastMax = entries[entries.length - 1].box.max[axis]
+    const totalSpan = lastMax - firstMin
+    const sumSizes = entries.reduce((acc, e) => acc + e.size, 0)
+    const gap = (totalSpan - sumSizes) / (entries.length - 1)
+
+    const deltaMap = new Map<string, number>()
+    let cursor = firstMin + entries[0].size + gap
+    for (let i = 1; i < entries.length - 1; i++) {
+      const e = entries[i]
+      deltaMap.set(e.id, (cursor - e.box.min[axis]) / 10)
+      cursor += e.size + gap
+    }
+
+    commitObjects((prev) =>
+      prev.map((o) => {
+        const d = deltaMap.get(o.id)
+        return d === undefined
+          ? o
+          : {
+              ...o,
+              pos: {
+                ...o.pos,
+                [axis]: snapPositionValue(o.pos[axis] + d),
+              },
+            }
+      })
+    )
+    setAlignPreview(null)
+  }
+
   useKeyboardShortcuts({
     objects,
     selectedIds,
@@ -4557,6 +4607,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onRenamePlate={setPlateName}
         placementPreview={placementPreview}
         alignPreview={alignPreview}
+        onAlignSelect={handleAlignSelected}
+        onAlignHoverChange={setAlignPreview}
         objects={viewportObjects}
         selectedIds={selectedIds}
         duplicatePulseNonce={duplicatePulseNonce}
@@ -5708,6 +5760,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           inspectorCollapsed={inspectorCollapsed}
           setInspectorCollapsed={setInspectorCollapsedMobile}
           handleAlignSelected={handleAlignSelected}
+          handleDistributeSelected={handleDistributeSelected}
           onAlignHoverChange={setAlignPreview}
           isScaleModified={isScaleModified}
           isPosModified={isPosModified}

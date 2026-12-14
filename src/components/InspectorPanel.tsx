@@ -148,6 +148,7 @@ export function InspectorPanel({
   inspectorCollapsed,
   setInspectorCollapsed,
   handleAlignSelected,
+  handleDistributeSelected,
   onAlignHoverChange,
   isScaleModified,
   isPosModified,
@@ -206,8 +207,9 @@ export function InspectorPanel({
   inspectorCollapsed: boolean
   setInspectorCollapsed: React.Dispatch<React.SetStateAction<boolean>>
   handleAlignSelected: (axis: "x" | "y" | "z", mode: "min" | "center" | "max") => void
+  handleDistributeSelected?: (axis: "x" | "y" | "z") => void
   onAlignHoverChange?: (
-    preview: { axis: "x" | "y" | "z"; mode: "min" | "center" | "max" } | null
+    preview: { axis: "x" | "y" | "z"; mode: "min" | "center" | "max" | "distribute" } | null
   ) => void
   isScaleModified: boolean
   isPosModified: boolean
@@ -1651,6 +1653,8 @@ export function InspectorPanel({
               rSm={rSm}
               accentBorder={accentBorder}
               handleAlignSelected={handleAlignSelected}
+              handleDistributeSelected={handleDistributeSelected}
+              canDistribute={selectedIds.length >= 3}
               onAlignHoverChange={onAlignHoverChange}
             />
           )}
