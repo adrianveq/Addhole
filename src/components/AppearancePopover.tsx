@@ -9,6 +9,12 @@ import {
   SceneObject,
 } from "../types/editor"
 import { Icon, SolidCheckerIcon } from "./Icon"
+import { neutralChipBtn } from "../styles/uiStyles"
+import {
+  MATERIAL_PRESETS,
+  type MaterialType,
+  normalizeMaterialType,
+} from "../three/materialTypes"
 
 const APPEARANCE_POPOVER_CHECKER_TILE_PX = 9
 
@@ -281,6 +287,7 @@ export function AppearanceColorPopoverPanel({
   accentBorder,
   appearanceColor,
   appearanceOpacity,
+  appearanceMaterialType,
   isHole,
   isAssembly,
   applyAppearanceLive,
@@ -293,10 +300,11 @@ export function AppearanceColorPopoverPanel({
   accentBorder: string
   appearanceColor: string
   appearanceOpacity: number
+  appearanceMaterialType?: MaterialType
   isHole: boolean
   isAssembly?: boolean
   applyAppearanceLive: (
-    partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>
+    partial: Partial<Pick<SceneObject, "color" | "opacity" | "materialType" | "isHole">>
   ) => void
   startColorEdit: () => void
   appearanceColorPickingRef: React.MutableRefObject<boolean>
@@ -408,6 +416,46 @@ export function AppearanceColorPopoverPanel({
         </AppearanceSwatchSlot>
       </div>
       {!isHole && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <span
+            style={{
+              fontSize: 11.5,
+              color: "#CBD5E1",
+            }}
+          >
+            Material
+          </span>
+          <div
+            style={{
+              display: "flex",
+              gap: 5,
+            }}
+          >
+            {(["plastic", "wood", "metal"] as const).map((mat) => {
+              const active = normalizeMaterialType(appearanceMaterialType) === mat
+              return (
+                <button
+                  key={mat}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => applyAppearanceLive({ materialType: mat })}
+                  style={{
+                    ...neutralChipBtn(active),
+                    height: 25,
+                    flex: 1,
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    outline: "none",
+                  }}
+                >
+                  {MATERIAL_PRESETS[mat].label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+      {!isHole && (
         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span
             style={{
@@ -508,7 +556,7 @@ export function useAppearanceLiveEdit(
   }, [beginHistorySession, colorEditSessionRef, target.id])
 
   const applyAppearanceLive = React.useCallback(
-    (partial: Partial<Pick<SceneObject, "color" | "opacity" | "isHole">>) => {
+    (partial: Partial<Pick<SceneObject, "color" | "opacity" | "materialType" | "isHole">>) => {
       if (colorEditSessionRef.current !== target.id) {
         colorEditSessionRef.current = target.id
         beginHistorySession()
@@ -534,13 +582,16 @@ export function useAppearanceLiveEdit(
         color: nextColor,
         opacity: nextOpacity,
       })
-      if (displayModeChange || partial.opacity !== undefined) {
+      if (displayModeChange || partial.opacity !== undefined || partial.materialType !== undefined) {
         patchObject(
           target.id,
           (object) => ({
             ...object,
             color: nextColor,
             opacity: nextOpacity,
+            ...(partial.materialType !== undefined
+              ? { materialType: partial.materialType }
+              : {}),
             ...(partial.isHole !== undefined
               ? { isHole: partial.isHole }
               : {}),
@@ -659,6 +710,7 @@ export function ObjectsListAppearancePopover({
         accentBorder={accentBorder}
         appearanceColor={appearanceColor}
         appearanceOpacity={appearanceOpacity}
+        appearanceMaterialType={object.materialType}
         isHole={object.isHole}
         isAssembly={object.isAssembly}
         applyAppearanceLive={applyAppearanceLive}

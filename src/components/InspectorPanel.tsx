@@ -1563,6 +1563,7 @@ export function InspectorPanel({
                 accentBorder={accentBorder}
                 appearanceColor={appearanceColor}
                 appearanceOpacity={appearanceOpacity}
+                appearanceMaterialType={selectedObj.materialType}
                 isHole={selectedObj.isHole}
                 isAssembly={selectedObj.isAssembly}
                 applyAppearanceLive={applyAppearanceLive}

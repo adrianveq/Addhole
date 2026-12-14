@@ -579,7 +579,7 @@ export function RemeshAndMeshSection({
           <input
             type="range"
             min={10}
-            max={50}
+            max={90}
             step={5}
             value={simplifyPercent}
             onChange={(e) => setSimplifyPercent(Number(e.target.value))}

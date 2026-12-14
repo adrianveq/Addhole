@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { applyMaterialType } from "./materialCache"
 import { ensureBoundingBox } from "./meshBvh"
 import { AXIS_COLORS } from "./transformBoxRig"
 import { PlateAxisVisibility, SceneObject } from "../types/editor"
@@ -584,6 +585,7 @@ export function applySceneObjectMeshAppearance(
     mat.transparent = true
     mat.opacity = 0.22
     mat.depthWrite = false
+    applyMaterialType(mat, "plastic")
   } else if (obj.isAssembly) {
     if (mat.vertexColors) {
       mat.vertexColors = false
@@ -593,12 +595,14 @@ export function applySceneObjectMeshAppearance(
     mat.transparent = userOpacity < 0.99
     mat.opacity = userOpacity
     mat.depthWrite = userOpacity >= 0.99
+    applyMaterialType(mat, obj.materialType)
   } else if (obj.isHole) {
     mat.vertexColors = false
     mat.color.set("#F87171")
     mat.transparent = true
     mat.opacity = 0.44
     mat.depthWrite = false
+    applyMaterialType(mat, "plastic")
   } else {
     if (mat.vertexColors !== bakedVertexColors) {
       mat.vertexColors = bakedVertexColors
@@ -608,6 +612,7 @@ export function applySceneObjectMeshAppearance(
     mat.transparent = userOpacity < 0.99
     mat.opacity = userOpacity
     mat.depthWrite = userOpacity >= 0.99
+    applyMaterialType(mat, obj.materialType)
   }
 
   const xray =

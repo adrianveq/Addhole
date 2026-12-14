@@ -4,6 +4,7 @@ import * as THREE from "three"
 const _marqueeBox3 = new THREE.Box3()
 const _marqueeCorners = Array.from({ length: 8 }, () => new THREE.Vector3())
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import {
   EditingGroupState,
@@ -1575,6 +1576,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     renderer.localClippingEnabled = true
     container.innerHTML = ""
     container.appendChild(renderer.domElement)
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer)
+    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04)
+    scene.environment = envTarget.texture
+    pmremGenerator.dispose()
 
     const controls = new OrbitControls(activeCam, renderer.domElement)
     measureCameraRef.current = { getCamera: () => activeCam, controls }
@@ -5314,22 +5320,29 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               ? new THREE.WireframeGeometry(obj.geometry)
               : buildQuadWireframeGeometry(obj.geometry),
             new THREE.LineBasicMaterial({
-              color: isSel ? 0x5eead4 : 0x94a3b8,
+              color: isSel ? 0x14b8a6 : 0x475569,
               transparent: true,
-              opacity: isSel ? 0.55 : 0.3,
+              opacity: isSel ? 0.85 : 0.55,
             })
           )
           wireOverlay.name = "wireframe_overlay"
-          wireOverlay.userData.topologyMode = topologyMode
-          mesh.add(wireOverlay)
-        } else if (wireOverlay.userData.topologyMode !== topologyMode || wireOverlay.userData.geometryVersion !== obj.geometry.uuid) {
-          wireOverlay.geometry.dispose()
-          wireOverlay.geometry =
-            topologyMode === "tri"
-              ? new THREE.WireframeGeometry(obj.geometry)
-              : buildQuadWireframeGeometry(obj.geometry)
+          wireOverlay.renderOrder = 1
           wireOverlay.userData.topologyMode = topologyMode
           wireOverlay.userData.geometryVersion = obj.geometry.uuid
+          mesh.add(wireOverlay)
+        } else {
+          if (wireOverlay.userData.topologyMode !== topologyMode || wireOverlay.userData.geometryVersion !== obj.geometry.uuid) {
+            wireOverlay.geometry.dispose()
+            wireOverlay.geometry =
+              topologyMode === "tri"
+                ? new THREE.WireframeGeometry(obj.geometry)
+                : buildQuadWireframeGeometry(obj.geometry)
+            wireOverlay.userData.topologyMode = topologyMode
+            wireOverlay.userData.geometryVersion = obj.geometry.uuid
+          }
+          const wireMat = wireOverlay.material as THREE.LineBasicMaterial
+          wireMat.color.setHex(isSel ? 0x14b8a6 : 0x475569)
+          wireMat.opacity = isSel ? 0.85 : 0.55
         }
         wireOverlay.visible = true
       } else if (wireOverlay) {

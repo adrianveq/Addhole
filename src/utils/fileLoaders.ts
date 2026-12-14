@@ -234,9 +234,22 @@ function assert3mfBufferSize(buffer: ArrayBuffer): void {
   }
 }
 
-function get3mfUnitScale(buffer: ArrayBuffer): number {
-  assert3mfBufferSize(buffer)
-  const zip = unzipSync(new Uint8Array(buffer))
+export interface ImportProgressOptions {
+  onProgress?: (pct: number, message?: string) => void
+  signal?: AbortSignal
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException("Import cancelled", "AbortError")
+  }
+}
+
+function yieldToMain(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+function get3mfUnitScale(zip: Record<string, Uint8Array>): number {
   const relationshipXml = zip["_rels/.rels"]
   const relationshipDoc = relationshipXml
     ? new DOMParser().parseFromString(
@@ -255,13 +268,6 @@ function get3mfUnitScale(buffer: ArrayBuffer): number {
     Object.keys(zip).find((path) => /^3D\/.*\.model$/i.test(path))
   if (!modelPath) throw new Error("No 3D model found in 3MF")
 
-  const modelDoc = new DOMParser().parseFromString(
-    new TextDecoder().decode(zip[modelPath]),
-    "application/xml"
-  )
-  if (modelDoc.querySelector("parsererror")) {
-    throw new Error("Invalid 3MF model XML")
-  }
   const units: Record<string, number> = {
     micron: 0.001,
     millimeter: 1,
@@ -269,6 +275,19 @@ function get3mfUnitScale(buffer: ArrayBuffer): number {
     inch: 25.4,
     foot: 304.8,
     meter: 1000,
+  }
+  const headText = new TextDecoder().decode(zip[modelPath].subarray(0, 4096))
+  const unitMatch = headText.match(/<model\b[^>]*\bunit=["']([^"']+)["']/i)
+  if (unitMatch) {
+    return units[unitMatch[1].toLowerCase()] ?? 1
+  }
+
+  const modelDoc = new DOMParser().parseFromString(
+    new TextDecoder().decode(zip[modelPath]),
+    "application/xml"
+  )
+  if (modelDoc.querySelector("parsererror")) {
+    throw new Error("Invalid 3MF model XML")
   }
   const model =
     modelDoc.documentElement.localName === "model"
@@ -280,8 +299,7 @@ function get3mfUnitScale(buffer: ArrayBuffer): number {
   return units[unit.toLowerCase()] ?? 1
 }
 
-function parse3mfMeshData(buffer: ArrayBuffer): THREE.BufferGeometry {
-  const zip = unzipSync(new Uint8Array(buffer))
+function parse3mfMeshData(zip: Record<string, Uint8Array>): THREE.BufferGeometry {
   const modelPaths = Object.keys(zip).filter((path) => /^3D\/.*\.model$/i.test(path))
   const positions: number[] = []
   const colors: number[] = []
@@ -460,22 +478,57 @@ function parse3mfMeshData(buffer: ArrayBuffer): THREE.BufferGeometry {
 }
 
 export async function parse3mfToGeometry(
-  buffer: ArrayBuffer
+  buffer: ArrayBuffer,
+  options?: ImportProgressOptions
 ): Promise<THREE.BufferGeometry> {
+  const { onProgress, signal } = options ?? {}
+  throwIfAborted(signal)
+  assert3mfBufferSize(buffer)
+
+  onProgress?.(5, "Unzipping 3MF archive...")
+  await yieldToMain()
+  throwIfAborted(signal)
+
+  const zip = unzipSync(new Uint8Array(buffer))
+  throwIfAborted(signal)
+
   try {
-    const unitScale = get3mfUnitScale(buffer)
+    const unitScale = get3mfUnitScale(zip)
+    onProgress?.(18, "Parsing 3MF model...")
+    await yieldToMain()
+    throwIfAborted(signal)
+
     const root = new ThreeMFLoader().parse(buffer)
+    throwIfAborted(signal)
     root.updateMatrixWorld(true)
 
-    const positions: number[] = []
-    const colors: number[] = []
-    const vertex = new THREE.Vector3()
-
+    const meshes: THREE.Mesh[] = []
+    let totalVertices = 0
     root.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return
+      const posAttr = node.geometry.getAttribute("position")
+      if (!posAttr || posAttr.count === 0) return
+      meshes.push(node)
+      totalVertices += node.geometry.index
+        ? node.geometry.index.count
+        : posAttr.count
+    })
 
+    if (totalVertices === 0) throw new Error("No mesh found in 3MF")
+
+    const positions = new Float32Array(totalVertices * 3)
+    const colors = new Float32Array(totalVertices * 3)
+    const vertex = new THREE.Vector3()
+    let offset = 0
+    const CHUNK_VERTICES = 40000
+
+    onProgress?.(35, "Processing 3MF meshes...")
+
+    for (let m = 0; m < meshes.length; m++) {
+      throwIfAborted(signal)
+      const node = meshes[m]
       const source = node.geometry
-      const geometry = source.index ? source.toNonIndexed() : source.clone()
+      const geometry = source.index ? source.toNonIndexed() : source
       const position = geometry.getAttribute("position")
       const vertexColor = geometry.getAttribute("color")
       const materialList = Array.isArray(node.material)
@@ -483,35 +536,86 @@ export async function parse3mfToGeometry(
         : [node.material]
       const groups = geometry.groups
 
-      for (let i = 0; i < position.count; i++) {
-        vertex.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld)
-        positions.push(vertex.x * unitScale, vertex.y * unitScale, vertex.z * unitScale)
-
-        if (vertexColor) {
-          colors.push(vertexColor.getX(i), vertexColor.getY(i), vertexColor.getZ(i))
+      // Pre-fill colors per group in O(V + G) instead of groups.find() per vertex
+      if (!vertexColor) {
+        if (groups.length > 0) {
+          const defaultColor = getMaterialColor(materialList[0])
+          for (let i = 0; i < position.count; i++) {
+            const cIdx = (offset + i) * 3
+            colors[cIdx] = defaultColor.r
+            colors[cIdx + 1] = defaultColor.g
+            colors[cIdx + 2] = defaultColor.b
+          }
+          for (let g = 0; g < groups.length; g++) {
+            const grp = groups[g]
+            const c = getMaterialColor(materialList[grp.materialIndex ?? 0])
+            const start = Math.max(0, grp.start)
+            const end = Math.min(position.count, grp.start + grp.count)
+            for (let i = start; i < end; i++) {
+              const cIdx = (offset + i) * 3
+              colors[cIdx] = c.r
+              colors[cIdx + 1] = c.g
+              colors[cIdx + 2] = c.b
+            }
+          }
         } else {
-          const group = groups.find(
-            (item: { start: number; count: number; materialIndex: number }) =>
-              i >= item.start && i < item.start + item.count
-          )
-          const material = materialList[group?.materialIndex ?? 0]
-          const color = getMaterialColor(material)
-          colors.push(color.r, color.g, color.b)
+          const c = getMaterialColor(materialList[0])
+          for (let i = 0; i < position.count; i++) {
+            const cIdx = (offset + i) * 3
+            colors[cIdx] = c.r
+            colors[cIdx + 1] = c.g
+            colors[cIdx + 2] = c.b
+          }
         }
       }
 
-      if (geometry !== source) geometry.dispose()
-    })
+      for (let i = 0; i < position.count; i++) {
+        vertex.fromBufferAttribute(position, i).applyMatrix4(node.matrixWorld)
+        const pIdx = (offset + i) * 3
+        positions[pIdx] = vertex.x * unitScale
+        positions[pIdx + 1] = vertex.y * unitScale
+        positions[pIdx + 2] = vertex.z * unitScale
 
-    if (!positions.length) throw new Error("No mesh found in 3MF")
+        if (vertexColor) {
+          colors[pIdx] = vertexColor.getX(i)
+          colors[pIdx + 1] = vertexColor.getY(i)
+          colors[pIdx + 2] = vertexColor.getZ(i)
+        }
+
+        if (i > 0 && i % CHUNK_VERTICES === 0) {
+          const pct = 35 + Math.round(((offset + i) / totalVertices) * 50)
+          onProgress?.(pct, "Processing 3MF meshes...")
+          await yieldToMain()
+          throwIfAborted(signal)
+        }
+      }
+
+      offset += position.count
+      if (geometry !== source) geometry.dispose()
+    }
+
+    onProgress?.(88, "Optimizing geometry...")
+    await yieldToMain()
+    throwIfAborted(signal)
 
     const result = new THREE.BufferGeometry()
-    result.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
-    result.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3))
+    result.setAttribute("position", new THREE.BufferAttribute(positions, 3))
+    result.setAttribute("color", new THREE.BufferAttribute(colors, 3))
     result.computeVertexNormals()
-    return compactIndexedGeometry(result, true)
-  } catch {
-    return parse3mfMeshData(buffer)
+    const compacted = compactIndexedGeometry(result, true)
+    onProgress?.(100, "Done")
+    return compacted
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      throw err
+    }
+    throwIfAborted(signal)
+    onProgress?.(60, "Parsing 3MF mesh data...")
+    await yieldToMain()
+    throwIfAborted(signal)
+    const fallback = parse3mfMeshData(zip)
+    onProgress?.(100, "Done")
+    return fallback
   }
 }
 

@@ -870,14 +870,15 @@ export function duplicateSelectionTree(
   selectedIds: string[],
   targetParentId: string | null,
   makeId: (prefix: string) => string,
-  offsetCm = { x: 0, y: 0 }
+  offsetCm = { x: 0, y: 0 },
+  existingObjects?: SceneObject[]
 ): { clones: SceneObject[]; rootCloneIds: string[] } {
   const roots = selectionRoots(objects, selectedIds).filter(
     (r) => !r.isGhostContext
   )
   const clones: SceneObject[] = []
   const rootCloneIds: string[] = []
-  const namePool: SceneObject[] = [...objects]
+  const namePool: SceneObject[] = [...(existingObjects ?? objects)]
   let seq = 0
 
   const cloneNode = (

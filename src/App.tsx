@@ -482,7 +482,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   // Mesh Simplify & Wireframe
   const [simplifyOpen, setSimplifyOpen] = React.useState(false)
-  const [simplifyPercent, setSimplifyPercent] = React.useState<number>(25)
+  const [simplifyPercent, setSimplifyPercent] = React.useState<number>(50)
   const [showWireframe, setShowWireframe] = React.useState(false)
   const [showQuads, setShowQuads] = React.useState(false)
 
@@ -557,6 +557,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [loadingText, setLoadingText] = React.useState("")
   const [loadingProgress, setLoadingProgress] = React.useState<number | null>(null)
   const [canCancelCsgTask, setCanCancelCsgTask] = React.useState(false)
+  const [canCancelImportTask, setCanCancelImportTask] = React.useState(false)
+  const activeImportAbortRef = React.useRef<AbortController | null>(null)
   const activeCsgTaskRef = React.useRef<
     | ReturnType<typeof createGroupCsgTask>
     | ReturnType<typeof createGroupCsgExportTask>
@@ -1241,7 +1243,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             geometry: packGeometry(child.geometry),
           })),
         })
-        resultGeom.computeBoundingBox()
+        if (!isGroupColorTransparent(group.color)) {
+        resultGeom.deleteAttribute("color")
+      }
+      resultGeom.computeBoundingBox()
         const bb = resultGeom.boundingBox!
         if (!isFinite(bb.min.x)) throw new Error("Empty boolean result")
 
@@ -1249,7 +1254,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         const cy = (bb.min.y + bb.max.y) / 2
         const minZ = bb.min.z
         resultGeom.translate(-cx, -cy, -minZ)
-        resultGeom.computeBoundingBox()
+        if (!isGroupColorTransparent(group.color)) {
+        resultGeom.deleteAttribute("color")
+      }
+      resultGeom.computeBoundingBox()
         const b2 = resultGeom.boundingBox!
 
         const updatedGroup: SceneObject = {
@@ -1991,7 +1999,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setLoadingText(`Simplifying mesh (${simplifyPercent}%)...`)
     await new Promise((r) => setTimeout(r, 20))
     try {
-      const ratio = THREE.MathUtils.clamp(simplifyPercent / 100, 0.05, 0.5)
+      const ratio = THREE.MathUtils.clamp(simplifyPercent / 100, 0.05, 0.9)
       const { geometry: simplifiedGeom, partCount } = await runCsgTask({
         type: "simplify",
         geometry: packGeometry(selectedObj.geometry),
@@ -2293,7 +2301,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         clipRoots.map((r) => r.id),
         currentFolderId,
         uid,
-        { x: 0, y: 0 }
+        { x: 0, y: 0 },
+        objects
       )
       if (!clones.length) return
       commitObjects((prev) => [...prev, ...clones])
@@ -2609,6 +2618,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       return
     }
     setLoadingText(`Loading reference ${file.name}...`)
+    setLoadingProgress(null)
+    const abortController = new AbortController()
+    activeImportAbortRef.current = abortController
+    setCanCancelImportTask(true)
     try {
       const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
       if (isMeshImport) {
@@ -2617,13 +2630,22 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           requestAnimationFrame(() => setTimeout(resolve, 0))
         )
       }
+      if (abortController.signal.aborted) return
       const buf = await file.arrayBuffer()
+      if (abortController.signal.aborted) return
       const geom =
         ext === "step" || ext === "stp"
           ? await parseStepToGeometry(buf)
           : ext === "3mf"
-            ? await parse3mfToGeometry(buf)
+            ? await parse3mfToGeometry(buf, {
+                signal: abortController.signal,
+                onProgress: (pct, msg) => {
+                  setLoadingProgress(pct)
+                  if (msg) setLoadingText(`${msg} (${file.name})`)
+                },
+              })
             : compactIndexedGeometry(new STLLoader().parse(buf), true)
+      if (abortController.signal.aborted) return
       geom.computeBoundingBox()
       const bb = geom.boundingBox!
       geom.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -bb.min.z)
@@ -2631,8 +2653,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setCustomRefModel({ name: file.name, geometry: geom })
       setShowScaleRef(true)
     } catch (err: any) {
-      alert(err?.message || "Failed to import scale reference")
+      if (err?.name !== "AbortError") {
+        alert(err?.message || "Failed to import scale reference")
+      }
     } finally {
+      if (activeImportAbortRef.current === abortController) {
+        activeImportAbortRef.current = null
+      }
+      setCanCancelImportTask(false)
+      setLoadingProgress(null)
       setLoadingText("")
     }
   }
@@ -3132,6 +3161,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         objects: (group.isAssembly ? objects : [group]).map(packSceneObject),
         groupId: group.id,
       })
+      if (!isGroupColorTransparent(group.color)) {
+        resultGeom.deleteAttribute("color")
+      }
       resultGeom.computeBoundingBox()
       const bounds = resultGeom.boundingBox
       if (!bounds || bounds.isEmpty() || !Number.isFinite(bounds.min.x)) {
@@ -3143,6 +3175,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         name: group.name,
         color: unifiedGroupDisplayColor(objects, group, solids),
         opacity: group.opacity ?? solids[0].opacity ?? 1,
+        materialType: group.materialType ?? solids[0]?.materialType,
         isHole: group.isHole,
         type: "mesh",
         parentId: group.parentId ?? null,
@@ -3546,13 +3579,25 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         continue
       }
 
+      const abortController = new AbortController()
+      activeImportAbortRef.current = abortController
+      setCanCancelImportTask(true)
+      setLoadingProgress(null)
       try {
+        if (abortController.signal.aborted) continue
         const geom =
           ext === "step" || ext === "stp"
             ? await parseStepToGeometry(buf)
             : ext === "3mf"
-              ? await parse3mfToGeometry(buf)
+              ? await parse3mfToGeometry(buf, {
+                  signal: abortController.signal,
+                  onProgress: (pct, msg) => {
+                    setLoadingProgress(pct)
+                    if (msg) setLoadingText(`${msg} (${file.name})`)
+                  },
+                })
               : compactIndexedGeometry(new STLLoader().parse(buf), true)
+        if (abortController.signal.aborted) continue
         addSceneObject(
           geom,
           file.name,
@@ -3560,8 +3605,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           positionInCurrentFolder(importPosition)
         )
       } catch (e: any) {
-        alert(e?.message || `Error loading ${file.name}`)
+        if (e?.name !== "AbortError") {
+          alert(e?.message || `Error loading ${file.name}`)
+        }
       } finally {
+        if (activeImportAbortRef.current === abortController) {
+          activeImportAbortRef.current = null
+        }
+        setCanCancelImportTask(false)
+        setLoadingProgress(null)
         setLoadingText("")
       }
     }
@@ -3623,13 +3675,19 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           })),
           holes: [],
         })
-        resultGeom.computeBoundingBox()
+        if (!isGroupColorTransparent(group.color)) {
+        resultGeom.deleteAttribute("color")
+      }
+      resultGeom.computeBoundingBox()
         const bb = resultGeom.boundingBox!
         const cx = (bb.min.x + bb.max.x) / 2
         const cy = (bb.min.y + bb.max.y) / 2
         const minZ = bb.min.z
         resultGeom.translate(-cx, -cy, -minZ)
-        resultGeom.computeBoundingBox()
+        if (!isGroupColorTransparent(group.color)) {
+        resultGeom.deleteAttribute("color")
+      }
+      resultGeom.computeBoundingBox()
         const b2 = resultGeom.boundingBox!
 
         const svgGroupObj: SceneObject = {
@@ -5385,10 +5443,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               </div>
             </div>
           )}
-          {canCancelCsgTask && (
+          {(canCancelCsgTask || canCancelImportTask) && (
             <button
               type="button"
-              onClick={() => activeCsgTaskRef.current?.cancel()}
+              onClick={() => {
+                activeCsgTaskRef.current?.cancel()
+                activeImportAbortRef.current?.abort()
+              }}
               style={{
                 padding: "6px 16px",
                 borderRadius: 5,

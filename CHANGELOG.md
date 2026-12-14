@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- **3MF Import**: Sped up 3MF parsing by eliminating redundant archive unzips and full-XML DOM parses, pre-allocating `Float32Array` buffers, and replacing per-vertex `groups.find()` lookups with $O(V + G)$ group color assignment.
+- **Import Progress & Cancel**: Added progress bar updates and a **Cancel** button (`AbortController`) for long-running file imports in `handleImportFiles` and `handleImportRefModel`.
 
 ## [0.1.80] - 2026-12-12
 ### Fixed

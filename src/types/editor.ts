@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import * as React from "react"
+import type { MaterialType } from "../three/materialTypes"
 
 export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "pen" | "measure"
 export type LengthUnit = "cm" | "mm"
@@ -260,6 +261,7 @@ export interface GroupChild {
   name: string
   color: string
   opacity?: number
+  materialType?: MaterialType
   isHole: boolean
   visible?: boolean
   geometry: THREE.BufferGeometry
@@ -274,6 +276,7 @@ export interface SceneObject {
   name: string
   color: string
   opacity?: number
+  materialType?: MaterialType
   isHole: boolean
   partCount: number
   visible: boolean
