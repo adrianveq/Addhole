@@ -322,7 +322,7 @@ export function createBuildPlate(
   const plateMesh = new THREE.Mesh(
     planeG,
     new THREE.MeshBasicMaterial({
-      color: 0x111c2e,
+      color: 0x151e2c,
       transparent: true,
       opacity: 0.5,
       side: THREE.DoubleSide,

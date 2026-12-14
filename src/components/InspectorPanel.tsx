@@ -169,6 +169,7 @@ export function InspectorPanel({
   rotInputs,
   setRotInputs,
   patchObject,
+  patchSelected,
   beginHistorySession,
   sceneRef,
   applyTextShapeData,
@@ -230,6 +231,7 @@ export function InspectorPanel({
   rotInputs: { x: string; y: string; z: string }
   setRotInputs: React.Dispatch<React.SetStateAction<{ x: string; y: string; z: string }>>
   patchObject: (id: string, fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
+  patchSelected: (fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
   beginHistorySession: () => void
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   applyTextShapeData: (
@@ -1668,10 +1670,10 @@ export function InspectorPanel({
               isHole={selectedObj.isHole}
               onSelectKind={(kind) => {
                 if (kind === "solid") {
-                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
+                  patchSelected((o) => ({ ...o, isHole: false }))
                   setAppearanceOpen((open) => !open || selectedObj.isHole)
                 } else {
-                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
+                  patchSelected((o) => ({ ...o, isHole: true }))
                   setAppearanceOpen(false)
                 }
               }}

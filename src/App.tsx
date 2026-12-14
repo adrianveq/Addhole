@@ -5781,6 +5781,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           rotInputs={rotInputs}
           setRotInputs={setRotInputs}
           patchObject={patchObject}
+          patchSelected={patchSelected}
           beginHistorySession={beginHistorySession}
           sceneRef={sceneRef}
           applyTextShapeData={applyTextShapeData}
