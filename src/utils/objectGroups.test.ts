@@ -10,6 +10,7 @@ import {
   groupSelectionAtCenter,
   isHoleWithinAssembly,
   isVisibleWithinAssembly,
+  mirrorSceneObjectsLocally,
   ungroupAssembly,
   worldMatrixOf,
 } from "./objectGroups"
@@ -132,5 +133,70 @@ describe("objectGroups invariants (protective suite)", () => {
     )
     const sig2 = assemblyCsgSignature(movedHole, grp)
     expect(sig2).not.toBe(sig1)
+  })
+
+  it("mirrors a rotated mesh locally without changing its world position or rotation", () => {
+    // Asymmetric triangle-prism/wedge-like box: shift one side along +X
+    const wedge = makeBoxObj(
+      "w",
+      { x: 4, y: -2, z: 1 },
+      { rot: { x: 0, y: 0, z: 90 } }
+    )
+    const posAttr = wedge.geometry.attributes.position
+    for (let i = 0; i < posAttr.count; i++) {
+      if (posAttr.getX(i) > 0 && posAttr.getZ(i) > 10) {
+        posAttr.setX(i, 5)
+      }
+    }
+    posAttr.needsUpdate = true
+    wedge.geometry.computeBoundingBox()
+
+    const mirrored = mirrorSceneObjectsLocally([wedge], ["w"], "x")
+    const out = mirrored[0]
+    expect(out.pos).toEqual({ x: 4, y: -2, z: 1 })
+    expect(out.rot).toEqual({ x: 0, y: 0, z: 90 })
+
+    // Verify top vertices flipped from +X side (smaller +X) to -X side
+    const outPos = out.geometry.attributes.position
+    let maxTopX = -Infinity
+    let minTopX = Infinity
+    for (let i = 0; i < outPos.count; i++) {
+      if (outPos.getZ(i) > 10) {
+        maxTopX = Math.max(maxTopX, outPos.getX(i))
+        minTopX = Math.min(minTopX, outPos.getX(i))
+      }
+    }
+    expect(minTopX).toBeCloseTo(-5, 4)
+    expect(maxTopX).toBeCloseTo(10, 4)
+  })
+
+  it("mirrors an assembly locally around its local bounding center", () => {
+    const a = makeBoxObj("a", { x: -2, y: 0, z: 0 }, { rot: { x: 0, y: 0, z: 30 } })
+    const b = makeBoxObj("b", { x: 6, y: 0, z: 0 }, { rot: { x: 0, y: 0, z: 30 } })
+    const grouped = groupSelectionAtCenter(
+      [a, b],
+      ["a", "b"],
+      null,
+      "grp-m",
+      "Group M",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const rotated = grouped.map((o) =>
+      o.id === "grp-m" ? { ...o, rot: { x: 0, y: 0, z: 90 } } : o
+    )
+
+    const mirrored = mirrorSceneObjectsLocally(rotated, ["grp-m"], "x")
+    const grpAfter = mirrored.find((o) => o.id === "grp-m")!
+    const aAfter = mirrored.find((o) => o.id === "a")!
+    const bAfter = mirrored.find((o) => o.id === "b")!
+
+    // Assembly itself stays in place with its own rotation
+    expect(grpAfter.rot).toEqual({ x: 0, y: 0, z: 90 })
+    // Children swap X positions around the assembly's local X center (2)
+    expect(aAfter.pos.x).toBeCloseTo(6, 4)
+    expect(bAfter.pos.x).toBeCloseTo(-2, 4)
+    // Child rotation Z flips sign across local X mirror
+    expect(aAfter.rot.z).toBeCloseTo(-30, 4)
+    expect(bAfter.rot.z).toBeCloseTo(-30, 4)
   })
 })

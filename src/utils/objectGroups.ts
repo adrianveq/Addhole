@@ -7,6 +7,7 @@ import {
   computeMinWorldZForGeometry,
   ensureBoundingBox,
 } from "../three/meshBvh"
+import { mirrorBufferGeometry } from "../three/geometryUtils"
 import { SceneObject } from "../types/editor"
 
 const GROUP_NUMBERED = /^Group (\d+)$/
@@ -960,5 +961,197 @@ export function directChildrenInFolder(
   return objects.filter(
     (o) => (o.parentId ?? null) === folderId && !o.isGhostContext
   )
+}
+
+function mirrorLeafObject(
+  o: SceneObject,
+  axis: "x" | "y" | "z",
+  recenter: boolean,
+  extraPatch: Partial<SceneObject> = {}
+): SceneObject {
+  ensureBoundingBox(o.geometry)
+  const bb = o.geometry.boundingBox
+  const heightMm = bb && !bb.isEmpty() ? bb.max.z - bb.min.z : 0
+  const mirroredGeometry = mirrorBufferGeometry(o.geometry, axis, recenter)
+  const patch: Omit<Partial<SceneObject>, "geometry" | "partCount"> = {
+    ...extraPatch,
+  }
+  if (o.inflateBaseGeometry) {
+    patch.inflateBaseGeometry = mirrorBufferGeometry(
+      o.inflateBaseGeometry,
+      axis,
+      recenter
+    )
+  }
+  if (o.deformBaseGeometry) {
+    patch.deformBaseGeometry = mirrorBufferGeometry(
+      o.deformBaseGeometry,
+      axis,
+      recenter
+    )
+  }
+  if (o.hollowBaseGeometry) {
+    patch.hollowBaseGeometry = mirrorBufferGeometry(
+      o.hollowBaseGeometry,
+      axis,
+      recenter
+    )
+  }
+  if (o.groupChildren?.length) {
+    const origin = o.groupOriginWorld ?? { cx: 0, cy: 0, minZ: 0 }
+    patch.groupChildren = o.groupChildren.map((child) => {
+      const shifted = child.geometry.clone()
+      shifted.translate(-origin.cx, -origin.cy, -origin.minZ)
+      const mirroredChild = mirrorBufferGeometry(shifted, axis, false)
+      shifted.dispose()
+      mirroredChild.translate(
+        origin.cx,
+        origin.cy,
+        origin.minZ + (axis === "z" && recenter ? heightMm : 0)
+      )
+      return { ...child, geometry: mirroredChild }
+    })
+  }
+  return {
+    ...o,
+    ...patch,
+    geometry: mirroredGeometry,
+  }
+}
+
+function assemblyLocalCenterCm(
+  objectsById: Map<string, SceneObject>,
+  descendants: SceneObject[],
+  assemblyId: string
+): { x: number; y: number; z: number } | null {
+  const box = new THREE.Box3()
+  const corner = new THREE.Vector3()
+  for (const d of descendants) {
+    if (d.isAssembly) continue
+    ensureBoundingBox(d.geometry)
+    const bb = d.geometry.boundingBox
+    if (!bb || bb.isEmpty()) continue
+    const chain: SceneObject[] = [d]
+    let pid = d.parentId ?? null
+    const guard = new Set<string>()
+    while (pid && pid !== assemblyId && !guard.has(pid)) {
+      guard.add(pid)
+      const p = objectsById.get(pid)
+      if (!p) break
+      chain.unshift(p)
+      pid = p.parentId ?? null
+    }
+    const localMat = new THREE.Matrix4().identity()
+    for (const node of chain) localMat.multiply(objectLocalMatrix(node))
+    for (let ix = 0; ix < 2; ix++) {
+      for (let iy = 0; iy < 2; iy++) {
+        for (let iz = 0; iz < 2; iz++) {
+          corner
+            .set(
+              ix ? bb.max.x : bb.min.x,
+              iy ? bb.max.y : bb.min.y,
+              iz ? bb.max.z : bb.min.z
+            )
+            .applyMatrix4(localMat)
+          box.expandByPoint(corner)
+        }
+      }
+    }
+  }
+  if (box.isEmpty()) return null
+  return {
+    x: (box.min.x + box.max.x) / 20,
+    y: (box.min.y + box.max.y) / 20,
+    z: (box.min.z + box.max.z) / 20,
+  }
+}
+
+function mirrorAssemblySubtree(
+  objectsById: Map<string, SceneObject>,
+  childrenByParent: Map<string, SceneObject[]>,
+  parentId: string,
+  axis: "x" | "y" | "z",
+  centerCm: { x: number; y: number; z: number }
+): void {
+  const fParent = new THREE.Matrix4().makeScale(
+    axis === "x" ? -1 : 1,
+    axis === "y" ? -1 : 1,
+    axis === "z" ? -1 : 1
+  )
+  const fChild = new THREE.Matrix4().makeScale(-1, 1, 1)
+  const children = childrenByParent.get(parentId) ?? []
+  for (const child of children) {
+    const nextPos = {
+      ...child.pos,
+      [axis]: 2 * centerCm[axis] - child.pos[axis],
+    }
+    const rotMat = new THREE.Matrix4().makeRotationFromEuler(
+      new THREE.Euler(
+        THREE.MathUtils.degToRad(child.rot.x),
+        THREE.MathUtils.degToRad(child.rot.y),
+        THREE.MathUtils.degToRad(child.rot.z),
+        "ZYX"
+      )
+    )
+    const nextRotMat = fParent.clone().multiply(rotMat).multiply(fChild)
+    const nextEuler = new THREE.Euler().setFromRotationMatrix(nextRotMat, "ZYX")
+    const nextRot = {
+      x: THREE.MathUtils.radToDeg(nextEuler.x),
+      y: THREE.MathUtils.radToDeg(nextEuler.y),
+      z: THREE.MathUtils.radToDeg(nextEuler.z),
+    }
+    if (child.isAssembly) {
+      objectsById.set(child.id, { ...child, pos: nextPos, rot: nextRot })
+      mirrorAssemblySubtree(objectsById, childrenByParent, child.id, "x", {
+        x: 0,
+        y: 0,
+        z: 0,
+      })
+    } else {
+      objectsById.set(
+        child.id,
+        mirrorLeafObject(child, "x", false, { pos: nextPos, rot: nextRot })
+      )
+    }
+  }
+}
+
+/**
+ * Mirror each selected root object locally along its own `x`, `y`, or `z`
+ * axis (flipping assemblies in-place around their local bounding-box center).
+ */
+export function mirrorSceneObjectsLocally(
+  objects: SceneObject[],
+  selectedIds: string[],
+  axis: "x" | "y" | "z"
+): SceneObject[] {
+  const roots = selectionRoots(objects, selectedIds)
+  if (!roots.length) return objects
+
+  const objectsById = new Map<string, SceneObject>()
+  const childrenByParent = new Map<string, SceneObject[]>()
+  for (const o of objects) {
+    objectsById.set(o.id, o)
+    const pid = o.parentId ?? null
+    if (pid) {
+      const list = childrenByParent.get(pid) ?? []
+      list.push(o)
+      childrenByParent.set(pid, list)
+    }
+  }
+
+  for (const root of roots) {
+    if (root.isAssembly) {
+      const descendants = descendantsOf(objects, root.id)
+      const center = assemblyLocalCenterCm(objectsById, descendants, root.id)
+      if (center) {
+        mirrorAssemblySubtree(objectsById, childrenByParent, root.id, axis, center)
+      }
+    } else {
+      objectsById.set(root.id, mirrorLeafObject(root, axis, true))
+    }
+  }
+
+  return objects.map((o) => objectsById.get(o.id) ?? o)
 }
 

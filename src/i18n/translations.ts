@@ -469,7 +469,7 @@ export const translations = {
     "transform.layOnFace": "Połóż na ścianie",
 
     // Menu kontekstowe
-    "ctx.addShape": "Dodaj kształt lub SVG...",
+    "ctx.addShape": "Dodaj",
     "ctx.openImport": "Otwórz / Importuj...",
     "ctx.split": "Podziel ({count})",
     "ctx.convertToInstance": "Zamień na instancję",

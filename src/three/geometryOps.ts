@@ -50,6 +50,7 @@ import {
   sealCoincidentVertices,
   baseDimCmFromGeometry,
   cloneGeometryWithScale,
+  mirrorBufferGeometry,
 } from "./geometryUtils"
 
 export {
@@ -57,6 +58,7 @@ export {
   sealCoincidentVertices,
   baseDimCmFromGeometry,
   cloneGeometryWithScale,
+  mirrorBufferGeometry,
 }
 
 

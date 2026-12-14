@@ -67,6 +67,7 @@ import {
   isVisibleWithinAssembly,
   lowestSolidWorldZ,
   maxSubtreeDepth,
+  mirrorSceneObjectsLocally,
   objectsWithFolderGhost,
   nextGroupName,
   parentWorldMatrix,
@@ -3571,32 +3572,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }
 
   const handleMirrorAxis = (axis: "x" | "y" | "z") => {
-    patchSelected((o) => {
-      const base = o.geometry.index
-        ? o.geometry.toNonIndexed()
-        : o.geometry.clone()
-      const pos = base.attributes.position
-      const sx = axis === "x" ? -1 : 1
-      const sy = axis === "y" ? -1 : 1
-      const sz = axis === "z" ? -1 : 1
-      for (let i = 0; i < pos.count; i += 3) {
-        const x0 = pos.getX(i) * sx
-        const y0 = pos.getY(i) * sy
-        const z0 = pos.getZ(i) * sz
-        const x1 = pos.getX(i + 1) * sx
-        const y1 = pos.getY(i + 1) * sy
-        const z1 = pos.getZ(i + 1) * sz
-        const x2 = pos.getX(i + 2) * sx
-        const y2 = pos.getY(i + 2) * sy
-        const z2 = pos.getZ(i + 2) * sz
-        pos.setXYZ(i, x0, y0, z0)
-        pos.setXYZ(i + 1, x2, y2, z2)
-        pos.setXYZ(i + 2, x1, y1, z1)
-      }
-      pos.needsUpdate = true
-      normalizeBottomCenter(base)
-      return assignSceneObjectGeometry(o, base)
-    })
+    if (!selectedIds.length) return
+    commitObjects((prev) => mirrorSceneObjectsLocally(prev, selectedIds, axis))
   }
 
   const positionInCurrentFolder = (position: {
