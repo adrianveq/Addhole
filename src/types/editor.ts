@@ -2,7 +2,19 @@ import * as THREE from "three"
 import * as React from "react"
 import type { MaterialType } from "../three/materialTypes"
 
-export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "deform" | "pen" | "measure"
+export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "deform" | "cut" | "pen" | "measure"
+
+export interface CutPlaneState {
+  /** World-space plane origin in cm. */
+  pos: Vec3
+  /** World-space plane Euler rotation in degrees (ZYX). */
+  rot: Vec3
+}
+
+export const DEFAULT_CUT_PLANE_STATE: CutPlaneState = {
+  pos: { x: 0, y: 0, z: 0 },
+  rot: { x: 0, y: 0, z: 0 },
+}
 export type DeformAxis = "x" | "y" | "z"
 
 export interface DeformParams {
@@ -373,6 +385,8 @@ export interface EditorSnapshot {
   editingGroup: EditingGroupState | null
   currentFolderId?: string | null
   selectedIds: string[]
+  cutPlaneState?: CutPlaneState
+  onCutPlaneChange?: (next: CutPlaneState) => void
   measurements?: SavedMeasurement[]
 }
 
@@ -464,6 +478,8 @@ export interface SceneControllerHandle {
   objectMap: Map<string, THREE.Object3D>
   currentFolderId: string | null
   selectedIds: string[]
+  cutPlaneState?: CutPlaneState
+  onCutPlaneChange?: (next: CutPlaneState) => void
   toolMode: ToolMode
   latestObjects: SceneObject[]
   isTurntable: boolean

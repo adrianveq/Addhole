@@ -105,6 +105,13 @@ export function Icon({
         <polyline points="6 8.5 9.5 12 6 15.5" />
       </>
     ),
+    planeCut: (
+      <>
+        <path d="M3 12h18" strokeDasharray="2.5 2.5" />
+        <path d="M6.5 4h11L16 9.5H8L6.5 4Z" />
+        <path d="M8 14.5h8L17.5 20h-11L8 14.5Z" />
+      </>
+    ),
     solidIcon: (
       <>
         <circle cx="12" cy="12" r="8" fill="currentColor" stroke="none" />

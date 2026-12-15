@@ -1,4 +1,5 @@
 import * as React from "react"
+import { splitObjectByPlane } from "./three/cutPlaneOps"
 import * as THREE from "three"
 import { getTransformHome } from "./utils/transformHome"
 import { useUndoRedo } from "./hooks/useUndoRedo"
@@ -34,6 +35,8 @@ import {
   VectorPoint,
   ClippingPreviewState,
   DEFAULT_CLIPPING_PREVIEW,
+  DEFAULT_CUT_PLANE_STATE,
+  CutPlaneState,
 } from "./types/editor"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import { loadTextFont, onTextFontLoaded } from "./three/textShape"
@@ -792,6 +795,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [clippingPreview, setClippingPreview] = React.useState(
     DEFAULT_CLIPPING_PREVIEW
   )
+  const [cutPlaneState, setCutPlaneState] = React.useState<CutPlaneState>(
+    DEFAULT_CUT_PLANE_STATE
+  )
+  const [cutError, setCutError] = React.useState<string | null>(null)
   const [isOrtho, setIsOrtho] = React.useState(false)
   const [colorPopoverId, setColorPopoverId] = React.useState<string | null>(null)
   const [confirmDialog, setConfirmDialog] =
@@ -3169,6 +3176,71 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setSelectedIds(restored.map((r) => r.id))
   }
 
+  const cutZRangeCm = React.useMemo(() => {
+    if (!selectedObj || selectedObj.isAssembly || !selectedObj.geometry) {
+      return { min: 0, max: 1 }
+    }
+    const m = worldMatrixOf(objects, selectedObj)
+    selectedObj.geometry.computeBoundingBox()
+    const bb = selectedObj.geometry.boundingBox
+    if (!bb || bb.isEmpty()) return { min: 0, max: 1 }
+    const worldBb = bb.clone().applyMatrix4(m)
+    return { min: worldBb.min.z / 10, max: worldBb.max.z / 10 }
+  }, [objects, selectedObj])
+
+  const resetCutPlaneToSelected = React.useCallback(() => {
+    setCutError(null)
+    if (!selectedObj || selectedObj.isAssembly || !selectedObj.geometry) {
+      setCutPlaneState(DEFAULT_CUT_PLANE_STATE)
+      return
+    }
+    const m = worldMatrixOf(objects, selectedObj)
+    selectedObj.geometry.computeBoundingBox()
+    const bb = selectedObj.geometry.boundingBox
+    if (!bb || bb.isEmpty()) {
+      setCutPlaneState(DEFAULT_CUT_PLANE_STATE)
+      return
+    }
+    const center = bb.getCenter(new THREE.Vector3()).applyMatrix4(m)
+    setCutPlaneState({
+      pos: {
+        x: Number((center.x / 10).toFixed(2)),
+        y: Number((center.y / 10).toFixed(2)),
+        z: Number((center.z / 10).toFixed(2)),
+      },
+      rot: { x: 0, y: 0, z: 0 },
+    })
+  }, [objects, selectedObj])
+
+  const lastCutObjectIdRef = React.useRef<string | null>(null)
+  React.useEffect(() => {
+    if (toolMode === "cut") {
+      const curId = selectedObj?.id ?? null
+      if (curId !== lastCutObjectIdRef.current) {
+        lastCutObjectIdRef.current = curId
+        resetCutPlaneToSelected()
+      }
+    } else {
+      setCutError(null)
+    }
+  }, [toolMode, selectedObj?.id, resetCutPlaneToSelected])
+
+  const handleApplyCut = React.useCallback(() => {
+    if (!selectedObj || selectedObj.isAssembly) return
+    const results = splitObjectByPlane(selectedObj, cutPlaneState, uid)
+    if (!results || results.length === 0) {
+      setCutError(t("inspector.cut.errEmpty"))
+      return
+    }
+    setCutError(null)
+    beginHistorySession()
+    setObjects((prev) =>
+      prev.flatMap((o) => (o.id === selectedObj.id ? results : [o]))
+    )
+    setSelectedIds(results.map((r) => r.id))
+    setToolMode("transform")
+  }, [beginHistorySession, cutPlaneState, selectedObj, t])
+
   const handleSplitSelected = () => {
     if (!selectedObj || !sceneRef.current) return
     const makeSplitItems = (
@@ -4561,6 +4633,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         assemblyCsgVersion={assemblyCsgVersion}
         onRequestAssemblyCsg={requestAssemblyCsg}
         clippingPreview={clippingPreview}
+        cutPlaneState={cutPlaneState}
+        onCutPlaneChange={setCutPlaneState}
       />
 
       {/* RIGHT-CLICK (PPM) CONTEXT MENU */}
@@ -5756,6 +5830,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           handleSimplifySelected={handleSimplifySelected}
           clippingPreview={clippingPreview}
           setClippingPreview={setClippingPreview}
+          cutPlaneState={cutPlaneState}
+          setCutPlaneState={setCutPlaneState}
+          cutZRangeCm={cutZRangeCm}
+          onResetCutPlane={resetCutPlaneToSelected}
+          onApplyCut={handleApplyCut}
+          cutError={cutError}
         />
       )}
 

@@ -91,7 +91,8 @@ export function buildModeGizmo() {
       color,
       depthTest: false,
       depthWrite: false,
-      transparent: false,
+      transparent: true,
+      opacity: 1,
       toneMapped: false,
     })
     const thinShaft = new THREE.CylinderGeometry(0.48, 0.48, 24, 10)
@@ -133,7 +134,8 @@ export function buildModeGizmo() {
       color,
       depthTest: false,
       depthWrite: false,
-      transparent: false,
+      transparent: true,
+      opacity: 1,
       toneMapped: false,
     })
     const backMat = new THREE.MeshBasicMaterial({
@@ -193,7 +195,8 @@ export function buildModeGizmo() {
       color,
       depthTest: false,
       depthWrite: false,
-      transparent: false,
+      transparent: true,
+      opacity: 1,
       toneMapped: false,
     })
 
@@ -272,8 +275,14 @@ export function buildModeGizmo() {
   return {
     root,
     setMode: (m: ToolMode) => {
-      moveGroup.visible = m === "move"
-      rotateGroup.visible = m === "rotate"
+      moveGroup.visible = m === "move" || m === "cut"
+      for (const child of moveGroup.children) {
+        child.visible = m === "cut" ? child === moveArrowGroups.mz : true
+      }
+      rotateGroup.visible = m === "rotate" || m === "cut"
+      for (const child of rotateGroup.children) {
+        child.visible = m === "cut" ? child !== rotateRingGroups.rz : true
+      }
       scaleGroup.visible = m === "scale"
     },
     setHovered: (ax: string | null) => {
@@ -282,6 +291,13 @@ export function buildModeGizmo() {
     getActiveHitTargets: (m: ToolMode) => {
       if (m === "move") return moveGroup.children
       if (m === "rotate") return rotateGroup.children
+      if (m === "cut") {
+        return [
+          moveArrowGroups.mz,
+          rotateRingGroups.rx,
+          rotateRingGroups.ry,
+        ].filter((item): item is THREE.Group => Boolean(item))
+      }
       if (m === "scale") return scaleGroup.children
       return []
     },

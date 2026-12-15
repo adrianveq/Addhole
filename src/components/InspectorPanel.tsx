@@ -87,6 +87,7 @@ import { EdgeBevelSection } from "./inspector/EdgeBevelSection"
 import { PrimitiveDimensionsSection } from "./inspector/PrimitiveDimensionsSection"
 import { InflateSection } from "./inspector/InflateSection"
 import { DeformSection } from "./inspector/DeformSection"
+import { CutSection } from "./inspector/CutSection"
 import { HollowSection, SHOW_OPEN_FACES } from "./inspector/HollowSection"
 import { RemeshAndMeshSection } from "./inspector/RemeshAndMeshSection"
 import { SnappingSection } from "./inspector/SnappingSection"
@@ -116,6 +117,8 @@ function inspectorPanelToolIcon(toolMode: ToolMode): string {
       return "hollow"
     case "deform":
       return "deform"
+    case "cut":
+      return "planeCut"
     case "pen":
       return "vector"
     default:
@@ -183,6 +186,12 @@ export function InspectorPanel({
   handleSimplifySelected,
   clippingPreview,
   setClippingPreview,
+  cutPlaneState,
+  setCutPlaneState,
+  cutZRangeCm,
+  onResetCutPlane,
+  onApplyCut,
+  cutError,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -253,6 +262,12 @@ export function InspectorPanel({
   handleSimplifySelected: () => void
   clippingPreview: ClippingPreviewState
   setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
+  cutPlaneState: import("../types/editor").CutPlaneState
+  setCutPlaneState: React.Dispatch<React.SetStateAction<import("../types/editor").CutPlaneState>>
+  cutZRangeCm: { min: number; max: number }
+  onResetCutPlane: () => void
+  onApplyCut: () => void
+  cutError: string | null
 }) {
   const t = useT()
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
@@ -1192,7 +1207,7 @@ export function InspectorPanel({
                    ? t("transform.hollow")
                    : toolMode === "deform"
                      ? t("transform.deform")
-                     : t("transform.transform")}
+                     : toolMode === "cut" ? t("transform.cut") : t("transform.transform")}
           </span>
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
@@ -1537,11 +1552,28 @@ export function InspectorPanel({
         />
       )}
 
+      {!inspectorCollapsed && !isEditingText && toolMode === "cut" && (
+        <CutSection
+          rSm={rSm}
+          accent={accent}
+          accentBorder={accentBorder}
+          lengthUnit={lengthUnit}
+          isSingleMeshSelected={isSingleMeshSelected}
+          cutPlaneState={cutPlaneState}
+          setCutPlaneState={setCutPlaneState}
+          cutZRangeCm={cutZRangeCm}
+          onResetCutPlane={onResetCutPlane}
+          onApplyCut={onApplyCut}
+          cutError={cutError}
+        />
+      )}
+
       {!inspectorCollapsed &&
         !isEditingText &&
         toolMode !== "inflate" &&
         toolMode !== "hollow" &&
-        toolMode !== "deform" && (
+        toolMode !== "deform" &&
+        toolMode !== "cut" && (
         <>
           {selectedIds.length >= 2 && (
             <AlignSection
@@ -1674,7 +1706,8 @@ export function InspectorPanel({
         !isEditingText &&
         toolMode !== "inflate" &&
         toolMode !== "hollow" &&
-        toolMode !== "deform" && (
+        toolMode !== "deform" &&
+        toolMode !== "cut" && (
         <SnappingSection
           snapEnabled={snapEnabled}
           setSnapEnabled={setSnapEnabled}

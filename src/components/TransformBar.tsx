@@ -185,6 +185,30 @@ export function TransformBar({
           </button>
           <button
             type="button"
+            title={t("transform.cutTitle")}
+            aria-label={t("transform.cut")}
+            aria-pressed={toolMode === "cut" && !textToolActive}
+            onClick={() => setToolMode("cut")}
+            style={{
+              height: 30,
+              width: 32,
+              padding: 0,
+              borderRadius: Math.max(2, rSm - 2),
+              border: "none",
+              backgroundColor:
+                toolMode === "cut" && !textToolActive ? accent : "transparent",
+              color:
+                toolMode === "cut" && !textToolActive ? "#FFFFFF" : "#CBD5E1",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <Icon name="planeCut" size={18} />
+          </button>
+          <button
+            type="button"
             title={t("transform.hollow")}
             aria-label={t("transform.hollow")}
             aria-pressed={toolMode === "hollow" && !textToolActive}

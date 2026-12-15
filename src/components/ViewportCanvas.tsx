@@ -18,6 +18,7 @@ import {
   ToolMode,
   VectorPoint,
   ClippingPreviewState,
+  CutPlaneState,
   SavedMeasurement,
   primitiveHasActiveEdgeBevel,
   primitiveSupportsEdgeBevel,
@@ -73,6 +74,10 @@ import {
   withFirstHitOnly,
 } from "../three/meshBvh"
 import { compactIndexedGeometry } from "../three/meshTopology"
+import {
+  cutPlaneFromState,
+  cutPlaneQuaternion,
+} from "../three/cutPlaneOps"
 import { buildModeGizmo } from "../three/gizmo"
 
 interface InternalSceneHandle extends SceneControllerHandle {
@@ -257,6 +262,8 @@ export interface ViewportCanvasProps {
     options?: { quiet?: boolean }
   ) => void
   clippingPreview: ClippingPreviewState
+  cutPlaneState?: CutPlaneState
+  onCutPlaneChange?: (next: CutPlaneState) => void
   onMeasureScale?: (objectId: string | null, factor: number) => void
   measurements?: SavedMeasurement[]
   onSaveMeasurement?: (entry: Omit<SavedMeasurement, "id" | "visible"> & { id?: string }) => void
@@ -339,6 +346,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     lengthUnit,
     scaleUnit,
     clippingPreview,
+    cutPlaneState,
+    onCutPlaneChange,
     measurements = [],
     onSaveMeasurement,
     onUpdateMeasurementOffset,
@@ -1124,6 +1133,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         axisB: THREE.Vector3
       }
       rotBasis: null | { axis: THREE.Vector3; xDir: THREE.Vector3; yDir: THREE.Vector3 }
+      startCutPlane?: CutPlaneState | null
     } = null
     const applySceneObjectTransformToNode = (
       obj: SceneObject,
@@ -1841,6 +1851,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               }
             : null,
           rotBasis: basis ?? null,
+          startCutPlane:
+            sceneRef.current?.toolMode === "cut" && sceneRef.current?.cutPlaneState
+              ? {
+                  pos: { ...sceneRef.current.cutPlaneState.pos },
+                  rot: { ...sceneRef.current.cutPlaneState.rot },
+                }
+              : null,
         }
         dragPreviewActiveRef.current = false
         if (
@@ -2091,7 +2108,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         if (axisHit) {
           const axis = axisHit.object.userData.gizmoAxis as string
           const frame = transformRig.getFrame()
-          const { xAxis, yAxis, zAxis } = basisOf(frame.quaternion)
+          const frameCenter =
+            mode === "cut" ? gizmoCtrl.root.position.clone() : frame.center
+          const frameQuat =
+            mode === "cut" ? gizmoCtrl.root.quaternion.clone() : frame.quaternion
+          const { xAxis, yAxis, zAxis } = basisOf(frameQuat)
           if (mode === "scale") {
             const planeSign = scalePlaneSign(axis)
             const sign = planeSign
@@ -2164,7 +2185,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   ? { axis: yAxis, xDir: zAxis, yDir: xAxis }
                   : { axis: zAxis, xDir: xAxis, yDir: yAxis }
             if (
-              startAxisDrag(axis, frame.center, primaryId, {
+              startAxisDrag(axis, frameCenter, primaryId, {
                 planeNormal: basis.axis.clone(),
                 rotBasis: basis,
               })
@@ -2174,8 +2195,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           } else if (axis === "mx" || axis === "my" || axis === "mz") {
             const moveAxis = axis === "mx" ? xAxis : axis === "my" ? yAxis : zAxis
             if (
-              startAxisDrag(axis, frame.center, primaryId, {
-                planeNormal: planeAlong(frame.center, moveAxis),
+              startAxisDrag(axis, frameCenter, primaryId, {
+                planeNormal: planeAlong(frameCenter, moveAxis),
                 moveAxis,
               })
             ) {
@@ -2185,7 +2206,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             const planes = movePlaneAxes(axis, xAxis, yAxis, zAxis)
             if (
               planes &&
-              startAxisDrag(axis, frame.center, primaryId, {
+              startAxisDrag(axis, frameCenter, primaryId, {
                 planeNormal: planes.normal,
                 movePlane: { axisA: planes.axisA, axisB: planes.axisB },
               })
@@ -2824,6 +2845,36 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const alongCm =
           (hitPt.clone().sub(startHit).dot(activeDrag.moveAxis) / 10) * moveDamping
         const delta = activeDrag.moveAxis.clone().multiplyScalar(alongCm)
+        if (
+          sceneRef.current?.toolMode === "cut" &&
+          activeDrag.startCutPlane &&
+          sceneRef.current?.onCutPlaneChange
+        ) {
+          const sp = activeDrag.startCutPlane.pos
+          let nextZ = sp.z + delta.z
+          const targetId = sceneRef.current.selectedIds[0]
+          const targetMesh = targetId ? meshMap.get(targetId) : undefined
+          if (targetMesh) {
+            targetMesh.updateMatrixWorld(true)
+            targetMesh.geometry.computeBoundingBox()
+            if (targetMesh.geometry.boundingBox) {
+              const wb = targetMesh.geometry.boundingBox
+                .clone()
+                .applyMatrix4(targetMesh.matrixWorld)
+              nextZ = Math.max(wb.min.z / 10 - 0.05, Math.min(wb.max.z / 10 + 0.05, nextZ))
+            }
+          }
+          sceneRef.current.onCutPlaneChange({
+            pos: {
+              x: sp.x,
+              y: sp.y,
+              z: Number(nextZ.toFixed(2)),
+            },
+            rot: activeDrag.startCutPlane.rot,
+          })
+          requestSceneRender()
+          return
+        }
         doCommit(
           (prev) =>
             prev.map((o) => {
@@ -2936,13 +2987,34 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           axis === "rx" ? "x" : axis === "ry" ? "y" : "z"
         const rotSnap = rotationDragSnap(e)
         const primaryStartDeg =
-          startTransforms[activeDrag.ids[activeDrag.ids.length - 1]]?.rot[
-            rotationAxis
-          ] ?? 0
+          sceneRef.current?.toolMode === "cut" && activeDrag.startCutPlane
+            ? activeDrag.startCutPlane.rot[rotationAxis]
+            : startTransforms[activeDrag.ids[activeDrag.ids.length - 1]]?.rot[
+                rotationAxis
+              ] ?? 0
         const snappedDeltaDeg = rotSnap.enabled
           ? snapToStep(primaryStartDeg + rawDeltaDeg, rotSnap.stepDeg) -
             primaryStartDeg
           : rawDeltaDeg
+        if (
+          sceneRef.current?.toolMode === "cut" &&
+          activeDrag.startCutPlane &&
+          sceneRef.current?.onCutPlaneChange
+        ) {
+          sceneRef.current.onCutPlaneChange({
+            pos: activeDrag.startCutPlane.pos,
+            rot: {
+              ...activeDrag.startCutPlane.rot,
+              [rotationAxis]: Number(
+                wrapRotationDegrees(
+                  activeDrag.startCutPlane.rot[rotationAxis] + snappedDeltaDeg
+                ).toFixed(1)
+              ),
+            },
+          })
+          requestSceneRender()
+          return
+        }
         doCommit(
           (prev) =>
             prev.map((o) =>
@@ -3256,6 +3328,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const measureMoveOffsetCm = () => {
+      if (
+        sceneRef.current?.toolMode === "cut" &&
+        sceneRef.current?.cutPlaneState &&
+        activeDrag?.startCutPlane &&
+        activeDrag?.moveAxis
+      ) {
+        const cur = sceneRef.current.cutPlaneState.pos
+        const stp = activeDrag.startCutPlane.pos
+        return new THREE.Vector3(cur.x - stp.x, cur.y - stp.y, cur.z - stp.z).dot(
+          activeDrag.moveAxis
+        )
+      }
       const sess =
         activeDrag?.moveAxis
           ? {
@@ -3284,6 +3368,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const measureRotationValueDeg = (axis: DimAxis) => {
+      if (sceneRef.current?.toolMode === "cut" && sceneRef.current?.cutPlaneState) {
+        return wrapRotationDegrees(sceneRef.current.cutPlaneState.rot[axis])
+      }
       const sess = cornerUiRef.current.rotateAxisSession
       if (!sess) return 0
       const primary = sess.ids[sess.ids.length - 1]
@@ -3780,9 +3867,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         placementActive
       transformRig.update(activeCam)
       if (dragPreviewActiveRef.current && activeDrag) {
-        const frame = transformRig.getFrame()
-        gizmoCtrl.root.position.copy(frame.center)
-        gizmoCtrl.root.quaternion.copy(frame.quaternion)
+        if (sceneRef.current?.toolMode === "cut" && sceneRef.current?.cutPlaneState) {
+          const cp = sceneRef.current.cutPlaneState
+          gizmoCtrl.root.position.set(cp.pos.x * 10, cp.pos.y * 10, cp.pos.z * 10)
+          gizmoCtrl.root.quaternion.copy(cutPlaneQuaternion(cp.rot))
+        } else {
+          const frame = transformRig.getFrame()
+          gizmoCtrl.root.position.copy(frame.center)
+          gizmoCtrl.root.quaternion.copy(frame.quaternion)
+        }
         const previewIds = sceneRef.current?.selectedIds ?? []
         const previewPrimaryId = previewIds[previewIds.length - 1]
         const previewObject =
@@ -4859,6 +4952,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     st.enterVectorEditor = enterVectorEditor
     st.refGroup.visible = showScaleRef
     st.gizmoCtrl.setMode(toolMode)
+    st.cutPlaneState = cutPlaneState
+    st.onCutPlaneChange = onCutPlaneChange
     if (toolMode === "transform") {
       st.gizmoCtrl.root.visible = false
       st.transformRig.setVisible(st.transformRig.hasTargets())
@@ -5076,9 +5171,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         mat.needsUpdate = true
       }
 
-      const isSel = !obj.isGhostContext && selSet.has(obj.id)
+      const isCutDimmed =
+        toolMode === "cut" && selectedIds.length === 1 && !selSet.has(obj.id)
+      const isSel = !obj.isGhostContext && !isCutDimmed && selSet.has(obj.id)
 
-      if (obj.isGhostContext) {
+      if (obj.isGhostContext || isCutDimmed) {
         mat.color.set("#64748B")
         mat.vertexColors = false
         mat.transparent = true
@@ -5117,7 +5214,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       let cavityOverlay = mesh.getObjectByName("cavity_edges_overlay") as
         | THREE.LineSegments
         | undefined
-      const showCavity = obj.visible && !obj.isGhostContext && !obj.isHole
+      const showCavity =
+        obj.visible && !obj.isGhostContext && !isCutDimmed && !obj.isHole
       if (showCavity) {
         if (!cavityOverlay) {
           const edgesGeo = new THREE.EdgesGeometry(mesh.geometry, 20)
@@ -5542,9 +5640,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setTargets(selectedMeshes)
       if (hasValid && !combinedBox.isEmpty()) {
         const showTransform = st.toolMode === "transform"
-        const frame = st.transformRig.getFrame()
-        st.gizmoCtrl.root.position.copy(frame.center)
-        st.gizmoCtrl.root.quaternion.copy(frame.quaternion)
+        if (st.toolMode === "cut" && st.cutPlaneState) {
+          st.gizmoCtrl.root.position.set(
+            st.cutPlaneState.pos.x * 10,
+            st.cutPlaneState.pos.y * 10,
+            st.cutPlaneState.pos.z * 10
+          )
+          st.gizmoCtrl.root.quaternion.copy(cutPlaneQuaternion(st.cutPlaneState.rot))
+        } else {
+          const frame = st.transformRig.getFrame()
+          st.gizmoCtrl.root.position.copy(frame.center)
+          st.gizmoCtrl.root.quaternion.copy(frame.quaternion)
+        }
         st.gizmoCtrl.root.visible = !showTransform
         st.transformRig.setVisible(showTransform)
       } else {
@@ -5637,6 +5744,186 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     selectedIds,
     objects,
     toolMode,
+    sceneRef,
+    requestViewportRender,
+  ])
+
+  React.useEffect(() => {
+    const st = sceneRef.current as InternalSceneHandle | null
+    if (!st) return
+
+    const existingGroup = st.scene.getObjectByName("cut_plane_preview_group")
+    if (existingGroup) {
+      st.scene.remove(existingGroup)
+      existingGroup.traverse((child) => {
+        if (child instanceof THREE.Mesh || child instanceof THREE.LineLoop) {
+          child.geometry.dispose()
+          const mats = Array.isArray(child.material) ? child.material : [child.material]
+          for (const m of mats) m?.dispose()
+        }
+      })
+    }
+
+    const existingSideB = st.scene.getObjectByName("cut_preview_side_b")
+    if (existingSideB) {
+      if (existingSideB instanceof THREE.Mesh) {
+        applyLiveClipPreview(existingSideB, null)
+        const mats = Array.isArray(existingSideB.material)
+          ? existingSideB.material
+          : [existingSideB.material]
+        for (const m of mats) m?.dispose()
+      }
+      st.scene.remove(existingSideB)
+    }
+
+    if (toolMode !== "cut" || !cutPlaneState || selectedIds.length !== 1) {
+      requestViewportRender()
+      return
+    }
+
+    const targetId = selectedIds[0]
+    const mesh = st.meshMap.get(targetId)
+    if (!mesh) {
+      requestViewportRender()
+      return
+    }
+
+    mesh.updateMatrixWorld(true)
+    mesh.geometry.computeBoundingBox()
+    const meshBox = mesh.geometry.boundingBox
+      ? mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld)
+      : new THREE.Box3().setFromObject(mesh)
+    const planeQuat = cutPlaneQuaternion(cutPlaneState.rot)
+    const planeOrigin = new THREE.Vector3(
+      cutPlaneState.pos.x * 10,
+      cutPlaneState.pos.y * 10,
+      cutPlaneState.pos.z * 10
+    )
+
+    // Keep the mode gizmo centered right on the cutting plane origin
+    st.gizmoCtrl.root.position.copy(planeOrigin)
+    st.gizmoCtrl.root.quaternion.copy(planeQuat)
+    st.gizmoCtrl.root.visible = true
+
+    // Size the visual cutting plane tightly to the actual plane-AABB cross-section (+5mm margin per side)
+    const planeA = cutPlaneFromState(cutPlaneState)
+    const planeB = planeA.clone().negate()
+
+    const pxAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(planeQuat)
+    const pyAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(planeQuat)
+    const bMin = meshBox.min
+    const bMax = meshBox.max
+    const boxCorners = [
+      new THREE.Vector3(bMin.x, bMin.y, bMin.z),
+      new THREE.Vector3(bMax.x, bMin.y, bMin.z),
+      new THREE.Vector3(bMax.x, bMax.y, bMin.z),
+      new THREE.Vector3(bMin.x, bMax.y, bMin.z),
+      new THREE.Vector3(bMin.x, bMin.y, bMax.z),
+      new THREE.Vector3(bMax.x, bMin.y, bMax.z),
+      new THREE.Vector3(bMax.x, bMax.y, bMax.z),
+      new THREE.Vector3(bMin.x, bMax.y, bMax.z),
+    ]
+    const boxEdges: Array<[number, number]> = [
+      [0, 1], [1, 2], [2, 3], [3, 0],
+      [4, 5], [5, 6], [6, 7], [7, 4],
+      [0, 4], [1, 5], [2, 6], [3, 7],
+    ]
+    let minPx = Infinity
+    let maxPx = -Infinity
+    let minPy = Infinity
+    let maxPy = -Infinity
+    const tmpLine = new THREE.Line3()
+    const hitPt = new THREE.Vector3()
+    let hasIntersect = false
+    for (const [i, j] of boxEdges) {
+      const da = planeA.distanceToPoint(boxCorners[i])
+      const db = planeA.distanceToPoint(boxCorners[j])
+      if ((da >= 0 && db <= 0) || (da <= 0 && db >= 0)) {
+        tmpLine.set(boxCorners[i], boxCorners[j])
+        if (planeA.intersectLine(tmpLine, hitPt)) {
+          hasIntersect = true
+          hitPt.sub(planeOrigin)
+          const u = hitPt.dot(pxAxis)
+          const v = hitPt.dot(pyAxis)
+          if (u < minPx) minPx = u
+          if (u > maxPx) maxPx = u
+          if (v < minPy) minPy = v
+          if (v > maxPy) maxPy = v
+        }
+      }
+    }
+    const margin = 10
+    const planeW = hasIntersect ? Math.max(16, maxPx - minPx + margin) : 40
+    const planeH = hasIntersect ? Math.max(16, maxPy - minPy + margin) : 40
+    const offsetU = hasIntersect ? (minPx + maxPx) / 2 : 0
+    const offsetV = hasIntersect ? (minPy + maxPy) / 2 : 0
+
+    // Part A: live clip on the primary mesh
+    applyLiveClipPreview(mesh, [planeA])
+    const matA = mesh.material as THREE.MeshStandardMaterial
+    const obj = objects.find((o) => o.id === targetId)
+    const baseOpacity = obj?.opacity ?? 1
+    matA.transparent = baseOpacity < 1
+    matA.opacity = baseOpacity
+    matA.needsUpdate = true
+
+    // Part B: cloned preview mesh using the exact same material settings + applyLiveClipPreview
+    const sideBMat = matA.clone()
+    sideBMat.clippingPlanes = null
+    sideBMat.color.setHex(0x38bdf8)
+    sideBMat.needsUpdate = true
+    const sideBMesh = new THREE.Mesh(mesh.geometry, sideBMat)
+    sideBMesh.name = "cut_preview_side_b"
+    sideBMesh.matrixAutoUpdate = false
+    sideBMesh.matrix.copy(mesh.matrixWorld)
+    sideBMesh.raycast = () => {}
+    st.scene.add(sideBMesh)
+    applyLiveClipPreview(sideBMesh, [planeB])
+
+    // Visual cutting plane quad + border
+    const planeGroup = new THREE.Group()
+    planeGroup.name = "cut_plane_preview_group"
+    planeGroup.position.copy(planeOrigin)
+    planeGroup.quaternion.copy(planeQuat)
+
+    const quadGeo = new THREE.PlaneGeometry(planeW, planeH)
+    quadGeo.translate(offsetU, offsetV, 0)
+    const quadMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+    const quad = new THREE.Mesh(quadGeo, quadMat)
+    quad.renderOrder = 1
+    quad.raycast = () => {}
+    planeGroup.add(quad)
+
+    const hw = planeW / 2
+    const hh = planeH / 2
+    const borderGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(offsetU - hw, offsetV - hh, 0),
+      new THREE.Vector3(offsetU + hw, offsetV - hh, 0),
+      new THREE.Vector3(offsetU + hw, offsetV + hh, 0),
+      new THREE.Vector3(offsetU - hw, offsetV + hh, 0),
+    ])
+    const borderMat = new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+    })
+    const border = new THREE.LineLoop(borderGeo, borderMat)
+    border.raycast = () => {}
+    planeGroup.add(border)
+
+    st.scene.add(planeGroup)
+    requestViewportRender()
+  }, [
+    toolMode,
+    cutPlaneState,
+    selectedIds,
+    objects,
     sceneRef,
     requestViewportRender,
   ])
