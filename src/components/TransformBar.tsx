@@ -326,16 +326,16 @@ export function TransformBar({
           {(
             [
               {
-                mode: "mirror" as const,
-                label: t("transform.mirrorGroup"),
-                titleKey: "transform.mirrorAxis",
-                onClick: handleSymmetrizeAxis,
-              },
-              {
                 mode: "flip" as const,
                 label: t("transform.flipGroup"),
                 titleKey: "transform.flipAxis",
                 onClick: handleMirrorAxis,
+              },
+              {
+                mode: "mirror" as const,
+                label: t("transform.mirrorGroup"),
+                titleKey: "transform.mirrorAxis",
+                onClick: handleSymmetrizeAxis,
               },
             ] as const
           ).map((group) => (
