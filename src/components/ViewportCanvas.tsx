@@ -5114,31 +5114,35 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         mat.emissiveIntensity = obj.isHole ? (isSel ? 0.16 : 0.12) : 0
       }
 
-      const syncCavityEdgesOverlay = (targetMesh: THREE.Mesh, show: boolean) => {
-        let cavityOverlay = targetMesh.getObjectByName("cavity_edges_overlay") as
-          | THREE.LineSegments
-          | undefined
-        if (show) {
-          if (!cavityOverlay) {
-            const edgesGeo = new THREE.EdgesGeometry(targetMesh.geometry, 20)
-            const edgesMat = new THREE.LineBasicMaterial({
-              color: 0xffffff,
-              transparent: true,
-              opacity: 0.15,
-              depthWrite: false,
-            })
-            cavityOverlay = new THREE.LineSegments(edgesGeo, edgesMat)
-            cavityOverlay.name = "cavity_edges_overlay"
-            cavityOverlay.renderOrder = 1
-            targetMesh.add(cavityOverlay)
+      let cavityOverlay = mesh.getObjectByName("cavity_edges_overlay") as
+        | THREE.LineSegments
+        | undefined
+      const showCavity = obj.visible && !obj.isGhostContext && !obj.isHole
+      if (showCavity) {
+        if (!cavityOverlay) {
+          const edgesGeo = new THREE.EdgesGeometry(mesh.geometry, 20)
+          const edgesMat = new THREE.LineBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.15,
+            depthWrite: false,
+          })
+          cavityOverlay = new THREE.LineSegments(edgesGeo, edgesMat)
+          cavityOverlay.name = "cavity_edges_overlay"
+          cavityOverlay.renderOrder = 1
+          cavityOverlay.onBeforeRender = () => {
+            const parentMat = mesh.material as THREE.MeshStandardMaterial
+            edgesMat.clippingPlanes = parentMat.clippingPlanes ?? null
+            edgesMat.opacity = parentMat.transparent
+              ? Math.min(0.15, parentMat.opacity * 0.25)
+              : 0.15
           }
-          cavityOverlay.visible = true
-        } else if (cavityOverlay) {
-          cavityOverlay.visible = false
+          mesh.add(cavityOverlay)
         }
+        cavityOverlay.visible = true
+      } else if (cavityOverlay) {
+        cavityOverlay.visible = false
       }
-
-      syncCavityEdgesOverlay(mesh, obj.visible && !obj.isGhostContext && !obj.isHole)
 
       let wireOverlay = mesh.getObjectByName("wireframe_overlay") as
         | THREE.LineSegments
@@ -5317,6 +5321,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             cavityOverlay.name = "cavity_edges_overlay"
             cavityOverlay.userData.sourceGeometry = csgPreviewMesh.geometry
             cavityOverlay.renderOrder = 1
+            cavityOverlay.onBeforeRender = () => {
+              const parentMat =
+                csgPreviewMesh.material as THREE.MeshStandardMaterial
+              edgesMat.clippingPlanes = parentMat.clippingPlanes ?? null
+              edgesMat.opacity = parentMat.transparent
+                ? Math.min(0.15, parentMat.opacity * 0.25)
+                : 0.15
+            }
             csgPreviewMesh.add(cavityOverlay)
           }
           cavityOverlay.visible = true
@@ -5391,6 +5403,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             cavityOverlay.name = "cavity_edges_overlay"
             cavityOverlay.userData.sourceGeometry = csgPreviewMesh.geometry
             cavityOverlay.renderOrder = 1
+            cavityOverlay.onBeforeRender = () => {
+              const parentMat =
+                csgPreviewMesh.material as THREE.MeshStandardMaterial
+              edgesMat.clippingPlanes = parentMat.clippingPlanes ?? null
+              edgesMat.opacity = parentMat.transparent
+                ? Math.min(0.15, parentMat.opacity * 0.25)
+                : 0.15
+            }
             csgPreviewMesh.add(cavityOverlay)
           }
           cavityOverlay.visible = true
