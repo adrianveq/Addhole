@@ -625,7 +625,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       applySceneObjectMeshAppearance(mat, mesh.geometry, o, list, selectedIds)
     }
     requestViewportRender()
-  }, [toolMode, selectedIds, objects, sceneRef, objectsRef, requestViewportRender])
+  }, [
+    toolMode,
+    selectedIds,
+    objects,
+    clippingPreview.enabled,
+    clippingPreview.x,
+    clippingPreview.y,
+    clippingPreview.z,
+    sceneRef,
+    objectsRef,
+    requestViewportRender,
+  ])
   React.useEffect(
     () => () => {
       xrayObjectIds.clear()
@@ -717,7 +728,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       requestViewportRender()
     })
     return () => cancelAnimationFrame(frame)
-  }, [toolMode, selectedIds, objects, sceneRef, objectsRef, requestViewportRender])
+  }, [
+    toolMode,
+    selectedIds,
+    objects,
+    clippingPreview.enabled,
+    clippingPreview.x,
+    clippingPreview.y,
+    clippingPreview.z,
+    sceneRef,
+    objectsRef,
+    requestViewportRender,
+  ])
 
   const onRequestAssemblyCsgRef = React.useRef(onRequestAssemblyCsg)
   React.useEffect(() => {
@@ -5018,6 +5040,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           "sel_brackets",
           "bed_contact",
           "wireframe_overlay",
+          "cavity_edges_overlay",
         ]) {
           const oldChild = mesh.getObjectByName(childName)
           if (oldChild) {
@@ -5090,6 +5113,32 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         )
         mat.emissiveIntensity = obj.isHole ? (isSel ? 0.16 : 0.12) : 0
       }
+
+      const syncCavityEdgesOverlay = (targetMesh: THREE.Mesh, show: boolean) => {
+        let cavityOverlay = targetMesh.getObjectByName("cavity_edges_overlay") as
+          | THREE.LineSegments
+          | undefined
+        if (show) {
+          if (!cavityOverlay) {
+            const edgesGeo = new THREE.EdgesGeometry(targetMesh.geometry, 20)
+            const edgesMat = new THREE.LineBasicMaterial({
+              color: 0xffffff,
+              transparent: true,
+              opacity: 0.15,
+              depthWrite: false,
+            })
+            cavityOverlay = new THREE.LineSegments(edgesGeo, edgesMat)
+            cavityOverlay.name = "cavity_edges_overlay"
+            cavityOverlay.renderOrder = 1
+            targetMesh.add(cavityOverlay)
+          }
+          cavityOverlay.visible = true
+        } else if (cavityOverlay) {
+          cavityOverlay.visible = false
+        }
+      }
+
+      syncCavityEdgesOverlay(mesh, obj.visible && !obj.isGhostContext && !obj.isHole)
 
       let wireOverlay = mesh.getObjectByName("wireframe_overlay") as
         | THREE.LineSegments
@@ -5240,6 +5289,41 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (!obj.isAssembly) continue
       const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
       if (!groupNode) continue
+      const csgPreviewMesh = st.csgPreviewMap.get(obj.id)?.mesh
+      if (csgPreviewMesh) {
+        let cavityOverlay = csgPreviewMesh.getObjectByName(
+          "cavity_edges_overlay"
+        ) as THREE.LineSegments | undefined
+        if (
+          cavityOverlay &&
+          cavityOverlay.userData?.sourceGeometry !== csgPreviewMesh.geometry
+        ) {
+          csgPreviewMesh.remove(cavityOverlay)
+          cavityOverlay.geometry.dispose()
+          ;(cavityOverlay.material as THREE.Material).dispose()
+          cavityOverlay = undefined
+        }
+        const showCavity = csgPreviewMesh.visible && obj.visible && !obj.isGhostContext
+        if (showCavity) {
+          if (!cavityOverlay) {
+            const edgesGeo = new THREE.EdgesGeometry(csgPreviewMesh.geometry, 20)
+            const edgesMat = new THREE.LineBasicMaterial({
+              color: 0xffffff,
+              transparent: true,
+              opacity: 0.15,
+              depthWrite: false,
+            })
+            cavityOverlay = new THREE.LineSegments(edgesGeo, edgesMat)
+            cavityOverlay.name = "cavity_edges_overlay"
+            cavityOverlay.userData.sourceGeometry = csgPreviewMesh.geometry
+            cavityOverlay.renderOrder = 1
+            csgPreviewMesh.add(cavityOverlay)
+          }
+          cavityOverlay.visible = true
+        } else if (cavityOverlay) {
+          cavityOverlay.visible = false
+        }
+      }
       const isAncestorOfCurrent =
         currentFolderId !== null &&
         (obj.id === currentFolderId ||
@@ -5279,6 +5363,41 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (!obj.isAssembly) continue
       const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
       if (!groupNode) continue
+      const csgPreviewMesh = st.csgPreviewMap.get(obj.id)?.mesh
+      if (csgPreviewMesh) {
+        let cavityOverlay = csgPreviewMesh.getObjectByName(
+          "cavity_edges_overlay"
+        ) as THREE.LineSegments | undefined
+        if (
+          cavityOverlay &&
+          cavityOverlay.userData?.sourceGeometry !== csgPreviewMesh.geometry
+        ) {
+          csgPreviewMesh.remove(cavityOverlay)
+          cavityOverlay.geometry.dispose()
+          ;(cavityOverlay.material as THREE.Material).dispose()
+          cavityOverlay = undefined
+        }
+        const showCavity = csgPreviewMesh.visible && obj.visible && !obj.isGhostContext
+        if (showCavity) {
+          if (!cavityOverlay) {
+            const edgesGeo = new THREE.EdgesGeometry(csgPreviewMesh.geometry, 20)
+            const edgesMat = new THREE.LineBasicMaterial({
+              color: 0xffffff,
+              transparent: true,
+              opacity: 0.15,
+              depthWrite: false,
+            })
+            cavityOverlay = new THREE.LineSegments(edgesGeo, edgesMat)
+            cavityOverlay.name = "cavity_edges_overlay"
+            cavityOverlay.userData.sourceGeometry = csgPreviewMesh.geometry
+            cavityOverlay.renderOrder = 1
+            csgPreviewMesh.add(cavityOverlay)
+          }
+          cavityOverlay.visible = true
+        } else if (cavityOverlay) {
+          cavityOverlay.visible = false
+        }
+      }
       let brackets = groupNode.children.find(
         (c) => c.name === "sel_brackets"
       ) as THREE.LineSegments | undefined

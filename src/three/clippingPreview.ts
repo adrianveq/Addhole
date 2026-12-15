@@ -96,6 +96,14 @@ type ClipRestore = {
 const clipRestoreByMesh = new WeakMap<THREE.Mesh, ClipRestore>()
 
 function disposeClipSection(mesh: THREE.Mesh) {
+  const contour = mesh.getObjectByName("clip_contour_lines")
+  if (contour) {
+    mesh.remove(contour)
+    if (contour instanceof THREE.LineSegments) {
+      contour.geometry.dispose()
+      ;(contour.material as THREE.Material).dispose()
+    }
+  }
   const section = mesh.getObjectByName(CLIP_SECTION_NAME)
   if (!section) return
   mesh.remove(section)
@@ -113,6 +121,7 @@ function makeStencilMaterial(side: THREE.Side, plane: THREE.Plane) {
     color: 0x000000,
     side,
     clippingPlanes: [plane],
+    transparent: true,
     colorWrite: false,
     depthWrite: false,
     depthTest: false,
@@ -176,6 +185,9 @@ function attachSolidSection(
         color,
         side: THREE.DoubleSide,
         toneMapped: false,
+        transparent: true,
+        opacity: 0.85,
+        depthTest: false,
         depthWrite: false,
         clippingPlanes: planes.filter((other) => other !== plane),
         clipIntersection: false,
@@ -269,8 +281,85 @@ export function applyLiveClipPreview(mesh: THREE.Mesh, planes: THREE.Plane[] | n
   attachSolidSection(
     mesh,
     ownedPlanes,
-    mat.color instanceof THREE.Color ? mat.color.clone() : new THREE.Color("#cbd5e1")
+    new THREE.Color("#38BDF8")
   )
+}
+
+function updateClipContourLines(mesh: THREE.Mesh, worldPlanes: THREE.Plane[]) {
+  const existing = mesh.getObjectByName("clip_contour_lines")
+  if (existing) {
+    mesh.remove(existing)
+    if (existing instanceof THREE.LineSegments) {
+      existing.geometry.dispose()
+      ;(existing.material as THREE.Material).dispose()
+    }
+  }
+  const pos = mesh.geometry?.getAttribute("position")
+  if (!pos || pos.count < 3) return
+
+  mesh.updateMatrixWorld(true)
+  const invWorld = new THREE.Matrix4().copy(mesh.matrixWorld).invert()
+  const idx = mesh.geometry.getIndex()
+  const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3)
+  const pts: number[] = []
+
+  const vA = new THREE.Vector3()
+  const vB = new THREE.Vector3()
+  const vC = new THREE.Vector3()
+  const hit = new THREE.Vector3()
+
+  for (const wp of worldPlanes) {
+    const lp = wp.clone().applyMatrix4(invWorld)
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2
+      vA.fromBufferAttribute(pos, i0)
+      vB.fromBufferAttribute(pos, i1)
+      vC.fromBufferAttribute(pos, i2)
+
+      const dA = lp.distanceToPoint(vA)
+      const dB = lp.distanceToPoint(vB)
+      const dC = lp.distanceToPoint(vC)
+
+      const sA = dA >= 0
+      const sB = dB >= 0
+      const sC = dC >= 0
+      if (sA === sB && sB === sC) continue
+
+      let count = 0
+      const addEdge = (p1: THREE.Vector3, d1: number, p2: THREE.Vector3, d2: number) => {
+        if ((d1 >= 0) === (d2 >= 0)) return
+        const denom = d1 - d2
+        const alpha = Math.abs(denom) < 1e-8 ? 0.5 : d1 / denom
+        hit.copy(p1).lerp(p2, alpha)
+        pts.push(hit.x, hit.y, hit.z)
+        count++
+      }
+      addEdge(vA, dA, vB, dB)
+      addEdge(vB, dB, vC, dC)
+      addEdge(vC, dC, vA, dA)
+      if (count === 3) {
+        pts.pop()
+        pts.pop()
+        pts.pop()
+      }
+    }
+  }
+
+  if (pts.length < 6) return
+  const lineGeo = new THREE.BufferGeometry()
+  lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3))
+  const lineMat = new THREE.LineBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.9,
+  })
+  const lines = new THREE.LineSegments(lineGeo, lineMat)
+  lines.name = "clip_contour_lines"
+  lines.renderOrder = 10
+  lines.raycast = () => {}
+  mesh.add(lines)
 }
 
 export function clearClippingOnMeshes(meshMap: Map<string, THREE.Mesh>) {

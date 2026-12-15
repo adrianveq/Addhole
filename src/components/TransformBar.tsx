@@ -197,7 +197,7 @@ export function TransformBar({
               border: "none",
               backgroundColor:
                 toolMode === "hollow" && !textToolActive
-                  ? accent
+                  ? "#0284C7"
                   : "transparent",
               color:
                 toolMode === "hollow" && !textToolActive

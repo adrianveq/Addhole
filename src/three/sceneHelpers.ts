@@ -631,7 +631,7 @@ export function resolveSceneObjectOpacity(
 
 /** Ids rendered as x-ray (semi-transparent, double-sided), e.g. in Hollow tool. */
 export const xrayObjectIds = new Set<string>()
-export const XRAY_OPACITY = 0.68
+export const XRAY_OPACITY = 0.82
 
 export function applySceneObjectMeshAppearance(
   mat: THREE.MeshStandardMaterial,
