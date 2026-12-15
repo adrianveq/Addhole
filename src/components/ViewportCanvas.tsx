@@ -2298,7 +2298,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           dragIds = nextSel.includes(clickedId) ? [...nextSel] : [clickedId]
         }
 
-        if (dragIds.includes(clickedId)) {
+        if (dragIds.includes(clickedId) && sceneRef.current?.toolMode !== "cut") {
           activeDrag = {
             axis: "mxy_direct",
             ids: dragIds,

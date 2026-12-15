@@ -143,7 +143,7 @@ export function buildModeGizmo() {
       depthTest: false,
       depthWrite: false,
       transparent: true,
-      opacity: 0.35,
+      opacity: 1,
       toneMapped: false,
     })
 
@@ -184,7 +184,6 @@ export function buildModeGizmo() {
       swapToBold: (b) => {
         frontArc.geometry = b ? boldHalf : thinHalf
         backArc.geometry = b ? boldHalf : thinHalf
-        backMat.opacity = b ? 0.65 : 0.35
       },
     }
   }
