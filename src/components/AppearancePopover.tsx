@@ -46,9 +46,15 @@ export function appearanceInspectorColorPopoverStyle(
 ): React.CSSProperties {
   return {
     ...appearancePopoverBase(glass, rSm),
-    position: "absolute",
-    top: 94,
-    right: 23,
+    position: "fixed",
+    left: 0,
+    top: 0,
+    zIndex: 9995,
+    maxHeight: "calc(100dvh - 28px)",
+    overflowY: "auto",
+    fontFamily: "Inter, system-ui, sans-serif",
+    color: "#F8FAFC",
+    userSelect: "none",
   }
 }
 

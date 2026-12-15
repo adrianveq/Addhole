@@ -1,4 +1,5 @@
 import * as React from "react"
+import { createPortal } from "react-dom"
 import * as THREE from "three"
 import {
   BoxEdgeTreatment,
@@ -188,7 +189,7 @@ export function InspectorPanel({
   setClippingPreview,
   cutPlaneState,
   setCutPlaneState,
-  cutZRangeCm,
+  cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
   cutError,
@@ -264,13 +265,19 @@ export function InspectorPanel({
   setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
   cutPlaneState: import("../types/editor").CutPlaneState
   setCutPlaneState: React.Dispatch<React.SetStateAction<import("../types/editor").CutPlaneState>>
-  cutZRangeCm: { min: number; max: number }
+  cutBoundsCm: { min: import("../types/editor").Vec3; max: import("../types/editor").Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
   cutError: string | null
 }) {
   const t = useT()
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
+  const appearanceAnchorRef = React.useRef<HTMLDivElement | null>(null)
+  const appearancePopoverRef = React.useRef<HTMLDivElement | null>(null)
+  const [appearancePopoverPos, setAppearancePopoverPos] = React.useState<{
+    left: number
+    top: number
+  } | null>(null)
   const [inspectorListHeight, setInspectorListHeight] = React.useState<number>(() => {
     if (typeof window === "undefined") return 235
     const saved = Number(window.localStorage.getItem("adivi-inspector-panel-height"))
@@ -1032,6 +1039,7 @@ export function InspectorPanel({
   React.useEffect(() => {
     const closePopovers = (event: PointerEvent) => {
       if (panelRef.current?.contains(event.target as Node)) return
+      if (appearancePopoverRef.current?.contains(event.target as Node)) return
       if (appearanceColorPickingRef.current) {
         appearanceColorPickingRef.current = false
         colorEditSessionRef.current = null
@@ -1042,6 +1050,55 @@ export function InspectorPanel({
     document.addEventListener("pointerdown", closePopovers)
     return () => document.removeEventListener("pointerdown", closePopovers)
   }, [])
+
+  const updateAppearancePopoverPosition = React.useCallback(() => {
+    const anchor = appearanceAnchorRef.current
+    const popover = appearancePopoverRef.current
+    if (!anchor || !popover) return
+
+    const anchorRect = anchor.getBoundingClientRect()
+    const popoverRect = popover.getBoundingClientRect()
+    const margin = 14
+
+    let top = anchorRect.bottom + 6
+    if (top + popoverRect.height > window.innerHeight - margin) {
+      const aboveTop = anchorRect.top - popoverRect.height - 6
+      top =
+        aboveTop >= margin
+          ? aboveTop
+          : Math.max(margin, window.innerHeight - margin - popoverRect.height)
+    }
+
+    const maxLeft = Math.max(margin, window.innerWidth - margin - popoverRect.width)
+    const desiredLeft = anchorRect.right - popoverRect.width
+    const left = Math.min(Math.max(margin, desiredLeft), maxLeft)
+
+    setAppearancePopoverPos((prev) =>
+      prev && prev.left === left && prev.top === top ? prev : { left, top }
+    )
+  }, [])
+
+  React.useLayoutEffect(() => {
+    if (!appearanceOpen || inspectorCollapsed) {
+      setAppearancePopoverPos(null)
+      return
+    }
+    updateAppearancePopoverPosition()
+    window.addEventListener("scroll", updateAppearancePopoverPosition, true)
+    window.addEventListener("resize", updateAppearancePopoverPosition)
+    return () => {
+      window.removeEventListener("scroll", updateAppearancePopoverPosition, true)
+      window.removeEventListener("resize", updateAppearancePopoverPosition)
+    }
+  }, [
+    appearanceOpen,
+    inspectorCollapsed,
+    selectedObj.id,
+    selectedObj.isHole,
+    selectedObj.vectorData,
+    isEditingText,
+    updateAppearancePopoverPosition,
+  ])
 
   const commitScaleAxis = (
     ax: "x" | "y" | "z",
@@ -1430,44 +1487,55 @@ export function InspectorPanel({
 
       {!inspectorCollapsed && !isEditingText && !selectedObj.vectorData && (
         <>
-          <AppearanceAddHoleRow
-            rSm={rSm}
-            accentBorder={accentBorder}
-            appearanceColor={appearanceColor}
-            isAssembly={selectedObj.isAssembly}
-            isHole={selectedObj.isHole}
-            onSelectKind={(kind) => {
-              if (kind === "solid") {
-                patchSelected((o) => ({ ...o, isHole: false }))
-                setAppearanceOpen((open) => !open || selectedObj.isHole)
-              } else {
-                patchSelected((o) => ({ ...o, isHole: true }))
-                setAppearanceOpen(false)
-              }
-            }}
-          />
+          <div ref={appearanceAnchorRef}>
+            <AppearanceAddHoleRow
+              rSm={rSm}
+              accentBorder={accentBorder}
+              appearanceColor={appearanceColor}
+              isAssembly={selectedObj.isAssembly}
+              isHole={selectedObj.isHole}
+              onSelectKind={(kind) => {
+                if (kind === "solid") {
+                  patchSelected((o) => ({ ...o, isHole: false }))
+                  setAppearanceOpen((open) => !open || selectedObj.isHole)
+                } else {
+                  patchSelected((o) => ({ ...o, isHole: true }))
+                  setAppearanceOpen(false)
+                }
+              }}
+            />
+          </div>
 
-          {appearanceOpen && (
-            <div
-              onClick={(event) => event.stopPropagation()}
-              style={appearanceInspectorColorPopoverStyle(glass, rSm)}
-            >
-              <AppearanceColorPopoverPanel
-                accent={accent}
-                accentBorder={accentBorder}
-                appearanceColor={appearanceColor}
-                appearanceOpacity={appearanceOpacity}
-                appearanceMaterialType={selectedObj.materialType}
-                isHole={selectedObj.isHole}
-                isAssembly={selectedObj.isAssembly}
-                applyAppearanceLive={applyAppearanceLive}
-                startColorEdit={startColorEdit}
-                appearanceColorPickingRef={appearanceColorPickingRef}
-                appearanceLiveRef={appearanceLiveRef}
-                colorEditSessionRef={colorEditSessionRef}
-              />
-            </div>
-          )}
+          {appearanceOpen &&
+            createPortal(
+              <div
+                ref={appearancePopoverRef}
+                onClick={(event) => event.stopPropagation()}
+                onDoubleClick={(event) => event.stopPropagation()}
+                style={{
+                  ...appearanceInspectorColorPopoverStyle(glass, rSm),
+                  left: appearancePopoverPos?.left ?? -9999,
+                  top: appearancePopoverPos?.top ?? -9999,
+                  visibility: appearancePopoverPos ? "visible" : "hidden",
+                }}
+              >
+                <AppearanceColorPopoverPanel
+                  accent={accent}
+                  accentBorder={accentBorder}
+                  appearanceColor={appearanceColor}
+                  appearanceOpacity={appearanceOpacity}
+                  appearanceMaterialType={selectedObj.materialType}
+                  isHole={selectedObj.isHole}
+                  isAssembly={selectedObj.isAssembly}
+                  applyAppearanceLive={applyAppearanceLive}
+                  startColorEdit={startColorEdit}
+                  appearanceColorPickingRef={appearanceColorPickingRef}
+                  appearanceLiveRef={appearanceLiveRef}
+                  colorEditSessionRef={colorEditSessionRef}
+                />
+              </div>,
+              document.body
+            )}
         </>
       )}
 
@@ -1561,7 +1629,7 @@ export function InspectorPanel({
           isSingleMeshSelected={isSingleMeshSelected}
           cutPlaneState={cutPlaneState}
           setCutPlaneState={setCutPlaneState}
-          cutZRangeCm={cutZRangeCm}
+          cutBoundsCm={cutBoundsCm}
           onResetCutPlane={onResetCutPlane}
           onApplyCut={onApplyCut}
           cutError={cutError}

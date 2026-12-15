@@ -108,8 +108,8 @@ export function Icon({
     planeCut: (
       <>
         <path d="M3 12h18" strokeDasharray="2.5 2.5" />
-        <path d="M6.5 4h11L16 9.5H8L6.5 4Z" />
-        <path d="M8 14.5h8L17.5 20h-11L8 14.5Z" />
+        <path d="M6.5 3h11L16 8H8L6.5 3Z" />
+        <path d="M8 16h8L17.5 21h-11L8 16Z" />
       </>
     ),
     solidIcon: (

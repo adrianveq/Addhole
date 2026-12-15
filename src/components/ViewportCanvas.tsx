@@ -1248,6 +1248,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     } = null
     let emptyPointerDown: null | { x: number; y: number } = null
     let rightPointerDown: null | { x: number; y: number } = null
+    const activeTouchPointers = new Set<number>()
+    let touchPinchActive = false
     const TOUCH_LONG_PRESS_MS = 500
     const TOUCH_LONG_PRESS_MOVE_PX = 12
     let touchLongPressTimer: ReturnType<typeof setTimeout> | null = null
@@ -1581,8 +1583,66 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       sceneRef.current?.enterGroupIsolation(targetId, initialChildIndex)
     }
 
+    const cancelActiveDragForTouchPinch = () => {
+      clearTouchLongPressTracking()
+      touchLongPressFired = false
+      emptyPointerDown = null
+      lastLeftClick = null
+      pendingAdditiveTap = null
+      pendingAdditiveToggle = null
+      marqueeState = null
+      setMarqueeBox(null)
+      if (activeDrag) {
+        const cancelledDrag = activeDrag
+        activeDrag = null
+        activeDragRef.current = null
+        restoreScaleBevelSwaps()
+        if (dragPreviewActiveRef.current) {
+          dragPreviewActiveRef.current = false
+          commitRef.current(
+            (objs) =>
+              objs.map((o) => {
+                const st = cancelledDrag.startTransforms[o.id]
+                return st
+                  ? {
+                      ...o,
+                      pos: { ...st.pos },
+                      rot: { ...st.rot },
+                      scale: { ...st.scale },
+                    }
+                  : o
+              }),
+            false
+          )
+          onTransformPreviewRef.current?.(null)
+        }
+        disposeEditorSnapshot(cancelledDrag.snapshot)
+      }
+      controls.enabled = true
+    }
+
+    const onTouchPinchGuardDown = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return
+      activeTouchPointers.add(e.pointerId)
+      if (activeTouchPointers.size >= 2) {
+        touchPinchActive = true
+        cancelActiveDragForTouchPinch()
+      }
+    }
+
+    const onTouchPinchGuardEnd = (e: PointerEvent) => {
+      if (e.pointerType !== "touch") return
+      activeTouchPointers.delete(e.pointerId)
+      if (activeTouchPointers.size === 0) {
+        touchPinchActive = false
+      }
+    }
+
     const onPointerDown = (e: PointerEvent) => {
       setContextMenu(null)
+      if (e.pointerType === "touch" && (touchPinchActive || activeTouchPointers.size >= 2)) {
+        return
+      }
       if (e.button === 2) {
         rightPointerDown = { x: e.clientX, y: e.clientY }
         if (sceneRef.current?.isEditingVector) {
@@ -2209,6 +2269,25 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               startAxisDrag(axis, frameCenter, primaryId, {
                 planeNormal: planes.normal,
                 movePlane: { axisA: planes.axisA, axisB: planes.axisB },
+              })
+            ) {
+              return
+            }
+          }
+        }
+      }
+
+      if (sceneRef.current?.toolMode === "cut" && primaryId) {
+        const planeGroup = scene.getObjectByName("cut_plane_preview_group")
+        if (planeGroup) {
+          planeGroup.updateMatrixWorld(true)
+          const pHits = raycaster.intersectObjects(planeGroup.children, false)
+          if (pHits.some((h) => h.object.userData?.cutPlaneDrag)) {
+            const { zAxis } = basisOf(gizmoCtrl.root.quaternion)
+            if (
+              startAxisDrag("mz", gizmoCtrl.root.position.clone(), primaryId, {
+                planeNormal: planeAlong(gizmoCtrl.root.position, zAxis),
+                moveAxis: zAxis,
               })
             ) {
               return
@@ -2851,6 +2930,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           sceneRef.current?.onCutPlaneChange
         ) {
           const sp = activeDrag.startCutPlane.pos
+          let nextX = sp.x + delta.x
+          let nextY = sp.y + delta.y
           let nextZ = sp.z + delta.z
           const targetId = sceneRef.current.selectedIds[0]
           const targetMesh = targetId ? meshMap.get(targetId) : undefined
@@ -2861,13 +2942,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               const wb = targetMesh.geometry.boundingBox
                 .clone()
                 .applyMatrix4(targetMesh.matrixWorld)
+              nextX = Math.max(wb.min.x / 10 - 0.05, Math.min(wb.max.x / 10 + 0.05, nextX))
+              nextY = Math.max(wb.min.y / 10 - 0.05, Math.min(wb.max.y / 10 + 0.05, nextY))
               nextZ = Math.max(wb.min.z / 10 - 0.05, Math.min(wb.max.z / 10 + 0.05, nextZ))
             }
           }
           sceneRef.current.onCutPlaneChange({
             pos: {
-              x: sp.x,
-              y: sp.y,
+              x: Number(nextX.toFixed(2)),
+              y: Number(nextY.toFixed(2)),
               z: Number(nextZ.toFixed(2)),
             },
             rot: activeDrag.startCutPlane.rot,
@@ -3283,10 +3366,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const dom = renderer.domElement
     dom.addEventListener("contextmenu", onContextMenu)
     dom.addEventListener("dblclick", onDoubleClick)
+    dom.addEventListener("pointerdown", onTouchPinchGuardDown, { capture: true })
     dom.addEventListener("pointerdown", onPointerDown)
     dom.addEventListener("pointercancel", onPointerCancel)
     window.addEventListener("pointermove", onPointerMove)
     window.addEventListener("pointerup", onPointerUp)
+    window.addEventListener("pointerup", onTouchPinchGuardEnd, { capture: true })
+    window.addEventListener("pointercancel", onTouchPinchGuardEnd, { capture: true })
 
     const ro = new ResizeObserver(() => {
       if (!container) return
@@ -4815,10 +4901,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       ro.disconnect()
       dom.removeEventListener("contextmenu", onContextMenu)
       dom.removeEventListener("dblclick", onDoubleClick)
+      dom.removeEventListener("pointerdown", onTouchPinchGuardDown, { capture: true })
       dom.removeEventListener("pointerdown", onPointerDown)
       dom.removeEventListener("pointercancel", onPointerCancel)
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", onPointerUp)
+      window.removeEventListener("pointerup", onTouchPinchGuardEnd, { capture: true })
+      window.removeEventListener("pointercancel", onTouchPinchGuardEnd, { capture: true })
       renderer.dispose()
     }
   }, [bananaCm, flushDragCommit])
@@ -5897,7 +5986,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     })
     const quad = new THREE.Mesh(quadGeo, quadMat)
     quad.renderOrder = 1
-    quad.raycast = () => {}
+    quad.userData = { cutPlaneDrag: true }
     planeGroup.add(quad)
 
     const hw = planeW / 2

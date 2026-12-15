@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 
 interface TypewriterGreetingProps {
   accentColor?: string;
+  lang?: string;
 }
 
 /**
@@ -10,6 +11,7 @@ interface TypewriterGreetingProps {
  */
 export const TypewriterGreeting: React.FC<TypewriterGreetingProps> = ({
   accentColor = "#38BDF8",
+  lang = "en",
 }) => {
   const [text, setText] = useState("");
   const [cursorVisible, setCursorVisible] = useState(true);
@@ -27,8 +29,9 @@ export const TypewriterGreeting: React.FC<TypewriterGreetingProps> = ({
       });
 
     const run = async () => {
-      const initial = "Hello, as";
-      const prefix = "Hello, ";
+      const greeting = lang === "pl" ? "Hej" : "Hello";
+      const initial = `${greeting}, as`;
+      const prefix = `${greeting}, `;
       const suffixChars = [..."Addhole!"];
 
       await wait(250);
@@ -66,7 +69,7 @@ export const TypewriterGreeting: React.FC<TypewriterGreetingProps> = ({
       timeouts.forEach((id) => window.clearTimeout(id));
       window.clearInterval(blinkId);
     };
-  }, []);
+  }, [lang]);
 
   return (
     <div

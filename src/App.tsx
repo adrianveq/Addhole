@@ -3176,16 +3176,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setSelectedIds(restored.map((r) => r.id))
   }
 
-  const cutZRangeCm = React.useMemo(() => {
+  const cutBoundsCm = React.useMemo(() => {
     if (!selectedObj || selectedObj.isAssembly || !selectedObj.geometry) {
-      return { min: 0, max: 1 }
+      return { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }
     }
     const m = worldMatrixOf(objects, selectedObj)
     selectedObj.geometry.computeBoundingBox()
     const bb = selectedObj.geometry.boundingBox
-    if (!bb || bb.isEmpty()) return { min: 0, max: 1 }
+    if (!bb || bb.isEmpty()) {
+      return { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }
+    }
     const worldBb = bb.clone().applyMatrix4(m)
-    return { min: worldBb.min.z / 10, max: worldBb.max.z / 10 }
+    return {
+      min: { x: worldBb.min.x / 10, y: worldBb.min.y / 10, z: worldBb.min.z / 10 },
+      max: { x: worldBb.max.x / 10, y: worldBb.max.y / 10, z: worldBb.max.z / 10 },
+    }
   }, [objects, selectedObj])
 
   const resetCutPlaneToSelected = React.useCallback(() => {
@@ -3216,7 +3221,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   React.useEffect(() => {
     if (toolMode === "cut") {
       const curId = selectedObj?.id ?? null
-      if (curId !== lastCutObjectIdRef.current) {
+      if (curId && curId !== lastCutObjectIdRef.current) {
         lastCutObjectIdRef.current = curId
         resetCutPlaneToSelected()
       }
@@ -5587,7 +5592,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 display: "block",
               }}
             />
-            <div style={{ textAlign: "left", lineHeight: 1.05 }}>
+            <div style={{ textAlign: "left", lineHeight: 1.05, minWidth: 112 }}>
               <div
                 style={{
                   fontSize: "clamp(18px, 2.2vw, 22px)",
@@ -5595,7 +5600,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                   color: "#F8FAFC",
                 }}
               >
-                Addhole
+                {lang === "pl" ? "DziurCAD" : "Addhole"}
               </div>
               <button
                 type="button"
@@ -5618,12 +5623,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                   textAlign: "left",
                 }}
               >
-                <span style={{ color: "#CBD5E1" }}>Polski</span>{" "}
-                <span style={{ color: "#F87171" }}>DziurCAD</span>
+                {lang === "pl" ? (
+                  <>
+                    <span style={{ color: "#CBD5E1" }}>Addhole</span>{" "}
+                    <span style={{ color: accentBorder }}>{APP_VERSION}</span>
+                  </>
+                ) : (
+                  <>
+                    <span style={{ color: "#CBD5E1" }}>Polish</span>{" "}
+                    <span style={{ color: "#F87171" }}>DziurCAD</span>
+                  </>
+                )}
               </button>
             </div>
           </div>
-          <TypewriterGreeting accentColor={accentBorder} />
+          <TypewriterGreeting accentColor={accentBorder} lang={lang} />
           <div
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = "rgba(148,163,184,0.18)"
@@ -5832,7 +5846,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setClippingPreview={setClippingPreview}
           cutPlaneState={cutPlaneState}
           setCutPlaneState={setCutPlaneState}
-          cutZRangeCm={cutZRangeCm}
+          cutBoundsCm={cutBoundsCm}
           onResetCutPlane={resetCutPlaneToSelected}
           onApplyCut={handleApplyCut}
           cutError={cutError}

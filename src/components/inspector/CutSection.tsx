@@ -1,5 +1,7 @@
 import * as React from "react"
-import type { CutPlaneState, LengthUnit } from "../../types/editor"
+import * as THREE from "three"
+import type { CutPlaneState, LengthUnit, Vec3 } from "../../types/editor"
+import { cutPlaneQuaternion } from "../../three/cutPlaneOps"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import { inp, lbl } from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
@@ -21,7 +23,7 @@ export interface CutSectionProps {
   isSingleMeshSelected: boolean
   cutPlaneState: CutPlaneState
   setCutPlaneState: React.Dispatch<React.SetStateAction<CutPlaneState>>
-  cutZRangeCm: { min: number; max: number }
+  cutBoundsCm: { min: Vec3; max: Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
   cutError: string | null
@@ -35,38 +37,77 @@ export function CutSection({
   isSingleMeshSelected,
   cutPlaneState,
   setCutPlaneState,
-  cutZRangeCm,
+  cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
   cutError,
 }: CutSectionProps) {
   const t = useT()
-  const spanZ = Math.max(1e-4, cutZRangeCm.max - cutZRangeCm.min)
-  const zPct = Number(
-    (((cutPlaneState.pos.z - cutZRangeCm.min) / spanZ) * 100).toFixed(1)
+
+  const normal = React.useMemo(
+    () =>
+      new THREE.Vector3(0, 0, 1)
+        .applyQuaternion(cutPlaneQuaternion(cutPlaneState.rot))
+        .normalize(),
+    [cutPlaneState.rot]
   )
+
+  const { minProj, maxProj, centerWorld } = React.useMemo(() => {
+    const bMin = cutBoundsCm.min
+    const bMax = cutBoundsCm.max
+    let lo = Infinity
+    let hi = -Infinity
+    const v = new THREE.Vector3()
+    for (let ix = 0; ix < 2; ix++) {
+      for (let iy = 0; iy < 2; iy++) {
+        for (let iz = 0; iz < 2; iz++) {
+          v.set(
+            ix ? bMax.x : bMin.x,
+            iy ? bMax.y : bMin.y,
+            iz ? bMax.z : bMin.z
+          )
+          const d = v.dot(normal)
+          if (d < lo) lo = d
+          if (d > hi) hi = d
+        }
+      }
+    }
+    const cw = new THREE.Vector3(
+      (bMin.x + bMax.x) / 2,
+      (bMin.y + bMax.y) / 2,
+      (bMin.z + bMax.z) / 2
+    )
+    return { minProj: lo, maxProj: hi, centerWorld: cw }
+  }, [cutBoundsCm, normal])
+
+  const spanNormal = Math.max(1e-4, maxProj - minProj)
+  const curProj = new THREE.Vector3(
+    cutPlaneState.pos.x,
+    cutPlaneState.pos.y,
+    cutPlaneState.pos.z
+  ).dot(normal)
+  const offsetCm = curProj - minProj
+  const posPct = Number((((curProj - minProj) / spanNormal) * 100).toFixed(1))
+
   const isCutModified =
-    Math.abs(zPct - 50) > 0.1 ||
+    Math.abs(posPct - 50) > 0.1 ||
     Math.abs(cutPlaneState.rot.x) > 0.05 ||
     Math.abs(cutPlaneState.rot.y) > 0.05
 
-  const updatePosPct = (pct: number) => {
-    const clamped = Math.max(0, Math.min(100, pct))
-    const cmVal = cutZRangeCm.min + (clamped / 100) * spanZ
+  const setOffsetAlongNormal = (targetOffsetCm: number) => {
+    const clamped = Math.max(-0.05, Math.min(spanNormal + 0.05, targetOffsetCm))
+    const centerProj = centerWorld.dot(normal)
+    const targetProj = minProj + clamped
+    const nextPos = centerWorld
+      .clone()
+      .addScaledVector(normal, targetProj - centerProj)
     setCutPlaneState((prev) => ({
       ...prev,
-      pos: { ...prev.pos, z: Number(cmVal.toFixed(3)) },
-    }))
-  }
-
-  const updatePosUnit = (displayVal: number) => {
-    const cmVal = Math.max(
-      cutZRangeCm.min - 0.05,
-      Math.min(cutZRangeCm.max + 0.05, lengthFromDisplay(displayVal, lengthUnit))
-    )
-    setCutPlaneState((prev) => ({
-      ...prev,
-      pos: { ...prev.pos, z: Number(cmVal.toFixed(3)) },
+      pos: {
+        x: Number(nextPos.x.toFixed(2)),
+        y: Number(nextPos.y.toFixed(2)),
+        z: Number(nextPos.z.toFixed(2)),
+      },
     }))
   }
 
@@ -114,16 +155,16 @@ export function CutSection({
             <StepperNumberInput
               className="adivi-num-input"
               type="number"
-              value={Number(
-                lengthToDisplay(cutPlaneState.pos.z, lengthUnit).toFixed(2)
-              )}
+              value={Number(lengthToDisplay(offsetCm, lengthUnit).toFixed(2))}
               stepBy={lengthUnit === "mm" ? 1 : 0.1}
               step={lengthUnit === "mm" ? 1 : 0.1}
               onChange={(e) => {
                 const v = Number(e.target.value)
-                if (Number.isFinite(v)) updatePosUnit(v)
+                if (Number.isFinite(v)) {
+                  setOffsetAlongNormal(lengthFromDisplay(v, lengthUnit))
+                }
               }}
-              aria-label={`${t("inspector.cut.position")} Z (${lengthUnit})`}
+              aria-label={`${t("inspector.cut.position")} (${lengthUnit})`}
               style={inp}
             />
           </label>
@@ -134,14 +175,17 @@ export function CutSection({
             <StepperNumberInput
               className="adivi-num-input"
               type="number"
-              value={zPct}
+              value={posPct}
               stepBy={1}
               step={1}
               onChange={(e) => {
                 const v = Number(e.target.value)
-                if (Number.isFinite(v)) updatePosPct(v)
+                if (Number.isFinite(v)) {
+                  const clamped = Math.max(0, Math.min(100, v))
+                  setOffsetAlongNormal((clamped / 100) * spanNormal)
+                }
               }}
-              aria-label={`${t("inspector.cut.position")} Z (%)`}
+              aria-label={`${t("inspector.cut.position")} (%)`}
               style={inp}
             />
           </label>

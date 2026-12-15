@@ -169,12 +169,17 @@ export function ObjectsTreePanel({
     placement: "before" | "after" | "inside"
   } | null>(null)
   const [dragPointerId, setDragPointerId] = React.useState<number | null>(null)
+  const objectsScrollRef = React.useRef<HTMLDivElement | null>(null)
   const dragSessionRef = React.useRef<{
     id: string
     pointerId: number
+    pointerType: string
     startX: number
     startY: number
+    lastX: number
+    lastY: number
     isDragging: boolean
+    longPressTimer: number | null
   } | null>(null)
   const suppressClickRef = React.useRef(false)
   const objectsMeshIdsRef = React.useRef<Set<string> | null>(null)
@@ -244,55 +249,109 @@ export function ObjectsTreePanel({
   ) => {
     if (event.button !== 0 || !event.isPrimary) return
     if (
-      event.pointerType === "touch" &&
-      (event.target === event.currentTarget ||
-        (event.target instanceof Element &&
-          event.target.hasAttribute("data-hierarchy-row-spacer")))
-    ) {
-      return
-    }
-    if (
       event.target instanceof Element &&
       event.target.closest("button, input, textarea, select")
     ) {
       return
     }
-    dragSessionRef.current = {
+    if (dragSessionRef.current?.longPressTimer != null) {
+      window.clearTimeout(dragSessionRef.current.longPressTimer)
+    }
+    const isTouch = event.pointerType === "touch"
+    const session = {
       id,
       pointerId: event.pointerId,
+      pointerType: event.pointerType,
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
       isDragging: false,
+      longPressTimer: null as number | null,
     }
+    if (isTouch) {
+      session.longPressTimer = window.setTimeout(() => {
+        const current = dragSessionRef.current
+        if (!current || current !== session || current.isDragging) return
+        current.longPressTimer = null
+        current.isDragging = true
+        suppressClickRef.current = true
+        setDraggingObjectId(current.id)
+        setDropTarget(
+          resolveDropTarget(current.lastX, current.lastY, current.id)
+        )
+        navigator.vibrate?.(15)
+      }, 350)
+    }
+    dragSessionRef.current = session
     setDragPointerId(event.pointerId)
   }
 
   React.useEffect(() => {
     if (dragPointerId === null) return
 
+    const clearSessionTimer = (session: typeof dragSessionRef.current) => {
+      if (session && session.longPressTimer != null) {
+        window.clearTimeout(session.longPressTimer)
+        session.longPressTimer = null
+      }
+    }
+
     const onPointerMove = (event: PointerEvent) => {
       const session = dragSessionRef.current
       if (!session || session.pointerId !== event.pointerId) return
+      session.lastX = event.clientX
+      session.lastY = event.clientY
       if (!session.isDragging) {
-        if (
-          Math.hypot(
-            event.clientX - session.startX,
-            event.clientY - session.startY
-          ) < 6
-        ) {
+        const dist = Math.hypot(
+          event.clientX - session.startX,
+          event.clientY - session.startY
+        )
+        if (session.pointerType === "touch") {
+          if (dist > 8) {
+            clearSessionTimer(session)
+            dragSessionRef.current = null
+            setDragPointerId(null)
+          }
+          return
+        }
+        if (dist < 6) {
           return
         }
         session.isDragging = true
         setDraggingObjectId(session.id)
+      }
+      const scrollEl = objectsScrollRef.current
+      if (scrollEl) {
+        const rect = scrollEl.getBoundingClientRect()
+        const edgePx = 28
+        if (event.clientY < rect.top + edgePx) {
+          scrollEl.scrollTop -= 8
+        } else if (event.clientY > rect.bottom - edgePx) {
+          scrollEl.scrollTop += 8
+        }
       }
       setDropTarget(
         resolveDropTarget(event.clientX, event.clientY, session.id)
       )
     }
 
+    const onTouchMove = (event: TouchEvent) => {
+      if (dragSessionRef.current?.isDragging) {
+        event.preventDefault()
+      }
+    }
+
+    const onContextMenu = (event: MouseEvent) => {
+      if (dragSessionRef.current?.pointerType === "touch") {
+        event.preventDefault()
+      }
+    }
+
     const finishDrag = (event: PointerEvent) => {
       const session = dragSessionRef.current
       if (!session || session.pointerId !== event.pointerId) return
+      clearSessionTimer(session)
       if (session.isDragging) {
         const destination = resolveDropTarget(
           event.clientX,
@@ -320,6 +379,8 @@ export function ObjectsTreePanel({
     const cancelDrag = (event: PointerEvent) => {
       const session = dragSessionRef.current
       if (!session || session.pointerId !== event.pointerId) return
+      if (session.isDragging && session.pointerType === "touch") return
+      clearSessionTimer(session)
       dragSessionRef.current = null
       setDragPointerId(null)
       setDraggingObjectId(null)
@@ -327,10 +388,15 @@ export function ObjectsTreePanel({
     }
 
     window.addEventListener("pointermove", onPointerMove)
+    window.addEventListener("touchmove", onTouchMove, { passive: false })
+    window.addEventListener("contextmenu", onContextMenu)
     window.addEventListener("pointerup", finishDrag)
     window.addEventListener("pointercancel", cancelDrag)
     return () => {
+      clearSessionTimer(dragSessionRef.current)
       window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("touchmove", onTouchMove)
+      window.removeEventListener("contextmenu", onContextMenu)
       window.removeEventListener("pointerup", finishDrag)
       window.removeEventListener("pointercancel", cancelDrag)
     }
@@ -502,10 +568,17 @@ export function ObjectsTreePanel({
                     : "transparent"
             }`,
             cursor: draggingObjectId === object.id ? "grabbing" : "grab",
-            touchAction: "pan-y",
+            touchAction: draggingObjectId === object.id ? "none" : "pan-y",
+            userSelect: "none",
+            WebkitTouchCallout: "none",
             fontSize: 12.5,
             fontWeight: isGroup ? 700 : 400,
-            opacity: draggingObjectId === object.id ? 0.55 : 1,
+            opacity: draggingObjectId === object.id ? 0.72 : 1,
+            transform: draggingObjectId === object.id ? "scale(1.01)" : undefined,
+            boxShadow:
+              draggingObjectId === object.id
+                ? `0 4px 14px rgba(0,0,0,0.35), inset 0 0 0 1px ${accentBorder}`
+                : undefined,
             ...hierarchyDropStyle(object.id),
           }}
         >
@@ -1181,13 +1254,15 @@ export function ObjectsTreePanel({
             </div>
           )}
           <div
+            ref={objectsScrollRef}
             className="adivi-objects-scroll"
             style={{
               height: objectsListHeight,
               maxHeight: 540,
               overflowY: "auto",
               overscrollBehavior: "contain",
-              touchAction: "pan-y",
+              touchAction: draggingObjectId ? "none" : "pan-y",
+              userSelect: draggingObjectId ? "none" : undefined,
               contain: "inline-size",
               paddingRight: 5,
               display: "flex",
@@ -1280,10 +1355,18 @@ export function ObjectsTreePanel({
                       }`,
                       borderLeftWidth: sel ? 3 : 1,
                       cursor: draggingObjectId === o.id ? "grabbing" : "grab",
-                      touchAction: "pan-y",
+                      touchAction: draggingObjectId === o.id ? "none" : "pan-y",
+                      userSelect: "none",
+                      WebkitTouchCallout: "none",
                       fontSize: 12.5,
                       fontWeight: isGroup ? 700 : 400,
-                      opacity: draggingObjectId === o.id ? 0.55 : 1,
+                      opacity: draggingObjectId === o.id ? 0.72 : 1,
+                      transform:
+                        draggingObjectId === o.id ? "scale(1.01)" : undefined,
+                      boxShadow:
+                        draggingObjectId === o.id
+                          ? `0 4px 14px rgba(0,0,0,0.35), inset 0 0 0 1px ${accentBorder}`
+                          : undefined,
                       ...hierarchyDropStyle(o.id),
                     }}
                   >
