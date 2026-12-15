@@ -12,6 +12,11 @@ import { ObjectsTreePanel } from "./toolbar/ObjectsTreePanel"
 import { useLanguage } from "../i18n/LanguageContext"
 import { SUPPORTED_LANGUAGES } from "../i18n/translations"
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>
+}
+
 export function TopToolbar({
   topOffset,
   glass,
@@ -192,6 +197,38 @@ export function TopToolbar({
   onFlashMeasurement?: (id: string) => void
 }) {
   const { lang, setLang, t } = useLanguage()
+  const [installPrompt, setInstallPrompt] = React.useState<BeforeInstallPromptEvent | null>(null)
+
+  React.useEffect(() => {
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as { standalone?: boolean }).standalone === true
+    if (isStandalone) return
+
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault()
+      setInstallPrompt(e as BeforeInstallPromptEvent)
+    }
+    const handleAppInstalled = () => {
+      setInstallPrompt(null)
+    }
+
+    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt)
+    window.addEventListener("appinstalled", handleAppInstalled)
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt)
+      window.removeEventListener("appinstalled", handleAppInstalled)
+    }
+  }, [])
+
+  const handleInstallApp = React.useCallback(async () => {
+    if (!installPrompt) return
+    await installPrompt.prompt()
+    const { outcome } = await installPrompt.userChoice
+    if (outcome === "accepted") {
+      setInstallPrompt(null)
+    }
+  }, [installPrompt])
   const [mainMenuOpen, setMainMenuOpen] = React.useState(false)
   const mainMenuRef = React.useRef<HTMLDivElement>(null)
 
@@ -552,6 +589,7 @@ export function TopToolbar({
                 </svg>
                 <span>Adivi Studio</span>
               </a>
+              {installPrompt && menuItem(t("menu.installApp"), "download", () => void handleInstallApp())}
               <div
                 style={{
                   padding: "0 10px 4px",

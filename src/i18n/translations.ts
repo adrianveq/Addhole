@@ -21,6 +21,7 @@ export const translations = {
     "menu.theme.panels": "Panels",
     "menu.language": "Language",
     "menu.info": "Info",
+    "menu.installApp": "Install App",
 
     // Top Toolbar
     "toolbar.addShape": "Add Shape or SVG",
@@ -384,6 +385,7 @@ export const translations = {
     "menu.theme.panels": "Panele",
     "menu.language": "Język",
     "menu.info": "Info",
+    "menu.installApp": "Zainstaluj",
 
     // Górny pasek narzędzi
     "toolbar.addShape": "Dodaj kształt lub SVG",
