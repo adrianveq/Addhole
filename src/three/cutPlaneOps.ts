@@ -101,7 +101,8 @@ function buildCutSceneObject(
 export function splitObjectByPlane(
   obj: SceneObject,
   state: CutPlaneState,
-  uidFn: (prefix: string) => string
+  uidFn: (prefix: string) => string,
+  keepSide: "both" | "B" = "both"
 ): SceneObject[] | null {
   if (obj.isAssembly || !obj.geometry) return null
 
@@ -126,21 +127,29 @@ export function splitObjectByPlane(
 
   const results: SceneObject[] = []
 
-  const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objMatrixInv)
-  try {
-    const geomA = subtractKeepingVoids(obj.geometry, [{ geometry: cutterB }])
-    const itemA = buildCutSceneObject(geomA, objMatrix, obj, "(A)", uidFn)
-    if (itemA) results.push(itemA)
-  } catch {
-    // Ignore empty/failed side
-  } finally {
-    cutterB.dispose()
+  if (keepSide !== "B") {
+    const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objMatrixInv)
+    try {
+      const geomA = subtractKeepingVoids(obj.geometry, [{ geometry: cutterB }])
+      const itemA = buildCutSceneObject(geomA, objMatrix, obj, "(A)", uidFn)
+      if (itemA) results.push(itemA)
+    } catch {
+      // Ignore empty/failed side
+    } finally {
+      cutterB.dispose()
+    }
   }
 
   const cutterA = makeHalfSpaceCutter(span, 1, planeMatrix, objMatrixInv)
   try {
     const geomB = subtractKeepingVoids(obj.geometry, [{ geometry: cutterA }])
-    const itemB = buildCutSceneObject(geomB, objMatrix, obj, "(B)", uidFn)
+    const itemB = buildCutSceneObject(
+      geomB,
+      objMatrix,
+      obj,
+      keepSide === "B" ? "" : "(B)",
+      uidFn
+    )
     if (itemB) results.push(itemB)
   } catch {
     // Ignore empty/failed side

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.95] - 2026-12-15
+### Added
+- **Cut Tool (`Delete Cut` & Toolbar Shortcuts)**: Added a **Delete Cut** action in `CutSection.tsx` (and contextual **Cut** / **Delete Cut** buttons under `TransformBar.tsx` when `cut` mode is active). Hovering **Delete Cut** previews the removed upper part (`Part A`) in the semi-transparent pastel-red **Hole** style, and clicking it removes `Part A` while keeping the `cut` tool active and the cutting plane at the cut position.
+
+### Fixed
+- **Cut Plane Position Formatting**: Fixed `Z (mm/cm)` and `Z (%)` inputs in `CutSection.tsx` to always format with two decimal places (`XX.XX`) so values no longer jump width while scrolling.
+- **Cut Preview Z-Fighting**: Removed the redundant stencil cap on `sideBMesh` and hid `Part A` when no geometry lies above `planeA`, eliminating coplanar flickering/speckling after `Delete Cut`.
+
 ## [0.1.94] - 2026-12-15
 ### Changed
 - **Transform Bar**: Swapped the positions of the **Flip** (`Odbij`) and **Mirror** (`Lustro`) button groups in `TransformBar.tsx` so **Flip** appears first.

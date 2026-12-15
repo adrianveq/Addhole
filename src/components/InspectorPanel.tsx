@@ -192,6 +192,8 @@ export function InspectorPanel({
   cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
+  onDeleteCut,
+  onDeleteCutHoverChange,
   cutError,
 }: {
   topOffset: number
@@ -268,6 +270,8 @@ export function InspectorPanel({
   cutBoundsCm: { min: import("../types/editor").Vec3; max: import("../types/editor").Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
+  onDeleteCut: () => void
+  onDeleteCutHoverChange: (hovered: boolean) => void
   cutError: string | null
 }) {
   const t = useT()
@@ -1632,6 +1636,8 @@ export function InspectorPanel({
           cutBoundsCm={cutBoundsCm}
           onResetCutPlane={onResetCutPlane}
           onApplyCut={onApplyCut}
+          onDeleteCut={onDeleteCut}
+          onDeleteCutHoverChange={onDeleteCutHoverChange}
           cutError={cutError}
         />
       )}

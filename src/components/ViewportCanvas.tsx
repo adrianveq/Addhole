@@ -264,6 +264,7 @@ export interface ViewportCanvasProps {
   clippingPreview: ClippingPreviewState
   cutPlaneState?: CutPlaneState
   onCutPlaneChange?: (next: CutPlaneState) => void
+  cutDeleteHover?: boolean
   onMeasureScale?: (objectId: string | null, factor: number) => void
   measurements?: SavedMeasurement[]
   onSaveMeasurement?: (entry: Omit<SavedMeasurement, "id" | "visible"> & { id?: string }) => void
@@ -348,6 +349,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     clippingPreview,
     cutPlaneState,
     onCutPlaneChange,
+    cutDeleteHover = false,
     measurements = [],
     onSaveMeasurement,
     onUpdateMeasurementOffset,
@@ -5866,6 +5868,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     if (toolMode !== "cut" || !cutPlaneState || selectedIds.length !== 1) {
+      for (const obj of objects) {
+        const m = st.meshMap.get(obj.id)
+        if (m) m.visible = obj.visible !== false && !obj.isGhostContext
+      }
       requestViewportRender()
       return
     }
@@ -5947,27 +5953,63 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const offsetU = hasIntersect ? (minPx + maxPx) / 2 : 0
     const offsetV = hasIntersect ? (minPy + maxPy) / 2 : 0
 
-    // Part A: live clip on the primary mesh
-    applyLiveClipPreview(mesh, [planeA])
+    let maxDistAbove = -Infinity
+    for (const c of boxCorners) {
+      const d = planeA.distanceToPoint(c)
+      if (d > maxDistAbove) maxDistAbove = d
+    }
+    const hasPartA = maxDistAbove > 0.05
+
+    // Part A: live clip on the primary mesh (hide completely if nothing lies above planeA)
     const matA = mesh.material as THREE.MeshStandardMaterial
     const obj = objects.find((o) => o.id === targetId)
     const baseOpacity = obj?.opacity ?? 1
-    matA.transparent = baseOpacity < 1
-    matA.opacity = baseOpacity
-    matA.needsUpdate = true
+    if (hasPartA) {
+      mesh.visible = obj ? obj.visible : true
+      applyLiveClipPreview(mesh, [planeA])
+      if (cutDeleteHover) {
+        matA.color.set("#F87171")
+        matA.transparent = true
+        matA.opacity = 0.44
+        matA.depthWrite = false
+        matA.emissive.set("#7F1D1D")
+        matA.emissiveIntensity = 0.12
+      } else {
+        if (obj?.color) matA.color.set(obj.color)
+        matA.transparent = baseOpacity < 1
+        matA.opacity = baseOpacity
+        matA.depthWrite = baseOpacity >= 1
+        matA.emissive.set("#000000")
+        matA.emissiveIntensity = 0
+      }
+      matA.needsUpdate = true
+    } else {
+      applyLiveClipPreview(mesh, null)
+      mesh.visible = false
+    }
 
-    // Part B: cloned preview mesh using the exact same material settings + applyLiveClipPreview
+    // Part B: cloned preview mesh clipped to the opposite half-space (no duplicate stencil cap)
     const sideBMat = matA.clone()
-    sideBMat.clippingPlanes = null
+    sideBMat.clippingPlanes = [planeB.clone()]
+    sideBMat.side = THREE.DoubleSide
     sideBMat.color.setHex(0x38bdf8)
+    sideBMat.transparent = baseOpacity < 1
+    sideBMat.opacity = baseOpacity
+    sideBMat.depthWrite = baseOpacity >= 1
+    sideBMat.emissive.set("#000000")
+    sideBMat.emissiveIntensity = 0
+    sideBMat.polygonOffset = true
+    sideBMat.polygonOffsetFactor = 2
+    sideBMat.polygonOffsetUnits = 2
     sideBMat.needsUpdate = true
     const sideBMesh = new THREE.Mesh(mesh.geometry, sideBMat)
     sideBMesh.name = "cut_preview_side_b"
+    sideBMesh.renderOrder = 1
     sideBMesh.matrixAutoUpdate = false
     sideBMesh.matrix.copy(mesh.matrixWorld)
+    sideBMesh.updateMatrixWorld(true)
     sideBMesh.raycast = () => {}
     st.scene.add(sideBMesh)
-    applyLiveClipPreview(sideBMesh, [planeB])
 
     // Visual cutting plane quad + border
     const planeGroup = new THREE.Group()
@@ -5983,6 +6025,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       opacity: 0.14,
       side: THREE.DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
     const quad = new THREE.Mesh(quadGeo, quadMat)
     quad.renderOrder = 1
@@ -6011,6 +6056,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, [
     toolMode,
     cutPlaneState,
+    cutDeleteHover,
     selectedIds,
     objects,
     sceneRef,

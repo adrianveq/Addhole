@@ -3230,6 +3230,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
   }, [toolMode, selectedObj?.id, resetCutPlaneToSelected])
 
+  const [cutDeleteHover, setCutDeleteHover] = React.useState(false)
+
   const handleApplyCut = React.useCallback(() => {
     if (!selectedObj || selectedObj.isAssembly) return
     const results = splitObjectByPlane(selectedObj, cutPlaneState, uid)
@@ -3244,6 +3246,23 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     )
     setSelectedIds(results.map((r) => r.id))
     setToolMode("transform")
+  }, [beginHistorySession, cutPlaneState, selectedObj, t])
+
+  const handleDeleteCut = React.useCallback(() => {
+    if (!selectedObj || selectedObj.isAssembly) return
+    const results = splitObjectByPlane(selectedObj, cutPlaneState, uid, "B")
+    if (!results || results.length === 0) {
+      setCutError(t("inspector.cut.errEmpty"))
+      return
+    }
+    setCutError(null)
+    setCutDeleteHover(false)
+    beginHistorySession()
+    setObjects((prev) =>
+      prev.flatMap((o) => (o.id === selectedObj.id ? results : [o]))
+    )
+    lastCutObjectIdRef.current = results[0].id
+    setSelectedIds(results.map((r) => r.id))
   }, [beginHistorySession, cutPlaneState, selectedObj, t])
 
   const handleSplitSelected = () => {
@@ -4639,6 +4658,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onRequestAssemblyCsg={requestAssemblyCsg}
         clippingPreview={clippingPreview}
         cutPlaneState={cutPlaneState}
+        cutDeleteHover={cutDeleteHover}
         onCutPlaneChange={setCutPlaneState}
       />
 
@@ -4668,6 +4688,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           hasClipboard={hasClipboard}
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
+        onApplyCut={handleApplyCut}
+        onDeleteCut={handleDeleteCut}
+        onDeleteCutHoverChange={setCutDeleteHover}
           patchSelected={patchSelected}
           onLinkInstances={linkSelectedAsInstances}
           onRequestUnlinkInstance={requestUnlinkInstance}
@@ -5513,6 +5536,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           })}
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
+        onApplyCut={handleApplyCut}
+        onDeleteCut={handleDeleteCut}
+        onDeleteCutHoverChange={setCutDeleteHover}
           handleResetScale={() => {
             beginHistorySession()
             selectedIds.forEach((id) => {
@@ -5845,10 +5871,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           clippingPreview={clippingPreview}
           setClippingPreview={setClippingPreview}
           cutPlaneState={cutPlaneState}
+        cutDeleteHover={cutDeleteHover}
           setCutPlaneState={setCutPlaneState}
           cutBoundsCm={cutBoundsCm}
           onResetCutPlane={resetCutPlaneToSelected}
           onApplyCut={handleApplyCut}
+          onDeleteCut={handleDeleteCut}
+          onDeleteCutHoverChange={setCutDeleteHover}
           cutError={cutError}
         />
       )}

@@ -26,6 +26,8 @@ export interface CutSectionProps {
   cutBoundsCm: { min: Vec3; max: Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
+  onDeleteCut: () => void
+  onDeleteCutHoverChange: (hovered: boolean) => void
   cutError: string | null
 }
 
@@ -40,6 +42,8 @@ export function CutSection({
   cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
+  onDeleteCut,
+  onDeleteCutHoverChange,
   cutError,
 }: CutSectionProps) {
   const t = useT()
@@ -155,7 +159,7 @@ export function CutSection({
             <StepperNumberInput
               className="adivi-num-input"
               type="number"
-              value={Number(lengthToDisplay(offsetCm, lengthUnit).toFixed(2))}
+              value={lengthToDisplay(offsetCm, lengthUnit).toFixed(2)}
               stepBy={lengthUnit === "mm" ? 1 : 0.1}
               step={lengthUnit === "mm" ? 1 : 0.1}
               onChange={(e) => {
@@ -175,7 +179,7 @@ export function CutSection({
             <StepperNumberInput
               className="adivi-num-input"
               type="number"
-              value={posPct}
+              value={posPct.toFixed(2)}
               stepBy={1}
               step={1}
               onChange={(e) => {
@@ -197,8 +201,6 @@ export function CutSection({
           display: "flex",
           flexDirection: "column",
           gap: 6,
-          paddingTop: 10,
-          borderTop: "1px solid rgba(255,255,255,0.12)",
         }}
       >
         <div style={sectionHead}>
@@ -234,23 +236,52 @@ export function CutSection({
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={onApplyCut}
+      <div
         style={{
-          height: inp.height,
-          borderRadius: rSm,
-          backgroundColor: accent,
-          border: `1px solid ${accentBorder}`,
-          color: "#FFFFFF",
-          fontWeight: 700,
-          fontSize: 12.5,
-          cursor: "pointer",
-          width: "100%",
+          display: "grid",
+          gridTemplateColumns: "1fr 1fr",
+          gap: 6,
+          paddingTop: 10,
+          borderTop: "1px solid rgba(255,255,255,0.12)",
         }}
       >
-        {t("inspector.cut.apply")}
-      </button>
+        <button
+          type="button"
+          onClick={onApplyCut}
+          style={{
+            height: inp.height,
+            borderRadius: rSm,
+            backgroundColor: accent,
+            border: `1px solid ${accentBorder}`,
+            color: "#FFFFFF",
+            fontWeight: 700,
+            fontSize: 12.5,
+            cursor: "pointer",
+            width: "100%",
+          }}
+        >
+          Cut
+        </button>
+        <button
+          type="button"
+          onClick={onDeleteCut}
+          onMouseEnter={() => onDeleteCutHoverChange(true)}
+          onMouseLeave={() => onDeleteCutHoverChange(false)}
+          style={{
+            height: inp.height,
+            borderRadius: rSm,
+            backgroundColor: accent,
+            border: `1px solid ${accentBorder}`,
+            color: "#FFFFFF",
+            fontWeight: 700,
+            fontSize: 12.5,
+            cursor: "pointer",
+            width: "100%",
+          }}
+        >
+          Delete Cut
+        </button>
+      </div>
     </div>
   )
 }

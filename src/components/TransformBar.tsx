@@ -19,6 +19,9 @@ export function TransformBar({
   showResetScaleButton,
   handleDropToPlate,
   handleCenterOnPlate,
+  onApplyCut,
+  onDeleteCut,
+  onDeleteCutHoverChange,
   handleResetScale,
   handleMirrorAxis,
   handleSymmetrizeAxis,
@@ -44,6 +47,9 @@ export function TransformBar({
   showResetScaleButton?: boolean
   handleDropToPlate: () => void
   handleCenterOnPlate: () => void
+  onApplyCut?: () => void
+  onDeleteCut?: () => void
+  onDeleteCutHoverChange?: (hovered: boolean) => void
   handleResetScale?: () => void
   handleMirrorAxis: (axis: "x" | "y" | "z") => void
   handleSymmetrizeAxis: (axis: "x" | "y" | "z") => void
@@ -289,6 +295,31 @@ export function TransformBar({
           )}
         </div>
       </div>
+
+      {toolMode === "cut" && !textToolActive && onApplyCut && (
+        <div style={{ display: "flex", gap: 5 }}>
+          <button
+            type="button"
+            title={t("inspector.cut.apply")}
+            onClick={onApplyCut}
+            style={contextualBtnStyle(false)}
+          >
+            <span>Cut</span>
+          </button>
+          {onDeleteCut && (
+            <button
+              type="button"
+              title="Delete Cut"
+              onClick={onDeleteCut}
+              onMouseEnter={() => onDeleteCutHoverChange?.(true)}
+              onMouseLeave={() => onDeleteCutHoverChange?.(false)}
+              style={contextualBtnStyle(false)}
+            >
+              <span>Delete Cut</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {(toolMode === "transform" ||
         toolMode === "move" ||
