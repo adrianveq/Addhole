@@ -15,6 +15,7 @@ import {
   ungroupAssembly,
   worldMatrixOf,
 } from "./objectGroups"
+import { evaluateAssemblyCsg } from "../three/geometryOps"
 
 function makeBoxObj(
   id: string,
@@ -134,6 +135,10 @@ describe("objectGroups invariants (protective suite)", () => {
     )
     const sig2 = assemblyCsgSignature(movedHole, grp)
     expect(sig2).not.toBe(sig1)
+
+    const csgGeom = evaluateAssemblyCsg(grouped, grp)
+    expect(csgGeom).not.toBeNull()
+    expect(csgGeom!.getAttribute("position").count).toBeGreaterThan(36)
   })
 
   it("mirrors a rotated mesh locally without changing its world position or rotation", () => {

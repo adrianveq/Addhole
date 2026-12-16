@@ -5870,8 +5870,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (toolMode !== "cut" || !cutPlaneState || selectedIds.length !== 1) {
       for (const obj of objects) {
         const m = st.meshMap.get(obj.id)
-        if (m) m.visible = obj.visible !== false && !obj.isGhostContext
+        if (m) m.visible = obj.visible !== false
       }
+      reconcileNestedAssemblyPreviews(objects, st.meshMap, st.csgPreviewMap)
       requestViewportRender()
       return
     }

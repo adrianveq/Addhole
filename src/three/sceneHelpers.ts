@@ -651,6 +651,13 @@ export function applySceneObjectMeshAppearance(
     mat.opacity = 0.22
     mat.depthWrite = false
     applyMaterialType(mat, "plastic")
+  } else if (obj.isHole) {
+    mat.vertexColors = false
+    mat.color.set("#F87171")
+    mat.transparent = true
+    mat.opacity = 0.44
+    mat.depthWrite = false
+    applyMaterialType(mat, "plastic")
   } else if (obj.isAssembly) {
     if (mat.vertexColors) {
       mat.vertexColors = false
@@ -661,13 +668,6 @@ export function applySceneObjectMeshAppearance(
     mat.opacity = userOpacity
     mat.depthWrite = userOpacity >= 0.99
     applyMaterialType(mat, obj.materialType)
-  } else if (obj.isHole) {
-    mat.vertexColors = false
-    mat.color.set("#F87171")
-    mat.transparent = true
-    mat.opacity = 0.44
-    mat.depthWrite = false
-    applyMaterialType(mat, "plastic")
   } else {
     if (mat.vertexColors !== bakedVertexColors) {
       mat.vertexColors = bakedVertexColors

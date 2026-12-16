@@ -3935,19 +3935,32 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         continue
       }
       const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
-      if (isMeshImport) {
+      const isProjectImport =
+        ext === "ah3d" ||
+        ext === "aho" ||
+        ext === "adiv" ||
+        ext === "adivi" ||
+        ext === "json"
+      if (isMeshImport || isProjectImport) {
         setLoadingText(t("app.loading.file", { name: file.name }))
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => setTimeout(resolve, 0))
         )
       }
-      const buf = await file.arrayBuffer()
 
-      if (ext === "ah3d" || ext === "aho" || ext === "adiv" || ext === "adivi" || ext === "json") {
+      if (isProjectImport) {
+        const abortController = new AbortController()
+        activeImportAbortRef.current = abortController
+        setCanCancelImportTask(true)
+        setLoadingProgress(null)
         try {
+          if (abortController.signal.aborted) continue
+          const buf = await file.arrayBuffer()
+          if (abortController.signal.aborted) continue
           const restored = deserializeProjectPayload(
             JSON.parse(new TextDecoder().decode(buf))
           )
+          if (abortController.signal.aborted) continue
           setEditingGroupState(null)
           setCurrentFolderId(null)
           setGridSizeCm(restored.gridSizeCm)
@@ -3960,10 +3973,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           commitObjects(() => restored.objects)
           setSelectedIds(restored.objects[0] ? [restored.objects[0].id] : [])
         } catch (e: any) {
-          alert(e?.message || t("app.err.loadProject"))
+          if (e?.name !== "AbortError") {
+            alert(e?.message || t("app.err.loadProject"))
+          }
+        } finally {
+          if (activeImportAbortRef.current === abortController) {
+            activeImportAbortRef.current = null
+          }
+          setCanCancelImportTask(false)
+          setLoadingProgress(null)
+          setLoadingText("")
         }
         continue
       }
+
+      const buf = await file.arrayBuffer()
 
       if (ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp") {
         try {
@@ -4688,9 +4712,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           hasClipboard={hasClipboard}
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
-        onApplyCut={handleApplyCut}
-        onDeleteCut={handleDeleteCut}
-        onDeleteCutHoverChange={setCutDeleteHover}
           patchSelected={patchSelected}
           onLinkInstances={linkSelectedAsInstances}
           onRequestUnlinkInstance={requestUnlinkInstance}
@@ -5871,7 +5892,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           clippingPreview={clippingPreview}
           setClippingPreview={setClippingPreview}
           cutPlaneState={cutPlaneState}
-        cutDeleteHover={cutDeleteHover}
           setCutPlaneState={setCutPlaneState}
           cutBoundsCm={cutBoundsCm}
           onResetCutPlane={resetCutPlaneToSelected}
