@@ -1,5 +1,5 @@
 import * as React from "react"
-import { splitObjectByPlane } from "./three/cutPlaneOps"
+import { splitObjectByPlaneAsync } from "./three/cutPlaneOps"
 import * as THREE from "three"
 import { getTransformHome } from "./utils/transformHome"
 import { useUndoRedo } from "./hooks/useUndoRedo"
@@ -3232,38 +3232,81 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const [cutDeleteHover, setCutDeleteHover] = React.useState(false)
 
-  const handleApplyCut = React.useCallback(() => {
+  const handleApplyCut = React.useCallback(async () => {
     if (!selectedObj || selectedObj.isAssembly) return
-    const results = splitObjectByPlane(selectedObj, cutPlaneState, uid)
+    setCutError(null)
+    let results: SceneObject[] | null = null
+    try {
+      results = await splitObjectByPlaneAsync(
+        selectedObj,
+        cutPlaneState,
+        uid,
+        async (solid, hole) => {
+          const res = await runCsgTask({
+            type: "subtract",
+            solid: packGeometry(solid),
+            hole: packGeometry(hole),
+          })
+          return res.geometry
+        }
+      )
+    } catch (err) {
+      if (err instanceof Error && /cancel/i.test(err.message)) return
+      setCutError(t("inspector.cut.errEmpty"))
+      return
+    }
     if (!results || results.length === 0) {
       setCutError(t("inspector.cut.errEmpty"))
       return
     }
+    const finalResults = results
     setCutError(null)
     beginHistorySession()
     setObjects((prev) =>
-      prev.flatMap((o) => (o.id === selectedObj.id ? results : [o]))
+      prev.flatMap((o) => (o.id === selectedObj.id ? finalResults : [o]))
     )
-    setSelectedIds(results.map((r) => r.id))
+    setSelectedIds(finalResults.map((r) => r.id))
     setToolMode("transform")
-  }, [beginHistorySession, cutPlaneState, selectedObj, t])
+  }, [beginHistorySession, cutPlaneState, runCsgTask, selectedObj, t])
 
-  const handleDeleteCut = React.useCallback(() => {
+  const handleDeleteCut = React.useCallback(async () => {
     if (!selectedObj || selectedObj.isAssembly) return
-    const results = splitObjectByPlane(selectedObj, cutPlaneState, uid, "B")
+    setCutError(null)
+    let results: SceneObject[] | null = null
+    try {
+      results = await splitObjectByPlaneAsync(
+        selectedObj,
+        cutPlaneState,
+        uid,
+        async (solid, hole) => {
+          const res = await runCsgTask({
+            type: "subtract",
+            solid: packGeometry(solid),
+            hole: packGeometry(hole),
+          })
+          return res.geometry
+        },
+        "B"
+      )
+    } catch (err) {
+      if (err instanceof Error && /cancel/i.test(err.message)) return
+      setCutError(t("inspector.cut.errEmpty"))
+      return
+    }
     if (!results || results.length === 0) {
       setCutError(t("inspector.cut.errEmpty"))
       return
     }
+    const finalResults = results
     setCutError(null)
     setCutDeleteHover(false)
     beginHistorySession()
     setObjects((prev) =>
-      prev.flatMap((o) => (o.id === selectedObj.id ? results : [o]))
+      prev.flatMap((o) => (o.id === selectedObj.id ? finalResults : [o]))
     )
-    lastCutObjectIdRef.current = results[0].id
-    setSelectedIds(results.map((r) => r.id))
-  }, [beginHistorySession, cutPlaneState, selectedObj, t])
+    lastCutObjectIdRef.current = finalResults[0].id
+    setSelectedIds(finalResults.map((r) => r.id))
+  }, [beginHistorySession, cutPlaneState, runCsgTask, selectedObj, t])
 
   const handleInvertCut = React.useCallback(() => {
     setCutPlaneState((prev) => {

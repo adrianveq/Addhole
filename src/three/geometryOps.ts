@@ -587,6 +587,74 @@ export function evaluateCsgUnion(
 }
 
 /**
+ * Strips non-position attributes, removes NaN/degenerate/zero-area triangles,
+ * welds vertices, and removes any post-weld degenerate index triangles.
+ */
+function repairGeometryForCsg(
+  source: THREE.BufferGeometry,
+  weldTolerance = 1e-6
+): THREE.BufferGeometry {
+  const nonIdx = source.index ? source.toNonIndexed() : source.clone()
+  for (const key of Object.keys(nonIdx.attributes)) {
+    if (key !== "position") nonIdx.deleteAttribute(key)
+  }
+  const pos = nonIdx.getAttribute("position")
+  if (!pos || pos.count < 3) return nonIdx
+
+  const cleanCoords: number[] = []
+  const triCount = Math.floor(pos.count / 3)
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  const ab = new THREE.Vector3()
+  const ac = new THREE.Vector3()
+  const cross = new THREE.Vector3()
+
+  for (let t = 0; t < triCount; t++) {
+    const i0 = t * 3
+    a.fromBufferAttribute(pos, i0)
+    b.fromBufferAttribute(pos, i0 + 1)
+    c.fromBufferAttribute(pos, i0 + 2)
+    if (
+      !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(a.z) ||
+      !Number.isFinite(b.x) || !Number.isFinite(b.y) || !Number.isFinite(b.z) ||
+      !Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.z)
+    ) {
+      continue
+    }
+    ab.subVectors(b, a)
+    ac.subVectors(c, a)
+    cross.crossVectors(ab, ac)
+    if (cross.lengthSq() <= 1e-14) continue
+    cleanCoords.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
+  }
+  nonIdx.dispose()
+
+  const cleaned = new THREE.BufferGeometry()
+  cleaned.setAttribute("position", new THREE.Float32BufferAttribute(cleanCoords, 3))
+  const welded = mergeVertices(cleaned, weldTolerance)
+  cleaned.dispose()
+
+  const idx = welded.index
+  if (idx) {
+    const arr = idx.array
+    const validIdx: number[] = []
+    for (let i = 0; i + 2 < arr.length; i += 3) {
+      const i0 = arr[i]
+      const i1 = arr[i + 1]
+      const i2 = arr[i + 2]
+      if (i0 !== i1 && i1 !== i2 && i2 !== i0) {
+        validIdx.push(i0, i1, i2)
+      }
+    }
+    if (validIdx.length !== arr.length) {
+      welded.setIndex(validIdx)
+    }
+  }
+  return welded
+}
+
+/**
  * Subtracts holes from a single solid while keeping internal cavities
  * (e.g. hollowed models). Unlike evaluateCsgUnion it does not split the solid
  * into connected components, so an inverted inner shell stays a void instead
@@ -596,65 +664,93 @@ export function subtractKeepingVoids(
   solid: THREE.BufferGeometry,
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
-  if (!manifoldApi) throw new Error("Manifold is not ready.")
-  const { Manifold, Mesh } = manifoldApi
-  const created: any[] = []
-  const build = (source: THREE.BufferGeometry) => {
-    let g = source.index ? source.toNonIndexed() : source.clone()
-    for (const key of Object.keys(g.attributes)) {
-      if (key !== "position") g.deleteAttribute(key)
-    }
-    g = mergeVertices(g, 1e-6)
-    const p = g.getAttribute("position")
-    const ix = g.index?.array
-    if (!p || !ix) throw new Error("Mesh is not a valid solid.")
-    const make = () =>
-      new Mesh({
-        numProp: 3,
-        vertProperties: Float32Array.from(p.array as ArrayLike<number>),
-        triVerts: Uint32Array.from(ix as ArrayLike<number>),
-      })
-    let manifold: any = null
-    try {
-      manifold = new Manifold(make())
-      if (manifold.status() !== "NoError") {
-        manifold.delete()
-        manifold = null
-      }
-    } catch {
-      manifold = null
-    }
-    if (!manifold) {
-      const retry = make()
-      retry.merge()
-      manifold = new Manifold(retry)
-      if (manifold.status() !== "NoError") {
-        manifold.delete()
+  if (manifoldApi) {
+    const { Manifold, Mesh } = manifoldApi
+    const created: any[] = []
+    const build = (source: THREE.BufferGeometry, weldTolerance: number) => {
+      const g = repairGeometryForCsg(source, weldTolerance)
+      const p = g.getAttribute("position")
+      const ix = g.index?.array
+      if (!p || !ix || ix.length < 3) {
+        g.dispose()
         throw new Error("Mesh is not a valid solid.")
       }
+      const vertProps = Float32Array.from(p.array as ArrayLike<number>)
+      const triVerts = Uint32Array.from(ix as ArrayLike<number>)
+      g.dispose()
+      const make = () =>
+        new Mesh({
+          numProp: 3,
+          vertProperties: vertProps,
+          triVerts,
+        })
+      let manifold: any = null
+      try {
+        manifold = new Manifold(make())
+        if (manifold.status() !== "NoError") {
+          manifold.delete()
+          manifold = null
+        }
+      } catch {
+        manifold = null
+      }
+      if (!manifold) {
+        const retry = make()
+        retry.merge()
+        manifold = new Manifold(retry)
+        if (manifold.status() !== "NoError") {
+          manifold.delete()
+          throw new Error("Mesh is not a valid solid.")
+        }
+      }
+      created.push(manifold)
+      return manifold
     }
-    created.push(manifold)
-    return manifold
-  }
-  try {
-    let result = build(solid)
-    for (const hole of holes) {
-      result = Manifold.difference(result, build(hole.geometry))
-      created.push(result)
+
+    for (const tol of [1e-6, 1e-4]) {
+      try {
+        let result = build(solid, tol)
+        for (const hole of holes) {
+          result = Manifold.difference(result, build(hole.geometry, tol))
+          created.push(result)
+        }
+        const mesh = result.getMesh()
+        const out = new THREE.BufferGeometry()
+        out.setAttribute(
+          "position",
+          new THREE.BufferAttribute(Float32Array.from(mesh.vertProperties), mesh.numProp)
+        )
+        out.setIndex(new THREE.BufferAttribute(Uint32Array.from(mesh.triVerts), 1))
+        const nonIndexed = out.toNonIndexed()
+        out.dispose()
+        nonIndexed.computeVertexNormals()
+        return nonIndexed
+      } catch {
+        // Try looser weld tolerance or fall through to three-bvh-csg
+      } finally {
+        for (const item of created) {
+          try {
+            item.delete()
+          } catch {
+            // ignore
+          }
+        }
+        created.length = 0
+      }
     }
-    const mesh = result.getMesh()
-    const out = new THREE.BufferGeometry()
-    out.setAttribute(
-      "position",
-      new THREE.BufferAttribute(Float32Array.from(mesh.vertProperties), mesh.numProp)
-    )
-    out.setIndex(new THREE.BufferAttribute(Uint32Array.from(mesh.triVerts), 1))
-    const nonIndexed = out.toNonIndexed()
-    nonIndexed.computeVertexNormals()
-    return nonIndexed
-  } finally {
-    for (const item of created) item.delete()
   }
+
+  // Fallback to three-bvh-csg when Manifold rejects non-manifold/open meshes
+  const evaluator = new Evaluator()
+  evaluator.useGroups = false
+  let accBrush = buildValidCsgBrush(solid)
+  for (const hole of holes) {
+    const holeBrush = buildValidCsgBrush(hole.geometry)
+    accBrush = evaluator.evaluate(accBrush, holeBrush, SUBTRACTION)
+  }
+  const out = accBrush.geometry
+  out.computeVertexNormals()
+  return out
 }
 
 export function evaluateAssemblyCsg(

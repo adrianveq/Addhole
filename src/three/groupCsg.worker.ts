@@ -14,6 +14,7 @@ import {
   findConnectedComponents,
   manifoldReady,
   simplifyBufferGeometry,
+  subtractKeepingVoids,
 } from "./geometryOps"
 
 type GroupCsgResponse =
@@ -145,6 +146,21 @@ workerScope.onmessage = async (event) => {
       postProgress(id, 0.9)
       postGeometry(id, result.object.geometry)
       result.object.geometry.dispose()
+      return
+    }
+    if (request.type === "subtract") {
+      postProgress(id, 0.25)
+      const solid = unpackGeometry(request.solid)
+      const hole = unpackGeometry(request.hole)
+      try {
+        const result = subtractKeepingVoids(solid, [{ geometry: hole }])
+        postProgress(id, 0.9)
+        postGeometry(id, result)
+        result.dispose()
+      } finally {
+        solid.dispose()
+        hole.dispose()
+      }
       return
     }
     if (request.type === "update") {

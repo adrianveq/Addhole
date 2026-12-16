@@ -159,3 +159,79 @@ export function splitObjectByPlane(
 
   return results.length > 0 ? results : null
 }
+
+function isCancelledError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    /cancel/i.test(err.message)
+  )
+}
+
+/**
+ * Async version of splitObjectByPlane that delegates subtraction to a worker-backed
+ * function so progress and cancellation are supported.
+ */
+export async function splitObjectByPlaneAsync(
+  obj: SceneObject,
+  state: CutPlaneState,
+  uidFn: (prefix: string) => string,
+  subtractFn: (solid: THREE.BufferGeometry, hole: THREE.BufferGeometry) => Promise<THREE.BufferGeometry>,
+  keepSide: "both" | "B" = "both"
+): Promise<SceneObject[] | null> {
+  if (obj.isAssembly || !obj.geometry) return null
+
+  const objMatrix = new THREE.Matrix4().compose(
+    new THREE.Vector3(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10),
+    cutPlaneQuaternion(obj.rot),
+    new THREE.Vector3(obj.scale.sx, obj.scale.sy, obj.scale.sz)
+  )
+  const objMatrixInv = objMatrix.clone().invert()
+
+  obj.geometry.computeBoundingBox()
+  const localBb = obj.geometry.boundingBox
+  if (!localBb || localBb.isEmpty()) return null
+  const worldBb = localBb.clone().applyMatrix4(objMatrix)
+  const span = Math.max(200, worldBb.getSize(new THREE.Vector3()).length() * 2 + 100)
+
+  const planeMatrix = new THREE.Matrix4().compose(
+    new THREE.Vector3(state.pos.x * 10, state.pos.y * 10, state.pos.z * 10),
+    cutPlaneQuaternion(state.rot),
+    new THREE.Vector3(1, 1, 1)
+  )
+
+  const results: SceneObject[] = []
+
+  if (keepSide !== "B") {
+    const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objMatrixInv)
+    try {
+      const geomA = await subtractFn(obj.geometry, cutterB)
+      const itemA = buildCutSceneObject(geomA, objMatrix, obj, "(A)", uidFn)
+      if (itemA) results.push(itemA)
+    } catch (err) {
+      if (isCancelledError(err)) throw err
+      // Ignore empty/failed side
+    } finally {
+      cutterB.dispose()
+    }
+  }
+
+  const cutterA = makeHalfSpaceCutter(span, 1, planeMatrix, objMatrixInv)
+  try {
+    const geomB = await subtractFn(obj.geometry, cutterA)
+    const itemB = buildCutSceneObject(
+      geomB,
+      objMatrix,
+      obj,
+      keepSide === "B" ? "" : "(B)",
+      uidFn
+    )
+    if (itemB) results.push(itemB)
+  } catch (err) {
+    if (isCancelledError(err)) throw err
+    // Ignore empty/failed side
+  } finally {
+    cutterA.dispose()
+  }
+
+  return results.length > 0 ? results : null
+}

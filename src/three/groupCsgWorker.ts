@@ -51,6 +51,11 @@ export type GroupCsgRequest =
       openTop: boolean
       openBottom: boolean
     }
+  | {
+      type: "subtract"
+      solid: GeometryData
+      hole: GeometryData
+    }
 
 export type GroupCsgWorkerMessage = {
   id: number
@@ -334,7 +339,9 @@ function transferables(request: GroupCsgRequest): Transferable[] {
       ? [...request.solids, ...request.holes].map((item) => item.geometry)
       : request.type === "simplify" || request.type === "hollow"
         ? [request.geometry]
-        : request.objects.flatMap((object) => [
+        : request.type === "subtract"
+          ? [request.solid, request.hole]
+          : request.objects.flatMap((object) => [
             object.geometry,
             ...(object.groupChildren || []).map((child) => child.geometry),
           ])
