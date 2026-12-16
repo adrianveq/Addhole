@@ -194,6 +194,22 @@ export function CutSection({
             />
           </label>
         </div>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={0.5}
+          value={Math.max(0, Math.min(100, posPct))}
+          onChange={(e) => {
+            const v = Number(e.target.value)
+            if (Number.isFinite(v)) {
+              const clamped = Math.max(0, Math.min(100, v))
+              setOffsetAlongNormal((clamped / 100) * spanNormal)
+            }
+          }}
+          aria-label={`${t("inspector.cut.position")} (%) slider`}
+          style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
+        />
       </div>
 
       <div

@@ -3265,6 +3265,33 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setSelectedIds(results.map((r) => r.id))
   }, [beginHistorySession, cutPlaneState, selectedObj, t])
 
+  const handleInvertCut = React.useCallback(() => {
+    setCutPlaneState((prev) => {
+      const deg2rad = Math.PI / 180
+      const q = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(
+          prev.rot.x * deg2rad,
+          prev.rot.y * deg2rad,
+          prev.rot.z * deg2rad,
+          "ZYX"
+        )
+      )
+      q.multiply(
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI)
+      )
+      const e = new THREE.Euler().setFromQuaternion(q, "ZYX")
+      const rad2deg = 180 / Math.PI
+      return {
+        ...prev,
+        rot: {
+          x: Math.round(e.x * rad2deg * 100) / 100,
+          y: Math.round(e.y * rad2deg * 100) / 100,
+          z: Math.round(e.z * rad2deg * 100) / 100,
+        },
+      }
+    })
+  }, [])
+
   const handleSplitSelected = () => {
     if (!selectedObj || !sceneRef.current) return
     const makeSplitItems = (
@@ -5560,6 +5587,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onApplyCut={handleApplyCut}
         onDeleteCut={handleDeleteCut}
         onDeleteCutHoverChange={setCutDeleteHover}
+        onInvertCut={handleInvertCut}
           handleResetScale={() => {
             beginHistorySession()
             selectedIds.forEach((id) => {

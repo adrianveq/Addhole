@@ -22,6 +22,7 @@ export function TransformBar({
   onApplyCut,
   onDeleteCut,
   onDeleteCutHoverChange,
+  onInvertCut,
   handleResetScale,
   handleMirrorAxis,
   handleSymmetrizeAxis,
@@ -50,6 +51,7 @@ export function TransformBar({
   onApplyCut?: () => void
   onDeleteCut?: () => void
   onDeleteCutHoverChange?: (hovered: boolean) => void
+  onInvertCut?: () => void
   handleResetScale?: () => void
   handleMirrorAxis: (axis: "x" | "y" | "z") => void
   handleSymmetrizeAxis: (axis: "x" | "y" | "z") => void
@@ -316,6 +318,34 @@ export function TransformBar({
               style={contextualBtnStyle(false)}
             >
               <span>Delete Cut</span>
+            </button>
+          )}
+          {onInvertCut && (
+            <button
+              type="button"
+              title="Invert"
+              aria-label="Invert"
+              onClick={onInvertCut}
+              style={{
+                ...contextualBtnStyle(false),
+                padding: "0 8px",
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M5 3v10" />
+                <path d="M2.5 5.5L5 3l2.5 2.5" />
+                <path d="M11 13V3" />
+                <path d="M8.5 10.5L11 13l2.5-2.5" />
+              </svg>
             </button>
           )}
         </div>

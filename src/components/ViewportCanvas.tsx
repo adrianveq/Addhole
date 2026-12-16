@@ -5989,28 +5989,37 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       mesh.visible = false
     }
 
+    let maxDistBelow = -Infinity
+    for (const c of boxCorners) {
+      const d = planeB.distanceToPoint(c)
+      if (d > maxDistBelow) maxDistBelow = d
+    }
+    const hasPartB = maxDistBelow > 0.05
+
     // Part B: cloned preview mesh clipped to the opposite half-space (no duplicate stencil cap)
-    const sideBMat = matA.clone()
-    sideBMat.clippingPlanes = [planeB.clone()]
-    sideBMat.side = THREE.DoubleSide
-    sideBMat.color.setHex(0x38bdf8)
-    sideBMat.transparent = baseOpacity < 1
-    sideBMat.opacity = baseOpacity
-    sideBMat.depthWrite = baseOpacity >= 1
-    sideBMat.emissive.set("#000000")
-    sideBMat.emissiveIntensity = 0
-    sideBMat.polygonOffset = true
-    sideBMat.polygonOffsetFactor = 2
-    sideBMat.polygonOffsetUnits = 2
-    sideBMat.needsUpdate = true
-    const sideBMesh = new THREE.Mesh(mesh.geometry, sideBMat)
-    sideBMesh.name = "cut_preview_side_b"
-    sideBMesh.renderOrder = 1
-    sideBMesh.matrixAutoUpdate = false
-    sideBMesh.matrix.copy(mesh.matrixWorld)
-    sideBMesh.updateMatrixWorld(true)
-    sideBMesh.raycast = () => {}
-    st.scene.add(sideBMesh)
+    if (hasPartB) {
+      const sideBMat = matA.clone()
+      sideBMat.clippingPlanes = [planeB.clone()]
+      sideBMat.side = THREE.DoubleSide
+      sideBMat.color.setHex(0x38bdf8)
+      sideBMat.transparent = baseOpacity < 1
+      sideBMat.opacity = baseOpacity
+      sideBMat.depthWrite = baseOpacity >= 1
+      sideBMat.emissive.set("#000000")
+      sideBMat.emissiveIntensity = 0
+      sideBMat.polygonOffset = true
+      sideBMat.polygonOffsetFactor = 2
+      sideBMat.polygonOffsetUnits = 2
+      sideBMat.needsUpdate = true
+      const sideBMesh = new THREE.Mesh(mesh.geometry, sideBMat)
+      sideBMesh.name = "cut_preview_side_b"
+      sideBMesh.renderOrder = 1
+      sideBMesh.matrixAutoUpdate = false
+      sideBMesh.matrix.copy(mesh.matrixWorld)
+      sideBMesh.updateMatrixWorld(true)
+      sideBMesh.raycast = () => {}
+      st.scene.add(sideBMesh)
+    }
 
     // Visual cutting plane quad + border
     const planeGroup = new THREE.Group()
