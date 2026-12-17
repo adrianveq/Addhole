@@ -72,6 +72,11 @@ export function DeformSection({
   const t = useT()
   const editSessionRef = React.useRef<string | null>(null)
   const current = sanitizeDeformParams(selectedObj.deform ?? DEFAULT_DEFORM_PARAMS)
+  const baseGeo = selectedObj.deformBaseGeometry ?? selectedObj.geometry
+  const triCount = baseGeo.index
+    ? baseGeo.index.count / 3
+    : (baseGeo.attributes.position?.count ?? 0) / 3
+  const isHeavyModel = triCount > 8000
 
   const [taperInput, setTaperInput] = React.useState(() =>
     Math.round(current.taper * 100).toString()
@@ -342,11 +347,22 @@ export function DeformSection({
                 min={-95}
                 max={200}
                 step={5}
-                value={Math.max(-95, Math.min(200, Math.round(current.taper * 100)))}
+                value={(() => {
+                  const p = parseFloat(taperInput.replace(",", "."))
+                  return Number.isFinite(p)
+                    ? Math.max(-95, Math.min(200, Math.round(p)))
+                    : Math.max(-95, Math.min(200, Math.round(current.taper * 100)))
+                })()}
                 onPointerDown={() => {
                   editSessionRef.current = selectedObj.id
                 }}
-                onPointerUp={() => {
+                onPointerUp={(event) => {
+                  if (isHeavyModel) {
+                    const pct = Number(event.currentTarget.value)
+                    if (Math.abs(pct / 100 - current.taper) > 1e-4) {
+                      applyDeformPatch({ taper: pct / 100 }, true)
+                    }
+                  }
                   editSessionRef.current = null
                 }}
                 onBlur={() => {
@@ -355,7 +371,9 @@ export function DeformSection({
                 onInput={(event: React.FormEvent<HTMLInputElement>) => {
                   const pct = Number(event.currentTarget.value)
                   setTaperInput(String(pct))
-                  commitContinuous({ taper: pct / 100 })
+                  if (!isHeavyModel) {
+                    commitContinuous({ taper: pct / 100 })
+                  }
                 }}
                 onChange={() => {}}
                 style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
@@ -467,11 +485,22 @@ export function DeformSection({
                 min={-360}
                 max={360}
                 step={5}
-                value={Math.max(-360, Math.min(360, Math.round(current.twistDeg)))}
+                value={(() => {
+                  const p = parseFloat(twistInput.replace(",", "."))
+                  return Number.isFinite(p)
+                    ? Math.max(-360, Math.min(360, Math.round(p)))
+                    : Math.max(-360, Math.min(360, Math.round(current.twistDeg)))
+                })()}
                 onPointerDown={() => {
                   editSessionRef.current = selectedObj.id
                 }}
-                onPointerUp={() => {
+                onPointerUp={(event) => {
+                  if (isHeavyModel) {
+                    const deg = Number(event.currentTarget.value)
+                    if (Math.abs(deg - current.twistDeg) > 1e-3) {
+                      applyDeformPatch({ twistDeg: deg }, true)
+                    }
+                  }
                   editSessionRef.current = null
                 }}
                 onBlur={() => {
@@ -480,7 +509,9 @@ export function DeformSection({
                 onInput={(event: React.FormEvent<HTMLInputElement>) => {
                   const deg = Number(event.currentTarget.value)
                   setTwistInput(String(deg))
-                  commitContinuous({ twistDeg: deg })
+                  if (!isHeavyModel) {
+                    commitContinuous({ twistDeg: deg })
+                  }
                 }}
                 onChange={() => {}}
                 style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}

@@ -342,11 +342,15 @@ export function applyDeformModifier(
     const restored = base.clone()
     restored.computeBoundingBox()
     restored.computeBoundingSphere()
+    const keepSettings =
+      params.axis !== DEFAULT_DEFORM_PARAMS.axis ||
+      params.rangeMin !== DEFAULT_DEFORM_PARAMS.rangeMin ||
+      params.rangeMax !== DEFAULT_DEFORM_PARAMS.rangeMax
     return {
       ...obj,
       geometry: restored,
       deformBaseGeometry: undefined,
-      deform: undefined,
+      deform: keepSettings ? params : undefined,
       baseDim: baseDimCmFromGeometry(restored),
     }
   }
