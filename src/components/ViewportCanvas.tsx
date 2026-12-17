@@ -56,7 +56,6 @@ import {
 import {
   applySceneObjectMeshAppearance,
   buildBottomContactGeometry,
-  buildCornerBracketsGeometry,
   createBananaMesh,
   createBuildPlate,
   resolveSceneObjectOpacity,
@@ -153,6 +152,7 @@ import {
   formatOffsetDisplay,
   formatRotationDisplay,
   applySceneTransformSync,
+  syncSelectionBracketsInScene,
   createUnbeveledScalePreviewGeometry,
   buildQuadWireframeGeometry,
   reconcileNestedAssemblyPreviews,
@@ -177,6 +177,7 @@ export interface ViewportCanvasProps {
   placementPreview: {
     kind: PrimitiveKind | "vector"
     position: { x: number; y: number; z: number }
+    isHole?: boolean
   } | null
   alignPreview: {
     axis: "x" | "y" | "z"
@@ -598,6 +599,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         selectedIds: st.selectedIds?.length ? st.selectedIds : selectedIds,
         currentFolderId: st.currentFolderId ?? currentFolderId,
         assemblyCsgCacheRef,
+        bracketGeometryCache: bracketGeometryCache.current,
         onRequestAssemblyCsg,
         requestViewportRender,
       })
@@ -1239,6 +1241,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         applySceneObjectTransformToNode(updated, node)
       }
       st.latestObjects = nextObjects
+      if (activeDrag.scaleDrag) {
+        st.scene.updateMatrixWorld(true)
+        syncSelectionBracketsInScene({
+          objects: nextObjects,
+          selectedIds: st.selectedIds,
+          toolMode: st.toolMode,
+          meshMap,
+          objectMap,
+          csgPreviewMap,
+        })
+      }
       requestSceneRender()
       return true
     }
@@ -4339,6 +4352,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       const preview = placementPreviewRef.current
       if (preview) {
+        if (preview.isHole) {
+          placementGhostMaterial.color.set("#F87171")
+          placementGhostMaterial.emissive.set("#7F1D1D")
+          placementGhostMaterial.opacity = 0.44
+        } else {
+          const accentColor = themeColorsRef.current.accentBorder
+          placementGhostMaterial.color.set(accentColor)
+          placementGhostMaterial.emissive.set(accentColor)
+          placementGhostMaterial.opacity = 0.42
+        }
         if (placementGhostKind !== preview.kind) {
           if (placementGhost) {
             scene.remove(placementGhost)
@@ -5405,67 +5428,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       } else if (bedContact) {
         bedContact.visible = false
       }
-
-      let brackets = mesh.getObjectByName("sel_brackets") as
-        | THREE.LineSegments
-        | undefined
-      if (isSel && obj.visible && toolMode !== "transform") {
-        const bracketScaleKey = `${obj.geometry.uuid}_${mesh.scale.x}_${mesh.scale.y}_${mesh.scale.z}`
-        if (!brackets || brackets.userData.scaleKey !== bracketScaleKey) {
-          const bb = ensureBoundingBox(obj.geometry)!
-          const bracketKey = [
-            bb.min.x,
-            bb.max.x,
-            bb.min.y,
-            bb.max.y,
-            bb.min.z,
-            bb.max.z,
-            mesh.scale.x,
-            mesh.scale.y,
-            mesh.scale.z,
-          ].join(":")
-          let geometry = bracketGeometryCache.current.get(bracketKey)?.clone()
-          if (!geometry) {
-            geometry = buildCornerBracketsGeometry(
-            bb.min.x,
-            bb.max.x,
-            bb.min.y,
-            bb.max.y,
-            bb.min.z,
-            bb.max.z,
-            mesh.scale.x,
-            mesh.scale.y,
-            mesh.scale.z
-            )
-            bracketGeometryCache.current.set(bracketKey, geometry.clone())
-          }
-          if (brackets) {
-            brackets.geometry.dispose()
-            brackets.geometry = geometry
-          } else {
-            brackets = new THREE.LineSegments(
-              geometry,
-              new THREE.LineBasicMaterial({
-                color: 0xe2e8f0,
-                transparent: false,
-                opacity: 1,
-                depthTest: true,
-                depthWrite: false,
-                polygonOffset: true,
-                polygonOffsetFactor: -2,
-                polygonOffsetUnits: -2,
-              })
-            )
-            brackets.name = "sel_brackets"
-            brackets.renderOrder = 1002
-            mesh.add(brackets)
-          }
-          brackets.userData.scaleKey = bracketScaleKey
-        }
-        brackets.visible = true
-      } else if (brackets) {
-        brackets.visible = false
-      }
     }
 
     for (const obj of objectsToSync) {
@@ -5477,6 +5439,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         expectedParent.add(node)
       }
     }
+
+    st.scene.updateMatrixWorld(true)
 
     for (const obj of objectsToSync) {
       if (!obj.isAssembly) continue
@@ -5607,106 +5571,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           cavityOverlay.visible = false
         }
       }
-      let brackets = groupNode.children.find(
-        (c) => c.name === "sel_brackets"
-      ) as THREE.LineSegments | undefined
-      const showGroupBrackets =
-        !obj.isGhostContext &&
-        selSet.has(obj.id) &&
-        obj.visible &&
-        toolMode !== "transform"
-      if (showGroupBrackets) {
-        const invGroup = groupNode.matrixWorld.clone().invert()
-        const localBox = new THREE.Box3()
-        const tmpPt = new THREE.Vector3()
-        const csgPreview = st.csgPreviewMap.get(obj.id)?.mesh
-        if (csgPreview?.visible) {
-          const bb = ensureBoundingBox(csgPreview.geometry)
-          if (bb && !bb.isEmpty()) localBox.copy(bb)
-        } else {
-          for (const did of descendantMeshIds(objectsToSync, obj.id)) {
-            const dm = st.meshMap.get(did)
-            const dObj = objectsToSync.find((item) => item.id === did)
-            if (!dm || !dObj?.visible || dObj.isHole) continue
-            const bb = ensureBoundingBox(dObj.geometry)
-            if (!bb || bb.isEmpty()) continue
-            const toGroup = new THREE.Matrix4().multiplyMatrices(
-              invGroup,
-              dm.matrixWorld
-            )
-            for (const x of [bb.min.x, bb.max.x]) {
-              for (const y of [bb.min.y, bb.max.y]) {
-                for (const z of [bb.min.z, bb.max.z]) {
-                  tmpPt.set(x, y, z).applyMatrix4(toGroup)
-                  localBox.expandByPoint(tmpPt)
-                }
-              }
-            }
-          }
-        }
-        if (!localBox.isEmpty()) {
-          const bracketKey = [
-            localBox.min.x,
-            localBox.max.x,
-            localBox.min.y,
-            localBox.max.y,
-            localBox.min.z,
-            localBox.max.z,
-            groupNode.scale.x,
-            groupNode.scale.y,
-            groupNode.scale.z,
-          ].join(":")
-          if (brackets && brackets.userData.bracketKey !== bracketKey) {
-            groupNode.remove(brackets)
-            const oldGeometry = brackets.geometry
-            oldGeometry.dispose()
-            for (const [key, geometry] of bracketGeometryCache.current.entries()) {
-              if (geometry === oldGeometry) bracketGeometryCache.current.delete(key)
-            }
-            brackets = undefined
-          }
-          if (!brackets) {
-            let bracketGeometry = bracketGeometryCache.current.get(bracketKey)
-            if (!bracketGeometry) {
-              bracketGeometry = buildCornerBracketsGeometry(
-                localBox.min.x,
-                localBox.max.x,
-                localBox.min.y,
-                localBox.max.y,
-                localBox.min.z,
-                localBox.max.z,
-                groupNode.scale.x,
-                groupNode.scale.y,
-                groupNode.scale.z
-              )
-              bracketGeometryCache.current.set(bracketKey, bracketGeometry)
-            }
-            brackets = new THREE.LineSegments(
-              bracketGeometry,
-              new THREE.LineBasicMaterial({
-                color: 0xe2e8f0,
-                transparent: false,
-                opacity: 1,
-                depthTest: true,
-                depthWrite: false,
-                polygonOffset: true,
-                polygonOffsetFactor: -2,
-                polygonOffsetUnits: -2,
-              })
-            )
-            brackets.name = "sel_brackets"
-            brackets.renderOrder = 1002
-            brackets.userData.bracketKey = bracketKey
-            groupNode.add(brackets)
-          }
-          brackets.visible = true
-        } else if (brackets) {
-          brackets.visible = false
-        }
-      } else if (brackets) {
-        brackets.visible = false
-      }
     }
+
+    syncSelectionBracketsInScene({
+      objects: objectsToSync,
+      selectedIds,
+      toolMode,
+      meshMap: st.meshMap,
+      objectMap: st.objectMap,
+      csgPreviewMap: st.csgPreviewMap,
+      bracketGeometryCache: bracketGeometryCache.current,
+    })
 
     const activeSelected = objectsToSync.filter(
       (o) => selSet.has(o.id) && o.visible && !o.isGhostContext

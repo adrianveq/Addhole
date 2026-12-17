@@ -10,7 +10,7 @@ import {
   SceneObject,
 } from "../types/editor"
 import { Icon, SolidCheckerIcon } from "./Icon"
-import { neutralChipBtn } from "../styles/uiStyles"
+import { neutralChipBtn, rangePctStyle } from "../styles/uiStyles"
 import {
   MATERIAL_PRESETS,
   type MaterialType,
@@ -220,6 +220,7 @@ export function AppearanceAddHoleRow({
   isAssembly,
   isHole,
   onSelectKind,
+  showLabels = true,
 }: {
   rSm: number
   accentBorder: string
@@ -227,6 +228,7 @@ export function AppearanceAddHoleRow({
   isAssembly?: boolean
   isHole: boolean
   onSelectKind: (kind: "solid" | "hole") => void
+  showLabels?: boolean
 }) {
   const t = useT()
   return (
@@ -256,9 +258,9 @@ export function AppearanceAddHoleRow({
             aria-label={option.label}
             onClick={() => onSelectKind(option.kind)}
             style={{
-              width: 48,
-              minHeight: 44,
-              padding: "1px 4px",
+              width: showLabels ? 48 : 34,
+              minHeight: showLabels ? 44 : 30,
+              padding: showLabels ? "1px 4px" : "2px 4px",
               border: "none",
               borderRadius: rSm,
               background: "transparent",
@@ -279,16 +281,18 @@ export function AppearanceAddHoleRow({
               isAssembly={isAssembly}
               isHole={isHole}
             />
-            <span
-              style={{
-                color: active ? "#FFFFFF" : "#CBD5E1",
-                fontSize: 11,
-                fontWeight: 700,
-                lineHeight: 1,
-              }}
-            >
-              {option.label}
-            </span>
+            {showLabels && (
+              <span
+                style={{
+                  color: active ? "#FFFFFF" : "#CBD5E1",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  lineHeight: 1,
+                }}
+              >
+                {option.label}
+              </span>
+            )}
           </button>
         )
       })}
@@ -522,6 +526,7 @@ export function AppearanceColorPopoverPanel({
               accentColor: accent,
               cursor: "pointer",
               margin: 0,
+              ...rangePctStyle(Math.round(appearanceOpacity * 100), 15, 100),
             }}
           />
         </label>

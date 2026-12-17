@@ -4,7 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { LengthUnit } from "../types/editor"
 import { fmt } from "../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
-import { iconBtn, inp, lbl, modalBackdrop } from "../styles/uiStyles"
+import { iconBtn, inp, lbl, modalBackdrop, rangePctStyle } from "../styles/uiStyles"
 import {
   buildLithophaneGeometry,
   buildShapeFromImageData,
@@ -322,65 +322,74 @@ export function ImageImportModal({
     const ctx3d = preview3dSceneRef.current
     if (!ctx3d) return
 
-    try {
-      const widthMm = Math.max(2, dimXCm * 10)
-      const heightMm = Math.max(2, dimYCm * 10)
-      let geom: THREE.BufferGeometry
-      if (mode === "shape") {
-        const imgData = sampleCroppedImage(modal.image, crop, 1600)
-        geom = buildShapeFromImageData(imgData, {
-          widthMm,
-          heightMm,
-          depthMm: Math.max(0.4, dimZCm * 10),
-          threshold,
-          invert,
-        })
-      } else {
-        const detailPx = THREE.MathUtils.clamp(
-          Math.round(Math.max(widthMm, heightMm) * pxPerMm),
-          60,
-          800
-        )
-        const imgData = sampleCroppedImage(modal.image, crop, detailPx)
-        geom = buildLithophaneGeometry(imgData, {
-          widthMm,
-          heightMm,
-          minThickMm,
-          maxThickMm,
-          wallMm,
-          invert,
-        })
-      }
-      geom.computeVertexNormals()
-      geom.center()
-
-      if (!ctx3d.cameraInitialized) {
-        geom.computeBoundingSphere()
-        const r = Math.max(1, geom.boundingSphere?.radius || 20)
-        ctx3d.cam.position.set(r * 1.45, -r * 1.65, r * 1.25)
-        ctx3d.controls.target.set(0, 0, 0)
-        ctx3d.controls.update()
-        ctx3d.cameraInitialized = true
-      }
-
-      if (ctx3d.mesh) {
-        ctx3d.mesh.geometry.dispose()
-        ctx3d.mesh.geometry = geom
-      } else {
-        const mesh = new THREE.Mesh(
-          geom,
-          new THREE.MeshStandardMaterial({
-            color: 0x94a3b8,
-            roughness: 0.45,
-            metalness: 0.1,
-            side: THREE.DoubleSide,
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+      try {
+        const widthMm = Math.max(2, dimXCm * 10)
+        const heightMm = Math.max(2, dimYCm * 10)
+        let geom: THREE.BufferGeometry
+        if (mode === "shape") {
+          const imgData = sampleCroppedImage(modal.image, crop, 1600)
+          geom = buildShapeFromImageData(imgData, {
+            widthMm,
+            heightMm,
+            depthMm: Math.max(0.4, dimZCm * 10),
+            threshold,
+            invert,
           })
-        )
-        ctx3d.scene.add(mesh)
-        ctx3d.mesh = mesh
+        } else {
+          const detailPx = THREE.MathUtils.clamp(
+            Math.round(Math.max(widthMm, heightMm) * pxPerMm),
+            60,
+            800
+          )
+          const imgData = sampleCroppedImage(modal.image, crop, detailPx)
+          geom = buildLithophaneGeometry(imgData, {
+            widthMm,
+            heightMm,
+            minThickMm,
+            maxThickMm,
+            wallMm,
+            invert,
+          })
+        }
+        geom.computeVertexNormals()
+        geom.center()
+
+        if (!ctx3d.cameraInitialized) {
+          geom.computeBoundingSphere()
+          const r = Math.max(1, geom.boundingSphere?.radius || 20)
+          ctx3d.cam.position.set(r * 1.45, -r * 1.65, r * 1.25)
+          ctx3d.controls.target.set(0, 0, 0)
+          ctx3d.controls.update()
+          ctx3d.cameraInitialized = true
+        }
+
+        if (ctx3d.mesh) {
+          ctx3d.mesh.geometry.dispose()
+          ctx3d.mesh.geometry = geom
+        } else {
+          const mesh = new THREE.Mesh(
+            geom,
+            new THREE.MeshStandardMaterial({
+              color: 0x94a3b8,
+              roughness: 0.45,
+              metalness: 0.1,
+              side: THREE.DoubleSide,
+            })
+          )
+          ctx3d.scene.add(mesh)
+          ctx3d.mesh = mesh
+        }
+      } catch {
+        // Ignore preview generation errors; confirm handler reports them
       }
-    } catch {
-      // Ignore preview generation errors; confirm handler reports them
+    }, 40)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
     }
   }, [
     previewView,
@@ -796,7 +805,12 @@ export function ImageImportModal({
                     max={245}
                     value={threshold}
                     onChange={(e) => setThreshold(Number(e.target.value))}
-                    style={{ accentColor: accent, width: "100%", margin: 0 }}
+                    style={{
+                      accentColor: accent,
+                      width: "100%",
+                      margin: 0,
+                      ...rangePctStyle(threshold, 10, 245),
+                    }}
                   />
                 </label>
               </>

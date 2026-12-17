@@ -56,7 +56,7 @@ import {
   snapPositiveCm,
   wrapRotationDegrees,
 } from "../utils/transformSnap"
-import { inp, lbl, neutralChipBtn } from "../styles/uiStyles"
+import { inp, lbl, neutralChipBtn, rangePctStyle } from "../styles/uiStyles"
 import { getTransformHome } from "../utils/transformHome"
 import {
   isInspectorHintToolMode,
@@ -195,6 +195,7 @@ export function InspectorPanel({
   onResetCutPlane,
   onApplyCut,
   onDeleteCut,
+  onInvertCut,
   onDeleteCutHoverChange,
   cutError,
 }: {
@@ -275,6 +276,7 @@ export function InspectorPanel({
   onResetCutPlane: () => void
   onApplyCut: () => void
   onDeleteCut: () => void
+  onInvertCut: () => void
   onDeleteCutHoverChange: (hovered: boolean) => void
   cutError: string | null
 }) {
@@ -398,9 +400,20 @@ export function InspectorPanel({
   const finePosCommitRef = React.useRef(false)
   const isEditingText =
     editingTextId === selectedObj.id && isTextSceneObject(selectedObj)
-  const textSettings =
-    selectedObj.textData ??
-    (isTextSceneObject(selectedObj) ? DEFAULT_TEXT_SHAPE_DATA : null)
+  const textSettings = React.useMemo(() => {
+    const raw =
+      selectedObj.textData ??
+      (isTextSceneObject(selectedObj) ? DEFAULT_TEXT_SHAPE_DATA : null)
+    if (!raw) return null
+    const effectiveHeightMm = Math.max(
+      0.1,
+      Math.round(selectedObj.baseDim.z * Math.abs(selectedObj.scale.sz) * 10 * 1000) /
+        1000
+    )
+    return Math.abs(effectiveHeightMm - raw.heightMm) > 1e-3
+      ? { ...raw, heightMm: effectiveHeightMm }
+      : raw
+  }, [selectedObj])
   React.useEffect(() => {
     if (!isEditingText) return
     const onKey = (event: KeyboardEvent) => {
@@ -1288,7 +1301,7 @@ export function InspectorPanel({
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: 10,
+            gap: 12,
             flex: "1 1 auto",
             minHeight: 0,
             overflowY: "auto",
@@ -1437,7 +1450,11 @@ export function InspectorPanel({
                   }
                 })
               }
-              style={{ width: "100%", accentColor: accent }}
+              style={{
+                width: "100%",
+                accentColor: accent,
+                ...rangePctStyle(selectedObj.vectorData.borderWidthMm, 0.2, 10),
+              }}
             />
           </label>
           {selectedObj.vectorData.style === "outline" && (
@@ -1611,6 +1628,7 @@ export function InspectorPanel({
         <DeformSection
           selectedObj={selectedObj}
           isSingleMeshSelected={isSingleMeshSelected}
+          lengthUnit={lengthUnit}
           rSm={rSm}
           glass={glass}
           accent={accent}
@@ -1641,6 +1659,7 @@ export function InspectorPanel({
           onResetCutPlane={onResetCutPlane}
           onApplyCut={onApplyCut}
           onDeleteCut={onDeleteCut}
+          onInvertCut={onInvertCut}
           onDeleteCutHoverChange={onDeleteCutHoverChange}
           cutError={cutError}
         />

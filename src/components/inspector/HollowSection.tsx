@@ -2,7 +2,7 @@ import * as React from "react"
 import { ClippingPreviewState, SceneObject } from "../../types/editor"
 import { bakeHollowModifier } from "../../three/geometryOps"
 import { bakeClipPlane } from "../../three/clipBake"
-import { inp } from "../../styles/uiStyles"
+import { inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { MeshOpRestore, disposeMeshOpRestore } from "./meshOpRestore"
 import {
@@ -508,6 +508,7 @@ export function HollowSection({
               accentColor: accent,
               cursor: "pointer",
               margin: 0,
+              ...rangePctStyle(Math.min(3, wallThickness), 0, 3),
             }}
           />
           <div
@@ -793,6 +794,7 @@ export function HollowSection({
                     style={{
                       width: "100%",
                       accentColor: accent,
+                      ...rangePctStyle(clippingPreview[axis], -100, 100),
                       cursor: "pointer",
                       margin: 0,
                     }}

@@ -154,6 +154,7 @@ import {
   readStoredUiTheme,
   UiTheme,
   writeStoredUiTheme,
+  rangePctStyle,
 } from "./styles/uiStyles"
 import { Icon } from "./components/Icon"
 import {
@@ -218,6 +219,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     accent.toLowerCase() === baseTheme.accent.toLowerCase()
       ? colors?.accentBorder || lightenHex(accent, 0.28)
       : lightenHex(accent, 0.28)
+  React.useEffect(() => {
+    document.documentElement.style.setProperty("--adivi-accent", accent)
+    document.documentElement.style.setProperty("--adivi-accent-border", accentBorder)
+  }, [accent, accentBorder])
   const bgHex = uiTheme.background
   const surfaceHex = uiTheme.surface
   const defaultModelHex = colors?.modelColor || "#E2E8F0"
@@ -772,6 +777,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const svgInputRef = React.useRef<HTMLInputElement>(null)
   const sceneRef = React.useRef<SceneControllerHandle | null>(null)
   const clipboardRef = React.useRef<SceneObject[]>([])
+  const clipboardCsgRef = React.useRef<
+    Map<string, { geometry: THREE.BufferGeometry; partCount: number }>
+  >(new Map())
+  const clearClipboardCsg = React.useCallback(() => {
+    for (const entry of clipboardCsgRef.current.values()) {
+      entry.geometry.dispose()
+    }
+    clipboardCsgRef.current.clear()
+  }, [])
   const hydratedRef = React.useRef(false)
 
   const [objects, setObjects] = React.useState<SceneObject[]>([])
@@ -826,6 +840,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [placementPreview, setPlacementPreview] = React.useState<{
     kind: PrimitiveKind | "vector"
     position: Vec3
+    isHole?: boolean
   } | null>(null)
   const [alignPreview, setAlignPreview] = React.useState<{
     axis: "x" | "y" | "z"
@@ -2070,12 +2085,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         objectId,
         (object) => {
           const geometry = createTextShapeGeometry(textData)
+          const nextSz = object.scale.sz < 0 ? -1 : 1
           return {
             ...object,
             primitiveKind: object.primitiveKind ?? "text",
             textData,
             geometry,
             baseDim: baseDimCmFromGeometry(geometry),
+            scale:
+              object.scale.sz === nextSz
+                ? object.scale
+                : { ...object.scale, sz: nextSz },
             partCount: connectedComponentCount(geometry),
           }
         },
@@ -2559,37 +2579,119 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [objects, commitObjects, editingGroupState]
   )
 
+  const revealClonedRoots = React.useCallback((ids: string[]) => {
+    setDuplicatePulseNonce((nonce) => nonce + 1)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const idSet = new Set(ids)
+        for (const entry of Array.from(
+          document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
+        )) {
+          if (idSet.has(entry.dataset.hierarchyId ?? "")) {
+            entry.scrollIntoView({ block: "nearest", inline: "nearest" })
+          }
+        }
+      })
+    })
+  }, [])
+
+  const commitClonedTree = React.useCallback(
+    (
+      clones: SceneObject[],
+      rootCloneIds: string[],
+      sourceIdByCloneId: Map<string, string>,
+      getCachedCsg: (
+        srcId: string
+      ) => { geometry: THREE.BufferGeometry; partCount: number } | undefined
+    ) => {
+      const missing: Array<{ asm: SceneObject; sig: string }> = []
+      for (const asm of clones) {
+        if (!asm.isAssembly || !assemblyShowsUnifiedPreview(clones, asm)) {
+          continue
+        }
+        const sig = assemblyCsgSignature(clones, asm)
+        const srcId = sourceIdByCloneId.get(asm.id)
+        const cached = srcId ? getCachedCsg(srcId) : undefined
+        if (cached) {
+          assemblyCsgCacheRef.current.set(asm.id, {
+            sig,
+            geometry: cached.geometry.clone(),
+            partCount: cached.partCount,
+          })
+          cancelledAssemblyCsgRef.current.delete(asm.id)
+        } else {
+          missing.push({ asm, sig })
+        }
+      }
+
+      const finishCommit = () => {
+        commitObjects((prev) => [...prev, ...clones])
+        setSelectedIds(rootCloneIds)
+        revealClonedRoots(rootCloneIds)
+      }
+
+      if (!missing.length) {
+        finishCommit()
+        return
+      }
+
+      void (async () => {
+        setLoadingText("Updating group...")
+        try {
+          for (const { asm, sig } of missing) {
+            const subset = [asm, ...descendantsOf(clones, asm.id)]
+            const { geometry, partCount } = await runCsgTask({
+              type: "assembly",
+              objects: subset.map(packSceneObject),
+              groupId: asm.id,
+            })
+            assemblyCsgCacheRef.current.set(asm.id, {
+              sig,
+              geometry,
+              partCount,
+            })
+            cancelledAssemblyCsgRef.current.delete(asm.id)
+          }
+          finishCommit()
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") {
+            for (const clone of clones) {
+              releaseSceneObjectGeometrySlots(clone)
+            }
+            return
+          }
+          console.error(error)
+          finishCommit()
+        } finally {
+          setLoadingText("")
+        }
+      })()
+    },
+    [commitObjects, revealClonedRoots]
+  )
+
   const duplicateSelected = React.useCallback(() => {
     if (!selectedIds.length) return
-    const revealDuplicate = (ids: string[]) => {
-      setDuplicatePulseNonce((nonce) => nonce + 1)
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const entries = Array.from(
-            document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
-          )
-          const idSet = new Set(ids)
-          for (const entry of entries) {
-            if (idSet.has(entry.dataset.hierarchyId ?? "")) {
-              entry.scrollIntoView({ block: "nearest", inline: "nearest" })
-            }
-          }
-        })
-      })
-    }
     const inGroup = Boolean(editingGroupState)
     if (!inGroup) {
-      const { clones, rootCloneIds } = duplicateSelectionTree(
-        objects,
-        selectedIds,
-        currentFolderId,
-        uid,
-        { x: 0, y: 0 }
-      )
+      const { clones, rootCloneIds, sourceIdByCloneId } =
+        duplicateSelectionTree(
+          objects,
+          selectedIds,
+          currentFolderId,
+          uid,
+          { x: 0, y: 0 }
+        )
       if (!clones.length) return
-      commitObjects((prev) => [...prev, ...clones])
-      setSelectedIds(rootCloneIds)
-      revealDuplicate(rootCloneIds)
+      commitClonedTree(clones, rootCloneIds, sourceIdByCloneId, (srcId) => {
+        const srcAsm = objects.find((o) => o.id === srcId && o.isAssembly)
+        if (!srcAsm) return undefined
+        const cached = assemblyCsgCacheRef.current.get(srcId)
+        if (!cached) return undefined
+        return cached.sig === assemblyCsgSignature(objects, srcAsm)
+          ? cached
+          : undefined
+      })
       return
     }
     const sources = objects.filter(
@@ -2615,9 +2717,18 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       return cloned
     })
     commitObjects((prev) => [...prev, ...clones])
-    setSelectedIds(clones.map((c) => c.id))
-    revealDuplicate(clones.map((c) => c.id))
-  }, [selectedIds, editingGroupState, currentFolderId, objects, commitObjects])
+    const cloneIds = clones.map((c) => c.id)
+    setSelectedIds(cloneIds)
+    revealClonedRoots(cloneIds)
+  }, [
+    selectedIds,
+    editingGroupState,
+    currentFolderId,
+    objects,
+    commitObjects,
+    commitClonedTree,
+    revealClonedRoots,
+  ])
 
   const copySelected = React.useCallback(() => {
     if (!selectedIds.length) return
@@ -2630,14 +2741,26 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     for (const obj of clipboardRef.current) {
       releaseSceneObjectGeometrySlots(obj)
     }
+    clearClipboardCsg()
     clipboardRef.current = objects
       .filter((object) => copyIds.has(object.id) && !object.isGhostContext)
-      .map((object) => ({
-        ...cloneSceneObject(object),
-        parentId: rootSet.has(object.id) ? null : (object.parentId ?? null),
-      }))
+      .map((object) => {
+        if (object.isAssembly) {
+          const cached = assemblyCsgCacheRef.current.get(object.id)
+          if (cached && cached.sig === assemblyCsgSignature(objects, object)) {
+            clipboardCsgRef.current.set(object.id, {
+              geometry: cached.geometry.clone(),
+              partCount: cached.partCount,
+            })
+          }
+        }
+        return {
+          ...cloneSceneObject(object),
+          parentId: rootSet.has(object.id) ? null : (object.parentId ?? null),
+        }
+      })
     setHasClipboard(clipboardRef.current.length > 0)
-  }, [objects, selectedIds])
+  }, [objects, selectedIds, clearClipboardCsg])
 
   const cutSelected = React.useCallback(() => {
     if (!selectedIds.length) return
@@ -2686,30 +2809,19 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       ) {
         return
       }
-      const { clones, rootCloneIds } = duplicateSelectionTree(
-        clip,
-        clipRoots.map((r) => r.id),
-        currentFolderId,
-        uid,
-        { x: 0, y: 0 },
-        objects
-      )
+      const { clones, rootCloneIds, sourceIdByCloneId } =
+        duplicateSelectionTree(
+          clip,
+          clipRoots.map((r) => r.id),
+          currentFolderId,
+          uid,
+          { x: 0, y: 0 },
+          objects
+        )
       if (!clones.length) return
-      commitObjects((prev) => [...prev, ...clones])
-      setSelectedIds(rootCloneIds)
-      setDuplicatePulseNonce((nonce) => nonce + 1)
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          const idSet = new Set(rootCloneIds)
-          for (const entry of Array.from(
-            document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
-          )) {
-            if (idSet.has(entry.dataset.hierarchyId ?? "")) {
-              entry.scrollIntoView({ block: "nearest", inline: "nearest" })
-            }
-          }
-        })
-      })
+      commitClonedTree(clones, rootCloneIds, sourceIdByCloneId, (srcId) =>
+        clipboardCsgRef.current.get(srcId)
+      )
       return
     }
     const namePool = [...objects]
@@ -2731,25 +2843,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       return cloned
     })
     commitObjects((prev) => [...prev, ...pasted])
-    setSelectedIds(pasted.map((c) => c.id))
-    setDuplicatePulseNonce((nonce) => nonce + 1)
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const idSet = new Set(pasted.map((item) => item.id))
-        for (const entry of Array.from(
-          document.querySelectorAll<HTMLElement>("[data-hierarchy-id]")
-        )) {
-          if (idSet.has(entry.dataset.hierarchyId ?? "")) {
-            entry.scrollIntoView({ block: "nearest", inline: "nearest" })
-          }
-        }
-      })
-    })
+    const pastedIds = pasted.map((c) => c.id)
+    setSelectedIds(pastedIds)
+    revealClonedRoots(pastedIds)
   }, [
     editingGroupState,
     objects,
     currentFolderId,
     commitObjects,
+    commitClonedTree,
+    revealClonedRoots,
   ])
 
   const handleCenterOnPlate = () => {
@@ -3057,7 +3160,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       pos = { x: 0, y: 0, z: 0 },
       primitiveKind?: PrimitiveKind,
       vectorData?: SceneObject["vectorData"],
-      textData?: SceneObject["textData"]
+      textData?: SceneObject["textData"],
+      isHole = false
     ) => {
       if ((rawGeom.getAttribute("position")?.count ?? 0) > 0) {
         if (!vectorData && !textData) normalizeBottomCenter(rawGeom)
@@ -3069,7 +3173,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         name,
         color: colorHex,
         opacity: 1,
-        isHole: false,
+        isHole,
         parentId: editingGroupState ? undefined : currentFolderId,
         isGroupMember: Boolean(editingGroupState),
         partCount: connectedComponentCount(rawGeom),
@@ -3724,7 +3828,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         partCount,
         visible: group.visible,
         geometry: resultGeom,
-        baseDim: { ...group.baseDim },
+        baseDim: baseDimCmFromGeometry(resultGeom),
         scale: { ...group.scale },
         pos: { ...group.pos },
         rot: { ...group.rot },
@@ -3910,7 +4014,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const handleAddPrimitive = (
     kind: PrimitiveKind,
     label: string,
-    position = getPlacementPosition()
+    position = getPlacementPosition(),
+    isHole = false
   ) => {
     if (kind === "roundedBox") {
       setAddMenuOpen(false)
@@ -3928,7 +4033,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         positionInCurrentFolder(position),
         kind,
         undefined,
-        textData
+        textData,
+        isHole
       )
       setInspectorCollapsed(false)
       setEditingTextId(item.id)
@@ -3939,7 +4045,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       label,
       defaultModelHex,
       positionInCurrentFolder(position),
-      kind
+      kind,
+      undefined,
+      undefined,
+      isHole
     )
     setAddMenuOpen(false)
   }
@@ -4004,6 +4113,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     for (const obj of clipboardRef.current) {
       releaseSceneObjectGeometrySlots(obj)
     }
+    clearClipboardCsg()
     objectsRef.current = []
     selectedIdsRef.current = []
     editingGroupStateRef.current = null
@@ -5334,7 +5444,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                       })
                     }
                   }}
-                  style={{ width: "100%", accentColor: accent }}
+                  style={{
+                    width: "100%",
+                    accentColor: accent,
+                    ...rangePctStyle(vectorDraftBorderWidth, 0.2, 10),
+                  }}
                 />
               </label>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 5 }}>
@@ -5730,13 +5844,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         addMenuOpen={addMenuOpen}
         setAddMenuOpen={setAddMenuOpen}
         handleAddPrimitive={handleAddPrimitive}
-        onPrimitiveDragStart={(kind, x, y) => {
+        onPrimitiveDragStart={(kind, x, y, isHole) => {
           setAddMenuOpen(false)
           setPlacementPreview({
             kind,
             position:
               sceneRef.current?.platePositionAt(x, y) ??
               getPlacementPosition(),
+            isHole,
           })
         }}
         onPrimitiveDragMove={(x, y) => {
@@ -5747,10 +5862,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             )
           }
         }}
-        onPrimitiveDragEnd={(kind, x, y) => {
+        onPrimitiveDragEnd={(kind, x, y, isHole) => {
           const position = sceneRef.current?.platePositionAt(x, y)
           if (position) {
-            handleAddPrimitive(kind, PRIMITIVE_LABELS[kind], position)
+            handleAddPrimitive(kind, PRIMITIVE_LABELS[kind], position, isHole)
           }
           setPlacementPreview(null)
         }}
@@ -5913,8 +6028,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             left: "50%",
             top: "50%",
             transform: "translate(-50%, -50%)",
-            padding: "24px 30px",
-            minWidth: "min(360px, calc(100vw - 32px))",
+            padding: "clamp(18px, 2.2vw, 24px) clamp(24px, 4vw, 40px) clamp(24px, 3vw, 32px)",
+            minWidth: "min(420px, calc(100vw - 32px))",
             boxSizing: "border-box",
             borderRadius: radius,
             border: `2px dashed ${isDragOver ? accentBorder : "rgba(255,255,255,0.28)"}`,
@@ -5933,7 +6048,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               alignItems: "center",
               justifyContent: "center",
               gap: 12,
-              marginBottom: 14,
+              marginBottom: "clamp(18px, 2.4vw, 24px)",
               transform: "translateX(-8px)",
             }}
           >
@@ -6015,7 +6130,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                   {lang !== "pl" ? (
                     <svg width="16" height="11" viewBox="0 0 16 11" aria-hidden="true">
                       <rect width="16" height="5.5" y="0" fill="#F8FAFC" />
-                      <rect width="16" height="5.5" y="5.5" fill="#DC2626" />
+                      <rect width="16" height="5.5" y="5.5" fill="#E05A6D" />
                     </svg>
                   ) : (
                     <svg width="16" height="11" viewBox="0 0 16 11" aria-hidden="true">
@@ -6044,7 +6159,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               alignItems: "center",
               justifyContent: "center",
               textAlign: "center",
-              padding: "14px 16px",
+              padding: "clamp(16px, 2.2vw, 22px) clamp(18px, 2.5vw, 26px)",
               borderRadius: rSm,
               backgroundColor: "rgba(148,163,184,0.12)",
               color: accentBorder,
@@ -6059,7 +6174,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               style={{
                 fontSize: 13,
                 color: "#94A3B8",
-                marginTop: 10,
+                marginTop: 12,
                 fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
               }}
             >
@@ -6104,6 +6219,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         accentBorder={accentBorder}
         sqToolBtn={sqToolBtn}
         setAboutModalOpen={setAboutModalOpen}
+        onOpenChangelog={() => setChangelogModalOpen(true)}
         onNewProject={requestNewProject}
         onSaveProject={handleSaveProjectFile}
         onExport={handleExportStl}
@@ -6246,6 +6362,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           onResetCutPlane={resetCutPlaneToSelected}
           onApplyCut={handleApplyCut}
           onDeleteCut={handleDeleteCut}
+          onInvertCut={handleInvertCut}
           onDeleteCutHoverChange={setCutDeleteHover}
           cutError={cutError}
         />

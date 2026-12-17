@@ -26,6 +26,7 @@ export function TopToolbar({
   accentBorder,
   sqToolBtn,
   setAboutModalOpen,
+  onOpenChangelog,
   onNewProject,
   onSaveProject,
   onExport,
@@ -114,6 +115,7 @@ export function TopToolbar({
   accentBorder: string
   sqToolBtn: (active?: boolean) => React.CSSProperties
   setAboutModalOpen: React.Dispatch<React.SetStateAction<boolean>>
+  onOpenChangelog: () => void
   onNewProject: () => void
   onSaveProject: () => void
   onExport: () => void
@@ -231,6 +233,23 @@ export function TopToolbar({
       setInstallPrompt(null)
     }
   }, [installPrompt])
+
+  const handleHardRefresh = React.useCallback(async () => {
+    try {
+      if ("caches" in window) {
+        const keys = await window.caches.keys()
+        await Promise.all(keys.map((key) => window.caches.delete(key)))
+      }
+      if ("serviceWorker" in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations()
+        await Promise.all(registrations.map((reg) => reg.unregister()))
+      }
+    } catch {
+      // Fall through to full page reload even if cache/SW cleanup is unavailable.
+    } finally {
+      window.location.reload()
+    }
+  }, [])
   const [mainMenuOpen, setMainMenuOpen] = React.useState(false)
   const mainMenuRef = React.useRef<HTMLDivElement>(null)
 
@@ -594,13 +613,57 @@ export function TopToolbar({
               {installPrompt && menuItem(t("menu.installApp"), "download", () => void handleInstallApp())}
               <div
                 style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
                   padding: "0 10px 4px",
                   fontSize: 10.5,
                   color: "#64748B",
                   fontWeight: 600,
                 }}
               >
-                Addhole {APP_VERSION}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMainMenuOpen(false)
+                    onOpenChangelog()
+                  }}
+                  title={t("modal.changelog.openHint")}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    margin: 0,
+                    cursor: "pointer",
+                    fontSize: 10.5,
+                    color: "#64748B",
+                    fontWeight: 600,
+                  }}
+                >
+                  Addhole {APP_VERSION}
+                </button>
+                <button
+                  type="button"
+                  title={t("menu.refreshApp")}
+                  aria-label={t("menu.refreshApp")}
+                  onClick={() => void handleHardRefresh()}
+                  className="adivi-ctx-btn"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    width: 16,
+                    height: 16,
+                    padding: 0,
+                    border: "none",
+                    borderRadius: 4,
+                    background: "transparent",
+                    color: "#94A3B8",
+                    cursor: "pointer",
+                  }}
+                >
+                  <Icon name="refresh" size={10} strokeWidth={2} />
+                </button>
               </div>
             </div>
           )}

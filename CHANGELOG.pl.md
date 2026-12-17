@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
+## [0.1.97] - 2026-12-17
+### Dodano
+- **Rozszerzona biblioteka fontów 3D i import własnych czcionek**: Dodano nowe kroje zaprojektowane do druku 3D oraz polskie fonty (m.in. `Bead`, `Cyrulik`, `Zakład`, `Bona Nova`, `Brygada 1918`, `Signika`, `Anton`, `Pacifico`, `Baloo 2`, `Bungee`, `Bebas Neue`, `Orbitron`, `Overpass`, `Roboto` oraz dodatkowe odmiany Regular/Bold/Black), import własnych plików `.ttf`/`.otf`/`.woff` i odznaki na liście fontów (`Zaprojektowana do druku 3D`, `Do druku 3D`, `Polski krój`, `Szablon`).
+
+### Zmieniono
+- **Podgląd fontów na liście wyboru**: Powiększono podgląd nazw fontów (`17 px`, wysokość wiersza `38 px`, maksymalna wysokość listy `380 px`) w `TextFontPicker`, poprawiając czytelność krojów ozdobnych takich jak `Zakład`.
+- **Uproszczone sterowanie fontem Bead**: Zastąpiono 12 przycisków (presety + siatka 3×3) dwoma rzędami po 3 przyciski (**Stałe wysokości pod linię 0,42 mm**: `S · 5.6 mm` / `M · 7.2 mm` / `L · 10.0 mm` oraz **Styl**: `Wypukły` / `Wklęsły` / `Otwarty`) wraz z podpowiedziami (`tooltip`).
+- **Odznaki fontów i tłumaczenia**: Dodano odznakę drukowania 3D do fontu `Pacifico`, zmieniono angielski tooltip na `Easy for 3D printing` oraz dodano tłumaczenia tooltipów dla odznak polskiego kroju i szablonu (`Stencil`).
+
 ## [0.1.96] - 2026-12-17
 ### Dodano
 - **Interaktywne okno historii zmian (`ChangelogModal`)**: Kliknięcie numeru wersji (`v0.1.96`) na ekranie powitalnym otwiera historię zmian z najnowszą wersją rozwiniętą na górze, starszymi wersjami zgrupowanymi po dacie i zwiniętymi domyślnie oraz pełnym polskim tłumaczeniem (`CHANGELOG.pl.md`).

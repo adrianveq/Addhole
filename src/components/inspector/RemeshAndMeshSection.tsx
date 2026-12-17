@@ -6,7 +6,7 @@ import {
   getEffectiveRemeshVoxelSizeMm,
   remeshObject,
 } from "../../three/geometryOps"
-import { inp } from "../../styles/uiStyles"
+import { inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import {
   MeshOpRestore,
@@ -566,7 +566,12 @@ export function RemeshAndMeshSection({
           step={5}
           value={simplifyPercent}
           onChange={(e) => setSimplifyPercent(Number(e.target.value))}
-          style={{ width: "100%", accentColor: accent, cursor: "pointer" }}
+          style={{
+            width: "100%",
+            accentColor: accent,
+            cursor: "pointer",
+            ...rangePctStyle(simplifyPercent, 10, 90),
+          }}
         />
         <div
           style={{

@@ -3,7 +3,7 @@ import * as THREE from "three"
 import type { CutPlaneState, LengthUnit, Vec3 } from "../../types/editor"
 import { cutPlaneQuaternion } from "../../three/cutPlaneOps"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
-import { inp, lbl } from "../../styles/uiStyles"
+import { inp, lbl, rangePctStyle } from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { Icon } from "../Icon"
 import { useT } from "../../i18n/LanguageContext"
@@ -27,6 +27,7 @@ export interface CutSectionProps {
   onResetCutPlane: () => void
   onApplyCut: () => void
   onDeleteCut: () => void
+  onInvertCut: () => void
   onDeleteCutHoverChange: (hovered: boolean) => void
   cutError: string | null
 }
@@ -43,6 +44,7 @@ export function CutSection({
   onResetCutPlane,
   onApplyCut,
   onDeleteCut,
+  onInvertCut,
   onDeleteCutHoverChange,
   cutError,
 }: CutSectionProps) {
@@ -131,8 +133,8 @@ export function CutSection({
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
         <div style={sectionHead}>
           <span style={sectionTitle}>{t("inspector.cut.position")}</span>
           <button
@@ -208,7 +210,13 @@ export function CutSection({
             }
           }}
           aria-label={`${t("inspector.cut.position")} (%) slider`}
-          style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
+          style={{
+            width: "100%",
+            accentColor: accent,
+            cursor: "pointer",
+            margin: 0,
+            ...rangePctStyle(Math.max(0, Math.min(100, posPct)), 0, 100),
+          }}
         />
       </div>
 
@@ -216,7 +224,7 @@ export function CutSection({
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: 6,
+          gap: 5,
         }}
       >
         <div style={sectionHead}>
@@ -255,7 +263,7 @@ export function CutSection({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: "1fr 1fr auto",
           gap: 6,
           paddingTop: 10,
           borderTop: "1px solid rgba(255,255,255,0.12)",
@@ -296,6 +304,40 @@ export function CutSection({
           }}
         >
           Delete Cut
+        </button>
+        <button
+          type="button"
+          title="Invert"
+          aria-label="Invert"
+          onClick={onInvertCut}
+          style={{
+            height: inp.height,
+            padding: "0 8px",
+            borderRadius: rSm,
+            backgroundColor: "rgba(255,255,255,0.06)",
+            border: "1px solid rgba(255,255,255,0.16)",
+            color: "#E2E8F0",
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+          }}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M5 3v10" />
+            <path d="M2.5 5.5L5 3l2.5 2.5" />
+            <path d="M11 13V3" />
+            <path d="M8.5 10.5L11 13l2.5-2.5" />
+          </svg>
         </button>
       </div>
     </div>

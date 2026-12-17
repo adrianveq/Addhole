@@ -80,7 +80,7 @@ export const TypewriterGreeting: React.FC<TypewriterGreetingProps> = ({
         color: "#94A3B8",
         letterSpacing: "0.02em",
         minHeight: 26,
-        marginBottom: 10,
+        marginBottom: "clamp(10px, 1.4vw, 14px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

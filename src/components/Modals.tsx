@@ -88,11 +88,22 @@ export function EditorModals({
   handleAddPrimitive: (
     kind: PrimitiveKind,
     label: string,
-    position?: { x: number; y: number; z: number }
+    position?: { x: number; y: number; z: number },
+    isHole?: boolean
   ) => void
-  onPrimitiveDragStart: (kind: PrimitiveKind, x: number, y: number) => void
+  onPrimitiveDragStart: (
+    kind: PrimitiveKind,
+    x: number,
+    y: number,
+    isHole: boolean
+  ) => void
   onPrimitiveDragMove: (x: number, y: number) => void
-  onPrimitiveDragEnd: (kind: PrimitiveKind, x: number, y: number) => void
+  onPrimitiveDragEnd: (
+    kind: PrimitiveKind,
+    x: number,
+    y: number,
+    isHole: boolean
+  ) => void
   onPrimitiveDragCancel: () => void
   onTriggerFileInput: () => void
   onTriggerSvgInput: () => void
@@ -143,6 +154,10 @@ export function EditorModals({
           accent={accent}
           accentBorder={accentBorder}
           onClose={() => setAboutModalOpen(false)}
+          onOpenChangelog={() => {
+            setAboutModalOpen(false)
+            setChangelogModalOpen(true)
+          }}
         />
       )}
 
@@ -161,6 +176,7 @@ export function EditorModals({
         glass={glass}
         radius={radius}
         rSm={rSm}
+        accentBorder={accentBorder}
         addMenuOpen={addMenuOpen}
         setAddMenuOpen={setAddMenuOpen}
         handleAddPrimitive={handleAddPrimitive}

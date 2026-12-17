@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.97] - 2026-12-17
+### Added
+- **Expanded 3D Text Font Library & Custom Font Import**: Added new 3D-print-oriented and Polish typefaces (including `Bead`, `Cyrulik`, `Zakład`, `Bona Nova`, `Brygada 1918`, `Signika`, `Anton`, `Pacifico`, `Baloo 2`, `Bungee`, `Bebas Neue`, `Orbitron`, `Overpass`, `Roboto`, and additional Regular/Bold/Black weights), custom `.ttf`/`.otf`/`.woff` font import, and informative font-list badges (`Designed for 3D printing`, `Easy for 3D printing`, `Polish typeface`, `Stencil`).
+
+### Changed
+- **Font Picker Preview**: Enlarged font preview labels (`17 px`, `38 px` row height, `380 px` max menu height) in `TextFontPicker` so decorative fonts like `Zakład` remain legible.
+- **Simplified Bead Font Controls**: Replaced the 12-button `Bead` preset + 3×3 variant grid in `TextEditorSection` with two 3-button rows (**0.42 mm line presets** `S · 5.6 mm` / `M · 7.2 mm` / `L · 10.0 mm` and **Style** `Raised` / `Cut-in` / `Open`) with explanatory tooltips.
+- **Font Badges & Localization**: Added the `Easy for 3D printing` badge to `Pacifico`, updated the `printFriendly` tooltip text, and localized the Polish typeface and Stencil badge tooltips.
+
 ## [0.1.96] - 2026-12-17
 ### Added
 - **Interactive Changelog Modal**: Clicking the app version (`v0.1.96`) on the welcome screen now opens `ChangelogModal` with the latest release expanded at the top, older releases grouped by date and collapsed by default, and full Polish translation (`CHANGELOG.pl.md`).

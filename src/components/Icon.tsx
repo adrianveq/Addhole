@@ -371,6 +371,14 @@ export function Icon({
         <polyline points="21 3 21 8 16 8" />
       </>
     ),
+    refresh: (
+      <>
+        <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <polyline points="3 3 3 8 8 8" />
+        <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+        <polyline points="16 16 21 16 21 21" />
+      </>
+    ),
     scale: (
       <>
         <polyline points="15 3 21 3 21 9" />
@@ -566,9 +574,12 @@ export function Icon({
     textShape: (
       <>
         <path
-          d="M7 5h10v3.2h-3.4V19H10.4V8.2H7V5z"
-          fill="currentColor"
-          stroke="none"
+          d="M9.5 3.5h11v5h-6v5.5"
+          strokeWidth={2}
+        />
+        <path
+          d="M14.5 16.5h2v4h-9v-4h2v-8h-6v-5h3"
+          strokeWidth={2}
         />
       </>
     ),
@@ -725,11 +736,13 @@ export function ObjectMiniature({
   color,
   geometry,
   size = 14,
+  showHoleBadge = true,
 }: {
   isHole: boolean
   color: string
   geometry: THREE.BufferGeometry
   size?: number
+  showHoleBadge?: boolean
 }) {
   return (
     <span
@@ -751,9 +764,10 @@ export function ObjectMiniature({
               : color
         }
         size={size}
-        rounded={isHole}
+        rounded={isHole && showHoleBadge}
+        isHole={isHole}
       />
-      {isHole && (
+      {isHole && showHoleBadge && (
         <span
           style={{
             position: "absolute",
@@ -795,11 +809,13 @@ function MeshMiniature({
   color,
   size,
   rounded,
+  isHole = false,
 }: {
   geometry: THREE.BufferGeometry
   color: string
   size: number
   rounded: boolean
+  isHole?: boolean
 }) {
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
 
@@ -886,6 +902,15 @@ function MeshMiniature({
       -(box.min.z + box.max.z) / (2 * maxDimension)
     )
     material.color.set(color)
+    const wantTransparent = Boolean(isHole)
+    if (material.transparent !== wantTransparent) {
+      material.transparent = wantTransparent
+      material.needsUpdate = true
+    }
+    material.opacity = wantTransparent ? 0.52 : 1
+    material.depthWrite = !wantTransparent
+    material.emissive.set(wantTransparent ? "#7F1D1D" : "#000000")
+    material.emissiveIntensity = wantTransparent ? 0.12 : 0
     renderer.setSize(resolution, resolution, false)
     try {
       renderer.render(scene, camera)
@@ -894,7 +919,7 @@ function MeshMiniature({
       previewGeometry.dispose()
       mesh.geometry = emptyGeometry
     }
-  }, [color, geometry, size])
+  }, [color, geometry, size, isHole])
 
   return (
     <canvas

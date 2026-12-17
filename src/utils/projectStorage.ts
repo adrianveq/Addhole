@@ -475,6 +475,9 @@ export function deserializeProjectPayload(data: any): {
                 : "lato_bold",
             sizeMm: Number(raw.textData.sizeMm) || 20,
             heightMm: Number(raw.textData.heightMm) || 5,
+            ...(Number.isFinite(Number(raw.textData.letterSpacing))
+              ? { letterSpacing: Number(raw.textData.letterSpacing) }
+              : {}),
           }
         : undefined,
       edgeTreatment: raw.edgeTreatment,

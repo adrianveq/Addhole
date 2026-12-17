@@ -16,12 +16,15 @@ export function buildCornerBracketsGeometry(
   scaleY = 1,
   scaleZ = 1
 ): THREE.BufferGeometry {
-  const lx = Math.min(Math.max(2, maxX - minX) * 0.24, 14)
-  const ly = Math.min(Math.max(2, maxY - minY) * 0.24, 14)
-  const lz = Math.min(Math.max(2, maxZ - minZ) * 0.24, 14)
-  const xPad = 0.8 / Math.max(Math.abs(scaleX), 1e-4)
-  const yPad = 0.8 / Math.max(Math.abs(scaleY), 1e-4)
-  const zPad = 0.8 / Math.max(Math.abs(scaleZ), 1e-4)
+  const sx = Math.max(Math.abs(scaleX), 1e-4)
+  const sy = Math.max(Math.abs(scaleY), 1e-4)
+  const sz = Math.max(Math.abs(scaleZ), 1e-4)
+  const lx = Math.min(Math.max(2, (maxX - minX) * sx) * 0.24, 14) / sx
+  const ly = Math.min(Math.max(2, (maxY - minY) * sy) * 0.24, 14) / sy
+  const lz = Math.min(Math.max(2, (maxZ - minZ) * sz) * 0.24, 14) / sz
+  const xPad = 0.8 / sx
+  const yPad = 0.8 / sy
+  const zPad = 0.8 / sz
   const x0 = minX - xPad
   const x1 = maxX + xPad
   const y0 = minY - yPad

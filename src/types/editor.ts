@@ -222,19 +222,66 @@ export interface VectorShapeData {
 }
 
 export type TextFontId =
+  | "fredoka_regular"
   | "fredoka_bold"
+  | "nunito_regular"
   | "nunito_bold"
   | "nunito_black"
+  | "rubik_regular"
   | "rubik_bold"
+  | "rubik_black"
   | "varela_round"
   | "lato_regular"
   | "lato_bold"
   | "lato_black"
+  | "signika_regular"
+  | "signika_bold"
+  | "inter_regular"
   | "inter_bold"
+  | "inter_black"
+  | "montserrat_regular"
+  | "montserrat_bold"
   | "montserrat_black"
+  | "oswald_regular"
   | "oswald_bold"
+  | "playfair_regular"
   | "playfair_bold"
+  | "playfair_black"
+  | "jetbrains_mono_regular"
   | "jetbrains_mono_bold"
+  | "jetbrains_mono_black"
+  | "brygada_regular"
+  | "brygada_semibold"
+  | "brygada_bold"
+  | "bona_nova_regular"
+  | "bona_nova_bold"
+  | "cyrulik_sharp"
+  | "cyrulik_sharp_bold"
+  | "cyrulik_rounded"
+  | "cyrulik_stencil"
+  | "zaklad_regular"
+  | "bead_small"
+  | "bead_small_cut"
+  | "bead_small_open"
+  | "bead_medium"
+  | "bead_medium_cut"
+  | "bead_medium_open"
+  | "bead_large"
+  | "bead_large_cut"
+  | "bead_large_open"
+  | "overpass_regular"
+  | "overpass_bold"
+  | "roboto_regular"
+  | "roboto_bold"
+  | "orbitron_regular"
+  | "orbitron_bold"
+  | "bebas_neue_regular"
+  | "anton_regular"
+  | "bungee_regular"
+  | "pacifico_regular"
+  | "baloo2_bold"
+  | "baloo2_extrabold"
+  | `custom:${string}`
 
 export interface TextShapeData {
   content: string
@@ -242,32 +289,364 @@ export interface TextShapeData {
   sizeMm: number
   heightMm: number
   chamferMm?: number
+  letterSpacing?: number
 }
 
-export const TEXT_FONT_OPTIONS: Array<{
+export interface TextFontMeta {
   id: TextFontId
   label: string
+  familyLabel: string
+  variantCount: number
+  isPolish?: boolean
+  polishAuthor?: string
+  designedFor3d?: boolean
+  printFriendly?: boolean
+  isStencil?: boolean
   file: string
   fontFamily: string
-}> = [
-  { id: "fredoka_bold", label: "Fredoka", file: "/fonts/fredoka-bold.ttf", fontFamily: "AddHole_fredoka_bold" },
-  { id: "nunito_bold", label: "Nunito Bold", file: "/fonts/nunito-bold.ttf", fontFamily: "AddHole_nunito_bold" },
-  { id: "nunito_black", label: "Nunito Black", file: "/fonts/nunito-black.ttf", fontFamily: "AddHole_nunito_black" },
-  { id: "rubik_bold", label: "Rubik Bold", file: "/fonts/rubik-bold.ttf", fontFamily: "AddHole_rubik_bold" },
-  { id: "varela_round", label: "Varela Round", file: "/fonts/varela-round.ttf", fontFamily: "AddHole_varela_round" },
-  { id: "lato_regular", label: "Lato Regular", file: "/fonts/lato-regular.ttf", fontFamily: "AddHole_lato_regular" },
-  { id: "lato_bold", label: "Lato Bold", file: "/fonts/lato-bold.ttf", fontFamily: "AddHole_lato_bold" },
-  { id: "lato_black", label: "Lato Black", file: "/fonts/lato-black.ttf", fontFamily: "AddHole_lato_black" },
-  { id: "inter_bold", label: "Inter Bold", file: "/fonts/inter-bold.ttf", fontFamily: "AddHole_inter_bold" },
-  { id: "montserrat_black", label: "Montserrat Black", file: "/fonts/montserrat-black.ttf", fontFamily: "AddHole_montserrat_black" },
-  { id: "oswald_bold", label: "Oswald Bold", file: "/fonts/oswald-bold.ttf", fontFamily: "AddHole_oswald_bold" },
-  { id: "playfair_bold", label: "Playfair Display", file: "/fonts/playfair-bold.ttf", fontFamily: "AddHole_playfair_bold" },
-  { id: "jetbrains_mono_bold", label: "JetBrains Mono", file: "/fonts/jetbrains-mono-bold.ttf", fontFamily: "AddHole_jetbrains_mono_bold" },
+}
+
+interface TextFontFamilySpec {
+  familyLabel: string
+  defaultId: TextFontId
+  isPolish?: boolean
+  polishAuthor?: string
+  designedFor3d?: boolean
+  printFriendly?: boolean
+  isStencil?: boolean
+  variants: Array<{
+    id: TextFontId
+    weightLabel: string
+    file: string
+    printFriendly?: boolean
+  }>
+}
+
+const TEXT_FONT_FAMILIES: TextFontFamilySpec[] = [
+  {
+    familyLabel: "Fredoka",
+    defaultId: "fredoka_bold",
+    printFriendly: true,
+    variants: [
+      { id: "fredoka_regular", weightLabel: "Regular", file: "/fonts/fredoka-regular.ttf" },
+      { id: "fredoka_bold", weightLabel: "Bold", file: "/fonts/fredoka-bold.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Nunito",
+    defaultId: "nunito_bold",
+    printFriendly: true,
+    variants: [
+      { id: "nunito_regular", weightLabel: "Regular", file: "/fonts/nunito-regular.ttf" },
+      { id: "nunito_bold", weightLabel: "Bold", file: "/fonts/nunito-bold.ttf" },
+      { id: "nunito_black", weightLabel: "Black", file: "/fonts/nunito-black.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Rubik",
+    defaultId: "rubik_bold",
+    printFriendly: true,
+    variants: [
+      { id: "rubik_regular", weightLabel: "Regular", file: "/fonts/rubik-regular.ttf" },
+      { id: "rubik_bold", weightLabel: "Bold", file: "/fonts/rubik-bold.ttf" },
+      { id: "rubik_black", weightLabel: "Black", file: "/fonts/rubik-black.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Varela Round",
+    defaultId: "varela_round",
+    printFriendly: true,
+    variants: [
+      { id: "varela_round", weightLabel: "Regular", file: "/fonts/varela-round.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Lato",
+    defaultId: "lato_bold",
+    isPolish: true,
+    polishAuthor: "Polski krój: Łukasz Dziedzic (tyPoland)",
+    variants: [
+      { id: "lato_regular", weightLabel: "Regular", file: "/fonts/lato-regular.ttf" },
+      { id: "lato_bold", weightLabel: "Bold", file: "/fonts/lato-bold.ttf" },
+      { id: "lato_black", weightLabel: "Black", file: "/fonts/lato-black.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Signika",
+    defaultId: "signika_bold",
+    isPolish: true,
+    polishAuthor: "Polski krój: Anna Giedryś",
+    printFriendly: true,
+    variants: [
+      { id: "signika_regular", weightLabel: "Regular", file: "/fonts/signika-regular.ttf" },
+      { id: "signika_bold", weightLabel: "Bold", file: "/fonts/signika-bold.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Inter",
+    defaultId: "inter_bold",
+    variants: [
+      { id: "inter_regular", weightLabel: "Regular", file: "/fonts/inter-regular.ttf" },
+      { id: "inter_bold", weightLabel: "Bold", file: "/fonts/inter-bold.ttf" },
+      { id: "inter_black", weightLabel: "Black", file: "/fonts/inter-black.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Montserrat",
+    defaultId: "montserrat_black",
+    variants: [
+      { id: "montserrat_regular", weightLabel: "Regular", file: "/fonts/montserrat-regular.ttf" },
+      { id: "montserrat_bold", weightLabel: "Bold", file: "/fonts/montserrat-bold.ttf" },
+      { id: "montserrat_black", weightLabel: "Black", file: "/fonts/montserrat-black.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Oswald",
+    defaultId: "oswald_bold",
+    variants: [
+      { id: "oswald_regular", weightLabel: "Regular", file: "/fonts/oswald-regular.ttf" },
+      { id: "oswald_bold", weightLabel: "Bold", file: "/fonts/oswald-bold.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Playfair Display",
+    defaultId: "playfair_bold",
+    variants: [
+      { id: "playfair_regular", weightLabel: "Regular", file: "/fonts/playfair-regular.ttf" },
+      { id: "playfair_bold", weightLabel: "Bold", file: "/fonts/playfair-bold.ttf" },
+      { id: "playfair_black", weightLabel: "Black", file: "/fonts/playfair-black.ttf" },
+    ],
+  },
+  {
+    familyLabel: "JetBrains Mono",
+    defaultId: "jetbrains_mono_bold",
+    variants: [
+      { id: "jetbrains_mono_regular", weightLabel: "Regular", file: "/fonts/jetbrains-mono-regular.ttf" },
+      { id: "jetbrains_mono_bold", weightLabel: "Bold", file: "/fonts/jetbrains-mono-bold.ttf" },
+      { id: "jetbrains_mono_black", weightLabel: "ExtraBold", file: "/fonts/jetbrains-mono-black.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Brygada 1918",
+    defaultId: "brygada_bold",
+    isPolish: true,
+    polishAuthor: "Polski krój: Mateusz Machalski, Borys Kosmynka, Ania Wieluńska, Przemysław Hoffer",
+    variants: [
+      { id: "brygada_regular", weightLabel: "Regular", file: "/fonts/brygada1918-regular.ttf" },
+      { id: "brygada_semibold", weightLabel: "SemiBold", file: "/fonts/brygada1918-semibold.ttf" },
+      { id: "brygada_bold", weightLabel: "Bold", file: "/fonts/brygada1918-bold.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Bona Nova",
+    defaultId: "bona_nova_bold",
+    isPolish: true,
+    polishAuthor: "Polski krój: Andrzej Heidrich, Mateusz Machalski",
+    variants: [
+      { id: "bona_nova_regular", weightLabel: "Regular", file: "/fonts/bona-nova-regular.ttf" },
+      { id: "bona_nova_bold", weightLabel: "Bold", file: "/fonts/bona-nova-bold.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Cyrulik",
+    defaultId: "cyrulik_stencil",
+    isPolish: true,
+    polishAuthor: "Polski krój: Maciej Połczyński (Warszawskie Kroje)",
+    isStencil: true,
+    variants: [
+      { id: "cyrulik_sharp", weightLabel: "Sharp", file: "/fonts/cyrulik-sharp.ttf" },
+      { id: "cyrulik_sharp_bold", weightLabel: "Bold", file: "/fonts/cyrulik-sharp-bold.ttf" },
+      { id: "cyrulik_rounded", weightLabel: "Rounded", file: "/fonts/cyrulik-rounded.ttf" },
+      { id: "cyrulik_stencil", weightLabel: "Stencil", file: "/fonts/cyrulik-stencil.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Zakład",
+    defaultId: "zaklad_regular",
+    isPolish: true,
+    polishAuthor: "Polski krój: Szymon Sznajder (Warszawskie Kroje)",
+    variants: [
+      { id: "zaklad_regular", weightLabel: "Regular", file: "/fonts/zaklad-regular.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Bead",
+    defaultId: "bead_small",
+    designedFor3d: true,
+    variants: [
+      { id: "bead_small", weightLabel: "S · Raised", file: "/fonts/bead-small.ttf" },
+      { id: "bead_small_cut", weightLabel: "S · Cut-in", file: "/fonts/bead-small-cut.ttf" },
+      { id: "bead_small_open", weightLabel: "S · Open", file: "/fonts/bead-small-open.ttf" },
+      { id: "bead_medium", weightLabel: "M · Raised", file: "/fonts/bead-medium.ttf" },
+      { id: "bead_medium_cut", weightLabel: "M · Cut-in", file: "/fonts/bead-medium-cut.ttf" },
+      { id: "bead_medium_open", weightLabel: "M · Open", file: "/fonts/bead-medium-open.ttf" },
+      { id: "bead_large", weightLabel: "L · Raised", file: "/fonts/bead-large.ttf" },
+      { id: "bead_large_cut", weightLabel: "L · Cut-in", file: "/fonts/bead-large-cut.ttf" },
+      { id: "bead_large_open", weightLabel: "L · Open", file: "/fonts/bead-large-open.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Overpass",
+    defaultId: "overpass_regular",
+    variants: [
+      { id: "overpass_regular", weightLabel: "Regular", file: "/fonts/overpass-regular.ttf", printFriendly: true },
+      { id: "overpass_bold", weightLabel: "Bold", file: "/fonts/overpass-bold.ttf", printFriendly: false },
+    ],
+  },
+  {
+    familyLabel: "Roboto",
+    defaultId: "roboto_regular",
+    variants: [
+      { id: "roboto_regular", weightLabel: "Regular", file: "/fonts/roboto-regular.ttf", printFriendly: true },
+      { id: "roboto_bold", weightLabel: "Bold", file: "/fonts/roboto-bold.ttf", printFriendly: false },
+    ],
+  },
+  {
+    familyLabel: "Orbitron",
+    defaultId: "orbitron_regular",
+    printFriendly: true,
+    variants: [
+      { id: "orbitron_regular", weightLabel: "Regular", file: "/fonts/orbitron-regular.ttf" },
+      { id: "orbitron_bold", weightLabel: "Bold", file: "/fonts/orbitron-bold.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Bebas Neue",
+    defaultId: "bebas_neue_regular",
+    variants: [
+      { id: "bebas_neue_regular", weightLabel: "Regular", file: "/fonts/bebas-neue-regular.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Anton",
+    defaultId: "anton_regular",
+    variants: [
+      { id: "anton_regular", weightLabel: "Regular", file: "/fonts/anton-regular.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Bungee",
+    defaultId: "bungee_regular",
+    variants: [
+      { id: "bungee_regular", weightLabel: "Regular", file: "/fonts/bungee-regular.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Pacifico",
+    defaultId: "pacifico_regular",
+    printFriendly: true,
+    variants: [
+      { id: "pacifico_regular", weightLabel: "Regular", file: "/fonts/pacifico-regular.ttf" },
+    ],
+  },
+  {
+    familyLabel: "Baloo 2",
+    defaultId: "baloo2_bold",
+    variants: [
+      { id: "baloo2_bold", weightLabel: "Bold", file: "/fonts/baloo2-bold.ttf" },
+      { id: "baloo2_extrabold", weightLabel: "ExtraBold", file: "/fonts/baloo2-extrabold.ttf" },
+    ],
+  },
 ]
 
-export const TEXT_FONT_IDS = new Set<TextFontId>(
-  TEXT_FONT_OPTIONS.map((font) => font.id)
+function formatFamilyLabel(family: TextFontFamilySpec): string {
+  return family.variants.length > 1
+    ? `${family.familyLabel} (${family.variants.length})`
+    : family.familyLabel
+}
+
+export const ALL_TEXT_FONTS: TextFontMeta[] = TEXT_FONT_FAMILIES.flatMap(
+  (family) => {
+    const label = formatFamilyLabel(family)
+    return family.variants.map((variant) => ({
+      id: variant.id,
+      label,
+      familyLabel: family.familyLabel,
+      variantCount: family.variants.length,
+      isPolish: family.isPolish,
+      polishAuthor: family.polishAuthor,
+      designedFor3d: family.designedFor3d,
+      printFriendly:
+        variant.printFriendly !== undefined
+          ? variant.printFriendly
+          : family.printFriendly,
+      isStencil: family.isStencil,
+      file: variant.file,
+      fontFamily: `AddHole_${variant.id}`,
+    }))
+  }
 )
+
+export const TEXT_FONT_OPTIONS: TextFontMeta[] = TEXT_FONT_FAMILIES.map(
+  (family) => {
+    const def =
+      family.variants.find((v) => v.id === family.defaultId) ??
+      family.variants[0]
+    return {
+      id: def.id,
+      label: formatFamilyLabel(family),
+      familyLabel: family.familyLabel,
+      variantCount: family.variants.length,
+      isPolish: family.isPolish,
+      polishAuthor: family.polishAuthor,
+      designedFor3d: family.designedFor3d,
+      printFriendly:
+        def.printFriendly !== undefined
+          ? def.printFriendly
+          : family.printFriendly,
+      isStencil: family.isStencil,
+      file: def.file,
+      fontFamily: `AddHole_${def.id}`,
+    }
+  }
+)
+
+export const TEXT_FONT_IDS = new Set<TextFontId>(
+  ALL_TEXT_FONTS.map((font) => font.id)
+)
+
+export function resolveTextFontMeta(fontId: TextFontId): TextFontMeta {
+  const builtIn = ALL_TEXT_FONTS.find((f) => f.id === fontId)
+  if (builtIn) return builtIn
+  if (typeof fontId === "string" && fontId.startsWith("custom:")) {
+    const label = fontId.slice("custom:".length).replace(/[_-]+/g, " ").trim()
+    return {
+      id: fontId,
+      label: label || "Custom Font",
+      familyLabel: label || "Custom Font",
+      variantCount: 1,
+      file: "",
+      fontFamily: `AddHole_${fontId.replace(/[^a-zA-Z0-9_]/g, "_")}`,
+    }
+  }
+  return TEXT_FONT_OPTIONS[0]
+}
+
+export function getTextFontFamilyVariants(
+  fontId: TextFontId
+): Array<{ id: TextFontId; label: string }> {
+  const family = TEXT_FONT_FAMILIES.find((f) =>
+    f.variants.some((v) => v.id === fontId)
+  )
+  if (!family || family.variants.length < 2) return []
+  return family.variants.map((v) => ({ id: v.id, label: v.weightLabel }))
+}
+
+const BEAD_SUPPORTED_CHARS = new Set(
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?'\"-_()/+=# \t\r\n"
+)
+
+export function isBeadFontId(fontId: TextFontId): boolean {
+  return typeof fontId === "string" && fontId.startsWith("bead_")
+}
+
+export function getUnsupportedBeadChars(content: string): string[] {
+  const missing = new Set<string>()
+  for (const ch of Array.from(content)) {
+    if (!BEAD_SUPPORTED_CHARS.has(ch)) missing.add(ch)
+  }
+  return Array.from(missing)
+}
 
 export const DEFAULT_TEXT_SHAPE_DATA: TextShapeData = {
   content: "Text",
@@ -275,6 +654,7 @@ export const DEFAULT_TEXT_SHAPE_DATA: TextShapeData = {
   sizeMm: 20,
   heightMm: 5,
   chamferMm: 0,
+  letterSpacing: 0,
 }
 
 export interface Scale3 {

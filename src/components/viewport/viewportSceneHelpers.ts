@@ -6,7 +6,11 @@ import {
   normalizeBottomCenter,
 } from "../../three/geometryOps"
 import { buildModeGizmo } from "../../three/gizmo"
-import { applySceneObjectMeshAppearance } from "../../three/sceneHelpers"
+import {
+  applySceneObjectMeshAppearance,
+  buildCornerBracketsGeometry,
+} from "../../three/sceneHelpers"
+import { ensureBoundingBox } from "../../three/meshBvh"
 import { createTransformBoxRig } from "../../three/transformBoxRig"
 import { fmt, fmtTransform } from "../../utils/format"
 import {
@@ -213,6 +217,7 @@ export type SceneTransformSyncCtx = {
   selectedIds: string[]
   currentFolderId: string | null
   assemblyCsgCacheRef: AssemblyCsgCacheRef
+  bracketGeometryCache?: Map<string, THREE.BufferGeometry>
   onRequestAssemblyCsg: (
     groupId: string,
     options?: { quiet?: boolean }
@@ -242,12 +247,208 @@ export function createUnbeveledScalePreviewGeometry(
   return normalizeBottomCenter(base)
 }
 
+export function syncSelectionBracketsInScene({
+  objects,
+  selectedIds,
+  toolMode,
+  meshMap,
+  objectMap,
+  csgPreviewMap,
+  bracketGeometryCache,
+}: {
+  objects: SceneObject[]
+  selectedIds: string[]
+  toolMode: ToolMode
+  meshMap: Map<string, THREE.Mesh>
+  objectMap: Map<string, THREE.Object3D>
+  csgPreviewMap: Map<string, { sig: string; mesh: THREE.Mesh }>
+  bracketGeometryCache?: Map<string, THREE.BufferGeometry>
+}) {
+  const selSet = new Set(selectedIds)
+  const bracketWorldScale = new THREE.Vector3()
+  const tmpPt = new THREE.Vector3()
+
+  for (const obj of objects) {
+    if (!obj.isAssembly) {
+      const mesh = meshMap.get(obj.id)
+      if (!mesh) continue
+      let brackets = mesh.getObjectByName("sel_brackets") as
+        | THREE.LineSegments
+        | undefined
+      if (selSet.has(obj.id) && obj.visible && toolMode !== "transform") {
+        mesh.getWorldScale(bracketWorldScale)
+        const bracketScaleKey = `${obj.geometry.uuid}_${bracketWorldScale.x}_${bracketWorldScale.y}_${bracketWorldScale.z}`
+        if (!brackets || brackets.userData.scaleKey !== bracketScaleKey) {
+          const bb = ensureBoundingBox(obj.geometry)!
+          const bracketKey = [
+            bb.min.x,
+            bb.max.x,
+            bb.min.y,
+            bb.max.y,
+            bb.min.z,
+            bb.max.z,
+            bracketWorldScale.x,
+            bracketWorldScale.y,
+            bracketWorldScale.z,
+          ].join(":")
+          let geometry = bracketGeometryCache?.get(bracketKey)?.clone()
+          if (!geometry) {
+            geometry = buildCornerBracketsGeometry(
+              bb.min.x,
+              bb.max.x,
+              bb.min.y,
+              bb.max.y,
+              bb.min.z,
+              bb.max.z,
+              bracketWorldScale.x,
+              bracketWorldScale.y,
+              bracketWorldScale.z
+            )
+            bracketGeometryCache?.set(bracketKey, geometry.clone())
+          }
+          if (brackets) {
+            brackets.geometry.dispose()
+            brackets.geometry = geometry
+          } else {
+            brackets = new THREE.LineSegments(
+              geometry,
+              new THREE.LineBasicMaterial({
+                color: 0xe2e8f0,
+                transparent: false,
+                opacity: 1,
+                depthTest: true,
+                depthWrite: false,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2,
+              })
+            )
+            brackets.name = "sel_brackets"
+            brackets.renderOrder = 1002
+            mesh.add(brackets)
+          }
+          brackets.userData.scaleKey = bracketScaleKey
+        }
+        brackets.visible = true
+      } else if (brackets) {
+        brackets.visible = false
+      }
+      continue
+    }
+
+    const groupNode = objectMap.get(obj.id) as THREE.Group | undefined
+    if (!groupNode) continue
+    let brackets = groupNode.children.find(
+      (c) => c.name === "sel_brackets"
+    ) as THREE.LineSegments | undefined
+    const showGroupBrackets =
+      !obj.isGhostContext &&
+      selSet.has(obj.id) &&
+      obj.visible &&
+      toolMode !== "transform"
+    if (showGroupBrackets) {
+      const invGroup = groupNode.matrixWorld.clone().invert()
+      const localBox = new THREE.Box3()
+      const csgPreview = csgPreviewMap.get(obj.id)?.mesh
+      if (csgPreview?.visible) {
+        const bb = ensureBoundingBox(csgPreview.geometry)
+        if (bb && !bb.isEmpty()) localBox.copy(bb)
+      } else {
+        for (const did of descendantMeshIds(objects, obj.id)) {
+          const dm = meshMap.get(did)
+          const dObj = objects.find((item) => item.id === did)
+          if (!dm || !dObj?.visible || dObj.isHole) continue
+          const bb = ensureBoundingBox(dObj.geometry)
+          if (!bb || bb.isEmpty()) continue
+          const toGroup = new THREE.Matrix4().multiplyMatrices(
+            invGroup,
+            dm.matrixWorld
+          )
+          for (const x of [bb.min.x, bb.max.x]) {
+            for (const y of [bb.min.y, bb.max.y]) {
+              for (const z of [bb.min.z, bb.max.z]) {
+                tmpPt.set(x, y, z).applyMatrix4(toGroup)
+                localBox.expandByPoint(tmpPt)
+              }
+            }
+          }
+        }
+      }
+      if (!localBox.isEmpty()) {
+        groupNode.getWorldScale(bracketWorldScale)
+        const bracketKey = [
+          localBox.min.x,
+          localBox.max.x,
+          localBox.min.y,
+          localBox.max.y,
+          localBox.min.z,
+          localBox.max.z,
+          bracketWorldScale.x,
+          bracketWorldScale.y,
+          bracketWorldScale.z,
+        ].join(":")
+        if (brackets && brackets.userData.bracketKey !== bracketKey) {
+          groupNode.remove(brackets)
+          const oldGeometry = brackets.geometry
+          oldGeometry.dispose()
+          if (bracketGeometryCache) {
+            for (const [key, geometry] of bracketGeometryCache.entries()) {
+              if (geometry === oldGeometry) bracketGeometryCache.delete(key)
+            }
+          }
+          brackets = undefined
+        }
+        if (!brackets) {
+          let bracketGeometry = bracketGeometryCache?.get(bracketKey)
+          if (!bracketGeometry) {
+            bracketGeometry = buildCornerBracketsGeometry(
+              localBox.min.x,
+              localBox.max.x,
+              localBox.min.y,
+              localBox.max.y,
+              localBox.min.z,
+              localBox.max.z,
+              bracketWorldScale.x,
+              bracketWorldScale.y,
+              bracketWorldScale.z
+            )
+            bracketGeometryCache?.set(bracketKey, bracketGeometry)
+          }
+          brackets = new THREE.LineSegments(
+            bracketGeometry,
+            new THREE.LineBasicMaterial({
+              color: 0xe2e8f0,
+              transparent: false,
+              opacity: 1,
+              depthTest: true,
+              depthWrite: false,
+              polygonOffset: true,
+              polygonOffsetFactor: -2,
+              polygonOffsetUnits: -2,
+            })
+          )
+          brackets.name = "sel_brackets"
+          brackets.renderOrder = 1002
+          brackets.userData.bracketKey = bracketKey
+          groupNode.add(brackets)
+        }
+        brackets.visible = true
+      } else if (brackets) {
+        brackets.visible = false
+      }
+    } else if (brackets) {
+      brackets.visible = false
+    }
+  }
+}
+
 export function applySceneTransformSync({
   st,
   objects,
   selectedIds,
   currentFolderId,
   assemblyCsgCacheRef,
+  bracketGeometryCache,
   onRequestAssemblyCsg,
   requestViewportRender,
 }: SceneTransformSyncCtx) {
@@ -324,6 +525,16 @@ export function applySceneTransformSync({
   reconcileNestedAssemblyPreviews(objects, st.meshMap, st.csgPreviewMap)
 
   st.scene.updateMatrixWorld(true)
+
+  syncSelectionBracketsInScene({
+    objects,
+    selectedIds,
+    toolMode: st.toolMode,
+    meshMap: st.meshMap,
+    objectMap: st.objectMap,
+    csgPreviewMap: st.csgPreviewMap,
+    bracketGeometryCache,
+  })
 
   const activeSelected = objects.filter(
     (o) => selSet.has(o.id) && o.visible && !o.isGhostContext

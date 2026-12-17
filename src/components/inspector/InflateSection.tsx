@@ -4,7 +4,7 @@ import {
   applyInflateModifier,
   bakeInflateModifier,
 } from "../../three/geometryOps"
-import { inp } from "../../styles/uiStyles"
+import { inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
 import {
@@ -237,6 +237,17 @@ export function InflateSection({
                 accentColor: accent,
                 cursor: "pointer",
                 margin: 0,
+                ...rangePctStyle(
+                  (() => {
+                    const parsed = parseFloat(inflateInput)
+                    const v = Number.isFinite(parsed)
+                      ? parsed
+                      : (selectedObj.inflateMm ?? 0)
+                    return Math.max(-5, Math.min(5, v))
+                  })(),
+                  -5,
+                  5
+                ),
               }}
             />
             <div

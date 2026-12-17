@@ -1,5 +1,16 @@
 import * as React from "react"
 
+export function rangePctStyle(
+  value: number,
+  min: number,
+  max: number
+): React.CSSProperties {
+  const span = max - min
+  const pct =
+    span > 0 ? Math.max(0, Math.min(100, ((value - min) / span) * 100)) : 0
+  return { "--range-pct": `${pct}%` } as React.CSSProperties
+}
+
 export const modalBackdrop: React.CSSProperties = {
   position: "absolute",
   inset: 0,

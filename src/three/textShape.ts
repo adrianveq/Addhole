@@ -3,9 +3,11 @@ import * as opentype from "opentype.js"
 import Module from "manifold-3d"
 import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
 import {
+  ALL_TEXT_FONTS,
   DEFAULT_TEXT_SHAPE_DATA,
-  TEXT_FONT_OPTIONS,
+  resolveTextFontMeta,
   TextFontId,
+  TextFontMeta,
   TextShapeData,
 } from "../types/editor"
 
@@ -37,8 +39,68 @@ function ensureTextManifold(): Promise<ManifoldModule | null> {
 
 const fontCache = new Map<TextFontId, opentype.Font>()
 const fontPromises = new Map<TextFontId, Promise<opentype.Font | null>>()
+const customFontMetas = new Map<TextFontId, TextFontMeta>()
 const fontListeners = new Set<(fontId: TextFontId) => void>()
 let fontFacesInjected = false
+
+export function getCustomTextFonts(): TextFontMeta[] {
+  return Array.from(customFontMetas.values())
+}
+
+export function resolveTextFontMetaWithCustom(fontId: TextFontId): TextFontMeta {
+  return customFontMetas.get(fontId) ?? resolveTextFontMeta(fontId)
+}
+
+export async function registerCustomTextFont(
+  buffer: ArrayBuffer,
+  fileName: string
+): Promise<TextFontMeta | null> {
+  void ensureTextManifold()
+  try {
+    const font = opentype.parse(buffer.slice(0))
+    const rawName =
+      font.names?.fontFamily?.en ||
+      font.names?.fullName?.en ||
+      fileName.replace(/\.[^.]+$/, "")
+    const familyLabel = rawName.trim() || "Custom Font"
+    const slug =
+      familyLabel
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "") || "font"
+    let id: TextFontId = `custom:${slug}`
+    let idx = 2
+    while (customFontMetas.has(id)) {
+      id = `custom:${slug}_${idx}`
+      idx += 1
+    }
+    const fontFamily = `AddHole_${id.replace(/[^a-zA-Z0-9_]/g, "_")}`
+    const meta: TextFontMeta = {
+      id,
+      label: familyLabel,
+      familyLabel,
+      variantCount: 1,
+      file: "",
+      fontFamily,
+    }
+    fontCache.set(id, font)
+    customFontMetas.set(id, meta)
+    if (typeof FontFace !== "undefined" && typeof document !== "undefined") {
+      try {
+        const face = new FontFace(fontFamily, buffer.slice(0))
+        await face.load()
+        document.fonts.add(face)
+      } catch {
+        // Fallback: 3D extrusion still works via opentype.js even if browser FontFace preview fails
+      }
+    }
+    for (const listener of fontListeners) listener(id)
+    return meta
+  } catch (err) {
+    console.error("Failed to parse custom font:", err)
+    return null
+  }
+}
 
 export function onTextFontLoaded(listener: (fontId: TextFontId) => void): () => void {
   fontListeners.add(listener)
@@ -48,7 +110,7 @@ export function onTextFontLoaded(listener: (fontId: TextFontId) => void): () => 
 export function injectFontFaces(): void {
   if (fontFacesInjected || typeof document === "undefined") return
   fontFacesInjected = true
-  const css = TEXT_FONT_OPTIONS.map(
+  const css = ALL_TEXT_FONTS.map(
     (f) =>
       `@font-face { font-family: "${f.fontFamily}"; src: url("${f.file}") format("truetype"); font-display: swap; }`
   ).join("\n")
@@ -61,10 +123,13 @@ export function loadTextFont(fontId: TextFontId): Promise<opentype.Font | null> 
   void ensureTextManifold()
   const cached = fontCache.get(fontId)
   if (cached) return Promise.resolve(cached)
+  if (typeof fontId === "string" && fontId.startsWith("custom:")) {
+    return Promise.resolve(null)
+  }
   const existing = fontPromises.get(fontId)
   if (existing) return existing
 
-  const meta = TEXT_FONT_OPTIONS.find((f) => f.id === fontId) ?? TEXT_FONT_OPTIONS[0]
+  const meta = resolveTextFontMeta(fontId)
   const promise = fetch(meta.file)
     .then((response) => {
       if (!response.ok) {
@@ -87,9 +152,20 @@ export function loadTextFont(fontId: TextFontId): Promise<opentype.Font | null> 
   return promise
 }
 
-function getFontPathSafe(font: opentype.Font, content: string, sizeMm: number): opentype.Path {
+function getFontPathSafe(
+  font: opentype.Font,
+  content: string,
+  sizeMm: number,
+  letterSpacing = 0
+): opentype.Path {
   try {
-    return font.getPath(content, 0, 0, sizeMm)
+    return font.getPath(
+      content,
+      0,
+      0,
+      sizeMm,
+      letterSpacing ? { letterSpacing } : undefined
+    )
   } catch {
     // opentype.js 2.0 throws on GSUB lookupType 6 substFormat 2 in some fonts; fall back to direct glyph + kerning lookup
     const fullPath = new opentype.Path()
@@ -100,6 +176,9 @@ function getFontPathSafe(font: opentype.Font, content: string, sizeMm: number): 
       const glyph = font.charToGlyph(ch)
       if (prevGlyph) {
         x += font.getKerningValue(prevGlyph, glyph) * scale
+        if (letterSpacing) {
+          x += letterSpacing * sizeMm
+        }
       }
       fullPath.extend(glyph.getPath(x, 0, sizeMm, undefined, font))
       x += (glyph.advanceWidth || 0) * scale
@@ -162,7 +241,8 @@ function cleanShapesWithManifold(shapePath: THREE.ShapePath): THREE.Shape[] | nu
       }
       cleanPath.currentPath?.closePath()
     }
-    return cleanPath.toShapes(false)
+    // Manifold CrossSection.toPolygons() emits CCW outer contours and CW holes.
+    return cleanPath.toShapes(true)
   } catch (err) {
     console.warn("Manifold CrossSection text cleanup failed, using raw shapes:", err)
     return null
@@ -198,7 +278,10 @@ export function createTextShapeGeometry(
     return normalizeBottomCenter(fallback)
   }
 
-  const path = getFontPathSafe(font, content, sizeMm)
+  const letterSpacing = Number.isFinite(data.letterSpacing)
+    ? (data.letterSpacing as number)
+    : 0
+  const path = getFontPathSafe(font, content, sizeMm, letterSpacing)
   const shapes = opentypePathToShapes(path)
   if (!shapes.length) {
     const empty = new THREE.BoxGeometry(0.1, 0.1, heightMm)

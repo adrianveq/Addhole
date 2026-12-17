@@ -644,9 +644,10 @@ export function measureAssemblyDimensions(
   if (!group) return null
 
   const groupWorldInverse = worldMatrixOf(objects, group).invert()
-  const bounds = new THREE.Box3()
+  const solidBounds = new THREE.Box3()
+  const allBounds = new THREE.Box3()
   const descendants = descendantsOf(objects, groupId)
-  
+
   for (const child of descendants) {
     if (child.isAssembly) continue
 
@@ -669,8 +670,13 @@ export function measureAssemblyDimensions(
     const childToGroup = groupWorldInverse
       .clone()
       .multiply(worldMatrixOf(objects, child))
-    bounds.union(childBox.clone().applyMatrix4(childToGroup))
+    const transformedBox = childBox.clone().applyMatrix4(childToGroup)
+    allBounds.union(transformedBox)
+    if (!isHoleWithinAssembly(objects, child, groupId)) {
+      solidBounds.union(transformedBox)
+    }
   }
+  const bounds = !solidBounds.isEmpty() ? solidBounds : allBounds
   if (bounds.isEmpty()) return null
 
   const size = bounds.getSize(new THREE.Vector3())
@@ -885,12 +891,17 @@ export function duplicateSelectionTree(
   makeId: (prefix: string) => string,
   offsetCm = { x: 0, y: 0 },
   existingObjects?: SceneObject[]
-): { clones: SceneObject[]; rootCloneIds: string[] } {
+): {
+  clones: SceneObject[]
+  rootCloneIds: string[]
+  sourceIdByCloneId: Map<string, string>
+} {
   const roots = selectionRoots(objects, selectedIds).filter(
     (r) => !r.isGhostContext
   )
   const clones: SceneObject[] = []
   const rootCloneIds: string[] = []
+  const sourceIdByCloneId = new Map<string, string>()
   const namePool: SceneObject[] = [...(existingObjects ?? objects)]
   let seq = 0
 
@@ -901,6 +912,7 @@ export function duplicateSelectionTree(
   ) => {
     const nextId = makeId(`dup_${seq++}`)
     if (isRoot) rootCloneIds.push(nextId)
+    sourceIdByCloneId.set(nextId, src.id)
     const nextName = isRoot
       ? src.isAssembly
         ? nextGroupName(namePool)
@@ -939,7 +951,7 @@ export function duplicateSelectionTree(
   for (const r of roots) {
     cloneNode(r, targetParentId, true)
   }
-  return { clones, rootCloneIds }
+  return { clones, rootCloneIds, sourceIdByCloneId }
 }
 
 export function objectsWithFolderGhost(

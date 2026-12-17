@@ -4,22 +4,26 @@ import { createPrimitiveGeometry } from "../../three/geometryOps"
 import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon, ObjectMiniature } from "../Icon"
+import { AppearanceAddHoleRow } from "../AppearancePopover"
 
 function PrimitivePreview({
   kind,
   color,
+  isHole,
 }: {
   kind: PrimitiveKind
   color: string
+  isHole: boolean
 }) {
   const geometry = React.useMemo(() => createPrimitiveGeometry(kind), [kind])
   React.useEffect(() => () => geometry.dispose(), [geometry])
   return (
     <ObjectMiniature
-      isHole={false}
+      isHole={isHole}
       color={color}
       geometry={geometry}
       size={30}
+      showHoleBadge={false}
     />
   )
 }
@@ -28,6 +32,7 @@ export function AddShapeModal({
   glass,
   radius,
   rSm,
+  accentBorder,
   addMenuOpen,
   setAddMenuOpen,
   handleAddPrimitive,
@@ -41,21 +46,50 @@ export function AddShapeModal({
   glass: React.CSSProperties
   radius: number
   rSm: number
+  accentBorder: string
   addMenuOpen: boolean
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
   handleAddPrimitive: (
     kind: PrimitiveKind,
     label: string,
-    position?: { x: number; y: number; z: number }
+    position?: { x: number; y: number; z: number },
+    isHole?: boolean
   ) => void
-  onPrimitiveDragStart: (kind: PrimitiveKind, x: number, y: number) => void
+  onPrimitiveDragStart: (
+    kind: PrimitiveKind,
+    x: number,
+    y: number,
+    isHole: boolean
+  ) => void
   onPrimitiveDragMove: (x: number, y: number) => void
-  onPrimitiveDragEnd: (kind: PrimitiveKind, x: number, y: number) => void
+  onPrimitiveDragEnd: (
+    kind: PrimitiveKind,
+    x: number,
+    y: number,
+    isHole: boolean
+  ) => void
   onPrimitiveDragCancel: () => void
   onTriggerFileInput: () => void
   onTriggerSvgInput: () => void
 }) {
   const t = useT()
+  const [isHole, setIsHole] = React.useState(() => {
+    try {
+      return window.localStorage.getItem("adivi-add-shape-is-hole") === "1"
+    } catch {
+      return false
+    }
+  })
+  const updateIsHole = React.useCallback((next: boolean) => {
+    setIsHole(next)
+    try {
+      window.localStorage.setItem("adivi-add-shape-is-hole", next ? "1" : "0")
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+  const isHoleRef = React.useRef(isHole)
+  isHoleRef.current = isHole
   const [draggingPrimitive, setDraggingPrimitive] = React.useState(false)
   const dragCandidateRef = React.useRef<{
     kind: PrimitiveKind
@@ -95,7 +129,8 @@ export function AddShapeModal({
         primitiveDragCallbacksRef.current.onPrimitiveDragStart(
           candidate.kind,
           event.clientX,
-          event.clientY
+          event.clientY,
+          isHoleRef.current
         )
       }
 
@@ -118,7 +153,8 @@ export function AddShapeModal({
         primitiveDragCallbacksRef.current.onPrimitiveDragEnd(
           candidate.kind,
           event.clientX,
-          event.clientY
+          event.clientY,
+          isHoleRef.current
         )
       }
       setDraggingPrimitive(false)
@@ -189,6 +225,14 @@ export function AddShapeModal({
         <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
           {t("modal.add.hint")}
         </div>
+        <AppearanceAddHoleRow
+          rSm={rSm}
+          accentBorder={accentBorder}
+          appearanceColor="#E2E8F0"
+          isHole={isHole}
+          showLabels={false}
+          onSelectKind={(kind) => updateIsHole(kind === "hole")}
+        />
         <div
           style={{
             display: "grid",
@@ -215,7 +259,7 @@ export function AddShapeModal({
               type="button"
               onClick={() => {
                 if (draggedPrimitiveRef.current) return
-                handleAddPrimitive(p.k, p.l)
+                handleAddPrimitive(p.k, p.l, undefined, isHole)
               }}
               onPointerDown={(event) => {
                 if (event.button !== 0) return
@@ -251,7 +295,7 @@ export function AddShapeModal({
                 transition: "background-color 0.15s ease",
               }}
             >
-              <PrimitivePreview kind={p.k} color="#E2E8F0" />
+              <PrimitivePreview kind={p.k} color="#E2E8F0" isHole={isHole} />
               <span>{p.l}</span>
             </button>
           ))}
