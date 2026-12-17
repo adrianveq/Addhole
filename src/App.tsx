@@ -766,6 +766,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
+  const replaceFileInputRef = React.useRef<HTMLInputElement>(null)
+  const replaceTargetIdRef = React.useRef<string | null>(null)
   const svgInputRef = React.useRef<HTMLInputElement>(null)
   const sceneRef = React.useRef<SceneControllerHandle | null>(null)
   const clipboardRef = React.useRef<SceneObject[]>([])
@@ -4108,6 +4110,97 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }
 
   const triggerFileInput = () => fileInputRef.current?.click()
+  const triggerReplaceModelInput = (targetId: string) => {
+    replaceTargetIdRef.current = targetId
+    replaceFileInputRef.current?.click()
+  }
+
+  const parseMeshBufferToGeometry = async (
+    buf: ArrayBuffer,
+    fileName: string,
+    ext: string,
+    signal: AbortSignal
+  ): Promise<THREE.BufferGeometry> => {
+    if (ext === "step" || ext === "stp") {
+      return parseStepToGeometry(buf)
+    }
+    if (ext === "3mf") {
+      return parse3mfToGeometry(buf, {
+        signal,
+        onProgress: (pct, msg) => {
+          setLoadingProgress(pct)
+          if (msg) setLoadingText(`${msg} (${fileName})`)
+        },
+      })
+    }
+    return compactIndexedGeometry(new STLLoader().parse(buf), true)
+  }
+
+  const handleReplaceModelFile = async (file: File) => {
+    const targetId = replaceTargetIdRef.current
+    replaceTargetIdRef.current = null
+    if (!targetId) return
+
+    const ext = file.name.split(".").pop()?.toLowerCase() || ""
+    if (!["stl", "3mf", "step", "stp"].includes(ext)) {
+      alert(t("app.err.unsupportedFormat", { name: file.name }))
+      return
+    }
+
+    setLoadingText(t("app.loading.file", { name: file.name }))
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => setTimeout(resolve, 0))
+    )
+
+    const abortController = new AbortController()
+    activeImportAbortRef.current = abortController
+    setCanCancelImportTask(true)
+    setLoadingProgress(null)
+    try {
+      const buf = await file.arrayBuffer()
+      if (abortController.signal.aborted) return
+      const geom = await parseMeshBufferToGeometry(
+        buf,
+        file.name,
+        ext,
+        abortController.signal
+      )
+      if (abortController.signal.aborted) return
+      if ((geom.getAttribute("position")?.count ?? 0) > 0) {
+        normalizeBottomCenter(geom)
+      }
+      geom.computeBoundingBox()
+      patchObject(targetId, (o) => ({
+        ...o,
+        geometry: geom,
+        baseDim: baseDimCmFromGeometry(geom),
+        partCount: connectedComponentCount(geom),
+        primitiveKind: undefined,
+        vectorData: undefined,
+        textData: undefined,
+        pipeDimensions: undefined,
+        torusDimensions: undefined,
+        prismWalls: undefined,
+        edgeTreatment: undefined,
+        edgeSizeMm: undefined,
+        boxEdgeTreatment: undefined,
+        boxEdgeSizeMm: undefined,
+        cylinderEdgeTreatment: undefined,
+        cylinderEdgeSizeMm: undefined,
+      }))
+    } catch (e: any) {
+      if (e?.name !== "AbortError") {
+        alert(e?.message || t("app.err.loadFile", { name: file.name }))
+      }
+    } finally {
+      if (activeImportAbortRef.current === abortController) {
+        activeImportAbortRef.current = null
+      }
+      setCanCancelImportTask(false)
+      setLoadingProgress(null)
+      setLoadingText("")
+    }
+  }
 
   const handleFiles = async (
     fileList: FileList | File[],
@@ -4236,18 +4329,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setLoadingProgress(null)
       try {
         if (abortController.signal.aborted) continue
-        const geom =
-          ext === "step" || ext === "stp"
-            ? await parseStepToGeometry(buf)
-            : ext === "3mf"
-              ? await parse3mfToGeometry(buf, {
-                  signal: abortController.signal,
-                  onProgress: (pct, msg) => {
-                    setLoadingProgress(pct)
-                    if (msg) setLoadingText(`${msg} (${file.name})`)
-                  },
-                })
-              : compactIndexedGeometry(new STLLoader().parse(buf), true)
+        const geom = await parseMeshBufferToGeometry(
+          buf,
+          file.name,
+          ext,
+          abortController.signal
+        )
         if (abortController.signal.aborted) continue
         addSceneObject(
           geom,
@@ -4912,6 +4999,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           cutSelected={cutSelected}
           pasteSelected={pasteSelected}
           hasClipboard={hasClipboard}
+          showDropButton={showDropButton}
+          showCenterButton={isAnySelectedOffCenter}
           handleDropToPlate={handleDropToPlate}
           handleCenterOnPlate={handleCenterOnPlate}
           patchSelected={patchSelected}
@@ -4919,7 +5008,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           onRequestUnlinkInstance={requestUnlinkInstance}
           requestDeleteObjects={requestDeleteObjects}
           setAddMenuOpen={setAddMenuOpen}
-          onTriggerFileInput={() => triggerFileInput()}
+          onExportModel={handleExportStl}
+          onReplaceModel={triggerReplaceModelInput}
         />
       )}
 
@@ -5714,6 +5804,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         style={{ display: "none" }}
       />
       <input
+        ref={replaceFileInputRef}
+        type="file"
+        accept=".stl,.3mf,.step,.stp,.STL,.3MF,.STEP,.STP"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          if (file) handleReplaceModelFile(file)
+          e.target.value = ""
+        }}
+        style={{ display: "none" }}
+      />
+      <input
         ref={svgInputRef}
         type="file"
         accept="image/*,.svg,.SVG"
@@ -5993,6 +6094,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         duplicateSelected={duplicateSelected}
         hasClipboard={hasClipboard}
         visibleListObjects={visibleListObjects}
+        onOpenContextMenu={(x, y) => setContextMenu({ x, y })}
         objectsCollapsed={objectsCollapsed}
         inspectorCollapsed={inspectorCollapsed}
         setObjectsCollapsed={setObjectsCollapsedMobile}

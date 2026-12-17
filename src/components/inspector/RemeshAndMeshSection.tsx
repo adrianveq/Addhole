@@ -544,48 +544,60 @@ export function RemeshAndMeshSection({
               {t("inspector.polish.btn")}
             </button>
           </div>
-          <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-            {t("inspector.polish.hint")}
-          </div>
         </div>
       )}
       <div
         style={{
-          display: "grid",
-          gridTemplateColumns: "88px 26px 1fr",
+          display: "flex",
+          flexDirection: "column",
           gap: 6,
-          alignItems: "stretch",
         }}
       >
-        <span
-          title={`${selectedTriCount.toLocaleString()} triangles`}
-          style={{
-            height: 26,
-            minWidth: 0,
-            borderRadius: Math.min(5, rSm),
-            border: "1px solid rgba(255,255,255,0.14)",
-            backgroundColor: "rgba(255,255,255,0.04)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "0 4px",
-            fontSize: 11.5,
-            fontWeight: 700,
-            fontVariantNumeric: "tabular-nums",
-            color: accentBorder,
-            whiteSpace: "nowrap",
-            cursor: "help",
-          }}
-        >
-          {selectedTriCount.toLocaleString()}
-        </span>
+        <div style={sectionHead}>
+          <span style={sectionTitle}>{t("inspector.simplify.reduce")}</span>
+          <strong style={{ fontSize: 11.5, color: accentBorder }}>
+            {simplifyPercent}%
+          </strong>
+        </div>
+        <input
+          type="range"
+          min={10}
+          max={90}
+          step={5}
+          value={simplifyPercent}
+          onChange={(e) => setSimplifyPercent(Number(e.target.value))}
+          style={{ width: "100%", accentColor: accent, cursor: "pointer" }}
+        />
         <div
           style={{
-            height: 26,
-            display: "grid",
-            gridTemplateColumns: "1fr",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
           }}
         >
+          <span
+            title={`${selectedTriCount.toLocaleString()} triangles`}
+            style={{
+              flex: 1,
+              height: 32,
+              minWidth: 0,
+              borderRadius: Math.min(5, rSm),
+              border: "1px solid rgba(255,255,255,0.14)",
+              backgroundColor: "rgba(255,255,255,0.04)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "0 8px",
+              fontSize: 11.5,
+              fontWeight: 700,
+              fontVariantNumeric: "tabular-nums",
+              color: accentBorder,
+              whiteSpace: "nowrap",
+              cursor: "help",
+            }}
+          >
+            {selectedTriCount.toLocaleString()}
+          </span>
           <button
             type="button"
             title={t("bottom.wireframe")}
@@ -595,7 +607,8 @@ export function RemeshAndMeshSection({
               setShowWireframe((value) => !value)
             }}
             style={{
-              height: 26,
+              width: 32,
+              height: 32,
               minWidth: 0,
               padding: 0,
               borderRadius: Math.min(5, rSm),
@@ -607,90 +620,33 @@ export function RemeshAndMeshSection({
               display: "inline-flex",
               alignItems: "center",
               justifyContent: "center",
+              flexShrink: 0,
               cursor: "pointer",
             }}
           >
-            <Icon name="tris" size={12} />
+            <Icon name="tris" size={13} />
           </button>
-        </div>
-        <button
-          type="button"
-          onClick={() => setSimplifyOpen((v) => !v)}
-          style={{
-            height: 26,
-            width: "100%",
-            minWidth: 0,
-            boxSizing: "border-box",
-            borderRadius: Math.min(5, rSm),
-            border: `1px solid ${simplifyOpen ? accentBorder : "rgba(255,255,255,0.14)"}`,
-            backgroundColor: simplifyOpen
-              ? accent
-              : "rgba(255,255,255,0.06)",
-            color: "#FFF",
-            fontSize: 11.5,
-            fontWeight: 700,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 5,
-            cursor: "pointer",
-          }}
-        >
-          <Icon name="simplify" size={13} />
-          <span>{t("inspector.simplify.title")}</span>
-        </button>
-      </div>
-
-      {simplifyOpen && (
-        <div
-          style={{
-            padding: 8,
-            borderRadius: Math.min(5, rSm),
-            backgroundColor: "rgba(0, 0, 0, 0.55)",
-            border: "1px solid rgba(255,255,255,0.1)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              fontSize: 11.5,
-              color: "#CBD5E1",
-            }}
-          >
-            <span>{t("inspector.simplify.reduce")}</span>
-            <strong style={{ color: accentBorder }}>{simplifyPercent}%</strong>
-          </div>
-          <input
-            type="range"
-            min={10}
-            max={90}
-            step={5}
-            value={simplifyPercent}
-            onChange={(e) => setSimplifyPercent(Number(e.target.value))}
-            style={{ width: "100%", accentColor: accent, cursor: "pointer" }}
-          />
           <button
             type="button"
             onClick={handleSimplifySelected}
             style={{
-              height: 26,
-              borderRadius: 4,
-              border: "none",
+              ...glass,
+              height: 32,
+              width: 74,
+              padding: 0,
+              borderRadius: rSm,
               backgroundColor: accent,
-              color: "#FFF",
-              fontSize: 11.5,
+              border: `1px solid ${accentBorder}`,
               fontWeight: 700,
+              fontSize: 12.5,
               cursor: "pointer",
+              flexShrink: 0,
             }}
           >
-            Apply Decimation
+            {t("inspector.simplify.apply")}
           </button>
         </div>
-      )}
+      </div>
     </div>
   )
 }

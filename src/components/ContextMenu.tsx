@@ -25,6 +25,8 @@ export function ContextMenu({
   cutSelected,
   pasteSelected,
   hasClipboard,
+  showDropButton,
+  showCenterButton,
   handleDropToPlate,
   handleCenterOnPlate,
   patchSelected,
@@ -32,7 +34,8 @@ export function ContextMenu({
   onRequestUnlinkInstance,
   requestDeleteObjects,
   setAddMenuOpen,
-  onTriggerFileInput,
+  onExportModel,
+  onReplaceModel,
 }: {
   contextMenu: { x: number; y: number }
   setContextMenu: React.Dispatch<React.SetStateAction<null | { x: number; y: number }>>
@@ -55,6 +58,8 @@ export function ContextMenu({
   cutSelected: () => void
   pasteSelected: () => void
   hasClipboard: boolean
+  showDropButton: boolean
+  showCenterButton: boolean
   handleDropToPlate: () => void
   handleCenterOnPlate: () => void
   patchSelected: (fn: (o: SceneObject) => SceneObject, recordHistory?: boolean) => void
@@ -62,19 +67,52 @@ export function ContextMenu({
   onRequestUnlinkInstance?: (id: string) => void
   requestDeleteObjects: (ids: string[]) => void
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
-  onTriggerFileInput: () => void
+  onExportModel: () => void
+  onReplaceModel: (targetId: string) => void
 }) {
   const t = useT()
+  const menuRef = React.useRef<HTMLDivElement>(null)
+  const [pos, setPos] = React.useState<{ x: number; y: number }>(() => ({
+    x: contextMenu.x,
+    y: contextMenu.y,
+  }))
+
+  React.useLayoutEffect(() => {
+    const el = menuRef.current
+    if (!el) return
+    const rect = el.getBoundingClientRect()
+    const margin = 8
+    const maxX = Math.max(margin, window.innerWidth - rect.width - margin)
+    const maxY = Math.max(margin, window.innerHeight - rect.height - margin)
+    const nextX = Math.min(Math.max(margin, contextMenu.x), maxX)
+    const nextY = Math.min(Math.max(margin, contextMenu.y), maxY)
+    setPos((prev) =>
+      prev.x === nextX && prev.y === nextY ? prev : { x: nextX, y: nextY }
+    )
+  }, [
+    contextMenu.x,
+    contextMenu.y,
+    selectedIds.length,
+    canGroupSelected,
+    canUngroupSelected,
+    canSplitSelected,
+    showDropButton,
+    showCenterButton,
+  ])
+
   return (
     <div
+      ref={menuRef}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
       style={{
         ...glass,
-        position: "absolute",
-        left: contextMenu.x,
-        top: contextMenu.y,
+        position: "fixed",
+        left: pos.x,
+        top: pos.y,
         width: 185,
+        maxHeight: "calc(100vh - 16px)",
+        overflowY: "auto",
         borderRadius: rSm,
         padding: 5,
         display: "flex",
@@ -99,20 +137,38 @@ export function ContextMenu({
             <span>{t("ctx.addShape")}</span>
           </span>
         </button>
-        <button
-          type="button"
-          className="adivi-ctx-btn"
-          onClick={() => {
-            setContextMenu(null)
-            onTriggerFileInput()
-          }}
-          style={ctxMenuItemStyle}
-        >
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
-            <Icon name="upload" size={13} />
-            <span>{t("ctx.openImport")}</span>
-          </span>
-        </button>
+        {selectedIds.length > 0 && (
+          <button
+            type="button"
+            className="adivi-ctx-btn"
+            onClick={() => {
+              setContextMenu(null)
+              onExportModel()
+            }}
+            style={ctxMenuItemStyle}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <Icon name="download" size={13} />
+              <span>{t("ctx.exportModel")}</span>
+            </span>
+          </button>
+        )}
+        {selectedIds.length === 1 && selectedObj && !selectedObj.isGroup && (
+          <button
+            type="button"
+            className="adivi-ctx-btn"
+            onClick={() => {
+              setContextMenu(null)
+              onReplaceModel(selectedObj.id)
+            }}
+            style={ctxMenuItemStyle}
+          >
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <Icon name="upload" size={13} />
+              <span>{t("ctx.replaceModel")}</span>
+            </span>
+          </button>
+        )}
       </div>
       <div
         style={{
@@ -276,31 +332,39 @@ export function ContextMenu({
             </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+X</span>
           </button>
-          <button
-            type="button"
-            className="adivi-ctx-btn"
-            disabled={selectedIds.length === 0}
-            onClick={() => {
-              setContextMenu(null)
-              handleDropToPlate()
-            }}
-            style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
-          >
-            <span>{t("ctx.dropToPlate")}</span>
-            <span style={{ fontSize: 11, color: "#94A3B8" }}>D</span>
-          </button>
-          <button
-            type="button"
-            className="adivi-ctx-btn"
-            disabled={selectedIds.length === 0}
-            onClick={() => {
-              setContextMenu(null)
-              handleCenterOnPlate()
-            }}
-            style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
-          >
-            <span>{t("ctx.centerOnPlate")}</span>
-          </button>
+          {showDropButton && (
+            <button
+              type="button"
+              className="adivi-ctx-btn"
+              onClick={() => {
+                setContextMenu(null)
+                handleDropToPlate()
+              }}
+              style={ctxMenuItemStyle}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <Icon name="drop" size={13} />
+                <span>{t("transform.drop")}</span>
+              </span>
+              <span style={{ fontSize: 11, color: "#94A3B8" }}>D</span>
+            </button>
+          )}
+          {showCenterButton && (
+            <button
+              type="button"
+              className="adivi-ctx-btn"
+              onClick={() => {
+                setContextMenu(null)
+                handleCenterOnPlate()
+              }}
+              style={ctxMenuItemStyle}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <Icon name="center" size={13} />
+                <span>{t("transform.center")}</span>
+              </span>
+            </button>
+          )}
           <button
             type="button"
             className="adivi-ctx-btn"
@@ -311,10 +375,20 @@ export function ContextMenu({
             }}
             style={{ ...ctxMenuItemStyle, opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
-            <span>
-              {selectedObj?.isHole
-                ? t("ctx.convertToSolid")
-                : t("ctx.convertToHole")}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <span
+                style={{
+                  display: "inline-flex",
+                  color: selectedObj?.isHole ? undefined : "#FCA5A5",
+                }}
+              >
+                <Icon name={selectedObj?.isHole ? "solidIcon" : "holeIcon"} size={13} />
+              </span>
+              <span>
+                {selectedObj?.isHole
+                  ? t("ctx.convertToSolid")
+                  : t("ctx.convertToHole")}
+              </span>
             </span>
           </button>
           <div
@@ -334,7 +408,10 @@ export function ContextMenu({
             }}
             style={{ ...ctxMenuItemStyle, color: "#FCA5A5", opacity: selectedIds.length > 0 ? 1 : 0.35, cursor: selectedIds.length > 0 ? "pointer" : "default" }}
           >
-            <span>{t("objects.delete")}</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <Icon name="trash" size={13} />
+              <span>{t("objects.delete")}</span>
+            </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Del</span>
           </button>
         </>

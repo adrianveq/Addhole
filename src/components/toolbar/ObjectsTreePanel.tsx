@@ -91,6 +91,7 @@ export interface ObjectsTreePanelProps {
   onDeleteMeasurement?: (id: string) => void
   onClearMeasurements?: () => void
   onFlashMeasurement?: (id: string) => void
+  onOpenContextMenu?: (x: number, y: number) => void
 }
 
 export function ObjectsTreePanel({
@@ -153,6 +154,7 @@ export function ObjectsTreePanel({
   onDeleteMeasurement,
   onClearMeasurements,
   onFlashMeasurement,
+  onOpenContextMenu,
 }: ObjectsTreePanelProps) {
   const { t } = useLanguage()
   const [measurementsExpanded, setMeasurementsExpanded] = React.useState(true)
@@ -161,6 +163,7 @@ export function ObjectsTreePanel({
   )
   const [editingMeasureText, setEditingMeasureText] = React.useState("")
   const lastClickedObjectIdRef = React.useRef<string | null>(null)
+  const lastPointerTypeRef = React.useRef<string>("mouse")
   const [draggingObjectId, setDraggingObjectId] = React.useState<string | null>(
     null
   )
@@ -480,6 +483,32 @@ export function ObjectsTreePanel({
     }
   }
 
+  const handleRowPointerDown = (
+    id: string,
+    event: React.PointerEvent<HTMLDivElement>
+  ) => {
+    lastPointerTypeRef.current = event.pointerType
+    beginHierarchyDrag(id, event)
+  }
+
+  const handleRowContextMenu = (
+    id: string,
+    event: React.MouseEvent<HTMLDivElement>
+  ) => {
+    if (!onOpenContextMenu) return
+    const nativePointerType =
+      "pointerType" in event.nativeEvent
+        ? (event.nativeEvent as PointerEvent).pointerType
+        : lastPointerTypeRef.current
+    if (nativePointerType === "touch") return
+    event.preventDefault()
+    event.stopPropagation()
+    if (!selectedIds.includes(id)) {
+      setSelectedIds([id])
+    }
+    onOpenContextMenu(event.clientX, event.clientY)
+  }
+
   function renderAssemblyChild(
     object: SceneObject,
     siblings: SceneObject[],
@@ -525,7 +554,8 @@ export function ObjectsTreePanel({
         <div
           data-hierarchy-id={object.id}
           data-hierarchy-container={object.isAssembly ? "true" : undefined}
-          onPointerDown={(event) => beginHierarchyDrag(object.id, event)}
+          onPointerDown={(event) => handleRowPointerDown(object.id, event)}
+          onContextMenu={(event) => handleRowContextMenu(object.id, event)}
           onClick={(event) =>
             handleHierarchyItemClick(object, siblings, event, parentId)
           }
@@ -1256,6 +1286,20 @@ export function ObjectsTreePanel({
           <div
             ref={objectsScrollRef}
             className="adivi-objects-scroll"
+            onPointerDown={(e) => {
+              lastPointerTypeRef.current = e.pointerType
+            }}
+            onContextMenu={(e) => {
+              if (!onOpenContextMenu) return
+              const nativePointerType =
+                "pointerType" in e.nativeEvent
+                  ? (e.nativeEvent as PointerEvent).pointerType
+                  : lastPointerTypeRef.current
+              if (nativePointerType === "touch") return
+              e.preventDefault()
+              e.stopPropagation()
+              onOpenContextMenu(e.clientX, e.clientY)
+            }}
             style={{
               height: objectsListHeight,
               maxHeight: 540,
@@ -1310,7 +1354,8 @@ export function ObjectsTreePanel({
                   <div
                     data-hierarchy-id={o.id}
                     data-hierarchy-container={o.isAssembly ? "true" : undefined}
-                    onPointerDown={(e) => beginHierarchyDrag(o.id, e)}
+                    onPointerDown={(e) => handleRowPointerDown(o.id, e)}
+                    onContextMenu={(e) => handleRowContextMenu(o.id, e)}
                     onClick={(e) =>
                       handleHierarchyItemClick(o, visibleListObjects, e)
                     }

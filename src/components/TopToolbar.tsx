@@ -58,6 +58,7 @@ export function TopToolbar({
   duplicateSelected,
   hasClipboard,
   visibleListObjects,
+  onOpenContextMenu,
   objectsCollapsed,
   inspectorCollapsed,
   setObjectsCollapsed,
@@ -145,6 +146,7 @@ export function TopToolbar({
   duplicateSelected: () => void
   hasClipboard: boolean
   visibleListObjects: SceneObject[]
+  onOpenContextMenu?: (x: number, y: number) => void
   objectsCollapsed: boolean
   inspectorCollapsed: boolean
   setObjectsCollapsed: React.Dispatch<React.SetStateAction<boolean>>
@@ -692,6 +694,7 @@ export function TopToolbar({
         accentBorder={accentBorder}
         allObjects={allObjects}
         visibleListObjects={visibleListObjects}
+        onOpenContextMenu={onOpenContextMenu}
         currentFolderId={currentFolderId}
         setCurrentFolderId={setCurrentFolderId}
         navigateFolderBack={navigateFolderBack}

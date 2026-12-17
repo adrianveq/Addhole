@@ -1300,10 +1300,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const curSel: string[] = sceneRef.current?.selectedIds || []
         if (hitId && !curSel.includes(hitId)) applySelectedIds([hitId])
       }
-      const rect = renderer.domElement.getBoundingClientRect()
       setContextMenu({
-        x: Math.min(rect.width - 190, Math.max(12, clientX - rect.left)),
-        y: Math.min(rect.height - 230, Math.max(12, clientY - rect.top)),
+        x: clientX,
+        y: clientY,
       })
     }
 
