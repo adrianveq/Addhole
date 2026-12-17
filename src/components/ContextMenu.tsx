@@ -153,7 +153,10 @@ export function ContextMenu({
             </span>
           </button>
         )}
-        {selectedIds.length === 1 && selectedObj && !selectedObj.isGroup && (
+        {selectedIds.length === 1 &&
+          selectedObj &&
+          !selectedObj.isAssembly &&
+          !(selectedObj.groupChildren && selectedObj.groupChildren.length > 1) && (
           <button
             type="button"
             className="adivi-ctx-btn"

@@ -21,7 +21,7 @@ Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vit
 - **Do not alter** core grouping, boolean CSG, or existing tool behaviors unless explicitly asked.
 - **Vector Pen** is scheduled for a full future rewrite — avoid small patches to it.
 - Use `StepperNumberInput` for numeric inputs in modals/panels.
-- Project is on Google Drive (`G:\Mój dysk\AddHole`); `run_command` sandbox has no access to `G:\` — ask the user to run `npm run build` / `npm run dev` locally.
+- **Build Verification (Vercel safety)**: Always run `npm run build` (`tsc && vite build`) after code edits and verify it passes (exit code 0) before finishing a task or pushing.
 
 ## Versioning & Changelog
 - Maintain `CHANGELOG.md` (Keep a Changelog format) under `[Unreleased]` for user-facing changes, or wait until release.
