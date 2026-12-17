@@ -231,7 +231,12 @@ export function TextEditorSection({
         }}
       />
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-        <span style={textFieldTitle}>{t("inspector.text.font")}</span>
+        <span style={textFieldTitle}>
+          {t("inspector.text.font")}
+          {t("inspector.text.fontNote") && (
+            <span style={{ fontWeight: 400 }}>{` ${t("inspector.text.fontNote")}`}</span>
+          )}
+        </span>
         <TextFontPicker
           value={textSettings.fontId}
           rSm={rSm}
