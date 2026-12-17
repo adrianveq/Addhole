@@ -71,12 +71,22 @@ export function DeformSection({
 }: DeformSectionProps) {
   const t = useT()
   const editSessionRef = React.useRef<string | null>(null)
+  const debounceTimerRef = React.useRef<number | null>(null)
+  const pendingPatchRef = React.useRef<Partial<DeformParams> | null>(null)
   const current = sanitizeDeformParams(selectedObj.deform ?? DEFAULT_DEFORM_PARAMS)
   const baseGeo = selectedObj.deformBaseGeometry ?? selectedObj.geometry
   const triCount = baseGeo.index
     ? baseGeo.index.count / 3
     : (baseGeo.attributes.position?.count ?? 0) / 3
   const isHeavyModel = triCount > 8000
+
+  const clearPendingDebounce = React.useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current)
+      debounceTimerRef.current = null
+    }
+    pendingPatchRef.current = null
+  }, [])
 
   const [taperInput, setTaperInput] = React.useState(() =>
     Math.round(current.taper * 100).toString()
@@ -134,12 +144,36 @@ export function DeformSection({
     )
   }
 
+  React.useEffect(() => {
+    clearPendingDebounce()
+    return () => clearPendingDebounce()
+  }, [selectedObj.id, clearPendingDebounce])
+
   const commitContinuous = (partial: Partial<DeformParams>) => {
     const firstInSession = editSessionRef.current !== `${selectedObj.id}:active`
     if (firstInSession) {
       editSessionRef.current = `${selectedObj.id}:active`
     }
     applyDeformPatch(partial, firstInSession)
+  }
+
+  const commitStepped = (partial: Partial<DeformParams>) => {
+    if (!isHeavyModel) {
+      commitContinuous(partial)
+      return
+    }
+    pendingPatchRef.current = { ...pendingPatchRef.current, ...partial }
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current)
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null
+      const patch = pendingPatchRef.current
+      pendingPatchRef.current = null
+      if (patch) {
+        commitContinuous(patch)
+      }
+    }, 220)
   }
 
   const subLabelStyle: React.CSSProperties = {
@@ -242,6 +276,119 @@ export function DeformSection({
               </div>
             </div>
 
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={subLabelStyle}>{t("inspector.deform.zoneMin")}</span>
+                <StepperNumberInput
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label={t("inspector.deform.zoneMin")}
+                  step={5}
+                  stepBy={5}
+                  min={0}
+                  max={100}
+                  value={minInput}
+                  onFocus={() => {
+                    editSessionRef.current = selectedObj.id
+                  }}
+                  onChange={(event) => {
+                    const raw = event.currentTarget.value
+                    setMinInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed)) return
+                    const clamped = Math.max(0, Math.min(100, parsed)) / 100
+                    const nextMax = Math.max(clamped, current.rangeMax)
+                    if (nextMax !== current.rangeMax) {
+                      setMaxInput(Math.round(nextMax * 100).toString())
+                    }
+                    commitStepped({ rangeMin: clamped, rangeMax: nextMax })
+                  }}
+                  onBlur={(event) => {
+                    clearPendingDebounce()
+                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                    const pct = Number.isFinite(parsed)
+                      ? Math.max(0, Math.min(100, Math.round(parsed)))
+                      : Math.round(current.rangeMin * 100)
+                    const nextMin = pct / 100
+                    const nextMax = Math.max(nextMin, current.rangeMax)
+                    const firstInSession =
+                      editSessionRef.current !== `${selectedObj.id}:active`
+                    editSessionRef.current = null
+                    setMinInput(String(pct))
+                    setMaxInput(Math.round(nextMax * 100).toString())
+                    if (Math.abs(nextMin - current.rangeMin) > 1e-4) {
+                      applyDeformPatch(
+                        { rangeMin: nextMin, rangeMax: nextMax },
+                        firstInSession
+                      )
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={inp}
+                />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={subLabelStyle}>{t("inspector.deform.zoneMax")}</span>
+                <StepperNumberInput
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label={t("inspector.deform.zoneMax")}
+                  step={5}
+                  stepBy={5}
+                  min={0}
+                  max={100}
+                  value={maxInput}
+                  onFocus={() => {
+                    editSessionRef.current = selectedObj.id
+                  }}
+                  onChange={(event) => {
+                    const raw = event.currentTarget.value
+                    setMaxInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed)) return
+                    const clamped = Math.max(0, Math.min(100, parsed)) / 100
+                    const nextMin = Math.min(clamped, current.rangeMin)
+                    if (nextMin !== current.rangeMin) {
+                      setMinInput(Math.round(nextMin * 100).toString())
+                    }
+                    commitStepped({ rangeMin: nextMin, rangeMax: clamped })
+                  }}
+                  onBlur={(event) => {
+                    clearPendingDebounce()
+                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                    const pct = Number.isFinite(parsed)
+                      ? Math.max(0, Math.min(100, Math.round(parsed)))
+                      : Math.round(current.rangeMax * 100)
+                    const nextMax = pct / 100
+                    const nextMin = Math.min(nextMax, current.rangeMin)
+                    const firstInSession =
+                      editSessionRef.current !== `${selectedObj.id}:active`
+                    editSessionRef.current = null
+                    setMaxInput(String(pct))
+                    setMinInput(Math.round(nextMin * 100).toString())
+                    if (Math.abs(nextMax - current.rangeMax) > 1e-4) {
+                      applyDeformPatch(
+                        { rangeMin: nextMin, rangeMax: nextMax },
+                        firstInSession
+                      )
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={inp}
+                />
+              </div>
+            </div>
+
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.taper")} (%)</span>
@@ -264,9 +411,10 @@ export function DeformSection({
                     setTaperInput(raw)
                     const parsed = parseFloat(raw.replace(",", "."))
                     if (!Number.isFinite(parsed)) return
-                    commitContinuous({ taper: parsed / 100 })
+                    commitStepped({ taper: parsed / 100 })
                   }}
                   onBlur={(event) => {
+                    clearPendingDebounce()
                     const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
                     const pct = Number.isFinite(parsed)
                       ? Math.max(-95, Math.min(200, Math.round(parsed)))
@@ -402,9 +550,10 @@ export function DeformSection({
                     setTwistInput(raw)
                     const parsed = parseFloat(raw.replace(",", "."))
                     if (!Number.isFinite(parsed)) return
-                    commitContinuous({ twistDeg: parsed })
+                    commitStepped({ twistDeg: parsed })
                   }}
                   onBlur={(event) => {
+                    clearPendingDebounce()
                     const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
                     const deg = Number.isFinite(parsed)
                       ? Math.max(-720, Math.min(720, Math.round(parsed)))
@@ -516,124 +665,6 @@ export function DeformSection({
                 onChange={() => {}}
                 style={{ width: "100%", accentColor: accent, cursor: "pointer", margin: 0 }}
               />
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <span style={subLabelStyle}>{t("inspector.deform.zone")} (%)</span>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span style={{ fontSize: 10, color: "#64748B" }}>
-                    {t("inspector.deform.zoneMin")}
-                  </span>
-                  <StepperNumberInput
-                    className="adivi-num-input"
-                    type="number"
-                    aria-label={t("inspector.deform.zoneMin")}
-                    step={5}
-                    stepBy={5}
-                    min={0}
-                    max={100}
-                    value={minInput}
-                    onFocus={() => {
-                      editSessionRef.current = selectedObj.id
-                    }}
-                    onChange={(event) => {
-                      const raw = event.currentTarget.value
-                      setMinInput(raw)
-                      const parsed = parseFloat(raw.replace(",", "."))
-                      if (!Number.isFinite(parsed)) return
-                      const clamped = Math.max(0, Math.min(100, parsed)) / 100
-                      const nextMax = Math.max(clamped, current.rangeMax)
-                      if (nextMax !== current.rangeMax) {
-                        setMaxInput(Math.round(nextMax * 100).toString())
-                      }
-                      commitContinuous({ rangeMin: clamped, rangeMax: nextMax })
-                    }}
-                    onBlur={(event) => {
-                      const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
-                      const pct = Number.isFinite(parsed)
-                        ? Math.max(0, Math.min(100, Math.round(parsed)))
-                        : Math.round(current.rangeMin * 100)
-                      const nextMin = pct / 100
-                      const nextMax = Math.max(nextMin, current.rangeMax)
-                      const firstInSession =
-                        editSessionRef.current !== `${selectedObj.id}:active`
-                      editSessionRef.current = null
-                      setMinInput(String(pct))
-                      setMaxInput(Math.round(nextMax * 100).toString())
-                      if (Math.abs(nextMin - current.rangeMin) > 1e-4) {
-                        applyDeformPatch(
-                          { rangeMin: nextMin, rangeMax: nextMax },
-                          firstInSession
-                        )
-                      }
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault()
-                        event.currentTarget.blur()
-                      }
-                    }}
-                    style={inp}
-                  />
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                  <span style={{ fontSize: 10, color: "#64748B" }}>
-                    {t("inspector.deform.zoneMax")}
-                  </span>
-                  <StepperNumberInput
-                    className="adivi-num-input"
-                    type="number"
-                    aria-label={t("inspector.deform.zoneMax")}
-                    step={5}
-                    stepBy={5}
-                    min={0}
-                    max={100}
-                    value={maxInput}
-                    onFocus={() => {
-                      editSessionRef.current = selectedObj.id
-                    }}
-                    onChange={(event) => {
-                      const raw = event.currentTarget.value
-                      setMaxInput(raw)
-                      const parsed = parseFloat(raw.replace(",", "."))
-                      if (!Number.isFinite(parsed)) return
-                      const clamped = Math.max(0, Math.min(100, parsed)) / 100
-                      const nextMin = Math.min(clamped, current.rangeMin)
-                      if (nextMin !== current.rangeMin) {
-                        setMinInput(Math.round(nextMin * 100).toString())
-                      }
-                      commitContinuous({ rangeMin: nextMin, rangeMax: clamped })
-                    }}
-                    onBlur={(event) => {
-                      const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
-                      const pct = Number.isFinite(parsed)
-                        ? Math.max(0, Math.min(100, Math.round(parsed)))
-                        : Math.round(current.rangeMax * 100)
-                      const nextMax = pct / 100
-                      const nextMin = Math.min(nextMax, current.rangeMin)
-                      const firstInSession =
-                        editSessionRef.current !== `${selectedObj.id}:active`
-                      editSessionRef.current = null
-                      setMaxInput(String(pct))
-                      setMinInput(Math.round(nextMin * 100).toString())
-                      if (Math.abs(nextMax - current.rangeMax) > 1e-4) {
-                        applyDeformPatch(
-                          { rangeMin: nextMin, rangeMax: nextMax },
-                          firstInSession
-                        )
-                      }
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault()
-                        event.currentTarget.blur()
-                      }
-                    }}
-                    style={inp}
-                  />
-                </div>
-              </div>
             </div>
 
           </>
