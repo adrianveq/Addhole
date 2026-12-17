@@ -29,10 +29,10 @@ export const TypewriterGreeting: React.FC<TypewriterGreetingProps> = ({
       });
 
     const run = async () => {
-      const greeting = lang === "pl" ? "Hej" : "Hello";
-      const initial = `${greeting}, as`;
-      const prefix = `${greeting}, `;
-      const suffixChars = [..."Addhole!"];
+      const isPl = lang === "pl";
+      const initial = isPl ? "Cho" : "Hello, as";
+      const prefix = isPl ? "" : "Hello, ";
+      const suffixChars = [...(isPl ? "*holernie praktyczny!" : "Addhole!")];
 
       await wait(250);
       for (let i = 1; i <= initial.length; i++) {
@@ -86,7 +86,16 @@ export const TypewriterGreeting: React.FC<TypewriterGreetingProps> = ({
         justifyContent: "center",
       }}
     >
-      <span>{text}</span>
+      <span>
+        {lang === "pl" && text.startsWith("*") ? (
+          <>
+            <span style={{ color: accentColor }}>*</span>
+            {text.slice(1)}
+          </>
+        ) : (
+          text
+        )}
+      </span>
       <span
         aria-hidden="true"
         style={{

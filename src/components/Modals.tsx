@@ -9,6 +9,7 @@ import {
   SvgModalState,
 } from "../types/editor"
 import { AboutModal } from "./modals/AboutModal"
+import { ChangelogModal } from "./modals/ChangelogModal"
 import { AddShapeModal } from "./modals/AddShapeModal"
 import { RoundedBoxModal } from "./modals/RoundedBoxModal"
 import { SnapshotModal } from "./modals/SnapshotModal"
@@ -25,6 +26,8 @@ export function EditorModals({
   lengthUnit,
   aboutModalOpen,
   setAboutModalOpen,
+  changelogModalOpen,
+  setChangelogModalOpen,
   addMenuOpen,
   setAddMenuOpen,
   handleAddPrimitive,
@@ -78,6 +81,8 @@ export function EditorModals({
   lengthUnit: LengthUnit
   aboutModalOpen: boolean
   setAboutModalOpen: React.Dispatch<React.SetStateAction<boolean>>
+  changelogModalOpen: boolean
+  setChangelogModalOpen: React.Dispatch<React.SetStateAction<boolean>>
   addMenuOpen: boolean
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
   handleAddPrimitive: (
@@ -138,6 +143,17 @@ export function EditorModals({
           accent={accent}
           accentBorder={accentBorder}
           onClose={() => setAboutModalOpen(false)}
+        />
+      )}
+
+      {changelogModalOpen && (
+        <ChangelogModal
+          glass={glass}
+          radius={radius}
+          rSm={rSm}
+          accent={accent}
+          accentBorder={accentBorder}
+          onClose={() => setChangelogModalOpen(false)}
         />
       )}
 

@@ -640,6 +640,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   // Modals & Popovers
   const [aboutModalOpen, setAboutModalOpen] = React.useState(false)
+  const [changelogModalOpen, setChangelogModalOpen] = React.useState(false)
   const [addMenuOpen, setAddMenuOpen] = React.useState(false)
   const [roundedBoxModalOpen, setRoundedBoxModalOpen] = React.useState(false)
   const [rbDimCm, setRbDimCm] = React.useState({ x: "2", y: "2", z: "2" })
@@ -5724,6 +5725,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         lengthUnit={lengthUnit}
         aboutModalOpen={aboutModalOpen}
         setAboutModalOpen={setAboutModalOpen}
+        changelogModalOpen={changelogModalOpen}
+        setChangelogModalOpen={setChangelogModalOpen}
         addMenuOpen={addMenuOpen}
         setAddMenuOpen={setAddMenuOpen}
         handleAddPrimitive={handleAddPrimitive}
@@ -5951,41 +5954,80 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                   color: "#F8FAFC",
                 }}
               >
-                {lang === "pl" ? "DziurCAD" : "Addhole"}
+                Addhole
               </div>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setLang(lang === "pl" ? "en" : "pl")
-                }}
-                title={lang === "pl" ? "Switch to English (EN)" : "Przełącz na polski (PL)"}
+              <div
                 style={{
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  margin: 0,
-                  cursor: "pointer",
-                  fontSize: "clamp(10px, 1.1vw, 12px)",
-                  fontWeight: 500,
-                  fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
-                  letterSpacing: "0.02em",
-                  display: "block",
-                  textAlign: "left",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  marginTop: 2,
                 }}
               >
-                {lang === "pl" ? (
-                  <>
-                    <span style={{ color: "#CBD5E1" }}>Addhole</span>{" "}
-                    <span style={{ color: accentBorder }}>{APP_VERSION}</span>
-                  </>
-                ) : (
-                  <>
-                    <span style={{ color: "#CBD5E1" }}>Polish</span>{" "}
-                    <span style={{ color: "#F87171" }}>DziurCAD</span>
-                  </>
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setChangelogModalOpen(true)
+                  }}
+                  title={t("modal.changelog.openHint")}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    margin: 0,
+                    cursor: "pointer",
+                    fontSize: "clamp(10px, 1.1vw, 12px)",
+                    fontWeight: 600,
+                    fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
+                    letterSpacing: "0.02em",
+                    display: "block",
+                    textAlign: "left",
+                    color: accentBorder,
+                  }}
+                >
+                  {APP_VERSION}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setLang(lang === "pl" ? "en" : "pl")
+                  }}
+                  title={lang === "pl" ? "Switch to English (EN)" : "Przełącz na polski (PL)"}
+                  aria-label={lang === "pl" ? "Switch to English (EN)" : "Przełącz na polski (PL)"}
+                  style={{
+                    background: "none",
+                    border: "1px solid rgba(255,255,255,0.16)",
+                    borderRadius: 3,
+                    padding: 0,
+                    margin: 0,
+                    width: 16,
+                    height: 11,
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    overflow: "hidden",
+                    opacity: 0.9,
+                  }}
+                >
+                  {lang !== "pl" ? (
+                    <svg width="16" height="11" viewBox="0 0 16 11" aria-hidden="true">
+                      <rect width="16" height="5.5" y="0" fill="#F8FAFC" />
+                      <rect width="16" height="5.5" y="5.5" fill="#DC2626" />
+                    </svg>
+                  ) : (
+                    <svg width="16" height="11" viewBox="0 0 16 11" aria-hidden="true">
+                      <rect width="16" height="11" fill="#1E3A8A" />
+                      <path d="M0 0L16 11M16 0L0 11" stroke="#F8FAFC" strokeWidth="2.2" />
+                      <path d="M0 0L16 11M16 0L0 11" stroke="#DC2626" strokeWidth="1" />
+                      <path d="M8 0V11M0 5.5H16" stroke="#F8FAFC" strokeWidth="3.2" />
+                      <path d="M8 0V11M0 5.5H16" stroke="#DC2626" strokeWidth="1.8" />
+                    </svg>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
           <TypewriterGreeting accentColor={accentBorder} lang={lang} />

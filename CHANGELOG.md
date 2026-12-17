@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.96] - 2026-12-17
+### Added
+- **Interactive Changelog Modal**: Clicking the app version (`v0.1.96`) on the welcome screen now opens `ChangelogModal` with the latest release expanded at the top, older releases grouped by date and collapsed by default, and full Polish translation (`CHANGELOG.pl.md`).
+- **Welcome Screen Language Flag**: Added a compact clickable target-language flag (`16×11` SVG) next to the version number on the welcome screen to switch between Polish and English.
+
+### Changed
+- **Welcome Screen Branding & Greeting**: Restored the **Addhole** title in Polish mode (replacing `DziurCAD`), replaced `Polish DziurCAD` with the clickable app version, and updated the Polish `TypewriterGreeting` animation to `Cho` → delete → `*holernie praktyczny!`.
+
 ## [0.1.95] - 2026-12-15
 ### Added
 - **Cut Tool (`Delete Cut` & Toolbar Shortcuts)**: Added a **Delete Cut** action in `CutSection.tsx` (and contextual **Cut** / **Delete Cut** buttons under `TransformBar.tsx` when `cut` mode is active). Hovering **Delete Cut** previews the removed upper part (`Part A`) in the semi-transparent pastel-red **Hole** style, and clicking it removes `Part A` while keeping the `cut` tool active and the cutting plane at the cut position.

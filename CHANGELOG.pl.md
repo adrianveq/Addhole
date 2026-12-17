@@ -1,0 +1,132 @@
+# Historia zmian
+
+Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
+
+## [0.1.96] - 2026-12-17
+### Dodano
+- **Interaktywne okno historii zmian (`ChangelogModal`)**: Kliknięcie numeru wersji (`v0.1.96`) na ekranie powitalnym otwiera historię zmian z najnowszą wersją rozwiniętą na górze, starszymi wersjami zgrupowanymi po dacie i zwiniętymi domyślnie oraz pełnym polskim tłumaczeniem (`CHANGELOG.pl.md`).
+- **Flaga zmiany języka na ekranie powitalnym**: Dodano małą klikalną flagę docelowego języka (`16×11` SVG) obok numeru wersji do szybkiego przełączania między językiem polskim i angielskim.
+
+### Zmieniono
+- **Nazwa i powitanie na ekranie powitalnym**: Przywrócono nazwę **Addhole** w polskiej wersji językowej (zamiast `DziurCAD`), zastąpiono napis `Polish DziurCAD` klikalną wersją programu oraz zmieniono polską animację `TypewriterGreeting` na `Cho` → skasuj → `*holernie praktyczny!`.
+
+## [0.1.95] - 2026-12-15
+### Dodano
+- **Narzędzie Cięcie (`Usuń odcięte` i skróty na pasku)**: Dodano akcję **Usuń odcięte** w `CutSection.tsx` (oraz kontekstowe przyciski **Tnĳ** / **Usuń odcięte** na pasku `TransformBar.tsx` przy aktywnym trybie cięcia). Najechanie na **Usuń odcięte** podświetla usuwaną górną część (`Part A`) w półprzezroczystym stylu **Otworu**, a kliknięcie usuwa `Part A`, utrzymując aktywne narzędzie cięcia i płaszczyznę cięcia na miejscu.
+
+### Poprawiono
+- **Formatowanie pozycji płaszczyzny cięcia**: Pola `Z (mm/cm)` oraz `Z (%)` w `CutSection.tsx` zawsze formatują wartość do dwóch miejsc po przecinku (`XX.XX`), dzięki czemu szerokość nie skacze podczas przewijania.
+- **Migotanie podglądu cięcia (Z-fighting)**: Usunięto nadmiarową zaślepkę stencil na `sideBMesh` i ukryto `Part A`, gdy nad `planeA` nie ma geometrii, co wyeliminowało migotanie współpłaszczyznowych ścian po użyciu `Usuń odcięte`.
+
+## [0.1.94] - 2026-12-15
+### Zmieniono
+- **Pasek transformacji**: Zamieniono kolejnością grupy przycisków **Odbij** (`Flip`) i **Lustro** (`Mirror`) w `TransformBar.tsx`, tak aby **Odbij** było jako pierwsze.
+
+## [0.1.93] - 2026-12-14
+### Dodano
+- **Animowane powitanie na ekranie startowym**: Dodano animację maszyny do pisania `TypewriterGreeting` pod logo na pustej scenie.
+- **Podświetlenie po najechaniu i linki zewnętrzne**: Dodano delikatne rozjaśnienie tła przy najechaniu na strefę upuszczania plików i przyciski w `AddShapeModal`, link do `https://www.adivi.pl/` na karcie autora w `AboutModal` oraz link `Adivi Studio` w menu `Info`.
+
+### Zmieniono
+- **Ekran powitalny i okno Info**: Powiększono i ujednolicono logo oraz typografię ekranu powitalnego, a także dodano polskie tłumaczenie opisu w `AboutModal`.
+
+## [0.1.92] - 2026-12-14
+### Poprawiono
+- **Przesunięcie przy edycji wymiaru (Miarka)**: Naprawiono niezgodność jednostek (`cm` vs `mm`) i kolejność rotacji Eulera (`ZYX`) w `handleScaleMeasurement` i `onScaleByFactor` podczas edycji pomiaru między dwoma różnymi obiektami lub grupami — wpisanie docelowej odległości poprawnie przesuwa zaznaczony obiekt/grupę zamiast błędnego skoku lub skalowania.
+
+## [0.1.91] - 2026-12-14
+### Zmieniono
+- **Podział kodu i modularyzacja**: Skonfigurowano `manualChunks` w Vite (`vendor-react`, `vendor-three`, `vendor-three-bvh`, `vendor-manifold`, `vendor-formats`), zmniejszając główny pakiet z ~1,7 MB do ~587 kB. Rozdzielono `Modals.tsx` na `src/components/modals/` oraz wydzielono moduły pomocnicze z `TopToolbar.tsx`, `ViewportCanvas.tsx` i `App.tsx`.
+- **Ekran ładowania**: Dodano opóźnienie `180 ms` przed pokazaniem pełnoekranowego komunikatu ładowania, aby szybkie operacje (jak Połącz/Grupuj na prostych bryłach) nie powodowały mignięcia ekranu.
+- **Miarka i grupy**: Zgrupowane obiekty udostępniają jeden wspólny zestaw punktów przyciągania (`collectMeasureKeyPointTargets`) i zachowują przypięte pomiary podczas przesuwania lub scalania (`handleUnifyGroup`).
+
+### Poprawiono
+- **Prowadnice wyrównania**: Obliczono ramki wyrównania na podstawie rzeczywistej geometrii siatki (`computeMeasureMeshBox`) zamiast narożników zaznaczenia, uniesiono poziome prowadnice lekko ponad stół (`0.25 mm`), usunięto zbędne linie pomocnicze i wyłączono przezroczystość prowadnic z poprawnym testem głębi.
+- **Testy jednostkowe**: Dodano bezstratne wsparcie atrybutu `uv` w `compactIndexedGeometry` i przeniesiono `tests/hardEdgeUnshrink.test.mjs` do Vitest (wszystkie 5 zestawów / 16 testów przechodzi).
+
+## [0.1.90] - 2026-12-14
+### Dodano
+- **Narzędzie Deformacji**: Dodano niedestrukcyjną deformację siatki (`DeformSection`, `deformOps.ts` wraz z testami jednostkowymi) w inspektorze.
+- **Polska lokalizacja (i18n)**: Dodano `LanguageContext` oraz polskie i angielskie tłumaczenia w pasku narzędzi, inspektorze, oknach modalnych i nakładkach.
+- **Wyrównaj i rozmieść V2**: Dodano interaktywną nakładkę wyrównania i rozmieszczania w widoku 3D (`AlignOverlay.tsx`) oraz rozbudowano `AlignSection`.
+- **Ulepszenia Miarki**: Dodano obsługę wielu pomiarów naraz, pomiar między dwoma obiektami, przyciąganie do środków oraz znaczniki punktów.
+- **Wielokrotny wybór i wiele otworów**: Dodano zaznaczanie wielu obiektów (`Shift + Klik`) oraz obsługę wielu otworów jednocześnie.
+
+### Zmieniono
+- **Pasek narzędzi i inspektor**: Zmieniono kolejność sekcji narzędzi, ukryto zbędne kontrolki wyrównania w trybie transformacji i dopracowano `TransformBar` oraz `BottomBar`.
+- **Materiały instancji**: Dodano obsługę indywidualnych materiałów dla instancji oraz usprawniono ich synchronizację.
+
+### Poprawiono
+- Naprawiono propagację materiałów grupy, stan koloru przycisku blokady proporcji oraz zachowanie kamery podczas ruchu w trybie Miarki.
+
+## [0.1.81] - 2026-12-14
+### Zmieniono
+- **Import 3MF**: Przyspieszono parsowanie plików 3MF przez eliminację nadmiarowego rozpakowywania archiwum i pełnego parsowania XML DOM, wstępną alokację buforów `Float32Array` oraz zastąpienie wyszukiwań `groups.find()` przypisaniem kolorów grup w czasie $O(V + G)$.
+- **Postęp importu i anulowanie**: Dodano pasek postępu oraz przycisk **Anuluj** (`AbortController`) dla długich operacji importu w `handleImportFiles` i `handleImportRefModel`.
+
+### Poprawiono
+- Naprawiono błędy kompilacji TypeScript w `src/App.tsx` (odwołania do `group`, dostęp do `x`/`y`/`z` w `Vec3` przy łączeniu instancji oraz usunięto nieużywane właściwości w `InspectorPanel`).
+
+## [0.1.80] - 2026-12-12
+### Poprawiono
+- Cofnij/Ponów (`Ctrl+Z` / `Ctrl+Y`) natychmiast aktualizuje transformacje obiektów w widoku 3D zamiast utrzymywać nieaktualny stan interakcji do następnej edycji.
+- Pola obrotu w inspektorze aktualizują widok 3D na żywo podczas wpisywania lub klikania kroków, tak jak Pozycja i Skala.
+- Gizmo obrotu w widoku 3D używa pełnego składania kwaternionów dla kątów Eulera `x`/`y`/`z` i nie przyciąga już pozycji obiektu do siatki podczas obrotu.
+
+## [0.1.79] - 2026-12-11
+### Zmieniono
+- Narzędzie Wydrążania (`Hollow`) wyświetla wyraźną kartę postępu bezpośrednio pod suwakiem grubości (spinner, animowany pasek postępu, czas trwania), gdy gęsta siatka jest przeliczana w workerze w tle.
+
+## [0.1.78] - 2026-12-11
+### Zmieniono
+- Przeniesiono podgląd `Hollow` dla gęstych siatek (>= 10 tys. trójkątów) do Web Workera `groupCsg.worker` z automatycznym anulowaniem nieaktualnych zadań, aby interfejs pozostał płynny.
+- Ekran `Loading...` pojawia się natychmiast po upuszczeniu/wybraniu pliku 3D, zanim rozpocznie się odczyt bufora i parsowanie, co zapobiega duplikatom upuszczenia.
+
+## [0.1.77] - 2026-12-11
+### Zmieniono
+- Przyspieszono raycasting 3D (`Miarka`, `Połóż na ścianie`, zaznaczanie) dzięki leniwym drzewom `MeshBVH` (`three-mesh-bvh`) i trybowi `firstHitOnly` dla gęstych siatek.
+- Przełączono migawki Cofnij/Ponów oraz stany przywracania operacji na współdzielenie geometrii `BufferGeometry` z licznikiem referencji (Copy-on-Write) zamiast klonowania buforów wierzchołków przy każdym kliknięciu.
+- Zastąpiono liniowe skanowanie wierzchołków w `lowestSolidWorldZ` i `applyLayOnFace` zapytaniami `O(1)` po bounding-box oraz `O(log N)` po BVH z buforowaniem `ensureBoundingBox`.
+- Dodano bezstratne indeksowanie wierzchołków `Float32` przy wczytywaniu STL/3MF/STEP/projektów (~3x mniejsze zużycie VRAM i ~6x mniej wywołań vertex shadera) wraz z buforowaniem topologii dla `Połóż na ścianie`, `partCount` i `bed_contact`.
+- Ograniczono zbędne przerysowania WebGL i raycasty w `ViewportCanvas`, gdy podgląd pod kursorem się nie zmienia.
+- Wdrożono przyrostowy autozapis w IndexedDB kluczowany przez `geometry.uuid` z harmonogramowaniem `requestIdleCallback`.
+
+## [0.1.76] - 2026-12-11
+### Dodano
+- Dodano narzędzie **Retopologia** (`Retopo`) w panelu Pompuj & Siatka z 5 poziomami gęstości (1–5) i obsługą resetu, równomiernie przebudowujące trójkąty powierzchni z zachowaniem ostrych krawędzi.
+
+## [0.1.75] - 2026-12-11
+### Zmieniono
+- Przybliżono domyślną pozycję początkowej kamery do stołu roboczego po uruchomieniu.
+
+## [0.1.74] - 2026-12-11
+### Zmieniono
+- Wydzielono `geometryUtils.ts` (`normalizeBottomCenter`, `sealCoincidentVertices`, `baseDimCmFromGeometry`, `cloneGeometryWithScale`) z `geometryOps.ts` z re-eksportami.
+
+## [0.1.73] - 2026-12-11
+### Zmieniono
+- Wydzielono `GroupMiniatureDots` z `TopToolbar.tsx` do `src/components/toolbar/GroupMiniatureDots.tsx`.
+
+## [0.1.72] - 2026-12-11
+### Zmieniono
+- Wydzielono `viewportHelpers` i `CalloutOverlays` z `ViewportCanvas.tsx` do `src/components/viewport/`.
+
+## [0.1.71] - 2026-12-11
+### Zmieniono
+- Wydzielono główne sekcje inspektora (`AlignSection`, `ScaleSection`, `PositionSection`, `RotationSection`, `EdgeBevelSection`, `PrimitiveDimensionsSection`, `InflateSection`, `HollowSection`, `RemeshAndMeshSection`, `SnappingSection`) do `src/components/inspector/`.
+
+## [0.1.70] - 2026-12-11
+### Zmieniono
+- Wydzielono `TextControls` (`TextMmField`, `TextFontPicker`) i funkcje `meshOpRestore` z `InspectorPanel.tsx` do `src/components/inspector/`.
+
+## [0.1.69] - 2026-12-11
+### Zmieniono
+- Wydzielono hooki `useUndoRedo` i `useKeyboardShortcuts` z `App.tsx` do `src/hooks/`.
+
+## [0.1.68] - 2026-12-11
+### Dodano
+- Skonfigurowano Vitest (`npm test`, `npm run test:watch`) i dodano pierwsze testy jednostkowe dla `geometryLifecycle`.
+
+## [0.1.67] - 2026-12-11
+### Dodano
+- Zainicjowano plik `CHANGELOG.md`.
