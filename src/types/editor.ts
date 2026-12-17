@@ -290,6 +290,10 @@ export interface TextShapeData {
   heightMm: number
   chamferMm?: number
   letterSpacing?: number
+  /** Radial arc radius (mm) when snapped to a curved surface; 0/undefined = flat. */
+  bendRadiusMm?: number
+  /** Normal offset (mm) from surface (-10..+10); 0/undefined = flush. */
+  surfaceOffsetMm?: number
 }
 
 export interface TextFontMeta {

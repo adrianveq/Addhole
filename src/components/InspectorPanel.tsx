@@ -405,10 +405,14 @@ export function InspectorPanel({
       selectedObj.textData ??
       (isTextSceneObject(selectedObj) ? DEFAULT_TEXT_SHAPE_DATA : null)
     if (!raw) return null
+    const hasBend = Math.abs(raw.bendRadiusMm ?? 0) >= 1
     const effectiveHeightMm = Math.max(
       0.1,
-      Math.round(selectedObj.baseDim.z * Math.abs(selectedObj.scale.sz) * 10 * 1000) /
-        1000
+      Math.round(
+        (hasBend
+          ? raw.heightMm * Math.abs(selectedObj.scale.sz)
+          : selectedObj.baseDim.z * Math.abs(selectedObj.scale.sz) * 10) * 1000
+      ) / 1000
     )
     return Math.abs(effectiveHeightMm - raw.heightMm) > 1e-3
       ? { ...raw, heightMm: effectiveHeightMm }

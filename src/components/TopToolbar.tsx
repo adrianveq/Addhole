@@ -83,6 +83,7 @@ export function TopToolbar({
   enterGroupIsolation,
   enterVectorEditor,
   enterTextEditor,
+  editingTextId,
   colorPopoverId,
   setColorPopoverId,
   renamingId,
@@ -172,6 +173,7 @@ export function TopToolbar({
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   enterVectorEditor: (objectId: string) => void
   enterTextEditor: (objectId: string) => void
+  editingTextId?: string | null
   colorPopoverId: string | null
   setColorPopoverId: React.Dispatch<React.SetStateAction<string | null>>
   renamingId: string | null
@@ -787,6 +789,7 @@ export function TopToolbar({
         enterGroupIsolation={enterGroupIsolation}
         enterVectorEditor={enterVectorEditor}
         enterTextEditor={enterTextEditor}
+        editingTextId={editingTextId}
         colorPopoverId={colorPopoverId}
         setColorPopoverId={setColorPopoverId}
         renamingId={renamingId}

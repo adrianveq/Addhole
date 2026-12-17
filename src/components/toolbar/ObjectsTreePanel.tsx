@@ -60,6 +60,7 @@ export interface ObjectsTreePanelProps {
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   enterVectorEditor: (objectId: string) => void
   enterTextEditor: (objectId: string) => void
+  editingTextId?: string | null
   colorPopoverId: string | null
   setColorPopoverId: React.Dispatch<React.SetStateAction<string | null>>
   renamingId: string | null
@@ -131,6 +132,7 @@ export function ObjectsTreePanel({
   enterGroupIsolation,
   enterVectorEditor,
   enterTextEditor,
+  editingTextId,
   colorPopoverId,
   setColorPopoverId,
   renamingId,
@@ -759,50 +761,77 @@ export function ObjectsTreePanel({
                 }}
               />
             ) : (
-              <span
-                onDoubleClick={(event) => {
-                  if (object.vectorData) {
-                    event.stopPropagation()
-                    enterVectorEditor(object.id)
-                  } else if (isGroup) {
-                    event.stopPropagation()
-                    if (object.isAssembly) {
-                      setCurrentFolderId(object.id)
-                      setSelectedIds(
-                        directChildren[0] ? [directChildren[0].id] : []
-                      )
+              <>
+                <span
+                  onDoubleClick={(event) => {
+                    if (object.vectorData) {
+                      event.stopPropagation()
+                      enterVectorEditor(object.id)
+                    } else if (isGroup) {
+                      event.stopPropagation()
+                      if (object.isAssembly) {
+                        setCurrentFolderId(object.id)
+                        setSelectedIds(
+                          directChildren[0] ? [directChildren[0].id] : []
+                        )
+                      } else {
+                        enterGroupIsolation(object.id, 0)
+                      }
                     } else {
-                      enterGroupIsolation(object.id, 0)
+                      event.stopPropagation()
+                      setRenamingId(object.id)
+                      setRenameText(object.name)
                     }
-                  } else {
-                    event.stopPropagation()
-                    setRenamingId(object.id)
-                    setRenameText(object.name)
-                  }
-                }}
-                title={object.name}
-                style={{
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  opacity: object.visible ? 1 : 0.45,
-                  touchAction: "none",
-                }}
-              >
-                {object.name}
-                {isGroup && (
-                  <span
+                  }}
+                  title={object.name}
+                  style={{
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    opacity: object.visible ? 1 : 0.45,
+                    touchAction: "none",
+                  }}
+                >
+                  {object.name}
+                  {isGroup && (
+                    <span
+                      style={{
+                        color: accentBorder,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        marginLeft: 5,
+                      }}
+                    >
+                      ({groupCount})
+                    </span>
+                  )}
+                </span>
+                {isTextSceneObject(object) && editingTextId !== object.id && (
+                  <button
+                    type="button"
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      enterTextEditor(object.id)
+                    }}
+                    title={t("objects.edit")}
+                    aria-label={t("objects.edit")}
                     style={{
-                      color: accentBorder,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      marginLeft: 5,
+                      ...iconBtn("#94A3B8"),
+                      width: 14,
+                      height: 14,
+                      minHeight: 0,
+                      lineHeight: 1,
+                      opacity: 0.65,
+                      flexShrink: 0,
+                      marginLeft: 2,
                     }}
                   >
-                    ({groupCount})
-                  </span>
+                    <Icon name="edit" size={11} />
+                  </button>
                 )}
-              </span>
+              </>
             )}
           </span>
 
@@ -1604,39 +1633,66 @@ export function ObjectsTreePanel({
                           }}
                         />
                       ) : (
-                        <span
-                          onDoubleClick={(e) => {
-                            e.stopPropagation()
-                            if (o.vectorData) {
-                              enterVectorEditor(o.id)
-                            } else {
-                              setRenamingId(o.id)
-                              setRenameText(o.name)
-                            }
-                          }}
-                          title={o.name}
-                          style={{
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            opacity: o.visible ? 1 : 0.45,
-                            touchAction: "none",
-                          }}
-                        >
-                          {o.name}
-                          {isGroup && (
-                            <span
+                        <>
+                          <span
+                            onDoubleClick={(e) => {
+                              e.stopPropagation()
+                              if (o.vectorData) {
+                                enterVectorEditor(o.id)
+                              } else {
+                                setRenamingId(o.id)
+                                setRenameText(o.name)
+                              }
+                            }}
+                            title={o.name}
+                            style={{
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              opacity: o.visible ? 1 : 0.45,
+                              touchAction: "none",
+                            }}
+                          >
+                            {o.name}
+                            {isGroup && (
+                              <span
+                                style={{
+                                  color: accentBorder,
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  marginLeft: 5,
+                                }}
+                              >
+                                ({groupCount})
+                              </span>
+                            )}
+                          </span>
+                          {isTextSceneObject(o) && editingTextId !== o.id && (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onDoubleClick={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                enterTextEditor(o.id)
+                              }}
+                              title={t("objects.edit")}
+                              aria-label={t("objects.edit")}
                               style={{
-                                color: accentBorder,
-                                fontSize: 11,
-                                fontWeight: 700,
-                                marginLeft: 5,
+                                ...iconBtn("#94A3B8"),
+                                width: 14,
+                                height: 14,
+                                minHeight: 0,
+                                lineHeight: 1,
+                                opacity: 0.65,
+                                flexShrink: 0,
+                                marginLeft: 2,
                               }}
                             >
-                              ({groupCount})
-                            </span>
+                              <Icon name="edit" size={11} />
+                            </button>
                           )}
-                        </span>
+                        </>
                       )}
                     </span>
 

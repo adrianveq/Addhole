@@ -6276,6 +6276,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         enterGroupIsolation={enterGroupIsolation}
         enterVectorEditor={enterVectorEditor}
         enterTextEditor={enterTextEditor}
+        editingTextId={editingTextId}
         colorPopoverId={colorPopoverId}
         setColorPopoverId={setColorPopoverId}
         renamingId={renamingId}

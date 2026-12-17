@@ -582,6 +582,89 @@ export function TextEditorSection({
           textEditSessionRef.current = null
         }}
       />
+      {(() => {
+        const offsetMm = Math.max(
+          -10,
+          Math.min(10, textSettings.surfaceOffsetMm ?? 0)
+        )
+        const displayOffset =
+          lengthUnit === "cm" ? offsetMm / 10 : offsetMm
+        const formattedOffset =
+          Math.abs(offsetMm) < 1e-4
+            ? `0 ${lengthUnit}`
+            : `${offsetMm > 0 ? "+" : ""}${displayOffset.toFixed(lengthUnit === "cm" ? 2 : 1)} ${lengthUnit}`
+        return (
+          <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <span
+                style={textFieldTitle}
+                title={t("inspector.text.surfaceOffsetHint")}
+              >
+                {t("inspector.text.surfaceOffset", { unit: lengthUnit })}
+              </span>
+              <button
+                type="button"
+                title="0"
+                onClick={() => {
+                  if (Math.abs(offsetMm) < 1e-4) return
+                  textEditSessionRef.current = null
+                  patchTextData({ surfaceOffsetMm: 0 })
+                  textEditSessionRef.current = null
+                }}
+                style={{
+                  background: "none",
+                  border: "none",
+                  padding: 0,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: accentBorder,
+                  cursor: Math.abs(offsetMm) >= 1e-4 ? "pointer" : "default",
+                }}
+              >
+                <span style={{ fontWeight: 700 }}>{formattedOffset}</span>
+              </button>
+            </div>
+            <input
+              type="range"
+              aria-label={t("inspector.text.surfaceOffset", { unit: lengthUnit })}
+              title={t("inspector.text.surfaceOffsetHint")}
+              min={-10}
+              max={10}
+              step={0.1}
+              value={offsetMm}
+              onPointerDown={() => {
+                textEditSessionRef.current = null
+              }}
+              onInput={(event: React.FormEvent<HTMLInputElement>) => {
+                const nextMm = Number(event.currentTarget.value)
+                if (Number.isFinite(nextMm)) {
+                  patchTextData({ surfaceOffsetMm: nextMm }, false)
+                }
+              }}
+              onChange={() => {}}
+              onPointerUp={() => {
+                textEditSessionRef.current = null
+              }}
+              onBlur={() => {
+                textEditSessionRef.current = null
+              }}
+              style={{
+                width: "100%",
+                accentColor: accentBorder,
+                cursor: "pointer",
+                margin: 0,
+                ...rangePctStyle(offsetMm, -10, 10),
+              }}
+            />
+          </div>
+        )
+      })()}
       <TextMmField
         label={t("inspector.text.chamfer", { unit: lengthUnit })}
         valueMm={textSettings.chamferMm ?? 0}

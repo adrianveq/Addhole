@@ -478,6 +478,12 @@ export function deserializeProjectPayload(data: any): {
             ...(Number.isFinite(Number(raw.textData.letterSpacing))
               ? { letterSpacing: Number(raw.textData.letterSpacing) }
               : {}),
+            ...(Number.isFinite(Number(raw.textData.bendRadiusMm))
+              ? { bendRadiusMm: Number(raw.textData.bendRadiusMm) }
+              : {}),
+            ...(Number.isFinite(Number(raw.textData.surfaceOffsetMm))
+              ? { surfaceOffsetMm: Number(raw.textData.surfaceOffsetMm) }
+              : {}),
           }
         : undefined,
       edgeTreatment: raw.edgeTreatment,
