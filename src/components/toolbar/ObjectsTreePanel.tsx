@@ -2078,7 +2078,7 @@ export function ObjectsTreePanel({
                                 style={{
                                   display: "flex",
                                   alignItems: "center",
-                                  gap: 2,
+                                  gap: 6,
                                   flexShrink: 0,
                                 }}
                               >

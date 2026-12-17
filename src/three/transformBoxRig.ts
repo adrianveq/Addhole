@@ -70,7 +70,7 @@ const UP = new THREE.Vector3(0, 1, 0)
 const RIG_Z = new THREE.Vector3(0, 0, 1)
 const Z_SHAFT = 1.26
 const Z_HEAD = 4.6
-const SCALE_HIT_BOX_SIZE = 3.52
+const SCALE_HIT_BOX_SIZE = 4.6
 const SCALE_SIDE_HANDLE_GAP = 1.5
 const MAX_MANIPULATOR_SCALE = 2.2
 const MIN_SCALE = 0.05
@@ -679,7 +679,7 @@ export function createTransformBoxRig(): TransformBoxRig {
   boxLinesBehind.renderOrder = 1001
   root.add(boxLinesBehind, boxLines)
 
-  const cubeGeo = new THREE.BoxGeometry(1.76, 1.76, 1.76)
+  const cubeGeo = new THREE.BoxGeometry(2.11, 2.11, 2.11)
   const cubeHitGeo = new THREE.BoxGeometry(
     SCALE_HIT_BOX_SIZE,
     SCALE_HIT_BOX_SIZE,
