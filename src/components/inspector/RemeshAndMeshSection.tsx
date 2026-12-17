@@ -1,6 +1,11 @@
 import * as React from "react"
 import { SceneObject } from "../../types/editor"
-import { clayPolishObject, remeshObject } from "../../three/geometryOps"
+import {
+  clayPolishObject,
+  estimateMinWallThicknessMm,
+  getEffectiveRemeshVoxelSizeMm,
+  remeshObject,
+} from "../../three/geometryOps"
 import { inp } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import {
@@ -132,6 +137,35 @@ export function RemeshAndMeshSection({
   patchObject,
 }: RemeshAndMeshSectionProps) {
   const t = useT()
+  const estimatedMinWallMm = React.useMemo(() => {
+    if (!isSingleMeshSelected) return null
+    return estimateMinWallThicknessMm(selectedObj.geometry, selectedObj.scale)
+  }, [
+    isSingleMeshSelected,
+    selectedObj.geometry,
+    selectedObj.scale.sx,
+    selectedObj.scale.sy,
+    selectedObj.scale.sz,
+  ])
+  const effectiveVoxelMm = React.useMemo(() => {
+    if (!isSingleMeshSelected) return null
+    return getEffectiveRemeshVoxelSizeMm(
+      selectedObj.geometry,
+      selectedObj.scale,
+      remeshValue
+    )
+  }, [
+    isSingleMeshSelected,
+    selectedObj.geometry,
+    selectedObj.scale.sx,
+    selectedObj.scale.sy,
+    selectedObj.scale.sz,
+    remeshValue,
+  ])
+  const showThinWallWarning =
+    estimatedMinWallMm !== null &&
+    effectiveVoxelMm !== null &&
+    estimatedMinWallMm < effectiveVoxelMm * 0.9
   return (
     <div
       style={{
@@ -323,6 +357,24 @@ export function RemeshAndMeshSection({
               }}
             >
               {t("inspector.remesh.highMem")}
+            </div>
+          )}
+          {showThinWallWarning && estimatedMinWallMm !== null && effectiveVoxelMm !== null && (
+            <div
+              style={{
+                fontSize: 10.5,
+                lineHeight: 1.35,
+                color: "#FDBA74",
+                borderRadius: 4,
+                border: "1px solid rgba(251,146,60,0.35)",
+                backgroundColor: "rgba(251,146,60,0.08)",
+                padding: "6px 7px",
+              }}
+            >
+              {t("inspector.remesh.thinWalls", {
+                thickness: estimatedMinWallMm.toFixed(2),
+                voxel: effectiveVoxelMm.toFixed(2),
+              })}
             </div>
           )}
         </div>

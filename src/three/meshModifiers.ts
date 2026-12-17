@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { clearedPrimitiveEdgeFields, SceneObject } from "../types/editor"
 import { unshrinkWeldedVertices } from "./hardEdgeUnshrink"
+import { ensureMeshBvh, withFirstHitOnly } from "./meshBvh"
 import {
   baseDimCmFromGeometry,
   evaluateCsgUnion,
@@ -935,6 +936,122 @@ export function bakeInflateModifier(obj: SceneObject): SceneObject {
     primitiveKind: undefined,
     ...clearedPrimitiveEdgeFields(),
   }
+}
+
+export function getEffectiveRemeshVoxelSizeMm(
+  geometry: THREE.BufferGeometry,
+  scale: { sx: number; sy: number; sz: number },
+  targetTriangleLevel: number
+): number {
+  geometry.computeBoundingBox()
+  const bb = geometry.boundingBox
+  if (!bb || bb.isEmpty()) return 10
+  const ax = Math.abs(scale.sx) > 1e-6 ? Math.abs(scale.sx) : 1
+  const ay = Math.abs(scale.sy) > 1e-6 ? Math.abs(scale.sy) : 1
+  const az = Math.abs(scale.sz) > 1e-6 ? Math.abs(scale.sz) : 1
+  const sx = (bb.max.x - bb.min.x) * ax
+  const sy = (bb.max.y - bb.min.y) * ay
+  const sz = (bb.max.z - bb.min.z) * az
+  const surfaceArea = 2 * (sx * sy + sy * sz + sz * sx)
+  const level = Math.max(1, Math.min(10, Math.round(targetTriangleLevel)))
+  const targetTriMultiplier = 5 * Math.pow(2, level - 5)
+  let voxelSize = Math.max(
+    0.005,
+    (Math.sqrt(surfaceArea) / Math.sqrt(targetTriMultiplier)) * 0.04
+  )
+  const minDim = Math.min(sx, sy, sz)
+  if (minDim > 1e-3) {
+    voxelSize = Math.min(voxelSize, Math.max(0.02, minDim * 0.35))
+  }
+  const pad = 2 * voxelSize
+  const sizeX = sx + 2 * pad
+  const sizeY = sy + 2 * pad
+  const sizeZ = sz + 2 * pad
+  const maxNodes = 8e6
+  while (
+    (Math.ceil(sizeX / voxelSize) + 1) *
+      (Math.ceil(sizeY / voxelSize) + 1) *
+      (Math.ceil(sizeZ / voxelSize) + 1) >
+    maxNodes
+  ) {
+    voxelSize *= 1.05
+  }
+  return Math.max(0.02, voxelSize)
+}
+
+const doubleSideProbeMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
+
+/**
+ * Cheaply estimates the minimum wall thickness (in mm) by raycasting inward
+ * from up to 64 evenly sampled triangles using the cached MeshBVH.
+ */
+export function estimateMinWallThicknessMm(
+  geometry: THREE.BufferGeometry,
+  scale: { sx: number; sy: number; sz: number }
+): number | null {
+  const pos = geometry.getAttribute("position")
+  const index = geometry.getIndex()
+  const triCount = index ? Math.floor(index.count / 3) : pos ? Math.floor(pos.count / 3) : 0
+  if (!pos || triCount < 4) return null
+
+  geometry.computeBoundingBox()
+  const bb = geometry.boundingBox
+  if (!bb || bb.isEmpty()) return null
+
+  const sx = Math.abs(scale.sx) > 1e-6 ? Math.abs(scale.sx) : 1
+  const sy = Math.abs(scale.sy) > 1e-6 ? Math.abs(scale.sy) : 1
+  const sz = Math.abs(scale.sz) > 1e-6 ? Math.abs(scale.sz) : 1
+  const minDim = Math.min(
+    (bb.max.x - bb.min.x) * sx,
+    (bb.max.y - bb.min.y) * sy,
+    (bb.max.z - bb.min.z) * sz
+  )
+
+  ensureMeshBvh(geometry)
+  const probeMesh = new THREE.Mesh(geometry, doubleSideProbeMaterial)
+  const raycaster = new THREE.Raycaster()
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  const ab = new THREE.Vector3()
+  const ac = new THREE.Vector3()
+  const normal = new THREE.Vector3()
+  const centroid = new THREE.Vector3()
+  const dir = new THREE.Vector3()
+
+  const step = Math.max(1, Math.floor(triCount / 64))
+  const samples: number[] = []
+  withFirstHitOnly(raycaster, () => {
+    for (let t = 0; t < triCount; t += step) {
+      const i0 = index ? index.getX(t * 3) : t * 3
+      const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1
+      const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2
+      a.fromBufferAttribute(pos, i0)
+      b.fromBufferAttribute(pos, i1)
+      c.fromBufferAttribute(pos, i2)
+      ab.subVectors(b, a)
+      ac.subVectors(c, a)
+      normal.crossVectors(ab, ac)
+      const lenSq = normal.lengthSq()
+      if (lenSq < 1e-14) continue
+      normal.divideScalar(Math.sqrt(lenSq))
+      centroid.copy(a).add(b).add(c).multiplyScalar(1 / 3)
+      dir.copy(normal).negate()
+      raycaster.set(centroid.addScaledVector(dir, 1e-3), dir)
+      const hits = raycaster.intersectObject(probeMesh, false)
+      if (!hits.length) continue
+      const hitDist = hits[0].distance + 1e-3
+      const worldDist = hitDist * Math.hypot(dir.x * sx, dir.y * sy, dir.z * sz)
+      if (worldDist > 1e-3 && Number.isFinite(worldDist)) {
+        samples.push(worldDist)
+      }
+    }
+  })
+
+  if (!samples.length) return minDim > 0 ? minDim : null
+  samples.sort((p, q) => p - q)
+  const p35 = samples[Math.floor(samples.length * 0.35)]
+  return minDim > 0 ? Math.min(p35, minDim) : p35
 }
 
 export { applyHollowModifier, bakeHollowModifier } from "./hollowOps"

@@ -1247,6 +1247,8 @@ export {
   bakeInflateModifier,
   calculateVoxelSizeFromTargetTriangles,
   calculateSafeMaxVoxelSize,
+  estimateMinWallThicknessMm,
+  getEffectiveRemeshVoxelSizeMm,
   remeshObject,
   signedVolumeAndCentroid,
   clayPolishGeometry,
