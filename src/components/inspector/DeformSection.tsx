@@ -392,6 +392,25 @@ export function DeformSection({
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.taper")} (%)</span>
+                <button
+                  type="button"
+                  title={t("inspector.deform.taper")}
+                  disabled={taperApplyDisabled}
+                  onClick={() => {
+                    clearPendingDebounce()
+                    editSessionRef.current = null
+                    setTaperInput("0")
+                    applyDeformPatch({ taper: 0 }, true)
+                  }}
+                  style={{
+                    ...miniChip(false),
+                    color: RESET_ORANGE,
+                    opacity: taperApplyDisabled ? 0.4 : 1,
+                    cursor: taperApplyDisabled ? "default" : "pointer",
+                  }}
+                >
+                  <Icon name="reset" size={10} />
+                </button>
               </div>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <StepperNumberInput
@@ -531,6 +550,25 @@ export function DeformSection({
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.twist")} (°)</span>
+                <button
+                  type="button"
+                  title={t("inspector.deform.twist")}
+                  disabled={twistApplyDisabled}
+                  onClick={() => {
+                    clearPendingDebounce()
+                    editSessionRef.current = null
+                    setTwistInput("0")
+                    applyDeformPatch({ twistDeg: 0 }, true)
+                  }}
+                  style={{
+                    ...miniChip(false),
+                    color: RESET_ORANGE,
+                    opacity: twistApplyDisabled ? 0.4 : 1,
+                    cursor: twistApplyDisabled ? "default" : "pointer",
+                  }}
+                >
+                  <Icon name="reset" size={10} />
+                </button>
               </div>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <StepperNumberInput
