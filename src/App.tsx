@@ -71,8 +71,8 @@ import {
   isVisibleWithinAssembly,
   lowestSolidWorldZ,
   maxSubtreeDepth,
-  mirrorSceneObjectsLocally,
-  symmetrizeSceneObjectsLocally,
+  mirrorSceneObjectsAsync,
+  symmetrizeSceneObjectsAsync,
   objectsWithFolderGhost,
   nextGroupName,
   parentWorldMatrix,
@@ -131,6 +131,7 @@ import {
   normalizeBottomCenter,
   createVectorShapeGeometry,
   baseDimCmFromGeometry,
+  clearedPrimitiveEdgeFields,
   simplifyBufferGeometry,
   splitGeometryIntoParts,
 } from "./three/geometryOps"
@@ -2326,6 +2327,84 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
   }
 
+  const applyBakedMeshResult = (
+    o: SceneObject,
+    geometry: THREE.BufferGeometry,
+    partCount: number
+  ): SceneObject => ({
+    ...o,
+    geometry,
+    partCount,
+    isAssembly: false,
+    type: "mesh",
+    groupChildren: undefined,
+    groupOriginWorld: undefined,
+    inflateBaseGeometry: undefined,
+    inflateMm: undefined,
+    deformBaseGeometry: undefined,
+    deform: undefined,
+    hollowBaseGeometry: undefined,
+    hollowMm: undefined,
+    hollowOpenTop: undefined,
+    hollowOpenBottom: undefined,
+    baseDim: baseDimCmFromGeometry(geometry),
+    primitiveKind: undefined,
+    ...clearedPrimitiveEdgeFields(),
+  })
+
+  const handleRemeshSelected = async (
+    targetObj: SceneObject,
+    targetTriangleLevel: number
+  ): Promise<boolean> => {
+    setLoadingText("Remeshing mesh...")
+    await new Promise((r) => setTimeout(r, 20))
+    try {
+      const { geometry, partCount } = await runCsgTask({
+        type: "remesh",
+        geometry: packGeometry(targetObj.geometry),
+        scale: { ...targetObj.scale },
+        targetTriangleLevel,
+        preserveHardEdges: false,
+      })
+      patchObject(targetObj.id, (o) => applyBakedMeshResult(o, geometry, partCount), true)
+      return true
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        console.error(err)
+        alert(err instanceof Error ? err.message : "Remesh failed.")
+      }
+      return false
+    } finally {
+      setLoadingText("")
+    }
+  }
+
+  const handleClayPolishSelected = async (
+    targetObj: SceneObject,
+    strength: number
+  ): Promise<boolean> => {
+    setLoadingText("Polishing mesh...")
+    await new Promise((r) => setTimeout(r, 20))
+    try {
+      const { geometry, partCount } = await runCsgTask({
+        type: "clayPolish",
+        geometry: packGeometry(targetObj.geometry),
+        scale: { ...targetObj.scale },
+        strength,
+      })
+      patchObject(targetObj.id, (o) => applyBakedMeshResult(o, geometry, partCount), true)
+      return true
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        console.error(err)
+        alert(err instanceof Error ? err.message : "Clay Polish failed.")
+      }
+      return false
+    } finally {
+      setLoadingText("")
+    }
+  }
+
   const [unlinkPrompt, setUnlinkPrompt] = React.useState<{
     objectId: string
     groupId: string
@@ -3743,14 +3822,67 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     if (selectedObj) void handleUnifyGroup(selectedObj.id)
   }
 
-  const handleMirrorAxis = (axis: "x" | "y" | "z") => {
+  const handleMirrorAxis = async (axis: "x" | "y" | "z") => {
     if (!selectedIds.length) return
-    commitObjects((prev) => mirrorSceneObjectsLocally(prev, selectedIds, axis))
+    const snapshot = objectsRef.current
+    const targetIds = [...selectedIds]
+    setLoadingText("Mirroring...")
+    await new Promise((r) => setTimeout(r, 20))
+    try {
+      const nextObjects = await mirrorSceneObjectsAsync(
+        snapshot,
+        targetIds,
+        axis,
+        async (geometry, ax, recenter) => {
+          const res = await runCsgTask({
+            type: "mirror",
+            geometry: packGeometry(geometry),
+            axis: ax,
+            recenter,
+          })
+          return res.geometry
+        }
+      )
+      commitObjects(() => nextObjects)
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        console.error(err)
+        alert(err instanceof Error ? err.message : "Mirror failed.")
+      }
+    } finally {
+      setLoadingText("")
+    }
   }
 
-  const handleSymmetrizeAxis = (axis: "x" | "y" | "z") => {
+  const handleSymmetrizeAxis = async (axis: "x" | "y" | "z") => {
     if (!selectedIds.length) return
-    commitObjects((prev) => symmetrizeSceneObjectsLocally(prev, selectedIds, axis))
+    const snapshot = objectsRef.current
+    const targetIds = [...selectedIds]
+    setLoadingText("Symmetrizing...")
+    await new Promise((r) => setTimeout(r, 20))
+    try {
+      const nextObjects = await symmetrizeSceneObjectsAsync(
+        snapshot,
+        targetIds,
+        axis,
+        async (geometry, ax) => {
+          const res = await runCsgTask({
+            type: "symmetrize",
+            geometry: packGeometry(geometry),
+            axis: ax,
+          })
+          return res.geometry
+        }
+      )
+      commitObjects(() => nextObjects)
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        console.error(err)
+        alert(err instanceof Error ? err.message : "Symmetrize failed.")
+      }
+    } finally {
+      setLoadingText("")
+    }
   }
 
   const positionInCurrentFolder = (position: {
@@ -5960,6 +6092,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           simplifyPercent={simplifyPercent}
           setSimplifyPercent={setSimplifyPercent}
           handleSimplifySelected={handleSimplifySelected}
+          handleRemeshSelected={handleRemeshSelected}
+          handleClayPolishSelected={handleClayPolishSelected}
           clippingPreview={clippingPreview}
           setClippingPreview={setClippingPreview}
           cutPlaneState={cutPlaneState}

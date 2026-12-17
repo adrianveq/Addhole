@@ -968,35 +968,26 @@ function mirrorLeafObject(
   o: SceneObject,
   axis: "x" | "y" | "z",
   recenter: boolean,
-  extraPatch: Partial<SceneObject> = {}
+  extraPatch: Partial<SceneObject> = {},
+  precomputed?: Map<THREE.BufferGeometry, THREE.BufferGeometry>
 ): SceneObject {
+  const doMirror = (geom: THREE.BufferGeometry, ax: "x" | "y" | "z", rec: boolean) =>
+    precomputed?.get(geom) ?? mirrorBufferGeometry(geom, ax, rec)
   ensureBoundingBox(o.geometry)
   const bb = o.geometry.boundingBox
   const heightMm = bb && !bb.isEmpty() ? bb.max.z - bb.min.z : 0
-  const mirroredGeometry = mirrorBufferGeometry(o.geometry, axis, recenter)
+  const mirroredGeometry = doMirror(o.geometry, axis, recenter)
   const patch: Omit<Partial<SceneObject>, "geometry" | "partCount"> = {
     ...extraPatch,
   }
   if (o.inflateBaseGeometry) {
-    patch.inflateBaseGeometry = mirrorBufferGeometry(
-      o.inflateBaseGeometry,
-      axis,
-      recenter
-    )
+    patch.inflateBaseGeometry = doMirror(o.inflateBaseGeometry, axis, recenter)
   }
   if (o.deformBaseGeometry) {
-    patch.deformBaseGeometry = mirrorBufferGeometry(
-      o.deformBaseGeometry,
-      axis,
-      recenter
-    )
+    patch.deformBaseGeometry = doMirror(o.deformBaseGeometry, axis, recenter)
   }
   if (o.hollowBaseGeometry) {
-    patch.hollowBaseGeometry = mirrorBufferGeometry(
-      o.hollowBaseGeometry,
-      axis,
-      recenter
-    )
+    patch.hollowBaseGeometry = doMirror(o.hollowBaseGeometry, axis, recenter)
   }
   if (o.groupChildren?.length) {
     const origin = o.groupOriginWorld ?? { cx: 0, cy: 0, minZ: 0 }
@@ -1072,7 +1063,8 @@ function mirrorAssemblySubtree(
   childrenByParent: Map<string, SceneObject[]>,
   parentId: string,
   axis: "x" | "y" | "z",
-  centerCm: { x: number; y: number; z: number }
+  centerCm: { x: number; y: number; z: number },
+  precomputed?: Map<THREE.BufferGeometry, THREE.BufferGeometry>
 ): void {
   const fParent = new THREE.Matrix4().makeScale(
     axis === "x" ? -1 : 1,
@@ -1107,11 +1099,11 @@ function mirrorAssemblySubtree(
         x: 0,
         y: 0,
         z: 0,
-      })
+      }, precomputed)
     } else {
       objectsById.set(
         child.id,
-        mirrorLeafObject(child, "x", false, { pos: nextPos, rot: nextRot })
+        mirrorLeafObject(child, "x", false, { pos: nextPos, rot: nextRot }, precomputed)
       )
     }
   }
@@ -1124,7 +1116,8 @@ function mirrorAssemblySubtree(
 export function mirrorSceneObjectsLocally(
   objects: SceneObject[],
   selectedIds: string[],
-  axis: "x" | "y" | "z"
+  axis: "x" | "y" | "z",
+  precomputed?: Map<THREE.BufferGeometry, THREE.BufferGeometry>
 ): SceneObject[] {
   const roots = selectionRoots(objects, selectedIds)
   if (!roots.length) return objects
@@ -1146,14 +1139,88 @@ export function mirrorSceneObjectsLocally(
       const descendants = descendantsOf(objects, root.id)
       const center = assemblyLocalCenterCm(objectsById, descendants, root.id)
       if (center) {
-        mirrorAssemblySubtree(objectsById, childrenByParent, root.id, axis, center)
+        mirrorAssemblySubtree(objectsById, childrenByParent, root.id, axis, center, precomputed)
       }
     } else {
-      objectsById.set(root.id, mirrorLeafObject(root, axis, true))
+      objectsById.set(root.id, mirrorLeafObject(root, axis, true, {}, precomputed))
     }
   }
 
   return objects.map((o) => objectsById.get(o.id) ?? o)
+}
+
+export async function mirrorSceneObjectsAsync(
+  objects: SceneObject[],
+  selectedIds: string[],
+  axis: "x" | "y" | "z",
+  mirrorGeom: (
+    geometry: THREE.BufferGeometry,
+    axis: "x" | "y" | "z",
+    recenter: boolean
+  ) => Promise<THREE.BufferGeometry>
+): Promise<SceneObject[]> {
+  const roots = selectionRoots(objects, selectedIds)
+  if (!roots.length) return objects
+  const precomputed = new Map<THREE.BufferGeometry, THREE.BufferGeometry>()
+  try {
+    for (const root of roots) {
+      if (root.isAssembly) {
+        for (const d of descendantsOf(objects, root.id)) {
+          if (d.isAssembly) continue
+          precomputed.set(d.geometry, await mirrorGeom(d.geometry, "x", false))
+          if (d.inflateBaseGeometry) precomputed.set(d.inflateBaseGeometry, await mirrorGeom(d.inflateBaseGeometry, "x", false))
+          if (d.deformBaseGeometry) precomputed.set(d.deformBaseGeometry, await mirrorGeom(d.deformBaseGeometry, "x", false))
+          if (d.hollowBaseGeometry) precomputed.set(d.hollowBaseGeometry, await mirrorGeom(d.hollowBaseGeometry, "x", false))
+        }
+      } else {
+        precomputed.set(root.geometry, await mirrorGeom(root.geometry, axis, true))
+        if (root.inflateBaseGeometry) precomputed.set(root.inflateBaseGeometry, await mirrorGeom(root.inflateBaseGeometry, axis, true))
+        if (root.deformBaseGeometry) precomputed.set(root.deformBaseGeometry, await mirrorGeom(root.deformBaseGeometry, axis, true))
+        if (root.hollowBaseGeometry) precomputed.set(root.hollowBaseGeometry, await mirrorGeom(root.hollowBaseGeometry, axis, true))
+      }
+    }
+    return mirrorSceneObjectsLocally(objects, selectedIds, axis, precomputed)
+  } catch (err) {
+    for (const g of precomputed.values()) g.dispose()
+    throw err
+  }
+}
+
+export async function symmetrizeSceneObjectsAsync(
+  objects: SceneObject[],
+  selectedIds: string[],
+  axis: "x" | "y" | "z",
+  symmetrizeGeom: (
+    geometry: THREE.BufferGeometry,
+    axis: "x" | "y" | "z"
+  ) => Promise<THREE.BufferGeometry>
+): Promise<SceneObject[]> {
+  const roots = selectionRoots(objects, selectedIds)
+  if (!roots.length) return objects
+  const targetIds = new Set<string>()
+  for (const root of roots) {
+    if (root.isAssembly) {
+      for (const d of descendantsOf(objects, root.id)) {
+        if (!d.isAssembly) targetIds.add(d.id)
+      }
+    } else {
+      targetIds.add(root.id)
+    }
+  }
+  const results = new Map<string, THREE.BufferGeometry>()
+  try {
+    for (const o of objects) {
+      if (!targetIds.has(o.id)) continue
+      results.set(o.id, await symmetrizeGeom(o.geometry, axis))
+    }
+    return objects.map((o) => {
+      const geom = results.get(o.id)
+      return geom ? { ...o, geometry: geom } : o
+    })
+  } catch (err) {
+    for (const g of results.values()) g.dispose()
+    throw err
+  }
 }
 
 /**

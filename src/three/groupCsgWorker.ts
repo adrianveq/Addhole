@@ -56,6 +56,30 @@ export type GroupCsgRequest =
       solid: GeometryData
       hole: GeometryData
     }
+  | {
+      type: "remesh"
+      geometry: GeometryData
+      scale: { sx: number; sy: number; sz: number }
+      targetTriangleLevel: number
+      preserveHardEdges: boolean
+    }
+  | {
+      type: "clayPolish"
+      geometry: GeometryData
+      scale: { sx: number; sy: number; sz: number }
+      strength: number
+    }
+  | {
+      type: "symmetrize"
+      geometry: GeometryData
+      axis: "x" | "y" | "z"
+    }
+  | {
+      type: "mirror"
+      geometry: GeometryData
+      axis: "x" | "y" | "z"
+      recenter: boolean
+    }
 
 export type GroupCsgWorkerMessage = {
   id: number
@@ -337,14 +361,21 @@ function transferables(request: GroupCsgRequest): Transferable[] {
   const geometries =
     request.type === "update"
       ? [...request.solids, ...request.holes].map((item) => item.geometry)
-      : request.type === "simplify" || request.type === "hollow"
+      : request.type === "simplify" ||
+          request.type === "hollow" ||
+          request.type === "remesh" ||
+          request.type === "clayPolish" ||
+          request.type === "symmetrize" ||
+          request.type === "mirror"
         ? [request.geometry]
         : request.type === "subtract"
           ? [request.solid, request.hole]
-          : request.objects.flatMap((object) => [
-            object.geometry,
-            ...(object.groupChildren || []).map((child) => child.geometry),
-          ])
+          : "objects" in request && Array.isArray(request.objects)
+            ? request.objects.flatMap((object) => [
+                object.geometry,
+                ...(object.groupChildren || []).map((child) => child.geometry),
+              ])
+            : []
   return geometries.flatMap((geometry) => [
     geometry.position.buffer,
     ...(geometry.index ? [geometry.index.buffer] : []),

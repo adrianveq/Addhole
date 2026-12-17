@@ -68,6 +68,7 @@ import {
   clearClippingOnMeshes,
 } from "../three/clippingPreview"
 import { buildCavityGeometry } from "../three/hollowCavity"
+import { buildCavityEdgesGeometry } from "../three/cavityMaterial"
 import {
   ensureBoundingBox,
   installMeshBvhRaycast,
@@ -5309,7 +5310,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         obj.visible && !obj.isGhostContext && !isCutDimmed && !obj.isHole
       if (showCavity) {
         if (!cavityOverlay) {
-          const edgesGeo = new THREE.EdgesGeometry(mesh.geometry, 20)
+          const edgesGeo = buildCavityEdgesGeometry(mesh.geometry, 20)
           const edgesMat = new THREE.LineBasicMaterial({
             color: 0xffffff,
             transparent: true,
@@ -5499,7 +5500,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const showCavity = csgPreviewMesh.visible && obj.visible && !obj.isGhostContext
         if (showCavity) {
           if (!cavityOverlay) {
-            const edgesGeo = new THREE.EdgesGeometry(csgPreviewMesh.geometry, 20)
+            const edgesGeo = buildCavityEdgesGeometry(csgPreviewMesh.geometry, 20)
             const edgesMat = new THREE.LineBasicMaterial({
               color: 0xffffff,
               transparent: true,
@@ -5581,7 +5582,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const showCavity = csgPreviewMesh.visible && obj.visible && !obj.isGhostContext
         if (showCavity) {
           if (!cavityOverlay) {
-            const edgesGeo = new THREE.EdgesGeometry(csgPreviewMesh.geometry, 20)
+            const edgesGeo = buildCavityEdgesGeometry(csgPreviewMesh.geometry, 20)
             const edgesMat = new THREE.LineBasicMaterial({
               color: 0xffffff,
               transparent: true,

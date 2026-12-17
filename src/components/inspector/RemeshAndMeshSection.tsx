@@ -87,6 +87,8 @@ export interface RemeshAndMeshSectionProps {
   simplifyPercent: number
   setSimplifyPercent: React.Dispatch<React.SetStateAction<number>>
   handleSimplifySelected: () => void
+  handleRemeshSelected?: (obj: SceneObject, targetTriangleLevel: number) => Promise<boolean>
+  handleClayPolishSelected?: (obj: SceneObject, strength: number) => Promise<boolean>
   patchObject: (
     id: string,
     fn: (o: SceneObject) => SceneObject,
@@ -125,6 +127,8 @@ export function RemeshAndMeshSection({
   simplifyPercent,
   setSimplifyPercent,
   handleSimplifySelected,
+  handleRemeshSelected,
+  handleClayPolishSelected,
   patchObject,
 }: RemeshAndMeshSectionProps) {
   const t = useT()
@@ -257,7 +261,22 @@ export function RemeshAndMeshSection({
               type="button"
               title={t("inspector.remesh.apply")}
               disabled={!canRemesh}
-              onClick={() => {
+              onClick={async () => {
+                if (handleRemeshSelected) {
+                  const candidateRestore = captureMeshOpRestore(selectedObj)
+                  const ok = await handleRemeshSelected(selectedObj, remeshValue)
+                  if (!ok) {
+                    disposeMeshOpRestore(candidateRestore)
+                    return
+                  }
+                  inflateEditSessionRef.current = null
+                  if (remeshRestoreRef.current) {
+                    disposeMeshOpRestore(remeshRestoreRef.current)
+                  }
+                  remeshRestoreRef.current = candidateRestore
+                  setShowRemeshReset(true)
+                  return
+                }
                 inflateEditSessionRef.current = null
                 if (remeshRestoreRef.current) {
                   disposeMeshOpRestore(remeshRestoreRef.current)
@@ -427,7 +446,22 @@ export function RemeshAndMeshSection({
               type="button"
               title={t("inspector.polish.apply")}
               disabled={!canPolish}
-              onClick={() => {
+              onClick={async () => {
+                if (handleClayPolishSelected) {
+                  const candidateRestore = captureMeshOpRestore(selectedObj)
+                  const ok = await handleClayPolishSelected(selectedObj, polishValue)
+                  if (!ok) {
+                    disposeMeshOpRestore(candidateRestore)
+                    return
+                  }
+                  inflateEditSessionRef.current = null
+                  if (polishRestoreRef.current) {
+                    disposeMeshOpRestore(polishRestoreRef.current)
+                  }
+                  polishRestoreRef.current = candidateRestore
+                  setShowPolishReset(true)
+                  return
+                }
                 inflateEditSessionRef.current = null
                 if (polishRestoreRef.current) {
                   disposeMeshOpRestore(polishRestoreRef.current)

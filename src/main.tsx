@@ -5,12 +5,20 @@ import { ErrorBoundary } from "./components/ErrorBoundary"
 import { LanguageProvider } from "./i18n/LanguageContext"
 import "./styles.css"
 
-if ("serviceWorker" in navigator && import.meta.env.PROD) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {
-      // The app remains usable when service-worker registration is unavailable.
+if ("serviceWorker" in navigator) {
+  if (import.meta.env.PROD) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        // The app remains usable when service-worker registration is unavailable.
+      })
     })
-  })
+  } else {
+    navigator.serviceWorker.getRegistrations().then((registrations) => {
+      for (const reg of registrations) {
+        void reg.unregister()
+      }
+    }).catch(() => {})
+  }
 }
 
 const params = new URLSearchParams(window.location.search)

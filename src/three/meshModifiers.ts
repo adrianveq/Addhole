@@ -241,7 +241,8 @@ export function remeshOffsetGeometry(
   const field = new Float32Array(nx * ny * nz).fill(band)
   const at = (i: number, j: number, k: number) => (k * ny + j) * nx + i
 
-  const columns: number[][] = new Array(ny * nz)
+  type RayHit = { x: number; dir: number }
+  const columns: RayHit[][] = new Array(ny * nz)
   const jx = 0.000731 * res
   const jy = 0.000419 * res
 
@@ -274,9 +275,10 @@ export function remeshOffsetGeometry(
       }
     }
 
-    // Ray parity along +x for inside/outside sign
+    // Non-zero winding along +x for inside/outside sign (unions overlapping solids)
     const det = (by - ay) * (cz - az) - (bz - az) * (cy - ay)
     if (Math.abs(det) < 1e-14) continue
+    const dir = det > 0 ? -1 : 1
     const jA = Math.max(0, Math.ceil((Math.min(ay, by, cy) - oy - jy) / res))
     const jB = Math.min(ny - 1, Math.floor((Math.max(ay, by, cy) - oy - jy) / res))
     const kA = Math.max(0, Math.ceil((Math.min(az, bz, cz) - oz - jx) / res))
@@ -290,14 +292,15 @@ export function remeshOffsetGeometry(
         if (u < 0 || v < 0 || u + v >= 1) continue
         const x = ax + u * (bx - ax) + v * (cx - ax)
         const ci = k * ny + j
-        if (columns[ci]) columns[ci].push(x)
-        else columns[ci] = [x]
+        const hit = { x, dir }
+        if (columns[ci]) columns[ci].push(hit)
+        else columns[ci] = [hit]
       }
     }
   }
 
-  const castRayColumn = (rayY: number, rayZ: number): number[] => {
-    const hits: number[] = []
+  const castRayColumn = (rayY: number, rayZ: number): RayHit[] => {
+    const hits: RayHit[] = []
     const a = pos.array as ArrayLike<number>
     for (let t = 0; t < triCount; t++) {
       const o = t * 9
@@ -320,9 +323,15 @@ export function remeshOffsetGeometry(
       const v = ((by - ay) * qz - (bz - az) * qy) / det
       if (u < 0 || v < 0 || u + v >= 1) continue
       const ax = a[o], bx = a[o + 3], cx = a[o + 6]
-      hits.push(ax + u * (bx - ax) + v * (cx - ax))
+      hits.push({ x: ax + u * (bx - ax) + v * (cx - ax), dir: det > 0 ? -1 : 1 })
     }
     return hits
+  }
+
+  const sumWinding = (hits: RayHit[]): number => {
+    let w = 0
+    for (let h = 0; h < hits.length; h++) w += hits[h].dir
+    return w
   }
 
   const fallbackJitters = [
@@ -334,29 +343,48 @@ export function remeshOffsetGeometry(
 
   for (let k = 0; k < nz; k++) {
     for (let j = 0; j < ny; j++) {
-      let xs = columns[k * ny + j]
-      if (xs && (xs.length & 1) !== 0) {
+      let hits = columns[k * ny + j]
+      if (hits && sumWinding(hits) !== 0) {
         const baseY = oy + j * res
         const baseZ = oz + k * res
         for (const [dy, dz] of fallbackJitters) {
           const retry = castRayColumn(baseY + dy, baseZ + dz)
-          if ((retry.length & 1) === 0) {
-            xs = retry
+          if (sumWinding(retry) === 0) {
+            hits = retry
             break
           }
         }
       }
-      if (xs && (xs.length & 1) !== 0) continue
-      if (xs) xs.sort((p, q) => p - q)
-      let crossed = 0
+      if (hits && sumWinding(hits) !== 0) continue
+      if (hits) hits.sort((p, q) => p.x - q.x)
+      let winding = 0
       let ptr = 0
       for (let i = 0; i < nx; i++) {
         const x = ox + i * res
-        while (xs && ptr < xs.length && xs[ptr] < x) {
+        let wasInsideBetweenNodes = false
+        let firstInsideX = 0
+        let lastExitX = 0
+        while (hits && ptr < hits.length && hits[ptr].x < x) {
+          const prevW = winding
+          winding += hits[ptr].dir
+          if (prevW === 0 && winding !== 0) {
+            firstInsideX = hits[ptr].x
+          }
+          if (winding !== 0) {
+            wasInsideBetweenNodes = true
+          } else if (prevW !== 0) {
+            lastExitX = hits[ptr].x
+          }
           ptr++
-          crossed++
         }
-        if (crossed & 1) field[at(i, j, k)] *= -1
+        if (winding !== 0) {
+          field[at(i, j, k)] *= -1
+        } else if (wasInsideBetweenNodes && offsetMm >= 0 && lastExitX - firstInsideX > 1e-6) {
+          const curIdx = at(i, j, k)
+          const prevIdx = i > 0 ? at(i - 1, j, k) : curIdx
+          const targetIdx = i > 0 && field[prevIdx] < field[curIdx] ? prevIdx : curIdx
+          field[targetIdx] = -Math.max(1e-4, Math.min(Math.abs(field[targetIdx]), 0.15 * res))
+        }
       }
     }
   }
@@ -483,7 +511,12 @@ export function calculateVoxelSizeFromTargetTriangles(
   const surfaceArea = 2 * (sx * sy + sy * sz + sz * sx)
   const level = Math.max(1, Math.min(10, Math.round(targetTriangleLevel)))
   const targetTriMultiplier = 5 * Math.pow(2, level - 5)
-  return Math.max(0.005, Math.sqrt(surfaceArea) / Math.sqrt(targetTriMultiplier) * 0.04)
+  let voxelSize = Math.max(0.005, Math.sqrt(surfaceArea) / Math.sqrt(targetTriMultiplier) * 0.04)
+  const minDim = Math.min(sx, sy, sz)
+  if (minDim > 1e-3) {
+    voxelSize = Math.min(voxelSize, Math.max(0.02, minDim * 0.35))
+  }
+  return voxelSize
 }
 
 /**

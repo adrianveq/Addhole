@@ -9,12 +9,16 @@ import {
   applyHollowModifier,
   buildBakedExportParts,
   buildCleanSolidGeometry,
+  clayPolishObject,
   evaluateAssemblyCsg,
   evaluateCsgGroup,
   findConnectedComponents,
   manifoldReady,
+  mirrorBufferGeometry,
+  remeshObject,
   simplifyBufferGeometry,
   subtractKeepingVoids,
+  symmetrizeBufferGeometry,
 } from "./geometryOps"
 
 type GroupCsgResponse =
@@ -146,6 +150,79 @@ workerScope.onmessage = async (event) => {
       postProgress(id, 0.9)
       postGeometry(id, result.object.geometry)
       result.object.geometry.dispose()
+      return
+    }
+    if (request.type === "remesh") {
+      postProgress(id, 0.2)
+      const unpacked = unpackGeometry(request.geometry)
+      const result = remeshObject(
+        {
+          id: "remesh_worker",
+          name: "remesh_worker",
+          color: "#E2E8F0",
+          opacity: 1,
+          isHole: false,
+          partCount: 1,
+          visible: true,
+          geometry: unpacked,
+          baseDim: { x: 2, y: 2, z: 2 },
+          scale: request.scale,
+          pos: { x: 0, y: 0, z: 0 },
+          rot: { x: 0, y: 0, z: 0 },
+        },
+        request.targetTriangleLevel,
+        request.preserveHardEdges
+      )
+      unpacked.dispose()
+      postProgress(id, 0.9)
+      postGeometry(id, result.geometry)
+      result.geometry.dispose()
+      return
+    }
+    if (request.type === "clayPolish") {
+      postProgress(id, 0.2)
+      const unpacked = unpackGeometry(request.geometry)
+      const result = clayPolishObject(
+        {
+          id: "polish_worker",
+          name: "polish_worker",
+          color: "#E2E8F0",
+          opacity: 1,
+          isHole: false,
+          partCount: 1,
+          visible: true,
+          geometry: unpacked,
+          baseDim: { x: 2, y: 2, z: 2 },
+          scale: request.scale,
+          pos: { x: 0, y: 0, z: 0 },
+          rot: { x: 0, y: 0, z: 0 },
+        },
+        request.strength
+      )
+      unpacked.dispose()
+      postProgress(id, 0.9)
+      postGeometry(id, result.geometry)
+      result.geometry.dispose()
+      return
+    }
+    if (request.type === "symmetrize") {
+      postProgress(id, 0.25)
+      const unpacked = unpackGeometry(request.geometry)
+      const result = symmetrizeBufferGeometry(unpacked, request.axis)
+      unpacked.dispose()
+      postProgress(id, 0.9)
+      postGeometry(id, result)
+      result.dispose()
+      return
+    }
+    if (request.type === "mirror") {
+      postProgress(id, 0.25)
+      const unpacked = unpackGeometry(request.geometry)
+      const result = mirrorBufferGeometry(unpacked, request.axis, request.recenter)
+      unpacked.dispose()
+      postProgress(id, 0.9)
+      postGeometry(id, result)
+      result.dispose()
       return
     }
     if (request.type === "subtract") {

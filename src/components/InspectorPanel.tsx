@@ -185,6 +185,8 @@ export function InspectorPanel({
   simplifyPercent,
   setSimplifyPercent,
   handleSimplifySelected,
+  handleRemeshSelected,
+  handleClayPolishSelected,
   clippingPreview,
   setClippingPreview,
   cutPlaneState,
@@ -263,6 +265,8 @@ export function InspectorPanel({
   simplifyPercent: number
   setSimplifyPercent: React.Dispatch<React.SetStateAction<number>>
   handleSimplifySelected: () => void
+  handleRemeshSelected?: (obj: SceneObject, targetTriangleLevel: number) => Promise<boolean>
+  handleClayPolishSelected?: (obj: SceneObject, strength: number) => Promise<boolean>
   clippingPreview: ClippingPreviewState
   setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
   cutPlaneState: import("../types/editor").CutPlaneState
@@ -1772,6 +1776,8 @@ export function InspectorPanel({
           simplifyPercent={simplifyPercent}
           setSimplifyPercent={setSimplifyPercent}
           handleSimplifySelected={handleSimplifySelected}
+          handleRemeshSelected={handleRemeshSelected}
+          handleClayPolishSelected={handleClayPolishSelected}
           patchObject={patchObject}
         />
       )}
