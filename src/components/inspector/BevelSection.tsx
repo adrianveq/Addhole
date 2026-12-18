@@ -317,8 +317,6 @@ export function BevelSection({
                 display: "flex",
                 flexDirection: "column",
                 gap: 4,
-                maxHeight: 160,
-                overflowY: "auto",
               }}
             >
               {entries.map((entry, idx) => {

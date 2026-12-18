@@ -78,6 +78,7 @@ interface BevelEntryVisualSlot {
   ribbonMat: THREE.MeshBasicMaterial
   outline: LineSegments2
   outlineMat: LineMaterial
+  hasLine: boolean
   hasOutline: boolean
   lastTopo: BevelTopology | null
   lineSig: string
@@ -108,7 +109,9 @@ function makeEmptyLine2Geometry(): LineSegmentsGeometry {
 function setLine2Positions(line: LineSegments2, coords: Float32Array | number[]): void {
   const prev = line.geometry
   if (coords.length < 6) {
+    line.geometry = makeEmptyLine2Geometry()
     line.visible = false
+    prev.dispose()
     return
   }
   const g = new LineSegmentsGeometry()
@@ -632,6 +635,7 @@ export function useViewportBevel({
         ribbonMat,
         outline,
         outlineMat,
+        hasLine: false,
         hasOutline: false,
         lastTopo: null,
         lineSig: "",
@@ -661,7 +665,9 @@ export function useViewportBevel({
           if (match.target === "chain") segIds.push(...match.chain.segmentIds)
           else segIds.push(match.segment.id)
         }
-        setLine2Positions(slot.line, buildUnscaledSegmentCoords(topology, segIds))
+        const coords = buildUnscaledSegmentCoords(topology, segIds)
+        slot.hasLine = coords.length >= 6
+        setLine2Positions(slot.line, coords)
         slot.lineSig = entryLineSig
       }
       if (!entry.enabled) {
@@ -674,7 +680,7 @@ export function useViewportBevel({
       slot.lineMat.color.set(entryColor)
       slot.lineMat.linewidth = isAct ? 3.5 : 1.75
       slot.lineMat.opacity = isAct ? 1.0 : 0.65
-      slot.line.visible = true
+      slot.line.visible = slot.hasLine
       slot.line.renderOrder = isAct ? 14 : 13
 
       // Live bevel ribbon & outline in the exact same color as this entry (only rebuild changed entries)
