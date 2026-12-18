@@ -782,6 +782,9 @@ export interface SceneObject {
   hollowMm?: number
   hollowOpenTop?: boolean
   hollowOpenBottom?: boolean
+  /** Extra planar cut depth past wall thickness (mm) when opening top/bottom. */
+  hollowOpenTopMm?: number
+  hollowOpenBottomMm?: number
   hollowBaseGeometry?: THREE.BufferGeometry
   /** Non-destructive edge bevel modifiers & base mesh before baking. */
   bevelModifiers?: BevelModifierEntry[]

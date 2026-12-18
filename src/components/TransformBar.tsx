@@ -190,60 +190,6 @@ export function TransformBar({
           </button>
           <button
             type="button"
-            title={t("transform.deformTitle")}
-            aria-label={t("transform.deform")}
-            aria-pressed={toolMode === "deform" && !textToolActive}
-            onClick={() => setToolMode("deform")}
-            style={{
-              height: 30,
-              width: 32,
-              padding: 0,
-              borderRadius: Math.max(2, rSm - 2),
-              border: "none",
-              backgroundColor:
-                toolMode === "deform" && !textToolActive
-                  ? accent
-                  : "transparent",
-              color:
-                toolMode === "deform" && !textToolActive
-                  ? "#FFFFFF"
-                  : "#CBD5E1",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              position: "relative",
-            }}
-          >
-            <Icon name="deform" size={18} />
-            {renderUnbakedDot(unbakedTools?.deform)}
-          </button>
-          <button
-            type="button"
-            title={t("transform.cutTitle")}
-            aria-label={t("transform.cut")}
-            aria-pressed={toolMode === "cut" && !textToolActive}
-            onClick={() => setToolMode("cut")}
-            style={{
-              height: 30,
-              width: 32,
-              padding: 0,
-              borderRadius: Math.max(2, rSm - 2),
-              border: "none",
-              backgroundColor:
-                toolMode === "cut" && !textToolActive ? accent : "transparent",
-              color:
-                toolMode === "cut" && !textToolActive ? "#FFFFFF" : "#CBD5E1",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-            }}
-          >
-            <Icon name="planeCut" size={18} />
-          </button>
-          <button
-            type="button"
             title={t("transform.bevelTitle")}
             aria-label={t("transform.bevel")}
             aria-pressed={toolMode === "bevel" && !textToolActive}
@@ -300,6 +246,36 @@ export function TransformBar({
           </button>
           <button
             type="button"
+            title={t("transform.deformTitle")}
+            aria-label={t("transform.deform")}
+            aria-pressed={toolMode === "deform" && !textToolActive}
+            onClick={() => setToolMode("deform")}
+            style={{
+              height: 30,
+              width: 32,
+              padding: 0,
+              borderRadius: Math.max(2, rSm - 2),
+              border: "none",
+              backgroundColor:
+                toolMode === "deform" && !textToolActive
+                  ? accent
+                  : "transparent",
+              color:
+                toolMode === "deform" && !textToolActive
+                  ? "#FFFFFF"
+                  : "#CBD5E1",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+              position: "relative",
+            }}
+          >
+            <Icon name="deform" size={18} />
+            {renderUnbakedDot(unbakedTools?.deform)}
+          </button>
+          <button
+            type="button"
             title={t("transform.inflateTitle")}
             aria-label={t("transform.inflate")}
             aria-pressed={toolMode === "inflate" && !textToolActive}
@@ -327,6 +303,30 @@ export function TransformBar({
           >
             <Icon name="inflate" size={18} />
             {renderUnbakedDot(unbakedTools?.inflate)}
+          </button>
+          <button
+            type="button"
+            title={t("transform.cutTitle")}
+            aria-label={t("transform.cut")}
+            aria-pressed={toolMode === "cut" && !textToolActive}
+            onClick={() => setToolMode("cut")}
+            style={{
+              height: 30,
+              width: 32,
+              padding: 0,
+              borderRadius: Math.max(2, rSm - 2),
+              border: "none",
+              backgroundColor:
+                toolMode === "cut" && !textToolActive ? accent : "transparent",
+              color:
+                toolMode === "cut" && !textToolActive ? "#FFFFFF" : "#CBD5E1",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              cursor: "pointer",
+            }}
+          >
+            <Icon name="planeCut" size={18} />
           </button>
           {showTextTool && (
             <button

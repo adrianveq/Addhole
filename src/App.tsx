@@ -153,6 +153,10 @@ import {
   splitGeometryIntoParts,
 } from "./three/geometryOps"
 import { compactIndexedGeometry } from "./three/meshTopology"
+import {
+  applyBevelResultWithStack,
+  getStageInputGeometry,
+} from "./three/modifierStack"
 import { createTextShapeGeometry } from "./three/textShape"
 import { computeMinWorldZForGeometry } from "./three/meshBvh"
 import {
@@ -1299,7 +1303,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           regenerated,
           object.hollowMm,
           Boolean(object.hollowOpenTop),
-          Boolean(object.hollowOpenBottom)
+          Boolean(object.hollowOpenBottom),
+          object.hollowOpenTopMm ?? 1,
+          object.hollowOpenBottomMm ?? 1
         ).object
       })
 
@@ -2359,6 +2365,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     hollowMm: undefined,
     hollowOpenTop: undefined,
     hollowOpenBottom: undefined,
+    hollowOpenTopMm: undefined,
+    hollowOpenBottomMm: undefined,
     bevelBaseGeometry: undefined,
     bevelModifiers: undefined,
     baseDim: baseDimCmFromGeometry(geometry),
@@ -3620,18 +3628,74 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           const restored = currentObj.bevelBaseGeometry.clone()
           restored.computeBoundingBox()
           restored.computeBoundingSphere()
-          patchObject(
-            targetId,
-            (o) => ({
-              ...o,
-              geometry: restored,
-              partCount: Math.max(1, connectedComponentCount(restored)),
-              baseDim: baseDimCmFromGeometry(restored),
-              bevelModifiers: nextMods,
-              bevelBaseGeometry: nextMods ? o.bevelBaseGeometry : undefined,
-            }),
-            true
+          const stacked = applyBevelResultWithStack(
+            currentObj,
+            restored,
+            nextMods ? currentObj.bevelBaseGeometry : undefined,
+            nextMods,
+            { skipHollow: true }
           )
+          if (stacked.pendingHollowBase) {
+            const hollowBase = stacked.pendingHollowBase
+            const hollowTask = createGroupCsgTask({
+              type: "hollow",
+              geometry: packGeometry(hollowBase),
+              scale: { ...currentObj.scale },
+              rot: { ...currentObj.rot },
+              thicknessMm: currentObj.hollowMm!,
+              openTop: Boolean(currentObj.hollowOpenTop),
+              openBottom: Boolean(currentObj.hollowOpenBottom),
+              openTopMm: currentObj.hollowOpenTopMm ?? 1,
+              openBottomMm: currentObj.hollowOpenBottomMm ?? 1,
+              tryFastCore: true,
+            })
+            bevelTaskRef.current = hollowTask
+            setBevelBusy(true)
+            try {
+              const { geometry: hollowed, partCount } = await hollowTask.promise
+              if (bevelTaskRef.current !== hollowTask) {
+                hollowed.dispose()
+                return
+              }
+              bevelTaskRef.current = null
+              patchObject(
+                targetId,
+                () => ({
+                  ...stacked.object,
+                  geometry: hollowed,
+                  hollowBaseGeometry: hollowBase,
+                  partCount: Math.max(1, partCount),
+                  baseDim: baseDimCmFromGeometry(hollowed),
+                }),
+                true
+              )
+            } catch (err) {
+              if (err instanceof Error && (err.name === "AbortError" || /cancel/i.test(err.message))) {
+                return
+              }
+              patchObject(
+                targetId,
+                () => ({
+                  ...stacked.object,
+                  partCount: Math.max(1, connectedComponentCount(stacked.object.geometry)),
+                  baseDim: baseDimCmFromGeometry(stacked.object.geometry),
+                }),
+                true
+              )
+            } finally {
+              setBevelBusy(false)
+            }
+          } else {
+            patchObject(
+              targetId,
+              () => ({
+                ...stacked.object,
+                partCount: Math.max(1, connectedComponentCount(stacked.object.geometry)),
+                baseDim: baseDimCmFromGeometry(stacked.object.geometry),
+              }),
+              true
+            )
+          }
         } else if (nextMods || currentObj.bevelModifiers?.length) {
           patchObject(
             targetId,
@@ -3645,7 +3709,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         return
       }
 
-      if (!(await confirmBakeModifiersIfNeeded([currentObj], ["Bevel"]))) {
+      if (!(await confirmBakeModifiersIfNeeded([currentObj], ["Bevel", "Hollow"]))) {
         if (currentObj.bevelModifiers && currentObj.bevelModifiers.length > 0) {
           const restored = currentObj.bevelModifiers.map((m, idx) => ({
             ...m,
@@ -3669,7 +3733,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         return
       }
 
-      const baseGeomSource = currentObj.bevelBaseGeometry ?? currentObj.geometry
+      const baseGeomSource = getStageInputGeometry(currentObj, "bevel")
       const task = createGroupCsgTask({
         type: "bevel",
         geometry: packGeometry(baseGeomSource),
@@ -3694,28 +3758,69 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           edges: m.edges.map((e) => ({ ...e })),
         }))
         bevelLastCommittedSigRef.current = JSON.stringify(nextMods)
-        patchObject(
-          targetId,
-          (o) => ({
-            ...o,
-            geometry,
-            partCount: Math.max(1, partCount),
-            baseDim: baseDimCmFromGeometry(geometry),
-            bevelBaseGeometry: storedBase,
-            bevelModifiers: nextMods,
-            inflateBaseGeometry: undefined,
-            inflateMm: undefined,
-            deformBaseGeometry: undefined,
-            deform: undefined,
-            hollowBaseGeometry: undefined,
-            hollowMm: undefined,
-            hollowOpenTop: undefined,
-            hollowOpenBottom: undefined,
-            primitiveKind: undefined,
-            ...clearedPrimitiveEdgeFields(),
-          }),
-          true
+        const latestObj = objectsRef.current.find((o) => o.id === targetId) ?? currentObj
+        const stacked = applyBevelResultWithStack(
+          latestObj,
+          geometry,
+          storedBase,
+          nextMods,
+          { skipHollow: true }
         )
+        if (stacked.pendingHollowBase) {
+          const hollowBase = stacked.pendingHollowBase
+          const hollowTask = createGroupCsgTask({
+            type: "hollow",
+            geometry: packGeometry(hollowBase),
+            scale: { ...latestObj.scale },
+            rot: { ...latestObj.rot },
+            thicknessMm: latestObj.hollowMm!,
+            openTop: Boolean(latestObj.hollowOpenTop),
+            openBottom: Boolean(latestObj.hollowOpenBottom),
+            openTopMm: latestObj.hollowOpenTopMm ?? 1,
+            openBottomMm: latestObj.hollowOpenBottomMm ?? 1,
+            tryFastCore: true,
+          })
+          bevelTaskRef.current = hollowTask
+          const { geometry: hollowed, partCount: hollowPartCount } = await hollowTask.promise
+          if (bevelTaskRef.current !== hollowTask) {
+            hollowed.dispose()
+            return
+          }
+          bevelTaskRef.current = null
+          patchObject(
+            targetId,
+            () => ({
+              ...stacked.object,
+              geometry: hollowed,
+              hollowBaseGeometry: hollowBase,
+              partCount: Math.max(1, hollowPartCount),
+              baseDim: baseDimCmFromGeometry(hollowed),
+              deformBaseGeometry: undefined,
+              deform: undefined,
+              inflateBaseGeometry: undefined,
+              inflateMm: undefined,
+              primitiveKind: undefined,
+              ...clearedPrimitiveEdgeFields(),
+            }),
+            true
+          )
+        } else {
+          patchObject(
+            targetId,
+            () => ({
+              ...stacked.object,
+              partCount: Math.max(1, partCount),
+              baseDim: baseDimCmFromGeometry(stacked.object.geometry),
+              deformBaseGeometry: undefined,
+              deform: undefined,
+              inflateBaseGeometry: undefined,
+              inflateMm: undefined,
+              primitiveKind: undefined,
+              ...clearedPrimitiveEdgeFields(),
+            }),
+            true
+          )
+        }
       } catch (err) {
         if (err instanceof Error && (err.name === "AbortError" || /cancel/i.test(err.message))) {
           return
@@ -4079,15 +4184,19 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       const restored = selectedObj.bevelBaseGeometry.clone()
       restored.computeBoundingBox()
       restored.computeBoundingSphere()
+      const stacked = applyBevelResultWithStack(
+        selectedObj,
+        restored,
+        undefined,
+        undefined,
+        { skipHollow: false }
+      )
       patchObject(
         selectedObj.id,
-        (o) => ({
-          ...o,
-          geometry: restored,
-          partCount: Math.max(1, connectedComponentCount(restored)),
-          baseDim: baseDimCmFromGeometry(restored),
-          bevelBaseGeometry: undefined,
-          bevelModifiers: undefined,
+        () => ({
+          ...stacked.object,
+          partCount: Math.max(1, connectedComponentCount(stacked.object.geometry)),
+          baseDim: baseDimCmFromGeometry(stacked.object.geometry),
         }),
         true
       )

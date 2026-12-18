@@ -130,6 +130,29 @@ function inspectorPanelToolIcon(toolMode: ToolMode): string {
   }
 }
 
+const FLAT_TOP_PRIMITIVES = new Set(["box", "cylinder", "prism", "pipe", "text"])
+const FLAT_BOTTOM_PRIMITIVES = new Set([
+  "box",
+  "cylinder",
+  "prism",
+  "pipe",
+  "text",
+  "hemisphere",
+  "cone",
+  "pyramid",
+  "wedge",
+])
+
+function defaultOpenOffsetMm(obj: SceneObject, side: "top" | "bottom"): number {
+  const upright =
+    Math.abs(obj.rot.x) < 1e-2 && Math.abs(obj.rot.y) < 1e-2
+  if (upright && obj.primitiveKind) {
+    const flatSet = side === "top" ? FLAT_TOP_PRIMITIVES : FLAT_BOTTOM_PRIMITIVES
+    if (flatSet.has(obj.primitiveKind)) return 0
+  }
+  return 1
+}
+
 export function InspectorPanel({
   topOffset,
   objectsCollapsed,
@@ -323,8 +346,14 @@ export function InspectorPanel({
     (selectedObj.inflateMm ?? 0).toFixed(2)
   )
   const [wallInput, setWallInput] = React.useState("0.00")
-  const [openTop, setOpenTop] = React.useState(true)
+  const [openTop, setOpenTop] = React.useState(false)
   const [openBottom, setOpenBottom] = React.useState(false)
+  const [openTopMm, setOpenTopMm] = React.useState(() =>
+    defaultOpenOffsetMm(selectedObj, "top")
+  )
+  const [openBottomMm, setOpenBottomMm] = React.useState(() =>
+    defaultOpenOffsetMm(selectedObj, "bottom")
+  )
   const [hollowMessage, setHollowMessage] = React.useState<{
     text: string
     error: boolean
@@ -335,6 +364,8 @@ export function InspectorPanel({
     thickness: number
     openTop: boolean
     openBottom: boolean
+    openTopMm: number
+    openBottomMm: number
   } | null>(null)
   const hollowFrameRef = React.useRef<number | null>(null)
   const hollowWorkerTaskRef = React.useRef<ReturnType<
@@ -513,13 +544,21 @@ export function InspectorPanel({
   React.useEffect(() => {
     if (hollowEditSessionRef.current === `${selectedObj.id}:active`) return
     setWallInput((selectedObj.hollowMm ?? 0).toFixed(2))
-    setOpenTop(selectedObj.hollowOpenTop ?? true)
+    setOpenTop(selectedObj.hollowOpenTop ?? false)
     setOpenBottom(selectedObj.hollowOpenBottom ?? false)
+    setOpenTopMm(
+      selectedObj.hollowOpenTopMm ?? defaultOpenOffsetMm(selectedObj, "top")
+    )
+    setOpenBottomMm(
+      selectedObj.hollowOpenBottomMm ?? defaultOpenOffsetMm(selectedObj, "bottom")
+    )
   }, [
     selectedObj.id,
     selectedObj.hollowMm,
     selectedObj.hollowOpenTop,
     selectedObj.hollowOpenBottom,
+    selectedObj.hollowOpenTopMm,
+    selectedObj.hollowOpenBottomMm,
   ])
 
   React.useEffect(() => {
@@ -571,7 +610,9 @@ export function InspectorPanel({
     id: string,
     thickness: number,
     cutTop: boolean,
-    cutBottom: boolean
+    cutBottom: boolean,
+    cutTopMm = openTopMm,
+    cutBottomMm = openBottomMm
   ) => {
     hollowWorkerTaskRef.current?.cancel()
     hollowWorkerTaskRef.current = null
@@ -581,7 +622,7 @@ export function InspectorPanel({
       const snap = pending.get(id)
       patchObject(
         id,
-        (object) => applyHollowModifier(object, 0, cutTop, cutBottom).object,
+        (object) => applyHollowModifier(object, 0, cutTop, cutBottom, cutTopMm, cutBottomMm).object,
         false
       )
       if (snap) {
@@ -600,6 +641,8 @@ export function InspectorPanel({
         pending.set(id, captureMeshOpRestore(selectedObj))
       }
       const roundedThickness = Math.round(thickness * 100) / 100
+      const roundedTopMm = Math.round(cutTopMm * 100) / 100
+      const roundedBottomMm = Math.round(cutBottomMm * 100) / 100
       setHollowMessage(null)
       const startedAt = performance.now()
       setHollowBusy({ progress: 0.05, startedAt })
@@ -608,9 +651,15 @@ export function InspectorPanel({
           type: "hollow",
           geometry: packGeometry(baseGeom),
           scale: { ...selectedObj.scale },
+          rot: { ...selectedObj.rot },
           thicknessMm: roundedThickness,
           openTop: SHOW_OPEN_FACES && cutTop,
           openBottom: SHOW_OPEN_FACES && cutBottom,
+          openTopMm: roundedTopMm,
+          openBottomMm: roundedBottomMm,
+          tryFastCore: Boolean(
+            selectedObj.primitiveKind || (selectedObj.bevelModifiers?.length ?? 0) > 0
+          ),
         },
         (progress) =>
           setHollowBusy((cur) =>
@@ -637,6 +686,8 @@ export function InspectorPanel({
               hollowMm: roundedThickness,
               hollowOpenTop: SHOW_OPEN_FACES && cutTop,
               hollowOpenBottom: SHOW_OPEN_FACES && cutBottom,
+              hollowOpenTopMm: SHOW_OPEN_FACES && cutTop ? roundedTopMm : undefined,
+              hollowOpenBottomMm: SHOW_OPEN_FACES && cutBottom ? roundedBottomMm : undefined,
               partCount,
               baseDim: baseDimCmFromGeometry(geometry),
             }),
@@ -672,7 +723,9 @@ export function InspectorPanel({
           object,
           thickness,
           SHOW_OPEN_FACES && cutTop,
-          SHOW_OPEN_FACES && cutBottom
+          SHOW_OPEN_FACES && cutBottom,
+          cutTopMm,
+          cutBottomMm
         )
         if (result.error) {
           message = { text: result.error, error: true }
@@ -696,14 +749,17 @@ export function InspectorPanel({
     id: string,
     thickness: number,
     cutTop: boolean,
-    cutBottom: boolean
+    cutBottom: boolean,
+    cutTopMm = openTopMm,
+    cutBottomMm = openBottomMm
   ) => {
-    const pending = hollowJobRef.current
     hollowJobRef.current = {
       id,
       thickness,
       openTop: cutTop,
       openBottom: cutBottom,
+      openTopMm: cutTopMm,
+      openBottomMm: cutBottomMm,
     }
     if (hollowFrameRef.current != null) return
     hollowFrameRef.current = window.requestAnimationFrame(() => {
@@ -711,7 +767,14 @@ export function InspectorPanel({
       const job = hollowJobRef.current
       hollowJobRef.current = null
       if (!job) return
-      runHollowPreview(job.id, job.thickness, job.openTop, job.openBottom)
+      runHollowPreview(
+        job.id,
+        job.thickness,
+        job.openTop,
+        job.openBottom,
+        job.openTopMm,
+        job.openBottomMm
+      )
     })
   }
 
@@ -758,20 +821,26 @@ export function InspectorPanel({
     prevToolModeRef.current = toolMode
     if (prev === "hollow" && toolMode !== "hollow") {
       cancelHollowPreview()
-      revertAllPendingHollows()
+      for (const snap of hollowPendingRestoreRef.current.values()) {
+        disposeMeshOpRestore(snap)
+      }
+      hollowPendingRestoreRef.current.clear()
       hollowEditSessionRef.current = null
       hollowAutoStartRef.current = null
       hollowSuppressedRef.current.clear()
     }
-  }, [toolMode, revertAllPendingHollows])
+  }, [toolMode])
 
   React.useEffect(() => {
     if (toolMode !== "hollow") return
     const keep = new Set(selectedIds)
-    for (const id of [...hollowPendingRestoreRef.current.keys()]) {
-      if (!keep.has(id)) revertPendingHollow(id)
+    for (const [id, snap] of [...hollowPendingRestoreRef.current.entries()]) {
+      if (!keep.has(id)) {
+        disposeMeshOpRestore(snap)
+        hollowPendingRestoreRef.current.delete(id)
+      }
     }
-  }, [selectedIds, toolMode, revertPendingHollow])
+  }, [selectedIds, toolMode])
 
   const getScaleEditStart = () => {
     if (scaleEditStartRef.current?.objectId === selectedObj.id) {
@@ -1634,6 +1703,10 @@ export function InspectorPanel({
           setOpenTop={setOpenTop}
           openBottom={openBottom}
           setOpenBottom={setOpenBottom}
+          openTopMm={openTopMm}
+          setOpenTopMm={setOpenTopMm}
+          openBottomMm={openBottomMm}
+          setOpenBottomMm={setOpenBottomMm}
           hollowPreviewThickness={hollowPreviewThickness}
           hollowMessage={hollowMessage}
           hollowBusy={hollowBusy}

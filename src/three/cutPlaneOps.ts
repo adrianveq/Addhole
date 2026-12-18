@@ -393,6 +393,8 @@ export function applyCutPiecesToInstances(
         hollowMm: undefined,
         hollowOpenTop: undefined,
         hollowOpenBottom: undefined,
+        hollowOpenTopMm: undefined,
+        hollowOpenBottomMm: undefined,
         hollowBaseGeometry: undefined,
         bevelBaseGeometry: undefined,
         bevelModifiers: undefined,

@@ -47,9 +47,13 @@ export type GroupCsgRequest =
       type: "hollow"
       geometry: GeometryData
       scale: { sx: number; sy: number; sz: number }
+      rot: { x: number; y: number; z: number }
       thicknessMm: number
       openTop: boolean
       openBottom: boolean
+      openTopMm: number
+      openBottomMm: number
+      tryFastCore?: boolean
     }
   | {
       type: "subtract"

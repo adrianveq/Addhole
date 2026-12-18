@@ -465,6 +465,8 @@ export function retopologyObject(obj: SceneObject, level: number): SceneObject {
     hollowMm: undefined,
     hollowOpenTop: undefined,
     hollowOpenBottom: undefined,
+    hollowOpenTopMm: undefined,
+    hollowOpenBottomMm: undefined,
     bevelBaseGeometry: undefined,
     bevelModifiers: undefined,
     baseDim: baseDimCmFromGeometry(retopo),

@@ -138,11 +138,14 @@ workerScope.onmessage = async (event) => {
           baseDim: { x: 2, y: 2, z: 2 },
           scale: request.scale,
           pos: { x: 0, y: 0, z: 0 },
-          rot: { x: 0, y: 0, z: 0 },
+          rot: request.rot,
+          primitiveKind: request.tryFastCore ? "box" : undefined,
         },
         request.thicknessMm,
         request.openTop,
-        request.openBottom
+        request.openBottom,
+        request.openTopMm,
+        request.openBottomMm
       )
       unpacked.dispose()
       if (result.error) {

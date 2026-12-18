@@ -85,6 +85,8 @@ export function cloneSceneObject(o: SceneObject, retain = false): SceneObject {
     hollowMm: o.hollowMm,
     hollowOpenTop: o.hollowOpenTop,
     hollowOpenBottom: o.hollowOpenBottom,
+    hollowOpenTopMm: o.hollowOpenTopMm,
+    hollowOpenBottomMm: o.hollowOpenBottomMm,
     hollowBaseGeometry: o.hollowBaseGeometry
       ? cloneGeom(o.hollowBaseGeometry)
       : undefined,
@@ -162,6 +164,8 @@ function snapshotSceneObject(
     hollowMm: o.hollowMm,
     hollowOpenTop: o.hollowOpenTop,
     hollowOpenBottom: o.hollowOpenBottom,
+    hollowOpenTopMm: o.hollowOpenTopMm,
+    hollowOpenBottomMm: o.hollowOpenBottomMm,
     hollowBaseGeometry: o.hollowBaseGeometry
       ? holdGeom(o.hollowBaseGeometry)
       : undefined,

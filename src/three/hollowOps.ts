@@ -1,10 +1,12 @@
 import * as THREE from "three"
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { SceneObject } from "../types/editor"
 import {
   baseDimCmFromGeometry,
   clearedPrimitiveEdgeFields,
   evaluateCsgUnion,
   findConnectedComponents,
+  getManifoldApi,
   inflateGeometry,
   signedVolumeAndCentroid,
 } from "./geometryOps"
@@ -13,6 +15,14 @@ import { buildSdfInnerCore } from "./hollowSdf"
 const HOLLOW_MIN_MM = 0.1
 const HOLLOW_MAX_MM = 20
 const HOLLOW_MIN_CAVITY_MM = 0.4
+const DEFAULT_OPEN_OFFSET_MM = 1
+const MAX_OPEN_OFFSET_MM = 20
+const MIN_SLICE_INSET_MM = 0.2
+
+function clampOpenOffsetMm(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_OPEN_OFFSET_MM
+  return Math.round(Math.min(MAX_OPEN_OFFSET_MM, Math.max(0, value)) * 100) / 100
+}
 
 function geometrySignedVolume(geometry: THREE.BufferGeometry): number {
   const position = geometry.getAttribute("position") as THREE.BufferAttribute | undefined
@@ -20,9 +30,8 @@ function geometrySignedVolume(geometry: THREE.BufferGeometry): number {
   return signedVolumeAndCentroid(position, geometry.getIndex()).volume
 }
 
-/** World up in scaled mesh space. This editor's vertical axis is +Z. */
-function localUpInScaledSpace(rot: { x: number; y: number; z: number }): THREE.Vector3 {
-  const quat = new THREE.Quaternion().setFromEuler(
+function worldRotationQuat(rot: { x: number; y: number; z: number }): THREE.Quaternion {
+  return new THREE.Quaternion().setFromEuler(
     new THREE.Euler(
       THREE.MathUtils.degToRad(rot.x),
       THREE.MathUtils.degToRad(rot.y),
@@ -30,82 +39,201 @@ function localUpInScaledSpace(rot: { x: number; y: number; z: number }): THREE.V
       "ZYX"
     )
   )
-  const up = new THREE.Vector3(0, 0, 1).applyQuaternion(quat.invert())
-  if (up.lengthSq() < 1e-12) return new THREE.Vector3(0, 0, 1)
-  return up.normalize()
 }
 
-function projectionRange(
+function rotatedBounds(
   geometry: THREE.BufferGeometry,
-  axis: THREE.Vector3
-): { min: number; max: number } {
+  quat: THREE.Quaternion
+): THREE.Box3 | null {
   const position = geometry.getAttribute("position")
-  let min = Infinity
-  let max = -Infinity
-  if (!position) return { min: 0, max: 0 }
-  const vertex = new THREE.Vector3()
+  if (!position || position.count === 0) return null
+  const box = new THREE.Box3()
+  const v = new THREE.Vector3()
   for (let i = 0; i < position.count; i++) {
-    const distance = vertex.fromBufferAttribute(position, i).dot(axis)
-    if (distance < min) min = distance
-    if (distance > max) max = distance
+    v.fromBufferAttribute(position, i).applyQuaternion(quat)
+    box.expandByPoint(v)
   }
-  return { min, max }
+  return box.isEmpty() ? null : box
 }
 
-function extendInnerCoreUp(
-  inner: THREE.BufferGeometry,
-  outer: THREE.BufferGeometry,
-  up: THREE.Vector3,
-  margin: number
-) {
-  const position = inner.getAttribute("position") as THREE.BufferAttribute | undefined
-  if (!position) return
-  const innerRange = projectionRange(inner, up)
-  const outerRange = projectionRange(outer, up)
-  const span = innerRange.max - innerRange.min
-  if (!(span > 1e-4)) return
-  const scale = Math.max(1, (outerRange.max + margin - innerRange.min) / span)
-  if (scale <= 1.001) return
-  const vertex = new THREE.Vector3()
-  for (let i = 0; i < position.count; i++) {
-    vertex.fromBufferAttribute(position, i)
-    const distance = vertex.dot(up)
-    const next = innerRange.min + (distance - innerRange.min) * scale
-    vertex.addScaledVector(up, next - distance)
-    position.setXYZ(i, vertex.x, vertex.y, vertex.z)
+function bufferGeometryToManifold(
+  api: any,
+  source: THREE.BufferGeometry
+): any | null {
+  const { Manifold, Mesh } = api
+  let g = source.index ? source.toNonIndexed() : source.clone()
+  for (const key of Object.keys(g.attributes)) {
+    if (key !== "position") g.deleteAttribute(key)
   }
-  position.needsUpdate = true
-  inner.computeVertexNormals()
-  inner.computeBoundingBox()
-  inner.computeBoundingSphere()
+  g = mergeVertices(g, 1e-6)
+  const p = g.getAttribute("position")
+  const rawIx = g.index?.array
+  if (!p || !rawIx) {
+    g.dispose()
+    return null
+  }
+
+  const triVerts: number[] = []
+  const va = new THREE.Vector3()
+  const vb = new THREE.Vector3()
+  const vc = new THREE.Vector3()
+  const ab = new THREE.Vector3()
+  const ac = new THREE.Vector3()
+  let volume = 0
+  for (let i = 0; i + 2 < rawIx.length; i += 3) {
+    const ia = Number(rawIx[i])
+    const ib = Number(rawIx[i + 1])
+    const ic = Number(rawIx[i + 2])
+    if (ia === ib || ib === ic || ic === ia) continue
+    va.fromBufferAttribute(p, ia)
+    vb.fromBufferAttribute(p, ib)
+    vc.fromBufferAttribute(p, ic)
+    ab.subVectors(vb, va)
+    ac.subVectors(vc, va)
+    if (ab.cross(ac).lengthSq() < 1e-12) continue
+    volume += va.dot(vb.cross(vc))
+    triVerts.push(ia, ib, ic)
+  }
+  if (triVerts.length < 12) {
+    g.dispose()
+    return null
+  }
+  if (volume < 0) {
+    for (let i = 0; i < triVerts.length; i += 3) {
+      const tmp = triVerts[i + 1]
+      triVerts[i + 1] = triVerts[i + 2]
+      triVerts[i + 2] = tmp
+    }
+  }
+
+  const mesh = new Mesh({
+    numProp: 3,
+    vertProperties: Float32Array.from(p.array as ArrayLike<number>),
+    triVerts: new Uint32Array(triVerts),
+  })
+  g.dispose()
+
+  try {
+    const result = new Manifold(mesh)
+    if (result.status() === "NoError") return result
+    result.delete()
+  } catch {
+    // Retry after Manifold vertex merge
+  }
+  try {
+    mesh.merge()
+    const merged = new Manifold(mesh)
+    if (merged.status() === "NoError") return merged
+    merged.delete()
+  } catch {
+    // Give up on non-manifold core
+  }
+  return null
 }
 
-function extendInnerCoreDown(
-  inner: THREE.BufferGeometry,
-  outer: THREE.BufferGeometry,
-  up: THREE.Vector3,
-  margin: number
-) {
-  const position = inner.getAttribute("position") as THREE.BufferAttribute | undefined
-  if (!position) return
-  const innerRange = projectionRange(inner, up)
-  const outerRange = projectionRange(outer, up)
-  const span = innerRange.max - innerRange.min
-  if (!(span > 1e-4)) return
-  const scale = Math.max(1, (innerRange.max - outerRange.min + margin) / span)
-  if (scale <= 1.001) return
-  const vertex = new THREE.Vector3()
-  for (let i = 0; i < position.count; i++) {
-    vertex.fromBufferAttribute(position, i)
-    const distance = vertex.dot(up)
-    const next = innerRange.max - (innerRange.max - distance) * scale
-    vertex.addScaledVector(up, next - distance)
-    position.setXYZ(i, vertex.x, vertex.y, vertex.z)
+function manifoldToBufferGeometry(manifold: any): THREE.BufferGeometry | null {
+  const mesh = manifold.getMesh()
+  if (!mesh || !mesh.vertProperties?.length || !mesh.triVerts?.length) return null
+  const indexed = new THREE.BufferGeometry()
+  indexed.setAttribute(
+    "position",
+    new THREE.BufferAttribute(Float32Array.from(mesh.vertProperties), mesh.numProp)
+  )
+  indexed.setIndex(new THREE.BufferAttribute(Uint32Array.from(mesh.triVerts), 1))
+  const nonIndexed = indexed.toNonIndexed()
+  indexed.dispose()
+  return nonIndexed
+}
+
+/**
+ * Slices the inner hollow cavity at `offsetMm` inward from its top / bottom
+ * pole (in world-Z orientation) and extrudes that 2D cross-section straight
+ * up / down past the outer shell. Unlike a flat plane clip, this keeps the
+ * outer walls and height of spheres, domes, boxes, and organic meshes intact.
+ */
+function buildCoreOpeningCutters(
+  coreGeometry: THREE.BufferGeometry,
+  outerGeometry: THREE.BufferGeometry,
+  rot: { x: number; y: number; z: number },
+  openTop: boolean,
+  openBottom: boolean,
+  openTopOffsetMm: number,
+  openBottomOffsetMm: number
+): THREE.BufferGeometry[] {
+  if (!openTop && !openBottom) return []
+  const api = getManifoldApi()
+  if (!api?.Manifold || !api?.Mesh) return []
+
+  const quat = worldRotationQuat(rot)
+  const invQuat = quat.clone().invert()
+  const coreRotated = coreGeometry.clone()
+  coreRotated.applyQuaternion(quat)
+
+  coreRotated.computeBoundingBox()
+  const coreBox = coreRotated.boundingBox
+  const outerBox = rotatedBounds(outerGeometry, quat)
+  if (!coreBox || coreBox.isEmpty() || !outerBox) {
+    coreRotated.dispose()
+    return []
   }
-  position.needsUpdate = true
-  inner.computeVertexNormals()
-  inner.computeBoundingBox()
-  inner.computeBoundingSphere()
+  const coreSpanZ = coreBox.max.z - coreBox.min.z
+  if (!(coreSpanZ > MIN_SLICE_INSET_MM * 2)) {
+    coreRotated.dispose()
+    return []
+  }
+
+  let coreManifold: any = null
+  const cutters: THREE.BufferGeometry[] = []
+  try {
+    coreManifold = bufferGeometryToManifold(api, coreRotated)
+    if (!coreManifold) return []
+
+    const pad = 2
+    const minSliceZ = coreBox.min.z + MIN_SLICE_INSET_MM
+    const maxSliceZ = coreBox.max.z - MIN_SLICE_INSET_MM
+
+    const extrudeSlice = (sliceZ: number, zStart: number, zEnd: number) => {
+      const height = zEnd - zStart
+      if (!(height > 0.05)) return
+      let cs: any = null
+      let extruded: any = null
+      let translated: any = null
+      try {
+        cs = coreManifold.slice(sliceZ)
+        if (!cs || cs.isEmpty()) return
+        extruded = cs.extrude(height)
+        translated = extruded.translate([0, 0, zStart])
+        const geom = manifoldToBufferGeometry(translated)
+        if (geom) {
+          geom.applyQuaternion(invQuat)
+          cutters.push(geom)
+        }
+      } catch {
+        // Skip this opening if slicing/extruding fails
+      } finally {
+        translated?.delete?.()
+        extruded?.delete?.()
+        cs?.delete?.()
+      }
+    }
+
+    if (openTop) {
+      const offset = Math.max(MIN_SLICE_INSET_MM, clampOpenOffsetMm(openTopOffsetMm))
+      const sliceZ = THREE.MathUtils.clamp(coreBox.max.z - offset, minSliceZ, maxSliceZ)
+      extrudeSlice(sliceZ, sliceZ, outerBox.max.z + pad)
+    }
+
+    if (openBottom) {
+      const offset = Math.max(MIN_SLICE_INSET_MM, clampOpenOffsetMm(openBottomOffsetMm))
+      const sliceZ = THREE.MathUtils.clamp(coreBox.min.z + offset, minSliceZ, maxSliceZ)
+      extrudeSlice(sliceZ, outerBox.min.z - pad, sliceZ)
+    }
+  } finally {
+    coreManifold?.delete?.()
+    coreRotated.dispose()
+  }
+
+  return cutters
 }
 
 function maxSafeWallThickness(geometry: THREE.BufferGeometry): number {
@@ -162,30 +290,35 @@ function buildInnerCore(
 function subtractCore(
   scaled: THREE.BufferGeometry,
   coreGeometry: THREE.BufferGeometry,
-  thickness: number,
-  up: THREE.Vector3,
+  rot: { x: number; y: number; z: number },
   openTop: boolean,
   openBottom: boolean,
-  isOrganic: boolean
+  openTopOffsetMm: number,
+  openBottomOffsetMm: number
 ): THREE.BufferGeometry | null {
-  if (!isOrganic) {
-    const cutMargin = Math.max(thickness, 1)
-    if (openTop) {
-      extendInnerCoreUp(coreGeometry, scaled, up, cutMargin)
-    }
-    if (openBottom) {
-      extendInnerCoreDown(coreGeometry, scaled, up, cutMargin)
-    }
-  }
+  const openingCutters = buildCoreOpeningCutters(
+    coreGeometry,
+    scaled,
+    rot,
+    openTop,
+    openBottom,
+    openTopOffsetMm,
+    openBottomOffsetMm
+  )
 
   let hollowed: THREE.BufferGeometry
   try {
     hollowed = evaluateCsgUnion(
       [{ geometry: scaled }],
-      [{ geometry: coreGeometry }]
+      [
+        { geometry: coreGeometry },
+        ...openingCutters.map((geometry) => ({ geometry })),
+      ]
     )
   } catch {
     return null
+  } finally {
+    for (const g of openingCutters) g.dispose()
   }
 
   const outerVolume = Math.abs(geometrySignedVolume(scaled))
@@ -208,7 +341,9 @@ function hollowScaledBase(
   base: THREE.BufferGeometry,
   wallThicknessMm: number,
   openTop: boolean,
-  openBottom: boolean
+  openBottom: boolean,
+  openTopOffsetMm: number,
+  openBottomOffsetMm: number
 ): { geometry: THREE.BufferGeometry; wallThicknessMm: number } {
   const requested = Math.min(
     HOLLOW_MAX_MM,
@@ -224,24 +359,22 @@ function hollowScaledBase(
   const scaled = base.clone()
   if (hasScale && scalable) scaled.scale(sx, sy, sz)
 
-  const up = localUpInScaledSpace(obj.rot)
-
   let hollowed: THREE.BufferGeometry | null = null
   let finalThickness = requested
 
-  // Fast path: vertex-normal inset (exact sharp corners for simple primitives).
+  // Fast path: vertex-normal inset (exact sharp/smooth corners for primitives & beveled solids).
   // Skip for CSG-cut / imported / custom meshes where concave corners self-intersect.
-  if (obj.primitiveKind) {
+  if (obj.primitiveKind || (obj.bevelModifiers?.length ?? 0) > 0) {
     const fastCore = buildInnerCore(scaled, requested)
     if (fastCore) {
       hollowed = subtractCore(
         scaled,
         fastCore.geometry,
-        fastCore.thickness,
-        up,
+        obj.rot,
         openTop,
         openBottom,
-        false
+        openTopOffsetMm,
+        openBottomOffsetMm
       )
       finalThickness = fastCore.thickness
       fastCore.geometry.dispose()
@@ -257,11 +390,11 @@ function hollowScaledBase(
         hollowed = subtractCore(
           scaled,
           sdfCore,
-          sdfThickness,
-          up,
+          obj.rot,
           openTop,
           openBottom,
-          true
+          openTopOffsetMm,
+          openBottomOffsetMm
         )
         finalThickness = sdfThickness
         sdfCore.dispose()
@@ -286,7 +419,9 @@ export function applyHollowModifier(
   obj: SceneObject,
   wallThicknessMm: number,
   openTop: boolean,
-  openBottom: boolean
+  openBottom: boolean,
+  openTopMm = DEFAULT_OPEN_OFFSET_MM,
+  openBottomMm = DEFAULT_OPEN_OFFSET_MM
 ): { object: SceneObject; wallThicknessMm: number; error?: string } {
   if (obj.isAssembly || !obj.geometry) {
     return {
@@ -308,12 +443,24 @@ export function applyHollowModifier(
         hollowMm: undefined,
         hollowOpenTop: undefined,
         hollowOpenBottom: undefined,
+        hollowOpenTopMm: undefined,
+        hollowOpenBottomMm: undefined,
         partCount: Math.max(1, findConnectedComponents(base).length),
       },
     }
   }
+  const topOffset = clampOpenOffsetMm(openTopMm)
+  const bottomOffset = clampOpenOffsetMm(openBottomMm)
   try {
-    const hollowed = hollowScaledBase(obj, base, rounded, openTop, openBottom)
+    const hollowed = hollowScaledBase(
+      obj,
+      base,
+      rounded,
+      openTop,
+      openBottom,
+      topOffset,
+      bottomOffset
+    )
     if (obj.geometry !== base) obj.geometry.dispose()
     return {
       wallThicknessMm: hollowed.wallThicknessMm,
@@ -324,6 +471,8 @@ export function applyHollowModifier(
         hollowMm: hollowed.wallThicknessMm,
         hollowOpenTop: openTop,
         hollowOpenBottom: openBottom,
+        hollowOpenTopMm: openTop ? topOffset : undefined,
+        hollowOpenBottomMm: openBottom ? bottomOffset : undefined,
         partCount: Math.max(1, findConnectedComponents(hollowed.geometry).length),
       },
     }
@@ -344,6 +493,8 @@ export function bakeHollowModifier(obj: SceneObject): SceneObject {
     hollowMm: undefined,
     hollowOpenTop: undefined,
     hollowOpenBottom: undefined,
+    hollowOpenTopMm: undefined,
+    hollowOpenBottomMm: undefined,
     baseDim: baseDimCmFromGeometry(obj.geometry),
     primitiveKind: undefined,
     ...clearedPrimitiveEdgeFields(),

@@ -323,6 +323,8 @@ export function serializeProjectPayload(
       hollowMm: o.hollowMm,
       hollowOpenTop: o.hollowOpenTop,
       hollowOpenBottom: o.hollowOpenBottom,
+      hollowOpenTopMm: o.hollowOpenTopMm,
+      hollowOpenBottomMm: o.hollowOpenBottomMm,
       hollowBaseCoords: o.hollowBaseGeometry
         ? serializeGeometry(o.hollowBaseGeometry, binary)
         : undefined,
@@ -539,6 +541,14 @@ export function deserializeProjectPayload(data: any): {
           : undefined,
       hollowOpenTop: raw.hollowOpenTop ? true : undefined,
       hollowOpenBottom: raw.hollowOpenBottom ? true : undefined,
+      hollowOpenTopMm:
+        typeof raw.hollowOpenTopMm === "number" && Number.isFinite(raw.hollowOpenTopMm)
+          ? Math.max(0, raw.hollowOpenTopMm)
+          : undefined,
+      hollowOpenBottomMm:
+        typeof raw.hollowOpenBottomMm === "number" && Number.isFinite(raw.hollowOpenBottomMm)
+          ? Math.max(0, raw.hollowOpenBottomMm)
+          : undefined,
       hollowBaseGeometry:
         typeof raw.hollowBaseGeomRef === "string" ||
         Array.isArray(raw.hollowBaseCoords) ||
@@ -781,6 +791,8 @@ export function buildIncrementalAutosaveManifest(
       hollowMm: o.hollowMm,
       hollowOpenTop: o.hollowOpenTop,
       hollowOpenBottom: o.hollowOpenBottom,
+      hollowOpenTopMm: o.hollowOpenTopMm,
+      hollowOpenBottomMm: o.hollowOpenBottomMm,
       hollowBaseGeomRef: o.hollowBaseGeometry
         ? register(o.hollowBaseGeometry)
         : undefined,

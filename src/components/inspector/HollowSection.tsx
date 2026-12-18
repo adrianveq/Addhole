@@ -4,6 +4,7 @@ import { applyHollowModifier, bakeHollowModifier } from "../../three/geometryOps
 import { bakeClipPlane } from "../../three/clipBake"
 import { ACCENT_GRADIENT, inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
+import { StepperNumberInput } from "../StepperNumberInput"
 import { MeshOpRestore, disposeMeshOpRestore } from "./meshOpRestore"
 import {
   ACCEPT_GREEN,
@@ -15,8 +16,8 @@ import {
 } from "./shared"
 import { useT } from "../../i18n/LanguageContext"
 
-/** Open Top / Open Bottom are temporarily hidden (they damage the model). */
-export const SHOW_OPEN_FACES = false
+/** Show Open Top / Open Bottom planar cut controls in the Hollow inspector. */
+export const SHOW_OPEN_FACES = true
 
 export interface HollowSectionProps {
   selectedObj: SceneObject
@@ -34,6 +35,10 @@ export interface HollowSectionProps {
   setOpenTop: React.Dispatch<React.SetStateAction<boolean>>
   openBottom: boolean
   setOpenBottom: React.Dispatch<React.SetStateAction<boolean>>
+  openTopMm: number
+  setOpenTopMm: React.Dispatch<React.SetStateAction<number>>
+  openBottomMm: number
+  setOpenBottomMm: React.Dispatch<React.SetStateAction<number>>
   hollowPreviewThickness: number
   hollowMessage: { text: string; error: boolean } | null
   hollowBusy: { progress: number; startedAt: number } | null
@@ -47,13 +52,17 @@ export interface HollowSectionProps {
     id: string,
     thickness: number,
     cutTop: boolean,
-    cutBottom: boolean
+    cutBottom: boolean,
+    cutTopMm?: number,
+    cutBottomMm?: number
   ) => void
   runHollowPreview: (
     id: string,
     thickness: number,
     cutTop: boolean,
-    cutBottom: boolean
+    cutBottom: boolean,
+    cutTopMm?: number,
+    cutBottomMm?: number
   ) => void
   hollowEditSessionRef: React.MutableRefObject<string | null>
   hollowSuppressedRef: React.MutableRefObject<Set<string>>
@@ -212,6 +221,10 @@ export function HollowSection({
   setOpenTop,
   openBottom,
   setOpenBottom,
+  openTopMm,
+  setOpenTopMm,
+  openBottomMm,
+  setOpenBottomMm,
   hollowPreviewThickness,
   hollowMessage,
   hollowBusy,
@@ -247,8 +260,10 @@ export function HollowSection({
             hollowSuppressedRef.current.add(selectedObj.id)
             hollowAutoStartRef.current = selectedObj.id
             setWallInput("0.00")
-            setOpenTop(true)
+            setOpenTop(false)
             setOpenBottom(false)
+            setOpenTopMm(1)
+            setOpenBottomMm(1)
             setHollowMessage(null)
             const snap = hollowPendingRestoreRef.current.get(selectedObj.id)
             if (snap) {
@@ -257,7 +272,7 @@ export function HollowSection({
             }
             patchObject(
               selectedObj.id,
-              (o) => applyHollowModifier(o, 0, true, false).object,
+              (o) => applyHollowModifier(o, 0, false, false, 1, 1).object,
               true
             )
           }}
@@ -577,7 +592,9 @@ export function HollowSection({
                       selectedObj.id,
                       hollowPreviewThickness,
                       next,
-                      openBottom
+                      openBottom,
+                      openTopMm,
+                      openBottomMm
                     )
                   }}
                   style={{
@@ -597,6 +614,137 @@ export function HollowSection({
                   {openTop ? t("inspector.hollow.on") : t("inspector.hollow.off")}
                 </button>
               </div>
+              {openTop && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <StepperNumberInput
+                    className="adivi-num-input"
+                    type="number"
+                    aria-label="Open Top cut depth (mm)"
+                    min={0}
+                    max={10}
+                    step={0.1}
+                    stepBy={0.1}
+                    value={openTopMm.toFixed(1)}
+                    onFocus={() => {
+                      hollowEditSessionRef.current = selectedObj.id
+                    }}
+                    onChange={(event) => {
+                      const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                      if (!Number.isFinite(parsed)) return
+                      const nextDepth = Math.min(
+                        10,
+                        Math.max(0, Math.round(parsed * 10) / 10)
+                      )
+                      setOpenTopMm(nextDepth)
+                      if (hollowPreviewThickness < 0.05) return
+                      beginHollowEdit(selectedObj.id)
+                      queueHollowPreview(
+                        selectedObj.id,
+                        hollowPreviewThickness,
+                        openTop,
+                        openBottom,
+                        nextDepth,
+                        openBottomMm
+                      )
+                    }}
+                    onBlur={() => {
+                      hollowEditSessionRef.current = null
+                    }}
+                    style={{
+                      ...inp,
+                      width: "100%",
+                      textAlign: "center",
+                    }}
+                  />
+                  <input
+                    type="range"
+                    aria-label="Open Top cut depth (mm) slider"
+                    min={0}
+                    max={10}
+                    step={0.1}
+                    value={Math.min(10, Math.max(0, openTopMm))}
+                    onPointerDown={() => {
+                      hollowEditSessionRef.current = selectedObj.id
+                    }}
+                    onPointerUp={(event) => {
+                      hollowEditSessionRef.current = null
+                      const nextDepth = Math.min(
+                        10,
+                        Math.max(0, Math.round(Number(event.currentTarget.value) * 10) / 10)
+                      )
+                      setOpenTopMm(nextDepth)
+                      if (hollowPreviewThickness < 0.05) return
+                      beginHollowEdit(selectedObj.id)
+                      queueHollowPreview(
+                        selectedObj.id,
+                        hollowPreviewThickness,
+                        openTop,
+                        openBottom,
+                        nextDepth,
+                        openBottomMm
+                      )
+                    }}
+                    onPointerCancel={() => {
+                      hollowEditSessionRef.current = null
+                    }}
+                    onKeyUp={(event) => {
+                      if (
+                        event.key === "ArrowLeft" ||
+                        event.key === "ArrowRight" ||
+                        event.key === "ArrowUp" ||
+                        event.key === "ArrowDown" ||
+                        event.key === "Home" ||
+                        event.key === "End"
+                      ) {
+                        const nextDepth = Math.min(
+                          10,
+                          Math.max(0, Math.round(Number(event.currentTarget.value) * 10) / 10)
+                        )
+                        setOpenTopMm(nextDepth)
+                        if (hollowPreviewThickness < 0.05) return
+                        beginHollowEdit(selectedObj.id)
+                        queueHollowPreview(
+                          selectedObj.id,
+                          hollowPreviewThickness,
+                          openTop,
+                          openBottom,
+                          nextDepth,
+                          openBottomMm
+                        )
+                      }
+                    }}
+                    onBlur={() => {
+                      hollowEditSessionRef.current = null
+                    }}
+                    onInput={(event: React.FormEvent<HTMLInputElement>) => {
+                      const nextDepth = Math.min(
+                        10,
+                        Math.max(0, Math.round(Number(event.currentTarget.value) * 10) / 10)
+                      )
+                      setOpenTopMm(nextDepth)
+                    }}
+                    onChange={() => {}}
+                    style={{
+                      width: "100%",
+                      accentColor: accent,
+                      cursor: "pointer",
+                      margin: 0,
+                      ...rangePctStyle(Math.min(10, Math.max(0, openTopMm)), 0, 10),
+                    }}
+                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: 10.5,
+                      color: "#64748B",
+                    }}
+                  >
+                    <span>0.0 mm</span>
+                    <span>10.0 mm</span>
+                  </div>
+                </div>
+              )}
               <div
                 style={{
                   display: "flex",
@@ -622,7 +770,9 @@ export function HollowSection({
                       selectedObj.id,
                       hollowPreviewThickness,
                       openTop,
-                      next
+                      next,
+                      openTopMm,
+                      openBottomMm
                     )
                   }}
                   style={{
@@ -642,6 +792,137 @@ export function HollowSection({
                   {openBottom ? t("inspector.hollow.on") : t("inspector.hollow.off")}
                 </button>
               </div>
+              {openBottom && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <StepperNumberInput
+                    className="adivi-num-input"
+                    type="number"
+                    aria-label="Open Bottom cut depth (mm)"
+                    min={0}
+                    max={10}
+                    step={0.1}
+                    stepBy={0.1}
+                    value={openBottomMm.toFixed(1)}
+                    onFocus={() => {
+                      hollowEditSessionRef.current = selectedObj.id
+                    }}
+                    onChange={(event) => {
+                      const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                      if (!Number.isFinite(parsed)) return
+                      const nextDepth = Math.min(
+                        10,
+                        Math.max(0, Math.round(parsed * 10) / 10)
+                      )
+                      setOpenBottomMm(nextDepth)
+                      if (hollowPreviewThickness < 0.05) return
+                      beginHollowEdit(selectedObj.id)
+                      queueHollowPreview(
+                        selectedObj.id,
+                        hollowPreviewThickness,
+                        openTop,
+                        openBottom,
+                        openTopMm,
+                        nextDepth
+                      )
+                    }}
+                    onBlur={() => {
+                      hollowEditSessionRef.current = null
+                    }}
+                    style={{
+                      ...inp,
+                      width: "100%",
+                      textAlign: "center",
+                    }}
+                  />
+                  <input
+                    type="range"
+                    aria-label="Open Bottom cut depth (mm) slider"
+                    min={0}
+                    max={10}
+                    step={0.1}
+                    value={Math.min(10, Math.max(0, openBottomMm))}
+                    onPointerDown={() => {
+                      hollowEditSessionRef.current = selectedObj.id
+                    }}
+                    onPointerUp={(event) => {
+                      hollowEditSessionRef.current = null
+                      const nextDepth = Math.min(
+                        10,
+                        Math.max(0, Math.round(Number(event.currentTarget.value) * 10) / 10)
+                      )
+                      setOpenBottomMm(nextDepth)
+                      if (hollowPreviewThickness < 0.05) return
+                      beginHollowEdit(selectedObj.id)
+                      queueHollowPreview(
+                        selectedObj.id,
+                        hollowPreviewThickness,
+                        openTop,
+                        openBottom,
+                        openTopMm,
+                        nextDepth
+                      )
+                    }}
+                    onPointerCancel={() => {
+                      hollowEditSessionRef.current = null
+                    }}
+                    onKeyUp={(event) => {
+                      if (
+                        event.key === "ArrowLeft" ||
+                        event.key === "ArrowRight" ||
+                        event.key === "ArrowUp" ||
+                        event.key === "ArrowDown" ||
+                        event.key === "Home" ||
+                        event.key === "End"
+                      ) {
+                        const nextDepth = Math.min(
+                          10,
+                          Math.max(0, Math.round(Number(event.currentTarget.value) * 10) / 10)
+                        )
+                        setOpenBottomMm(nextDepth)
+                        if (hollowPreviewThickness < 0.05) return
+                        beginHollowEdit(selectedObj.id)
+                        queueHollowPreview(
+                          selectedObj.id,
+                          hollowPreviewThickness,
+                          openTop,
+                          openBottom,
+                          openTopMm,
+                          nextDepth
+                        )
+                      }
+                    }}
+                    onBlur={() => {
+                      hollowEditSessionRef.current = null
+                    }}
+                    onInput={(event: React.FormEvent<HTMLInputElement>) => {
+                      const nextDepth = Math.min(
+                        10,
+                        Math.max(0, Math.round(Number(event.currentTarget.value) * 10) / 10)
+                      )
+                      setOpenBottomMm(nextDepth)
+                    }}
+                    onChange={() => {}}
+                    style={{
+                      width: "100%",
+                      accentColor: accent,
+                      cursor: "pointer",
+                      margin: 0,
+                      ...rangePctStyle(Math.min(10, Math.max(0, openBottomMm)), 0, 10),
+                    }}
+                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: 10.5,
+                      color: "#64748B",
+                    }}
+                  >
+                    <span>0.0 mm</span>
+                    <span>10.0 mm</span>
+                  </div>
+                </div>
+              )}
             </>
           )}
           <div
