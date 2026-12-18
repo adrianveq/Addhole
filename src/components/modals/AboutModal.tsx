@@ -248,6 +248,42 @@ export function AboutModal({
             >
               {SIL_OFL_1_1_TEXT}
             </pre>
+            <div style={{ fontWeight: 700, color: "#F8FAFC", marginTop: 4 }}>
+              {t("modal.about.librariesTitle")}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+              }}
+            >
+              {[
+                { name: "Three.js", license: "MIT License" },
+                { name: "manifold-3d", license: "Apache License 2.0" },
+                { name: "three-bvh-csg & three-mesh-bvh", license: "MIT License" },
+                { name: "opentype.js", license: "MIT License" },
+                { name: "fflate", license: "MIT License" },
+                { name: "React", license: "MIT License" },
+              ].map((lib) => (
+                <div
+                  key={lib.name}
+                  style={{
+                    padding: "6px 8px",
+                    borderRadius: rSm,
+                    background: "rgba(0,0,0,0.35)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: "#F8FAFC" }}>
+                    {lib.name}
+                  </div>
+                  <div style={{ fontSize: 11, color: "#94A3B8" }}>
+                    {lib.license}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
         <div

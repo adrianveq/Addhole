@@ -5904,19 +5904,22 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setTargets(selectedMeshes)
       if (hasValid && !combinedBox.isEmpty()) {
         const showTransform = st.toolMode === "transform"
-        if (st.toolMode === "cut" && st.cutPlaneState) {
+        const isCutInvalidTarget =
+          st.toolMode === "cut" &&
+          (activeSelected.length !== 1 || Boolean(activeSelected[0]?.isAssembly))
+        if (st.toolMode === "cut" && st.cutPlaneState && !isCutInvalidTarget) {
           st.gizmoCtrl.root.position.set(
             st.cutPlaneState.pos.x * 10,
             st.cutPlaneState.pos.y * 10,
             st.cutPlaneState.pos.z * 10
           )
           st.gizmoCtrl.root.quaternion.copy(cutPlaneQuaternion(st.cutPlaneState.rot))
-        } else {
+        } else if (st.toolMode !== "cut") {
           const frame = st.transformRig.getFrame()
           st.gizmoCtrl.root.position.copy(frame.center)
           st.gizmoCtrl.root.quaternion.copy(frame.quaternion)
         }
-        st.gizmoCtrl.root.visible = !showTransform
+        st.gizmoCtrl.root.visible = !showTransform && !isCutInvalidTarget
         st.transformRig.setVisible(showTransform)
       } else {
         st.gizmoCtrl.root.visible = false
@@ -6051,10 +6054,39 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const targetId = selectedIds[0]
+    const targetObj = objects.find((o) => o.id === targetId)
     const mesh = st.meshMap.get(targetId)
     if (!mesh) {
       requestViewportRender()
       return
+    }
+
+    const ancestorIds = new Set<string>()
+    let pid = targetObj?.parentId ?? null
+    while (pid && !ancestorIds.has(pid)) {
+      ancestorIds.add(pid)
+      pid = objects.find((o) => o.id === pid)?.parentId ?? null
+    }
+    if (ancestorIds.size > 0) {
+      for (const aid of ancestorIds) {
+        const entry = st.csgPreviewMap.get(aid)
+        if (entry) entry.mesh.visible = false
+      }
+      for (const o of objects) {
+        if (o.isAssembly || o.id === targetId || !o.visible || o.isGhostContext) continue
+        let curPid = o.parentId ?? null
+        let underAncestor = false
+        while (curPid) {
+          if (ancestorIds.has(curPid)) {
+            underAncestor = true
+            break
+          }
+          curPid = objects.find((p) => p.id === curPid)?.parentId ?? null
+        }
+        if (!underAncestor) continue
+        const siblingMesh = st.meshMap.get(o.id)
+        if (siblingMesh) siblingMesh.visible = true
+      }
     }
 
     mesh.updateMatrixWorld(true)

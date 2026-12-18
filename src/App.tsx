@@ -3404,17 +3404,48 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }, [objects, selectedObj])
 
   const lastCutObjectIdRef = React.useRef<string | null>(null)
+  const lastCutBoundsCenterRef = React.useRef<{ x: number; y: number; z: number } | null>(null)
   React.useEffect(() => {
-    if (toolMode === "cut") {
-      const curId = selectedObj?.id ?? null
-      if (curId && curId !== lastCutObjectIdRef.current) {
-        lastCutObjectIdRef.current = curId
-        resetCutPlaneToSelected()
+    if (toolMode !== "cut") {
+      lastCutObjectIdRef.current = null
+      lastCutBoundsCenterRef.current = null
+      setCutError(null)
+      return
+    }
+    const curId = selectedObj?.id ?? null
+    if (!curId || selectedObj?.isAssembly || !selectedObj?.geometry) {
+      lastCutObjectIdRef.current = null
+      lastCutBoundsCenterRef.current = null
+      return
+    }
+    const curCenter = {
+      x: (cutBoundsCm.min.x + cutBoundsCm.max.x) / 2,
+      y: (cutBoundsCm.min.y + cutBoundsCm.max.y) / 2,
+      z: (cutBoundsCm.min.z + cutBoundsCm.max.z) / 2,
+    }
+    if (curId !== lastCutObjectIdRef.current) {
+      lastCutObjectIdRef.current = curId
+      lastCutBoundsCenterRef.current = curCenter
+      resetCutPlaneToSelected()
+    } else if (lastCutBoundsCenterRef.current) {
+      const dx = curCenter.x - lastCutBoundsCenterRef.current.x
+      const dy = curCenter.y - lastCutBoundsCenterRef.current.y
+      const dz = curCenter.z - lastCutBoundsCenterRef.current.z
+      if (Math.abs(dx) > 1e-4 || Math.abs(dy) > 1e-4 || Math.abs(dz) > 1e-4) {
+        lastCutBoundsCenterRef.current = curCenter
+        setCutPlaneState((prev) => ({
+          ...prev,
+          pos: {
+            x: Number((prev.pos.x + dx).toFixed(2)),
+            y: Number((prev.pos.y + dy).toFixed(2)),
+            z: Number((prev.pos.z + dz).toFixed(2)),
+          },
+        }))
       }
     } else {
-      setCutError(null)
+      lastCutBoundsCenterRef.current = curCenter
     }
-  }, [toolMode, selectedObj?.id, resetCutPlaneToSelected])
+  }, [toolMode, selectedObj?.id, selectedObj?.isAssembly, selectedObj?.geometry, cutBoundsCm, resetCutPlaneToSelected])
 
   const [cutDeleteHover, setCutDeleteHover] = React.useState(false)
 
@@ -3434,7 +3465,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             hole: packGeometry(hole),
           })
           return res.geometry
-        }
+        },
+        "both",
+        parentWorldMatrix(objects, selectedObj.parentId ?? null)
       )
     } catch (err) {
       if (err instanceof Error && /cancel/i.test(err.message)) return
@@ -3453,7 +3486,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     )
     setSelectedIds(finalResults.map((r) => r.id))
     setToolMode("transform")
-  }, [beginHistorySession, cutPlaneState, runCsgTask, selectedObj, t])
+  }, [beginHistorySession, cutPlaneState, objects, runCsgTask, selectedObj, t])
 
   const handleDeleteCut = React.useCallback(async () => {
     if (!selectedObj || selectedObj.isAssembly) return
@@ -3472,7 +3505,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           })
           return res.geometry
         },
-        "B"
+        "B",
+        parentWorldMatrix(objects, selectedObj.parentId ?? null)
       )
     } catch (err) {
       if (err instanceof Error && /cancel/i.test(err.message)) return
@@ -3491,8 +3525,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       prev.flatMap((o) => (o.id === selectedObj.id ? finalResults : [o]))
     )
     lastCutObjectIdRef.current = finalResults[0].id
+    lastCutBoundsCenterRef.current = null
     setSelectedIds(finalResults.map((r) => r.id))
-  }, [beginHistorySession, cutPlaneState, runCsgTask, selectedObj, t])
+  }, [beginHistorySession, cutPlaneState, objects, runCsgTask, selectedObj, t])
 
   const handleInvertCut = React.useCallback(() => {
     setCutPlaneState((prev) => {

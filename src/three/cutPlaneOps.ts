@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import type { CutPlaneState, SceneObject } from "../types/editor"
+import { objectLocalMatrix } from "../utils/objectGroups"
 import {
   baseDimCmFromGeometry,
   clearedPrimitiveEdgeFields,
@@ -102,21 +103,21 @@ export function splitObjectByPlane(
   obj: SceneObject,
   state: CutPlaneState,
   uidFn: (prefix: string) => string,
-  keepSide: "both" | "B" = "both"
+  keepSide: "both" | "B" = "both",
+  parentWorld?: THREE.Matrix4
 ): SceneObject[] | null {
   if (obj.isAssembly || !obj.geometry) return null
 
-  const objMatrix = new THREE.Matrix4().compose(
-    new THREE.Vector3(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10),
-    cutPlaneQuaternion(obj.rot),
-    new THREE.Vector3(obj.scale.sx, obj.scale.sy, obj.scale.sz)
-  )
-  const objMatrixInv = objMatrix.clone().invert()
+  const objLocalMatrix = objectLocalMatrix(obj)
+  const objWorldMatrix = parentWorld
+    ? parentWorld.clone().multiply(objLocalMatrix)
+    : objLocalMatrix.clone()
+  const objWorldMatrixInv = objWorldMatrix.clone().invert()
 
   obj.geometry.computeBoundingBox()
   const localBb = obj.geometry.boundingBox
   if (!localBb || localBb.isEmpty()) return null
-  const worldBb = localBb.clone().applyMatrix4(objMatrix)
+  const worldBb = localBb.clone().applyMatrix4(objWorldMatrix)
   const span = Math.max(200, worldBb.getSize(new THREE.Vector3()).length() * 2 + 100)
 
   const planeMatrix = new THREE.Matrix4().compose(
@@ -128,10 +129,10 @@ export function splitObjectByPlane(
   const results: SceneObject[] = []
 
   if (keepSide !== "B") {
-    const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objMatrixInv)
+    const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objWorldMatrixInv)
     try {
       const geomA = subtractKeepingVoids(obj.geometry, [{ geometry: cutterB }])
-      const itemA = buildCutSceneObject(geomA, objMatrix, obj, "(A)", uidFn)
+      const itemA = buildCutSceneObject(geomA, objLocalMatrix, obj, "(A)", uidFn)
       if (itemA) results.push(itemA)
     } catch {
       // Ignore empty/failed side
@@ -140,12 +141,12 @@ export function splitObjectByPlane(
     }
   }
 
-  const cutterA = makeHalfSpaceCutter(span, 1, planeMatrix, objMatrixInv)
+  const cutterA = makeHalfSpaceCutter(span, 1, planeMatrix, objWorldMatrixInv)
   try {
     const geomB = subtractKeepingVoids(obj.geometry, [{ geometry: cutterA }])
     const itemB = buildCutSceneObject(
       geomB,
-      objMatrix,
+      objLocalMatrix,
       obj,
       keepSide === "B" ? "" : "(B)",
       uidFn
@@ -176,21 +177,21 @@ export async function splitObjectByPlaneAsync(
   state: CutPlaneState,
   uidFn: (prefix: string) => string,
   subtractFn: (solid: THREE.BufferGeometry, hole: THREE.BufferGeometry) => Promise<THREE.BufferGeometry>,
-  keepSide: "both" | "B" = "both"
+  keepSide: "both" | "B" = "both",
+  parentWorld?: THREE.Matrix4
 ): Promise<SceneObject[] | null> {
   if (obj.isAssembly || !obj.geometry) return null
 
-  const objMatrix = new THREE.Matrix4().compose(
-    new THREE.Vector3(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10),
-    cutPlaneQuaternion(obj.rot),
-    new THREE.Vector3(obj.scale.sx, obj.scale.sy, obj.scale.sz)
-  )
-  const objMatrixInv = objMatrix.clone().invert()
+  const objLocalMatrix = objectLocalMatrix(obj)
+  const objWorldMatrix = parentWorld
+    ? parentWorld.clone().multiply(objLocalMatrix)
+    : objLocalMatrix.clone()
+  const objWorldMatrixInv = objWorldMatrix.clone().invert()
 
   obj.geometry.computeBoundingBox()
   const localBb = obj.geometry.boundingBox
   if (!localBb || localBb.isEmpty()) return null
-  const worldBb = localBb.clone().applyMatrix4(objMatrix)
+  const worldBb = localBb.clone().applyMatrix4(objWorldMatrix)
   const span = Math.max(200, worldBb.getSize(new THREE.Vector3()).length() * 2 + 100)
 
   const planeMatrix = new THREE.Matrix4().compose(
@@ -202,10 +203,10 @@ export async function splitObjectByPlaneAsync(
   const results: SceneObject[] = []
 
   if (keepSide !== "B") {
-    const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objMatrixInv)
+    const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objWorldMatrixInv)
     try {
       const geomA = await subtractFn(obj.geometry, cutterB)
-      const itemA = buildCutSceneObject(geomA, objMatrix, obj, "(A)", uidFn)
+      const itemA = buildCutSceneObject(geomA, objLocalMatrix, obj, "(A)", uidFn)
       if (itemA) results.push(itemA)
     } catch (err) {
       if (isCancelledError(err)) throw err
@@ -215,12 +216,12 @@ export async function splitObjectByPlaneAsync(
     }
   }
 
-  const cutterA = makeHalfSpaceCutter(span, 1, planeMatrix, objMatrixInv)
+  const cutterA = makeHalfSpaceCutter(span, 1, planeMatrix, objWorldMatrixInv)
   try {
     const geomB = await subtractFn(obj.geometry, cutterA)
     const itemB = buildCutSceneObject(
       geomB,
-      objMatrix,
+      objLocalMatrix,
       obj,
       keepSide === "B" ? "" : "(B)",
       uidFn
