@@ -169,6 +169,7 @@ import {
   UiTheme,
   writeStoredUiTheme,
   rangePctStyle,
+  ACCENT_GRADIENT,
 } from "./styles/uiStyles"
 import { Icon } from "./components/Icon"
 import {
@@ -3667,7 +3668,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const handleBevelUpdateEntry = React.useCallback(
     (
       id: string,
-      patch: Partial<Pick<BevelModifierEntry, "enabled" | "profile" | "sizeMm">>,
+      patch: Partial<
+        Pick<BevelModifierEntry, "name" | "enabled" | "profile" | "sizeMm">
+      >,
       commitImmediate = true
     ) => {
       setBevelError(null)
@@ -3675,6 +3678,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         entry.id === id ? { ...entry, ...patch } : entry
       )
       setBevelEntries(next)
+      if ("name" in patch) {
+        if (bevelObjectId) {
+          patchObject(bevelObjectId, (obj) =>
+            obj.bevelModifiers
+              ? {
+                  ...obj,
+                  bevelModifiers: obj.bevelModifiers.map((entry) =>
+                    entry.id === id ? { ...entry, name: patch.name } : entry
+                  ),
+                }
+              : obj
+          )
+        }
+        return
+      }
       if (!commitImmediate) return
       if (patch.sizeMm !== undefined) {
         setBevelDebouncing(true)
@@ -3690,7 +3708,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         void runLiveBevelCompute(next)
       }
     },
-    [runLiveBevelCompute]
+    [bevelObjectId, patchObject, runLiveBevelCompute]
   )
 
   const handleBevelDragSizeLive = React.useCallback(
@@ -3739,6 +3757,36 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       void runLiveBevelCompute(next)
     },
     [activeBevelEntryId, runLiveBevelCompute]
+  )
+
+  const handleBevelReorderEntries = React.useCallback(
+    (fromId: string, targetId: string, placement: "before" | "after") => {
+      if (fromId === targetId) return
+      const prev = bevelEntriesRef.current
+      const fromIdx = prev.findIndex((e) => e.id === fromId)
+      if (fromIdx < 0) return
+      const moved = prev[fromIdx]
+      const without = prev.filter((e) => e.id !== fromId)
+      const targetIdx = without.findIndex((e) => e.id === targetId)
+      if (targetIdx < 0) return
+      const insertIdx = placement === "before" ? targetIdx : targetIdx + 1
+      const next = [
+        ...without.slice(0, insertIdx),
+        moved,
+        ...without.slice(insertIdx),
+      ]
+      if (next.every((e, idx) => e.id === prev[idx]?.id)) return
+      setBevelError(null)
+      setBevelEntries(next)
+      if (next.some((e) => e.enabled && e.edges.length > 0)) {
+        void runLiveBevelCompute(next)
+      } else if (bevelObjectId) {
+        patchObject(bevelObjectId, (obj) =>
+          obj.bevelModifiers ? { ...obj, bevelModifiers: next } : obj
+        )
+      }
+    },
+    [bevelObjectId, patchObject, runLiveBevelCompute]
   )
 
   const handleBevelToggleEdges = React.useCallback(
@@ -5485,7 +5533,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         bevelEntries={bevelEntries}
         activeBevelEntryId={activeBevelEntryId}
         bevelSelectionScope={bevelSelectionScope}
-        bevelShowLiveRibbon={bevelDragLive || bevelDebouncing || bevelBusy}
+        bevelShowLiveRibbon={bevelDragLive || bevelDebouncing}
         onBevelToggleEdges={handleBevelToggleEdges}
         onBevelDragSizeLive={handleBevelDragSizeLive}
         onBevelDragSizeCommit={handleBevelSizeDragEnd}
@@ -5959,7 +6007,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               height: 24,
               borderRadius: 4,
               border: "none",
-              background: accentBorder,
+              backgroundColor: accentBorder,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#071017",
               fontSize: 11,
               fontWeight: 800,
@@ -6059,7 +6108,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               padding: "0 10px",
               borderRadius: 4,
               border: "none",
-              background: accent,
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#FFF",
               fontSize: 12,
               fontWeight: 700,
@@ -6120,7 +6170,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               padding: "0 10px",
               borderRadius: 4,
               border: "none",
-              background: accent,
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#FFF",
               fontSize: 12,
               fontWeight: 700,
@@ -6181,7 +6232,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 padding: "0 10px",
                 borderRadius: 4,
                 border: "none",
-                background: accent,
+                backgroundColor: accent,
+                backgroundImage: ACCENT_GRADIENT,
                 color: "#FFF",
                 fontSize: 12,
                 fontWeight: 700,
@@ -6788,6 +6840,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             onSizeDragStart: handleBevelSizeDragStart,
             onSizeDragEnd: handleBevelSizeDragEnd,
             onDeleteEntry: handleBevelDeleteEntry,
+            onReorderEntries: handleBevelReorderEntries,
             onBake: handleBakeBevel,
             onReset: handleResetBevel,
           }}

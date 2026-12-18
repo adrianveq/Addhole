@@ -3,7 +3,7 @@ import changelogRaw from "../../../CHANGELOG.md?raw"
 import changelogPlRaw from "../../../CHANGELOG.pl.md?raw"
 import { APP_VERSION } from "../../constants/editorConfig"
 import { useLanguage } from "../../i18n/LanguageContext"
-import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 
 interface ChangelogSection {
@@ -515,7 +515,8 @@ export function ChangelogModal({
               padding: "0 16px",
               borderRadius: rSm,
               border: "none",
-              background: accent,
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#FFF",
               fontSize: 12.5,
               fontWeight: 700,

@@ -333,4 +333,47 @@ describe("bevelTopology & bevelGeometry", () => {
     box.dispose()
     res.geometry.dispose()
   })
+
+  it("blends unequal-size vertical and top chamfers cleanly at a convex 3D corner", () => {
+    const box = makeBoxGeom(20, 20, 20)
+    const topo = extractBevelTopology(box)
+    const topEdges = topo.chains.filter(
+      (c) => Math.abs(c.points[0].z - 20) < 0.01 && Math.abs(c.points[1].z - 20) < 0.01
+    )
+    const vertEdge = topo.chains.find(
+      (c) =>
+        Math.abs(c.points[0].x - 10) < 0.01 &&
+        Math.abs(c.points[0].y + 10) < 0.01 &&
+        Math.abs(Math.abs(c.points[1].z - c.points[0].z) - 20) < 0.01
+    )!
+    expect(topEdges).toHaveLength(4)
+    expect(vertEdge).toBeDefined()
+
+    const res = applyBevelToGeometry(
+      box,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "top",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 4,
+          edges: topEdges.map((e) => chainToDescriptor(e, topo.scale)),
+        },
+        {
+          id: "vert",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 2,
+          edges: [chainToDescriptor(vertEdge, topo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(res.appliedChains).toBe(5)
+    expect(geomVolume(res.geometry)).toBeGreaterThan(7300)
+    expect(geomVolume(res.geometry)).toBeLessThan(7440)
+    box.dispose()
+    res.geometry.dispose()
+  })
 })

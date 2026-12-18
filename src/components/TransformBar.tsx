@@ -3,6 +3,7 @@ import { ToolMode } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
 import { axisInk } from "./inspector/shared"
+import { ACCENT_GRADIENT } from "../styles/uiStyles"
 
 export function TransformBar({
   topOffset,
@@ -112,6 +113,7 @@ export function TransformBar({
                   borderRadius: Math.max(2, rSm - 2),
                   border: "none",
                   backgroundColor: active ? accent : "transparent",
+                  backgroundImage: active ? ACCENT_GRADIENT : undefined,
                   color: active ? "#FFFFFF" : "#CBD5E1",
                   display: "inline-flex",
                   alignItems: "center",
@@ -309,6 +311,7 @@ export function TransformBar({
                 borderRadius: Math.max(2, rSm - 2),
                 border: "none",
                 backgroundColor: textToolActive ? accent : "transparent",
+                backgroundImage: textToolActive ? ACCENT_GRADIENT : undefined,
                 color: textToolActive ? "#FFFFFF" : "#CBD5E1",
                 display: "inline-flex",
                 alignItems: "center",

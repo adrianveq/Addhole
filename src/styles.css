@@ -39,13 +39,19 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(
-    to right,
-    var(--adivi-accent, #10727F) 0%,
-    var(--adivi-accent, #10727F) var(--range-pct, 0%),
-    rgba(148, 163, 184, 0.22) var(--range-pct, 0%),
-    rgba(148, 163, 184, 0.22) 100%
-  );
+  background:
+    linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.07) 0%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      to right,
+      var(--adivi-accent, #10727F) 0%,
+      var(--adivi-accent, #10727F) var(--range-pct, 0%),
+      rgba(148, 163, 184, 0.22) var(--range-pct, 0%),
+      rgba(148, 163, 184, 0.22) 100%
+    );
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
@@ -55,7 +61,12 @@ input[type="range"]::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--adivi-accent, #10727F);
+  background-color: var(--adivi-accent, #10727F);
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
   border: 1px solid var(--adivi-accent-border, #38BDF8);
   margin-top: -5px;
   transition: filter 120ms ease, transform 120ms ease;
@@ -76,14 +87,24 @@ input[type="range"]::-moz-range-track {
 input[type="range"]::-moz-range-progress {
   height: 6px;
   border-radius: 999px;
-  background: var(--adivi-accent, #10727F);
+  background-color: var(--adivi-accent, #10727F);
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.07) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
 }
 
 input[type="range"]::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--adivi-accent, #10727F);
+  background-color: var(--adivi-accent, #10727F);
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0) 100%
+  );
   border: 1px solid var(--adivi-accent-border, #38BDF8);
   transition: filter 120ms ease, transform 120ms ease;
 }

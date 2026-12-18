@@ -2,6 +2,7 @@ import * as React from "react"
 import { SceneControllerHandle, SnapAction, SceneObject } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
+import { ACCENT_GRADIENT } from "../styles/uiStyles"
 
 export function BottomBar({
   glass,
@@ -321,6 +322,7 @@ export function BottomBar({
             padding: "0 12px",
             borderRadius: rSm,
             backgroundColor: objects.length ? accent : glass.backgroundColor,
+            backgroundImage: objects.length ? ACCENT_GRADIENT : undefined,
             border: `1px solid ${
               objects.length ? accentBorder : "rgba(255,255,255,0.12)"
             }`,

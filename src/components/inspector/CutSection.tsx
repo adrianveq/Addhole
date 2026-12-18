@@ -3,7 +3,7 @@ import * as THREE from "three"
 import type { CutPlaneState, LengthUnit, Vec3 } from "../../types/editor"
 import { cutPlaneQuaternion } from "../../three/cutPlaneOps"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
-import { inp, lbl, rangePctStyle } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, inp, lbl, rangePctStyle } from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { Icon } from "../Icon"
 import { useT } from "../../i18n/LanguageContext"
@@ -276,6 +276,7 @@ export function CutSection({
             height: inp.height,
             borderRadius: rSm,
             backgroundColor: accent,
+            backgroundImage: ACCENT_GRADIENT,
             border: `1px solid ${accentBorder}`,
             color: "#FFFFFF",
             fontWeight: 700,
@@ -295,6 +296,7 @@ export function CutSection({
             height: inp.height,
             borderRadius: rSm,
             backgroundColor: accent,
+            backgroundImage: ACCENT_GRADIENT,
             border: `1px solid ${accentBorder}`,
             color: "#FFFFFF",
             fontWeight: 700,

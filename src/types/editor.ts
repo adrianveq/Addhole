@@ -79,6 +79,7 @@ export function bevelEntryColor(index: number, accentHex: string): string {
 
 export interface BevelModifierEntry {
   id: string
+  name?: string
   enabled: boolean
   profile: BevelProfile
   sizeMm: number

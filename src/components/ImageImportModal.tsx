@@ -4,7 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { LengthUnit } from "../types/editor"
 import { fmt } from "../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
-import { iconBtn, inp, lbl, modalBackdrop, rangePctStyle } from "../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, inp, lbl, modalBackdrop, rangePctStyle } from "../styles/uiStyles"
 import {
   buildLithophaneGeometry,
   buildShapeFromImageData,
@@ -902,7 +902,8 @@ export function ImageImportModal({
               padding: "0 16px",
               borderRadius: rSm,
               border: "none",
-              background: accent,
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#FFF",
               fontWeight: 700,
               fontSize: 12.5,

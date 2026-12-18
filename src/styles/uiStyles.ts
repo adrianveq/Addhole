@@ -150,6 +150,9 @@ export function clearStoredUiTheme(): void {
   }
 }
 
+export const ACCENT_GRADIENT =
+  "linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 100%)"
+
 export function createThemeHelpers(
   accent: string,
   accentBorder: string,
@@ -173,6 +176,7 @@ export function createThemeHelpers(
     height: 34,
     borderRadius: rSm,
     backgroundColor: active ? accent : glass.backgroundColor,
+    backgroundImage: active ? ACCENT_GRADIENT : undefined,
     borderColor: active ? accentBorder : "rgba(255,255,255,0.1)",
     display: "inline-flex",
     alignItems: "center",
@@ -200,6 +204,7 @@ export function createThemeHelpers(
 
   const contextualBtnStyle = (active = false): React.CSSProperties => ({
     backgroundColor: active ? accent : surfaceFill,
+    backgroundImage: active ? ACCENT_GRADIENT : undefined,
     backdropFilter: "blur(8px)",
     border: `1px solid ${active ? accentBorder : "rgba(255,255,255,0.1)"}`,
     color: active ? "#FFFFFF" : "#E2E8F0",

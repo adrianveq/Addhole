@@ -1,6 +1,6 @@
 import * as React from "react"
 import { PlateAxisVisibility } from "../../types/editor"
-import { iconBtn, inp, lbl, modalBackdrop } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, inp, lbl, modalBackdrop } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
 
@@ -160,7 +160,8 @@ export function PlateSettingsModal({
               padding: "0 14px",
               borderRadius: rSm,
               border: "none",
-              background: accent,
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#FFF",
               fontSize: 12.5,
               fontWeight: 700,

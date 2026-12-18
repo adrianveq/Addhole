@@ -1,6 +1,6 @@
 import * as React from "react"
 import { SnapAction } from "../../types/editor"
-import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 
@@ -169,7 +169,8 @@ export function SnapshotModal({
               padding: "0 14px",
               borderRadius: rSm,
               border: "none",
-              background: accent,
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#FFF",
               fontSize: 12.5,
               fontWeight: 700,

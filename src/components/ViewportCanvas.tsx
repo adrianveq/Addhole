@@ -1762,6 +1762,33 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
     }
 
+    const onMiddleShiftPanDown = (e: PointerEvent) => {
+      if (!e.isTrusted || e.button !== 1 || !e.shiftKey || e.ctrlKey || e.metaKey) return
+      // OrbitControls turns MOUSE.PAN into ROTATE when shiftKey is pressed;
+      // re-dispatch without shiftKey so Shift + middle-drag still pans (Blender muscle memory).
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      dom.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          pointerId: e.pointerId,
+          pointerType: e.pointerType,
+          isPrimary: e.isPrimary,
+          button: e.button,
+          buttons: e.buttons,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          screenX: e.screenX,
+          screenY: e.screenY,
+          ctrlKey: false,
+          metaKey: false,
+          shiftKey: false,
+          altKey: e.altKey,
+        })
+      )
+    }
+
     const onTouchPinchGuardEnd = (e: PointerEvent) => {
       if (e.pointerType !== "touch") return
       activeTouchPointers.delete(e.pointerId)
@@ -2973,7 +3000,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             const hitKind = bevelHandlersRef.current.handleBevelPointerMove(
               e.clientX,
               e.clientY,
-              e.altKey
+              e.altKey,
+              e.shiftKey
             )
             renderer.domElement.style.cursor =
               hitKind === "handle" ? "grab" : "crosshair"
@@ -3647,6 +3675,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               if (clickedId && !(curSel.length === 1 && curSel[0] === clickedId)) {
                 applySelectedIds([clickedId])
               }
+            } else if (selectedIdsLiveRef.current.length > 0) {
+              applySelectedIds([])
             }
           }
         }
@@ -3829,6 +3859,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     dom.addEventListener("contextmenu", onContextMenu)
     dom.addEventListener("dblclick", onDoubleClick)
     dom.addEventListener("pointerdown", onTouchPinchGuardDown, { capture: true })
+    dom.addEventListener("pointerdown", onMiddleShiftPanDown, { capture: true })
     dom.addEventListener("pointerdown", onPointerDown)
     dom.addEventListener("pointercancel", onPointerCancel)
     window.addEventListener("pointermove", onPointerMove)
@@ -5412,6 +5443,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       dom.removeEventListener("contextmenu", onContextMenu)
       dom.removeEventListener("dblclick", onDoubleClick)
       dom.removeEventListener("pointerdown", onTouchPinchGuardDown, { capture: true })
+      dom.removeEventListener("pointerdown", onMiddleShiftPanDown, { capture: true })
       dom.removeEventListener("pointerdown", onPointerDown)
       dom.removeEventListener("pointercancel", onPointerCancel)
       window.removeEventListener("pointermove", onPointerMove)

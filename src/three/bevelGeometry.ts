@@ -253,7 +253,7 @@ function buildRingsForChain(
 
   const endOverhang = includeEndOverhang
     ? chain.sign === "convex"
-      ? clampNum(sizeMm * 0.04, 0.05, 0.15)
+      ? clampNum(sizeMm * 0.55, 0.12, 8.0)
       : clampNum(sizeMm * 0.02, 0.02, 0.06)
     : 0
 
@@ -444,7 +444,9 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
   // Partition by (entryId, sign, profile, sizeMm)
   const buckets = new Map<string, ResolvedSweepChain[]>()
   for (const item of items) {
-    if (item.chain.closed) {
+    // Open convex chamfer segments intersect cleanly via Manifold CSG with endOverhang;
+    // skipping miter-stitching avoids non-planar corner twist when vertical & horizontal edges meet.
+    if (item.chain.closed || (item.chain.sign === "convex" && item.profile === "chamfer")) {
       result.push(item)
       continue
     }
@@ -628,18 +630,22 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
  */
 function resolveEnabledSweepChains(
   topology: BevelTopology,
-  entries: BevelModifierEntry[]
+  entries: BevelModifierEntry[],
+  allowSubsegmentMatch = false
 ): ResolvedSweepChain[] {
   const raw: ResolvedSweepChain[] = []
+  const seenChainIds = new Set<string>()
   for (const entry of entries) {
     if (!entry.enabled || !(entry.sizeMm >= 0.05) || !entry.edges.length) continue
     for (const desc of entry.edges) {
-      const match = resolveEdgeDescriptor(topology, desc)
+      const match = resolveEdgeDescriptor(topology, desc, allowSubsegmentMatch)
       if (!match) continue
       const chain =
         match.target === "chain"
           ? match.chain
           : segmentAsChain(match.segment, topology)
+      if (seenChainIds.has(chain.id)) continue
+      seenChainIds.add(chain.id)
       raw.push({
         entryId: entry.id,
         profile: entry.profile,
@@ -1110,8 +1116,17 @@ export function applyBevelToGeometry(
     throw new Error("BEVEL_TOO_DENSE")
   }
 
-  const resolved = resolveEnabledSweepChains(topology, entries)
-  if (resolved.length === 0) {
+  const activeEntries = entries.filter(
+    (e) => e.enabled && e.sizeMm >= 0.05 && e.edges.length > 0
+  )
+  const firstResolved =
+    activeEntries.length > 0
+      ? resolveEnabledSweepChains(topology, [activeEntries[0]], false)
+      : []
+  if (
+    activeEntries.length === 0 ||
+    (activeEntries.length === 1 && firstResolved.length === 0)
+  ) {
     const cloned = baseGeometry.clone()
     cloned.computeBoundingBox()
     cloned.computeBoundingSphere()
@@ -1135,13 +1150,75 @@ export function applyBevelToGeometry(
 
   try {
     let solid = track(buildBaseManifold(manifoldApi, scaledBase))
-    const unionTools: any[] = []
-    const subtractTools: any[] = []
     const warnings: BevelClampingWarning[] = []
     let appliedChains = 0
     let skippedChains = 0
 
-    for (const item of resolved) {
+    const runStageOnSolid = (
+      stageTopology: BevelTopology,
+      stageResolved: ResolvedSweepChain[]
+    ) => {
+      if (stageResolved.length === 0) return
+      const orderedOps: Array<{ sign: "union" | "subtract"; manifold: any }> = []
+
+      // Track open convex endpoints per welded vertex for optional unequal-size corner blends
+      const concaveVertices = new Set<number>()
+      for (const ch of stageTopology.chains) {
+      if (ch.sign === "concave") {
+        for (const vid of ch.vertexIds) concaveVertices.add(vid)
+      }
+    }
+    const convexCornerRings = new Map<
+      number,
+      Array<{
+        points: [number, number, number][]
+        sizeMm: number
+        vertex: THREE.Vector3
+        dir: THREE.Vector3
+        nL: THREE.Vector3
+        nR: THREE.Vector3
+        qL: THREE.Vector3
+        qR: THREE.Vector3
+      }>
+    >()
+    const recordCornerRing = (
+      vertId: number,
+      vertex: THREE.Vector3,
+      ring: THREE.Vector3[],
+      unshiftDir: THREE.Vector3,
+      unshiftDist: number,
+      dir: THREE.Vector3,
+      nL: THREE.Vector3,
+      nR: THREE.Vector3,
+      sizeMm: number
+    ) => {
+      if (concaveVertices.has(vertId)) return
+      let arr = convexCornerRings.get(vertId)
+      if (!arr) {
+        arr = []
+        convexCornerRings.set(vertId, arr)
+      }
+      const uL = new THREE.Vector3().crossVectors(nL, dir)
+      if (uL.lengthSq() > 1e-10) uL.normalize()
+      const uR = new THREE.Vector3().crossVectors(dir, nR)
+      if (uR.lengthSq() > 1e-10) uR.normalize()
+      arr.push({
+        sizeMm,
+        vertex: vertex.clone(),
+        dir: dir.clone(),
+        nL: nL.clone(),
+        nR: nR.clone(),
+        qL: uL.multiplyScalar(sizeMm),
+        qR: uR.multiplyScalar(sizeMm),
+        points: ring.map((p) => [
+          p.x + unshiftDir.x * unshiftDist,
+          p.y + unshiftDir.y * unshiftDist,
+          p.z + unshiftDir.z * unshiftDist,
+        ]),
+      })
+    }
+
+    for (const item of stageResolved) {
       const { result, appliedSizeMm, clamped } = buildSafeRingsForChain(
         item.chain,
         item.sizeMm,
@@ -1160,6 +1237,41 @@ export function applyBevelToGeometry(
       if (!meshData) {
         skippedChains++
         continue
+      }
+
+      if (!item.chain.closed && item.chain.sign === "convex" && result.rings.length >= 2) {
+        const overhang = clampNum(appliedSizeMm * 0.55, 0.12, 8.0)
+        const pts = item.chain.points
+        if (item.chain.startEndType === "free") {
+          const d0 = pts[1].clone().sub(pts[0]).normalize()
+          recordCornerRing(
+            item.chain.vertexIds[0],
+            pts[0],
+            result.rings[0],
+            d0,
+            overhang,
+            d0,
+            item.chain.segNormalsL[0],
+            item.chain.segNormalsR[0],
+            appliedSizeMm
+          )
+        }
+        if (item.chain.endEndType === "free") {
+          const n = pts.length
+          const segIdx = item.chain.segNormalsL.length - 1
+          const d1 = pts[n - 1].clone().sub(pts[n - 2]).normalize()
+          recordCornerRing(
+            item.chain.vertexIds[n - 1],
+            pts[n - 1],
+            result.rings[result.rings.length - 1],
+            d1,
+            -overhang,
+            d1,
+            item.chain.segNormalsL[segIdx],
+            item.chain.segNormalsR[segIdx],
+            appliedSizeMm
+          )
+        }
       }
 
       let toolManifold: any = null
@@ -1191,24 +1303,181 @@ export function applyBevelToGeometry(
         continue
       }
 
-      if (item.chain.sign === "concave") {
-        unionTools.push(toolManifold)
-      } else {
-        subtractTools.push(toolManifold)
-      }
+      orderedOps.push({
+        sign: item.chain.sign === "concave" ? "union" : "subtract",
+        manifold: toolManifold,
+      })
       appliedChains++
     }
 
-    // Safe CSG ordering: union (concave fillers) FIRST, subtract (convex cutters) SECOND
-    if (unionTools.length > 0) {
-      solid = track(Manifold.union([solid, ...unionTools]))
+    // Corner-blend convex hull where >= 3 unequal-size open convex bevels meet at a purely-convex vertex
+    for (const cornerItems of convexCornerRings.values()) {
+      if (cornerItems.length < 3) continue
+      let minS = Infinity
+      let maxS = -Infinity
+      const allPts: [number, number, number][] = []
+      for (const ci of cornerItems) {
+        if (ci.sizeMm < minS) minS = ci.sizeMm
+        if (ci.sizeMm > maxS) maxS = ci.sizeMm
+        allPts.push(...ci.points)
+      }
+      if (maxS - minS < 0.05) continue
+      // Add exact shared-face boundary intersections so unequal bevels meet cleanly at a single point
+      for (let i = 0; i < cornerItems.length; i++) {
+        const a = cornerItems[i]
+        const facesA = [
+          { n: a.nL, q: a.qL },
+          { n: a.nR, q: a.qR },
+        ]
+        for (let j = i + 1; j < cornerItems.length; j++) {
+          const b = cornerItems[j]
+          const facesB = [
+            { n: b.nL, q: b.qL },
+            { n: b.nR, q: b.qR },
+          ]
+          for (const fa of facesA) {
+            for (const fb of facesB) {
+              if (fa.n.dot(fb.n) > 0.9) {
+                const inter = intersectProfileLines(
+                  a.vertex,
+                  fa.q,
+                  a.dir,
+                  fb.q,
+                  b.dir
+                )
+                allPts.push([inter.x, inter.y, inter.z])
+              }
+            }
+          }
+        }
+      }
+      try {
+        const cornerHull = Manifold.hull(allPts)
+        if (cornerHull.status() === "NoError" && cornerHull.volume() > 1e-6) {
+          orderedOps.push({ sign: "subtract", manifold: track(cornerHull) })
+        } else {
+          cornerHull.delete()
+        }
+      } catch {
+        // ignore invalid corner hull
+      }
     }
-    if (subtractTools.length > 0) {
-      const allCutters =
-        subtractTools.length === 1
-          ? subtractTools[0]
-          : track(Manifold.union(subtractTools))
-      solid = track(Manifold.difference(solid, allCutters))
+
+    // Execute CSG in bevel list order, batching consecutive same-sign ops for performance
+    let opIdx = 0
+    while (opIdx < orderedOps.length) {
+      const sign = orderedOps[opIdx].sign
+      const batch: any[] = []
+      while (opIdx < orderedOps.length && orderedOps[opIdx].sign === sign) {
+        batch.push(orderedOps[opIdx].manifold)
+        opIdx++
+      }
+      if (sign === "union") {
+        solid = track(Manifold.union([solid, ...batch]))
+      } else {
+        const cutter =
+          batch.length === 1 ? batch[0] : track(Manifold.union(batch))
+        solid = track(Manifold.difference(solid, cutter))
+      }
+    }
+    }
+
+    runStageOnSolid(topology, firstResolved)
+
+    for (let stageIdx = 1; stageIdx < activeEntries.length; stageIdx++) {
+      const entry = activeEntries[stageIdx]
+      const stageMesh = solid.getMesh()
+      const stageIdxGeom = new THREE.BufferGeometry()
+      stageIdxGeom.setAttribute(
+        "position",
+        new THREE.BufferAttribute(
+          Float32Array.from(stageMesh.vertProperties),
+          stageMesh.numProp
+        )
+      )
+      stageIdxGeom.setIndex(
+        new THREE.BufferAttribute(Uint32Array.from(stageMesh.triVerts), 1)
+      )
+      const stageGeom = stageIdxGeom.toNonIndexed()
+      stageIdxGeom.dispose()
+      stageGeom.computeVertexNormals()
+
+      const stageTopo = extractBevelTopology(stageGeom, { sx: 1, sy: 1, sz: 1 })
+      stageGeom.dispose()
+      if (stageTopo.tooDense) continue
+
+      const scaledEntry: BevelModifierEntry = {
+        ...entry,
+        edges: entry.edges.map((d) => ({
+          ...d,
+          start: [d.start[0] * sx, d.start[1] * sy, d.start[2] * sz],
+          end: [d.end[0] * sx, d.end[1] * sy, d.end[2] * sz],
+          mid: [d.mid[0] * sx, d.mid[1] * sy, d.mid[2] * sz],
+        })),
+      }
+      const stageResolved = resolveEnabledSweepChains(
+        stageTopo,
+        [scaledEntry],
+        true
+      )
+      // Multi-segment / L-shaped chains have diagonal start->end chords, so match each base segment individually
+      if (stageResolved.length === 0) {
+        const seenChains = new Set<string>()
+        const segMid = new THREE.Vector3()
+        const segDir = new THREE.Vector3()
+        const baseDir = new THREE.Vector3()
+        const proj = new THREE.Vector3()
+        const extraRaw: ResolvedSweepChain[] = []
+        for (const desc of entry.edges) {
+          const baseMatch = resolveEdgeDescriptor(topology, desc, false)
+          if (!baseMatch) continue
+          const basePts =
+            baseMatch.target === "chain"
+              ? baseMatch.chain.points
+              : [baseMatch.segment.start, baseMatch.segment.end]
+          const baseClosed =
+            baseMatch.target === "chain" ? baseMatch.chain.closed : false
+          const segCount = baseClosed ? basePts.length : basePts.length - 1
+          for (let bi = 0; bi < segCount; bi++) {
+            const bp0 = basePts[bi]
+            const bp1 = basePts[(bi + 1) % basePts.length]
+            baseDir.subVectors(bp1, bp0)
+            const bLenSq = baseDir.lengthSq()
+            if (bLenSq <= 1e-8) continue
+            const bDirUnit = baseDir.clone().multiplyScalar(1 / Math.sqrt(bLenSq))
+            for (const seg of stageTopo.segments) {
+              if (seg.sign !== desc.sign || seg.lengthMm <= 0.05) continue
+              segDir.subVectors(seg.end, seg.start)
+              const sLen = segDir.length()
+              if (sLen <= 1e-6) continue
+              segDir.multiplyScalar(1 / sLen)
+              if (Math.abs(segDir.dot(bDirUnit)) < 0.95) continue
+              segMid.addVectors(seg.start, seg.end).multiplyScalar(0.5)
+              const t = Math.max(
+                0,
+                Math.min(1, segMid.clone().sub(bp0).dot(baseDir) / bLenSq)
+              )
+              proj.copy(bp0).addScaledVector(baseDir, t)
+              if (segMid.distanceToSquared(proj) < 0.15 * 0.15) {
+                const parent = stageTopo.chainMap.get(seg.chainId)
+                const ch = parent ?? segmentAsChain(seg, stageTopo)
+                if (!seenChains.has(ch.id)) {
+                  seenChains.add(ch.id)
+                  extraRaw.push({
+                    entryId: entry.id,
+                    profile: entry.profile,
+                    sizeMm: entry.sizeMm,
+                    chain: ch,
+                  })
+                }
+              }
+            }
+          }
+        }
+        runStageOnSolid(stageTopo, stitchMiteredChains(extraRaw))
+      } else {
+        runStageOnSolid(stageTopo, stageResolved)
+      }
     }
 
     if (solid.isEmpty() || solid.volume() <= 1e-4) {

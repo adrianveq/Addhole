@@ -1272,7 +1272,8 @@ export function InspectorPanel({
           style={{
             background: "none",
             border: "none",
-            color: "#CBD5E1",
+            color: "#94A3B8",
+            fontFamily: "inherit",
             fontSize: 12.5,
             fontWeight: 700,
             display: "inline-flex",
@@ -1288,7 +1289,14 @@ export function InspectorPanel({
              name={isEditingText ? "textShape" : inspectorPanelToolIcon(toolMode)}
              size={16}
            />
-           <span>
+           <span
+             style={{
+               fontSize: 12.5,
+               fontWeight: 700,
+               color: "#94A3B8",
+               lineHeight: "16px",
+             }}
+           >
              {isEditingText
                ? t("transform.text")
                : toolMode === "inflate"

@@ -2,7 +2,7 @@ import * as React from "react"
 import { ClippingPreviewState, SceneObject } from "../../types/editor"
 import { bakeHollowModifier } from "../../three/geometryOps"
 import { bakeClipPlane } from "../../three/clipBake"
-import { inp, rangePctStyle } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { MeshOpRestore, disposeMeshOpRestore } from "./meshOpRestore"
 import {
@@ -575,7 +575,8 @@ export function HollowSection({
                     padding: "0 10px",
                     borderRadius: rSm,
                     border: `1px solid ${openTop ? accentBorder : "rgba(255,255,255,0.16)"}`,
-                    background: openTop ? accent : "rgba(255,255,255,0.06)",
+                    backgroundColor: openTop ? accent : "rgba(255,255,255,0.06)",
+                    backgroundImage: openTop ? ACCENT_GRADIENT : undefined,
                     color: openTop ? "#FFFFFF" : "#CBD5E1",
                     fontSize: 12,
                     fontWeight: 700,
@@ -619,7 +620,8 @@ export function HollowSection({
                     padding: "0 10px",
                     borderRadius: rSm,
                     border: `1px solid ${openBottom ? accentBorder : "rgba(255,255,255,0.16)"}`,
-                    background: openBottom ? accent : "rgba(255,255,255,0.06)",
+                    backgroundColor: openBottom ? accent : "rgba(255,255,255,0.06)",
+                    backgroundImage: openBottom ? ACCENT_GRADIENT : undefined,
                     color: openBottom ? "#FFFFFF" : "#CBD5E1",
                     fontSize: 12,
                     fontWeight: 700,
@@ -664,7 +666,8 @@ export function HollowSection({
                 padding: "0 10px",
                 borderRadius: rSm,
                 border: `1px solid ${clippingPreview.enabled ? accentBorder : "rgba(255,255,255,0.16)"}`,
-                background: clippingPreview.enabled ? accent : "rgba(255,255,255,0.06)",
+                backgroundColor: clippingPreview.enabled ? accent : "rgba(255,255,255,0.06)",
+                backgroundImage: clippingPreview.enabled ? ACCENT_GRADIENT : undefined,
                 color: clippingPreview.enabled ? "#FFFFFF" : "#CBD5E1",
                 fontSize: 12,
                 fontWeight: 700,

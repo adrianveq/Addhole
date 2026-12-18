@@ -2,7 +2,7 @@ import * as React from "react"
 import { APP_VERSION } from "../../constants/editorConfig"
 import { FONT_LICENSE_ENTRIES, SIL_OFL_1_1_TEXT } from "../../data/fontLicenses"
 import { useT } from "../../i18n/LanguageContext"
-import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 
 export function AboutModal({
@@ -356,7 +356,8 @@ export function AboutModal({
               padding: "0 16px",
               borderRadius: rSm,
               border: "none",
-              background: accent,
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#FFF",
               fontSize: 12.5,
               fontWeight: 700,

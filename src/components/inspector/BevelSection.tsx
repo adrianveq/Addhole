@@ -11,7 +11,7 @@ import type { BevelClampingWarning } from "../../three/bevelGeometry"
 import type { BevelTopologyStatus } from "../viewport/useViewportBevel"
 import { fmt } from "../../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
-import { iconBtn, inp, neutralChipBtn, rangePctStyle } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, inp, neutralChipBtn, rangePctStyle } from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { Icon } from "../Icon"
 import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
@@ -43,12 +43,19 @@ export interface BevelSectionProps {
   onAddEntry: () => void
   onUpdateEntry: (
     id: string,
-    patch: Partial<Pick<BevelModifierEntry, "enabled" | "profile" | "sizeMm">>,
+    patch: Partial<
+      Pick<BevelModifierEntry, "name" | "enabled" | "profile" | "sizeMm">
+    >,
     commitImmediate?: boolean
   ) => void
   onSizeDragStart: () => void
   onSizeDragEnd: () => void
   onDeleteEntry: (id: string) => void
+  onReorderEntries: (
+    fromId: string,
+    targetId: string,
+    placement: "before" | "after"
+  ) => void
   onBake: () => void
   onReset: () => void
 }
@@ -74,10 +81,138 @@ export function BevelSection({
   onSizeDragStart,
   onSizeDragEnd,
   onDeleteEntry,
+  onReorderEntries,
   onBake,
   onReset,
 }: BevelSectionProps) {
   const t = useT()
+  const [altHeld, setAltHeld] = React.useState(false)
+  const [renamingId, setRenamingId] = React.useState<string | null>(null)
+  const [renameText, setRenameText] = React.useState("")
+  const [showComputing, setShowComputing] = React.useState(false)
+  const [draggingId, setDraggingId] = React.useState<string | null>(null)
+  const [dropTarget, setDropTarget] = React.useState<{
+    id: string
+    placement: "before" | "after"
+  } | null>(null)
+  const rowRefs = React.useRef<Record<string, HTMLDivElement | null>>({})
+  const dragSessionRef = React.useRef<{
+    id: string
+    pointerId: number
+    startX: number
+    startY: number
+    active: boolean
+  } | null>(null)
+  const dropTargetRef = React.useRef(dropTarget)
+  dropTargetRef.current = dropTarget
+  const suppressClickRef = React.useRef(false)
+
+  React.useEffect(() => {
+    if (!draggingId) return
+    const resolveTarget = (
+      clientY: number,
+      dragId: string
+    ): { id: string; placement: "before" | "after" } | null => {
+      let best: { id: string; placement: "before" | "after"; dist: number } | null =
+        null
+      for (const e of entries) {
+        const el = rowRefs.current[e.id]
+        if (!el) continue
+        const rect = el.getBoundingClientRect()
+        if (rect.height <= 0) continue
+        const midY = rect.top + rect.height / 2
+        const dist = Math.abs(clientY - midY)
+        if (clientY >= rect.top - 4 && clientY <= rect.bottom + 4) {
+          if (e.id === dragId) return null
+          return {
+            id: e.id,
+            placement: clientY < midY ? "before" : "after",
+          }
+        }
+        if (!best || dist < best.dist) {
+          best = {
+            id: e.id,
+            placement: clientY < midY ? "before" : "after",
+            dist,
+          }
+        }
+      }
+      if (!best || best.id === dragId) return null
+      return { id: best.id, placement: best.placement }
+    }
+
+    const onPointerMove = (ev: PointerEvent) => {
+      const session = dragSessionRef.current
+      if (!session || ev.pointerId !== session.pointerId) return
+      if (!session.active) {
+        if (Math.hypot(ev.clientX - session.startX, ev.clientY - session.startY) <= 4) {
+          return
+        }
+        session.active = true
+        suppressClickRef.current = true
+      }
+      setDropTarget(resolveTarget(ev.clientY, session.id))
+    }
+
+    const finishDrag = (ev: PointerEvent, commit: boolean) => {
+      const session = dragSessionRef.current
+      if (!session || ev.pointerId !== session.pointerId) return
+      const target = dropTargetRef.current
+      const wasActive = session.active
+      dragSessionRef.current = null
+      setDraggingId(null)
+      setDropTarget(null)
+      if (commit && wasActive && target && target.id !== session.id) {
+        onReorderEntries(session.id, target.id, target.placement)
+      }
+      if (wasActive) {
+        window.setTimeout(() => {
+          suppressClickRef.current = false
+        }, 0)
+      }
+    }
+
+    const onPointerUp = (ev: PointerEvent) => finishDrag(ev, true)
+    const onPointerCancel = (ev: PointerEvent) => finishDrag(ev, false)
+
+    window.addEventListener("pointermove", onPointerMove)
+    window.addEventListener("pointerup", onPointerUp)
+    window.addEventListener("pointercancel", onPointerCancel)
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
+      window.removeEventListener("pointercancel", onPointerCancel)
+    }
+  }, [draggingId, entries, onReorderEntries])
+
+  React.useEffect(() => {
+    if (!isBusy) {
+      setShowComputing(false)
+      return
+    }
+    const timer = window.setTimeout(() => setShowComputing(true), 280)
+    return () => window.clearTimeout(timer)
+  }, [isBusy])
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Alt") setAltHeld(true)
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Alt") setAltHeld(false)
+    }
+    const onBlur = () => setAltHeld(false)
+    window.addEventListener("keydown", onKeyDown)
+    window.addEventListener("keyup", onKeyUp)
+    window.addEventListener("blur", onBlur)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("keyup", onKeyUp)
+      window.removeEventListener("blur", onBlur)
+    }
+  }, [])
+
+  const effectiveScope: BevelSelectionScope = altHeld ? "loop" : selectionScope
   const activeEntry =
     entries.find((e) => e.id === activeEntryId) ?? entries[0] ?? null
 
@@ -98,12 +233,12 @@ export function BevelSection({
     isSingleMeshSelected &&
     !selectedObj.isAssembly &&
     (hasAppliedBevels || hasAnyEdges) &&
-    !isBusy
+    !showComputing
   const canReset =
     isSingleMeshSelected &&
     !selectedObj.isAssembly &&
     (hasAppliedBevels || hasAnyEdges) &&
-    !isBusy
+    !showComputing
 
   const maxWarning = warnings.reduce<BevelClampingWarning | null>(
     (acc, w) => (!acc || w.appliedMm < acc.appliedMm ? w : acc),
@@ -112,37 +247,309 @@ export function BevelSection({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={sectionHead}>
-        <span style={sectionTitle}>{t("inspector.bevel.title")}</span>
-        <button
-          type="button"
-          title={t("inspector.bevel.reset")}
-          aria-label={t("inspector.bevel.reset")}
-          disabled={!canReset}
-          onClick={onReset}
-          style={{
-            ...miniChip(false),
-            color: RESET_ORANGE,
-            opacity: canReset ? 1 : 0.35,
-            cursor: canReset ? "pointer" : "default",
-          }}
-        >
-          <Icon name="reset" size={10} />
-        </button>
-      </div>
-
       {!isSingleMeshSelected || selectedObj.isAssembly ? (
-        <div style={{ fontSize: 11.5, color: "#94A3B8", lineHeight: 1.4 }}>
-          {t("inspector.bevel.selectSingle")}
-        </div>
+        <>
+          <div style={sectionHead}>
+            <span style={sectionTitle}>{t("inspector.bevel.title")}</span>
+          </div>
+          <div style={{ fontSize: 11.5, color: "#94A3B8", lineHeight: 1.4 }}>
+            {t("inspector.bevel.selectSingle")}
+          </div>
+        </>
       ) : status?.tooDense ? (
-        <div style={{ fontSize: 11.5, color: "#FBBF24", lineHeight: 1.45 }}>
-          {t("inspector.bevel.tooDense", {
-            count: Math.round(status.triCount / 1000),
-          })}
-        </div>
+        <>
+          <div style={sectionHead}>
+            <span style={sectionTitle}>{t("inspector.bevel.title")}</span>
+          </div>
+          <div style={{ fontSize: 11.5, color: "#FBBF24", lineHeight: 1.45 }}>
+            {t("inspector.bevel.tooDense", {
+              count: Math.round(status.triCount / 1000),
+            })}
+          </div>
+        </>
       ) : (
         <>
+          {/* List of bevels on object (first) */}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 6,
+              paddingBottom: 10,
+              borderBottom: "1px solid rgba(255,255,255,0.1)",
+            }}
+          >
+            <div style={sectionHead}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span style={sectionTitle}>
+                  {t("inspector.bevel.listLabel")}
+                </span>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    color: accentBorder,
+                    lineHeight: "16px",
+                  }}
+                >
+                  ({entries.length})
+                </span>
+              </span>
+              <button
+                type="button"
+                title={t("inspector.bevel.reset")}
+                aria-label={t("inspector.bevel.reset")}
+                disabled={!canReset}
+                onClick={onReset}
+                style={{
+                  ...miniChip(false),
+                  color: RESET_ORANGE,
+                  opacity: canReset ? 1 : 0.35,
+                  cursor: canReset ? "pointer" : "default",
+                }}
+              >
+                <Icon name="reset" size={10} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 4,
+                maxHeight: 160,
+                overflowY: "auto",
+              }}
+            >
+              {entries.map((entry, idx) => {
+                const isSelected = entry.id === activeEntry?.id
+                const pastelColor = bevelEntryColor(idx, accentBorder)
+                const profileShort =
+                  entry.profile === "fillet"
+                    ? t("inspector.bevel.shortFillet")
+                    : t("inspector.bevel.shortChamfer")
+                const defaultLabel = `${profileShort} · ${fmt(
+                  lengthToDisplay(entry.sizeMm / 10, lengthUnit)
+                )} ${lengthUnit}`
+                const displayName = entry.name?.trim() || defaultLabel
+                const commitRename = () => {
+                  const nextName = renameText.trim() || undefined
+                  if (nextName !== (entry.name?.trim() || undefined)) {
+                    onUpdateEntry(entry.id, { name: nextName }, false)
+                  }
+                  setRenamingId(null)
+                }
+                const isDraggingThis =
+                  draggingId === entry.id && dragSessionRef.current?.active
+                const rowDropShadow =
+                  dropTarget?.id === entry.id
+                    ? dropTarget.placement === "before"
+                      ? `inset 0 2px ${accentBorder}`
+                      : `inset 0 -2px ${accentBorder}`
+                    : undefined
+                return (
+                  <div
+                    key={entry.id}
+                    ref={(el) => {
+                      rowRefs.current[entry.id] = el
+                    }}
+                    onPointerDown={(e) => {
+                      if (
+                        e.button !== 0 ||
+                        renamingId === entry.id ||
+                        entries.length < 2
+                      ) {
+                        return
+                      }
+                      const target = e.target as HTMLElement | null
+                      if (target?.closest("button, input")) return
+                      dragSessionRef.current = {
+                        id: entry.id,
+                        pointerId: e.pointerId,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        active: false,
+                      }
+                      setDraggingId(entry.id)
+                    }}
+                    onClick={() => {
+                      if (suppressClickRef.current) return
+                      setActiveEntryId(entry.id)
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 6,
+                      padding: "6px 7px",
+                      borderRadius: Math.min(5, rSm),
+                      backgroundColor: isSelected
+                        ? "rgba(13,148,136,0.26)"
+                        : "rgba(255,255,255,0.04)",
+                      border: `1px solid ${
+                        isSelected ? accentBorder : "transparent"
+                      }`,
+                      borderLeftWidth: isSelected ? 3 : 1,
+                      boxShadow: rowDropShadow,
+                      opacity: isDraggingThis ? 0.55 : entry.enabled ? 1 : 0.5,
+                      cursor: isDraggingThis ? "grabbing" : "pointer",
+                      touchAction: "none",
+                      fontSize: 12.5,
+                      color: "#E2E8F0",
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        minWidth: 0,
+                        flex: 1,
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: "50%",
+                          backgroundColor: pastelColor,
+                          flexShrink: 0,
+                        }}
+                      />
+                      {renamingId === entry.id ? (
+                        <input
+                          autoFocus
+                          value={renameText}
+                          onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setRenameText(e.target.value)}
+                          onBlur={commitRename}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              commitRename()
+                            } else if (e.key === "Escape") {
+                              setRenamingId(null)
+                            }
+                          }}
+                          style={{
+                            width: "100%",
+                            height: 20,
+                            borderRadius: 4,
+                            border: `1px solid ${accentBorder}`,
+                            background: "#1A2028",
+                            color: "#FFF",
+                            fontSize: 12,
+                            padding: "0 5px",
+                            outline: "none",
+                          }}
+                        />
+                      ) : (
+                        <span
+                          onDoubleClick={(e) => {
+                            e.stopPropagation()
+                            setRenamingId(entry.id)
+                            setRenameText(displayName)
+                          }}
+                          title={displayName}
+                          style={{
+                            minWidth: 0,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {displayName}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        flexShrink: 0,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: "#94A3B8",
+                        }}
+                      >
+                        ({entry.edges.length})
+                      </span>
+                      <button
+                        type="button"
+                        title={
+                          entry.enabled
+                            ? t("inspector.bevel.disable")
+                            : t("inspector.bevel.enable")
+                        }
+                        aria-label={
+                          entry.enabled
+                            ? t("inspector.bevel.disable")
+                            : t("inspector.bevel.enable")
+                        }
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          onUpdateEntry(entry.id, { enabled: !entry.enabled }, true)
+                        }}
+                        style={iconBtn("#94A3B8")}
+                      >
+                        <Icon name={entry.enabled ? "eye" : "eye-off"} size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title={t("inspector.bevel.remove")}
+                        aria-label={t("inspector.bevel.remove")}
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          onDeleteEntry(entry.id)
+                        }}
+                        style={iconBtn("#FCA5A5")}
+                      >
+                        <Icon name="trash" size={13} />
+                      </button>
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={onAddEntry}
+              style={{
+                height: 30,
+                width: "100%",
+                borderRadius: rSm,
+                backgroundColor: "rgba(255,255,255,0.06)",
+                border: "1px solid rgba(255,255,255,0.16)",
+                color: "#E2E8F0",
+                fontWeight: 700,
+                fontSize: 12,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 6,
+              }}
+            >
+              <Icon name="plus" size={12} />
+              <span>{t("inspector.bevel.add")}</span>
+            </button>
+
+            {!hasAnyEdges && (
+              <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
+                {t("inspector.bevel.pickHint")}
+              </div>
+            )}
+          </div>
+
+          <div style={sectionHead}>
+            <span style={sectionTitle}>{t("inspector.bevel.title")}</span>
+          </div>
+
           {/* Profile toggle: Chamfer / Fillet */}
           <div style={{ display: "flex", gap: 5 }}>
             {(
@@ -190,7 +597,7 @@ export function BevelSection({
               <span style={sectionTitle}>
                 {t("inspector.edges.size", { unit: lengthUnit })}
               </span>
-              {isBusy && (
+              {showComputing && (
                 <span style={{ fontSize: 10.5, color: "#94A3B8" }}>
                   {t("inspector.bevel.computing")}
                 </span>
@@ -282,12 +689,13 @@ export function BevelSection({
                   { value: "edge", label: t("inspector.bevel.scopeEdge") },
                 ] as const
               ).map(({ value, label }) => {
-                const active = selectionScope === value
+                const active = effectiveScope === value
                 return (
                   <button
                     key={value}
                     type="button"
                     aria-pressed={active}
+                    title={value === "loop" ? `${label} (Alt)` : undefined}
                     onClick={() => setSelectionScope(value)}
                     style={{
                       ...neutralChipBtn(active),
@@ -302,178 +710,6 @@ export function BevelSection({
                 )
               })}
             </div>
-          </div>
-
-          {/* List of bevels on object */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              paddingTop: 8,
-              borderTop: "1px solid rgba(255,255,255,0.1)",
-            }}
-          >
-            <div style={sectionHead}>
-              <span style={sectionTitle}>
-                {t("inspector.bevel.listTitle", { count: entries.length })}
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 4,
-                maxHeight: 160,
-                overflowY: "auto",
-              }}
-            >
-              {entries.map((entry, idx) => {
-                const isSelected = entry.id === activeEntry?.id
-                const pastelColor = bevelEntryColor(idx, accentBorder)
-                const profileShort =
-                  entry.profile === "fillet"
-                    ? t("inspector.bevel.shortFillet")
-                    : t("inspector.bevel.shortChamfer")
-                return (
-                  <div
-                    key={entry.id}
-                    onClick={() => setActiveEntryId(entry.id)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 6,
-                      padding: "6px 7px",
-                      borderRadius: Math.min(5, rSm),
-                      backgroundColor: isSelected
-                        ? "rgba(13,148,136,0.26)"
-                        : "rgba(255,255,255,0.04)",
-                      border: `1px solid ${
-                        isSelected ? accentBorder : "transparent"
-                      }`,
-                      borderLeftWidth: isSelected ? 3 : 1,
-                      opacity: entry.enabled ? 1 : 0.5,
-                      cursor: "pointer",
-                      fontSize: 12.5,
-                      color: "#E2E8F0",
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        minWidth: 0,
-                        flex: 1,
-                      }}
-                    >
-                      <span
-                        style={{
-                          width: 7,
-                          height: 7,
-                          borderRadius: "50%",
-                          backgroundColor: pastelColor,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span
-                        style={{
-                          minWidth: 0,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                          fontWeight: isSelected ? 700 : 400,
-                        }}
-                      >
-                        {profileShort} ·{" "}
-                        {fmt(lengthToDisplay(entry.sizeMm / 10, lengthUnit))}{" "}
-                        {lengthUnit}
-                      </span>
-                    </span>
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        flexShrink: 0,
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: 11,
-                          color: "#94A3B8",
-                        }}
-                      >
-                        ({entry.edges.length})
-                      </span>
-                      <button
-                        type="button"
-                        title={
-                          entry.enabled
-                            ? t("inspector.bevel.disable")
-                            : t("inspector.bevel.enable")
-                        }
-                        aria-label={
-                          entry.enabled
-                            ? t("inspector.bevel.disable")
-                            : t("inspector.bevel.enable")
-                        }
-                        onClick={(ev) => {
-                          ev.stopPropagation()
-                          onUpdateEntry(entry.id, { enabled: !entry.enabled }, true)
-                        }}
-                        style={iconBtn("#94A3B8")}
-                      >
-                        <Icon name={entry.enabled ? "eye" : "eye-off"} size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        title={t("inspector.bevel.remove")}
-                        aria-label={t("inspector.bevel.remove")}
-                        onClick={(ev) => {
-                          ev.stopPropagation()
-                          onDeleteEntry(entry.id)
-                        }}
-                        style={iconBtn("#FCA5A5")}
-                      >
-                        <Icon name="trash" size={13} />
-                      </button>
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={onAddEntry}
-              style={{
-                height: 30,
-                width: "100%",
-                borderRadius: rSm,
-                backgroundColor: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.16)",
-                color: "#E2E8F0",
-                fontWeight: 700,
-                fontSize: 12,
-                cursor: "pointer",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-              }}
-            >
-              <Icon name="plus" size={12} />
-              <span>{t("inspector.bevel.add")}</span>
-            </button>
-
-            {!hasAnyEdges && (
-              <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-                {t("inspector.bevel.pickHint")}
-              </div>
-            )}
           </div>
 
           {maxWarning && (
@@ -506,6 +742,7 @@ export function BevelSection({
                 width: "100%",
                 borderRadius: rSm,
                 backgroundColor: canBake ? accent : "rgba(255,255,255,0.06)",
+                backgroundImage: canBake ? ACCENT_GRADIENT : undefined,
                 border: canBake
                   ? `1px solid ${accentBorder}`
                   : "1px solid rgba(255,255,255,0.12)",

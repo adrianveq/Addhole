@@ -1,7 +1,7 @@
 import * as React from "react"
 import { LengthUnit, SvgModalState } from "../../types/editor"
 import { lengthStep } from "../../utils/dimUnits"
-import { iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
@@ -272,7 +272,8 @@ export function SvgImportModal({
               padding: "0 16px",
               borderRadius: rSm,
               border: "none",
-              background: accent,
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               color: "#FFF",
               fontWeight: 700,
               fontSize: 13,

@@ -94,7 +94,7 @@ export interface BevelTopology {
   pickSegmentIndex: Int32Array
   pickSegmentCount: number
   /** Internal mesh adjacency for face-loop queries. */
-  getFaceLoopChainIds: (chainId: string) => string[]
+  getFaceLoopChainIds: (chainId: string, preferredNormal?: THREE.Vector3) => string[]
 }
 
 function nextPow2(minItems: number): number {
@@ -924,13 +924,68 @@ export function extractBevelTopology(
     return Array.from(foundChains)
   }
 
-  const getFaceLoopChainIds = (chainId: string): string[] => {
+  const filterConnectedLoop = (chainIds: string[], startId: string): string[] => {
+    if (chainIds.length <= 1) return chainIds
+    const allowed = new Set(chainIds)
+    if (!allowed.has(startId)) return [startId]
+    const vertToChains = new Map<number, string[]>()
+    for (const cid of chainIds) {
+      const c = chainMap.get(cid)
+      if (!c || c.vertexIds.length === 0) continue
+      const v0 = c.vertexIds[0]
+      const v1 = c.vertexIds[c.vertexIds.length - 1]
+      const arr0 = vertToChains.get(v0)
+      if (arr0) arr0.push(cid)
+      else vertToChains.set(v0, [cid])
+      if (v1 !== v0) {
+        const arr1 = vertToChains.get(v1)
+        if (arr1) arr1.push(cid)
+        else vertToChains.set(v1, [cid])
+      }
+    }
+    const visited = new Set<string>([startId])
+    const q = [startId]
+    for (let i = 0; i < q.length; i++) {
+      const c = chainMap.get(q[i])
+      if (!c || c.vertexIds.length === 0) continue
+      const endpoints = [c.vertexIds[0], c.vertexIds[c.vertexIds.length - 1]]
+      for (const vid of endpoints) {
+        const nbs = vertToChains.get(vid)
+        if (!nbs) continue
+        for (const nb of nbs) {
+          if (!visited.has(nb) && allowed.has(nb)) {
+            visited.add(nb)
+            q.push(nb)
+          }
+        }
+      }
+    }
+    return q
+  }
+
+  const getFaceLoopChainIds = (
+    chainId: string,
+    preferredNormal?: THREE.Vector3
+  ): string[] => {
     const ch = chainMap.get(chainId)
     if (!ch) return []
     if (ch.closed) return [ch.id]
-    const loopL = floodCoplanarChains(ch.segTriL[0], ch.sign)
-    const loopR = floodCoplanarChains(ch.segTriR[0], ch.sign)
+    const loopL = filterConnectedLoop(
+      floodCoplanarChains(ch.segTriL[0], ch.sign),
+      ch.id
+    )
+    const loopR = filterConnectedLoop(
+      floodCoplanarChains(ch.segTriR[0], ch.sign),
+      ch.id
+    )
     if (loopL.length >= 2 && loopR.length >= 2) {
+      if (preferredNormal) {
+        const dotL = ch.segNormalsL[0].dot(preferredNormal)
+        const dotR = ch.segNormalsR[0].dot(preferredNormal)
+        if (Math.abs(dotL - dotR) > 0.05) {
+          return dotL >= dotR ? loopL : loopR
+        }
+      }
       return loopL.length <= loopR.length ? loopL : loopR
     }
     if (loopL.length >= 2) return loopL
@@ -1152,7 +1207,8 @@ export function segmentToDescriptor(
  */
 export function resolveEdgeDescriptor(
   topology: BevelTopology,
-  desc: BevelEdgeDescriptor
+  desc: BevelEdgeDescriptor,
+  allowSubsegmentMatch = false
 ):
   | { target: "chain"; chain: BevelEdgeChain }
   | { target: "segment"; segment: BevelSharpSegment }
@@ -1215,6 +1271,46 @@ export function resolveEdgeDescriptor(
       }
     }
     if (bestSeg) return { target: "segment", segment: bestSeg }
+  }
+
+  // 3. Sequential-stage fallback: match a shortened/merged edge on a derived mesh
+  if (allowSubsegmentMatch && !desc.closed) {
+    const descVec = targetEnd.clone().sub(targetStart)
+    const descLenSq = descVec.lengthSq()
+    if (descLenSq > 1e-8) {
+      const descDir = descVec.clone().multiplyScalar(1 / Math.sqrt(descLenSq))
+      const segMid = new THREE.Vector3()
+      const segDir = new THREE.Vector3()
+      const proj = new THREE.Vector3()
+      let bestSeg: BevelSharpSegment | null = null
+      let bestDistSq = 0.15 * 0.15
+
+      for (const seg of topology.segments) {
+        if (seg.sign !== desc.sign || seg.lengthMm <= 0.05) continue
+        segDir.subVectors(seg.end, seg.start)
+        const sLen = segDir.length()
+        if (sLen <= 1e-6) continue
+        segDir.multiplyScalar(1 / sLen)
+        if (Math.abs(segDir.dot(descDir)) < 0.95) continue
+
+        segMid.addVectors(seg.start, seg.end).multiplyScalar(0.5)
+        const t = Math.max(
+          0,
+          Math.min(1, segMid.clone().sub(targetStart).dot(descVec) / descLenSq)
+        )
+        proj.copy(targetStart).addScaledVector(descVec, t)
+        const dSq = segMid.distanceToSquared(proj)
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq
+          bestSeg = seg
+        }
+      }
+      if (bestSeg) {
+        const parent = topology.chainMap.get(bestSeg.chainId)
+        if (parent) return { target: "chain", chain: parent }
+        return { target: "segment", segment: bestSeg }
+      }
+    }
   }
 
   return null

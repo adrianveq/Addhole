@@ -6,7 +6,7 @@ import {
   getEffectiveRemeshVoxelSizeMm,
   remeshObject,
 } from "../../three/geometryOps"
-import { inp, rangePctStyle } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import {
   MeshOpRestore,
@@ -330,6 +330,7 @@ export function RemeshAndMeshSection({
                 padding: 0,
                 borderRadius: rSm,
                 backgroundColor: canRemesh ? accent : glass.backgroundColor,
+                backgroundImage: canRemesh ? ACCENT_GRADIENT : undefined,
                 border: `1px solid ${canRemesh ? accentBorder : "rgba(255,255,255,0.12)"}`,
                 fontWeight: 700,
                 fontSize: 12.5,
@@ -533,6 +534,7 @@ export function RemeshAndMeshSection({
                 padding: 0,
                 borderRadius: rSm,
                 backgroundColor: canPolish ? accent : glass.backgroundColor,
+                backgroundImage: canPolish ? ACCENT_GRADIENT : undefined,
                 border: `1px solid ${canPolish ? accentBorder : "rgba(255,255,255,0.12)"}`,
                 fontWeight: 700,
                 fontSize: 12.5,
@@ -621,6 +623,7 @@ export function RemeshAndMeshSection({
               backgroundColor: showWireframe
                 ? accent
                 : "rgba(255,255,255,0.06)",
+              backgroundImage: showWireframe ? ACCENT_GRADIENT : undefined,
               color: "#FFF",
               display: "inline-flex",
               alignItems: "center",
@@ -641,6 +644,7 @@ export function RemeshAndMeshSection({
               padding: 0,
               borderRadius: rSm,
               backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
               border: `1px solid ${accentBorder}`,
               fontWeight: 700,
               fontSize: 12.5,

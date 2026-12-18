@@ -15,7 +15,7 @@ import {
   isObjectsPanelMeshEntry,
   PANEL_HINT_FLASH_MS,
 } from "../../utils/inspectorHintTools"
-import { iconBtn } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn } from "../../styles/uiStyles"
 import { useLanguage } from "../../i18n/LanguageContext"
 import { Icon, ObjectMiniature } from "../Icon"
 import { ObjectsListAppearancePopover } from "../AppearancePopover"
@@ -1047,8 +1047,9 @@ export function ObjectsTreePanel({
           style={{
             background: "none",
             border: "none",
-            color: "#CBD5E1",
-            fontSize: 12,
+            color: "#94A3B8",
+            fontFamily: "inherit",
+            fontSize: 12.5,
             fontWeight: 700,
             display: "inline-flex",
             alignItems: "center",
@@ -1062,7 +1063,16 @@ export function ObjectsTreePanel({
           }}
         >
           <Icon name="objects" size={16} />
-          <span>{t("objects.title")}</span>
+          <span
+            style={{
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: "#94A3B8",
+              lineHeight: "16px",
+            }}
+          >
+            {t("objects.title")}
+          </span>
           <span
             aria-label={t("objects.count", { count: visibleListObjects.length })}
             style={{
@@ -1098,6 +1108,7 @@ export function ObjectsTreePanel({
                   borderRadius: 4,
                   border: "none",
                   backgroundColor: accent,
+                  backgroundImage: ACCENT_GRADIENT,
                   color: "#FFF",
                   fontSize: 11.5,
                   fontWeight: 700,
@@ -1123,6 +1134,7 @@ export function ObjectsTreePanel({
                       borderRadius: 4,
                       border: "none",
                       backgroundColor: accent,
+                      backgroundImage: ACCENT_GRADIENT,
                       color: "#FFF",
                       fontSize: 12,
                       fontWeight: 700,
@@ -1149,6 +1161,7 @@ export function ObjectsTreePanel({
                       borderRadius: 4,
                       border: "none",
                       backgroundColor: accent,
+                      backgroundImage: ACCENT_GRADIENT,
                       color: "#FFF",
                       display: "inline-flex",
                       justifyContent: "center",
