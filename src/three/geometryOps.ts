@@ -358,8 +358,12 @@ export function evaluateCsgGroup(
 }
 
 let manifoldApi: any = null
+let manifoldLoadError: unknown = null
 export function getManifoldApi(): any {
   return manifoldApi
+}
+export function getManifoldLoadError(): unknown {
+  return manifoldLoadError
 }
 export const manifoldReady: Promise<void> = Module({
   locateFile: () => manifoldWasmUrl,
@@ -367,8 +371,14 @@ export const manifoldReady: Promise<void> = Module({
   .then((api: any) => {
     api.setup()
     manifoldApi = api
+    manifoldLoadError = null
   })
-  .catch(() => {})
+  .catch((err: unknown) => {
+    manifoldLoadError = err
+    if (typeof window !== "undefined") {
+      console.warn("AddHole: failed to initialize manifold-3d WASM:", err)
+    }
+  })
 
 function evaluateManifoldUnion(
   solids: Array<{ geometry: THREE.BufferGeometry }>,

@@ -8,6 +8,7 @@ import type { BevelClampingWarning } from "./three/bevelGeometry"
 import type { BevelTopologyStatus } from "./components/viewport/useViewportBevel"
 import * as THREE from "three"
 import { getTransformHome } from "./utils/transformHome"
+import { safeGetItem, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
@@ -305,11 +306,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setObjectsPanelWidth(308)
     setInspectorPanelWidth(308)
     setCollapsedGroups({})
-    try {
-      window.localStorage.removeItem("adivi-objects-panel-height")
-      window.localStorage.removeItem("adivi.objectsPanelWidth")
-      window.localStorage.removeItem("adivi.inspectorPanelWidth")
-    } catch {}
+    safeRemoveItem("adivi-objects-panel-height")
+    safeRemoveItem("adivi.objectsPanelWidth")
+    safeRemoveItem("adivi.inspectorPanelWidth")
   }, [baseTheme, colors?.accentBorder])
 
   const {
@@ -730,33 +729,30 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     return () => window.removeEventListener("resize", handleResize)
   }, [])
   const [objectsListHeight, setObjectsListHeight] = React.useState<number>(() => {
-    if (typeof window === "undefined") return 235
-    const saved = Number(window.localStorage.getItem("adivi-objects-panel-height"))
+    const saved = Number(safeGetItem("adivi-objects-panel-height"))
     return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
   })
   React.useEffect(() => {
-    try {
-      window.localStorage.setItem("adivi-objects-panel-height", String(objectsListHeight))
-      document.documentElement.style.setProperty("--adivi-mobile-objects-height", `${objectsListHeight}px`)
-    } catch {}
+    safeSetItem("adivi-objects-panel-height", String(objectsListHeight))
+    document.documentElement.style.setProperty("--adivi-mobile-objects-height", `${objectsListHeight}px`)
   }, [objectsListHeight])
   const [objectsPanelWidth, setObjectsPanelWidth] =
     React.useState<number>(() => {
-      const raw = window.localStorage.getItem("adivi.objectsPanelWidth")
+      const raw = safeGetItem("adivi.objectsPanelWidth")
       const stored = raw === null ? NaN : Number(raw)
       return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 308
     })
   const [inspectorPanelWidth, setInspectorPanelWidth] =
     React.useState<number>(() => {
-      const raw = window.localStorage.getItem("adivi.inspectorPanelWidth")
+      const raw = safeGetItem("adivi.inspectorPanelWidth")
       const stored = raw === null ? NaN : Number(raw)
       return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 308
     })
   React.useEffect(() => {
-    window.localStorage.setItem("adivi.objectsPanelWidth", String(objectsPanelWidth))
+    safeSetItem("adivi.objectsPanelWidth", String(objectsPanelWidth))
   }, [objectsPanelWidth])
   React.useEffect(() => {
-    window.localStorage.setItem("adivi.inspectorPanelWidth", String(inspectorPanelWidth))
+    safeSetItem("adivi.inspectorPanelWidth", String(inspectorPanelWidth))
   }, [inspectorPanelWidth])
   const [collapsedGroups, setCollapsedGroups] = React.useState<
     Record<string, boolean>
@@ -4900,15 +4896,30 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         const ext = name.split(".").pop()?.toLowerCase()
         if (ext === "svg") {
           const an = analyzeSvg(new TextDecoder().decode(buf), name)
-          const asp = an.spanY / an.spanX
           const active = an.layers.filter((l) => l.included)
+          if (active.length === 0) return
           const b = an.getBounds(active)
+          const width = b.maxX - b.minX
+          const height = b.maxY - b.minY
+          if (
+            !Number.isFinite(an.spanX) ||
+            an.spanX <= 0 ||
+            !Number.isFinite(an.spanY) ||
+            an.spanY <= 0 ||
+            !Number.isFinite(width) ||
+            width <= 0 ||
+            !Number.isFinite(height) ||
+            height <= 0
+          ) {
+            return
+          }
+          const asp = an.spanY / an.spanX
           const geom = buildGeometryFromContourGroups(
             active.flatMap((l) => l.contourGroups),
             b.minX,
             b.minY,
-            ((asp <= 1 ? svgLongCm : svgLongCm / asp) * 10) / (b.maxX - b.minX),
-            ((asp <= 1 ? svgLongCm * asp : svgLongCm) * 10) / (b.maxY - b.minY),
+            ((asp <= 1 ? svgLongCm : svgLongCm / asp) * 10) / width,
+            ((asp <= 1 ? svgLongCm * asp : svgLongCm) * 10) / height,
             svgHeightCm * 10
           )
           if (!dead) addSceneObject(geom, name)
@@ -5821,6 +5832,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onBevelSelectEdgesForDrag={handleBevelSelectEdgesForDrag}
         onBevelDragSizeLive={handleBevelDragSizeLive}
         onBevelDragSizeCommit={handleBevelSizeDragEnd}
+        onBevelUpdateEntry={handleBevelUpdateEntry}
         onBevelStatusChange={setBevelStatus}
         onBevelWarningsChange={setBevelWarnings}
       />

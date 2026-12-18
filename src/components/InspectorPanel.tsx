@@ -1,6 +1,7 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
 import * as THREE from "three"
+import { safeGetItem, safeSetItem } from "../utils/safeStorage"
 import {
   BoxEdgeTreatment,
   DEFAULT_EDGE_SIZE_MM,
@@ -322,16 +323,13 @@ export function InspectorPanel({
     top: number
   } | null>(null)
   const [inspectorListHeight, setInspectorListHeight] = React.useState<number>(() => {
-    if (typeof window === "undefined") return 235
-    const saved = Number(window.localStorage.getItem("adivi-inspector-panel-height"))
+    const saved = Number(safeGetItem("adivi-inspector-panel-height"))
     return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
   })
   const [inspectorDesktopHeight, setInspectorDesktopHeight] = React.useState<number | null>(null)
   React.useEffect(() => {
-    try {
-      window.localStorage.setItem("adivi-inspector-panel-height", String(inspectorListHeight))
-      document.documentElement.style.setProperty("--adivi-mobile-inspector-height", `${inspectorListHeight}px`)
-    } catch {}
+    safeSetItem("adivi-inspector-panel-height", String(inspectorListHeight))
+    document.documentElement.style.setProperty("--adivi-mobile-inspector-height", `${inspectorListHeight}px`)
   }, [inspectorListHeight])
   const [ringInputs, setRingInputs] = React.useState({
     outerDiameter: "",

@@ -12,7 +12,25 @@ function isLanguage(value: string | null): value is Language {
   return value !== null && (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
 }
 
+export function getLanguageFromUrl(): Language | null {
+  try {
+    const firstSegment = window.location.pathname
+      .split("/")
+      .filter(Boolean)[0]
+      ?.toLowerCase();
+    if (isLanguage(firstSegment ?? null)) return firstSegment as Language;
+
+    const param = new URLSearchParams(window.location.search).get("lang")?.toLowerCase() ?? null;
+    if (isLanguage(param)) return param;
+  } catch {
+    // ignore URL errors
+  }
+  return null;
+}
+
 export function getSavedLanguage(): Language {
+  const fromUrl = getLanguageFromUrl();
+  if (fromUrl) return fromUrl;
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (isLanguage(saved)) return saved;
@@ -60,11 +78,30 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // ignore storage errors
     }
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("lang");
+      const targetPath = next === "pl" ? "/pl" : "/";
+      if (url.pathname !== targetPath || window.location.search !== url.search) {
+        window.history.replaceState(null, "", `${targetPath}${url.search}${url.hash}`);
+      }
+    } catch {
+      // ignore history errors
+    }
   }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const fromUrl = getLanguageFromUrl();
+      if (fromUrl) setLangState(fromUrl);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   const t = useCallback(
     (key: TranslationKey, vars?: Record<string, string | number>) => translate(lang, key, vars),

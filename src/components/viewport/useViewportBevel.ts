@@ -52,6 +52,16 @@ export interface BevelDragOverlayState {
   profile?: BevelProfile
 }
 
+export interface BevelHandleLabelState {
+  visible: boolean
+  x: number
+  y: number
+  entryId: string
+  sizeMm: number
+  profile: BevelProfile
+  color: string
+}
+
 export interface UseViewportBevelOptions {
   toolMode: ToolMode
   selectedIds: string[]
@@ -78,6 +88,7 @@ export interface UseViewportBevelOptions {
   onBevelStatusChange?: (status: BevelTopologyStatus | null) => void
   onBevelWarningsChange?: (warnings: BevelClampingWarning[]) => void
   onBevelDragOverlayChange?: (state: BevelDragOverlayState) => void
+  onBevelHandleLabelChange?: (state: BevelHandleLabelState) => void
 }
 
 interface BevelEntryVisualSlot {
@@ -350,6 +361,7 @@ export function useViewportBevel({
   onBevelStatusChange,
   onBevelWarningsChange,
   onBevelDragOverlayChange,
+  onBevelHandleLabelChange,
 }: UseViewportBevelOptions) {
   const rigRef = React.useRef<BevelOverlayRig | null>(null)
   const topoRef = React.useRef<BevelTopology | null>(null)
@@ -372,11 +384,22 @@ export function useViewportBevel({
   const handleAnchorRef = React.useRef<{
     entryId: string
     sizeMm: number
+    profile: BevelProfile
+    color: string
     localPoint: THREE.Vector3
     localDir: THREE.Vector3
     sign: BevelEdgeSign
     knobWorldPos: THREE.Vector3
   } | null>(null)
+  const lastHandleLabelRef = React.useRef<BevelHandleLabelState>({
+    visible: false,
+    x: 0,
+    y: 0,
+    entryId: "",
+    sizeMm: 0,
+    profile: "chamfer",
+    color: "#22D3EE",
+  })
 
   const activeHandleDragRef = React.useRef<{
     entryId: string
@@ -421,6 +444,34 @@ export function useViewportBevel({
   onBevelWarningsChangeRef.current = onBevelWarningsChange
   const onBevelDragOverlayChangeRef = React.useRef(onBevelDragOverlayChange)
   onBevelDragOverlayChangeRef.current = onBevelDragOverlayChange
+  const onBevelHandleLabelChangeRef = React.useRef(onBevelHandleLabelChange)
+  onBevelHandleLabelChangeRef.current = onBevelHandleLabelChange
+
+  const emitHandleLabel = React.useCallback(
+    (next: BevelHandleLabelState) => {
+      const prev = lastHandleLabelRef.current
+      if (
+        prev.visible === next.visible &&
+        prev.x === next.x &&
+        prev.y === next.y &&
+        prev.entryId === next.entryId &&
+        prev.sizeMm === next.sizeMm &&
+        prev.profile === next.profile &&
+        prev.color === next.color
+      ) {
+        return
+      }
+      lastHandleLabelRef.current = next
+      onBevelHandleLabelChangeRef.current?.(next)
+    },
+    []
+  )
+
+  const hideHandleLabel = React.useCallback(() => {
+    const prev = lastHandleLabelRef.current
+    if (!prev.visible) return
+    emitHandleLabel({ ...prev, visible: false })
+  }, [emitHandleLabel])
 
   const targetObj = React.useMemo(() => {
     if (toolMode !== "bevel" || selectedIds.length !== 1) return null
@@ -499,6 +550,7 @@ export function useViewportBevel({
         rig.root.visible = false
         rig.handleRoot.visible = false
       }
+      hideHandleLabel()
       return
     }
     if (!rig.root.parent) st.scene.add(rig.root)
@@ -521,6 +573,7 @@ export function useViewportBevel({
     if (!targetNode) {
       rig.root.visible = false
       rig.handleRoot.visible = false
+      hideHandleLabel()
       return
     }
     targetNode.updateMatrixWorld(true)
@@ -557,10 +610,32 @@ export function useViewportBevel({
       rig.handleKnob.position.copy(knobWorld)
       rig.handleKnob.scale.setScalar(knobRadius)
       rig.handleRoot.visible = true
+
+      if (!activeHandleDragRef.current && rect.width > 0 && rect.height > 0) {
+        const proj = knobWorld.clone().project(cam)
+        if (proj.z >= -1 && proj.z <= 1) {
+          const sx = Math.round((proj.x + 1) * 0.5 * rect.width)
+          const sy = Math.round((1 - proj.y) * 0.5 * rect.height) - 14
+          emitHandleLabel({
+            visible: true,
+            x: sx,
+            y: sy,
+            entryId: anchor.entryId,
+            sizeMm: anchor.sizeMm,
+            profile: anchor.profile,
+            color: anchor.color,
+          })
+        } else {
+          hideHandleLabel()
+        }
+      } else {
+        hideHandleLabel()
+      }
     } else {
       rig.handleRoot.visible = false
+      hideHandleLabel()
     }
-  }, [sceneRef, getCamera])
+  }, [sceneRef, getCamera, emitHandleLabel, hideHandleLabel])
 
   // Update guide lines when topology changes
   React.useEffect(() => {
@@ -571,6 +646,7 @@ export function useViewportBevel({
         rigRef.current.handleRoot.visible = false
         requestViewportRender()
       }
+      hideHandleLabel()
       return
     }
     if (!rigRef.current) {
@@ -592,6 +668,7 @@ export function useViewportBevel({
     const rig = rigRef.current
     if (!rig || !topology || topology.tooDense) {
       handleAnchorRef.current = null
+      hideHandleLabel()
       onBevelWarningsChangeRef.current?.([])
       return
     }
@@ -852,6 +929,8 @@ export function useViewportBevel({
         nextAnchor = {
           entryId: activeEntry.id,
           sizeMm: activeEntry.sizeMm,
+          profile: activeEntry.profile,
+          color: activeColor,
           localPoint: new THREE.Vector3(
             midScaled.x / sx,
             midScaled.y / sy,
@@ -916,8 +995,9 @@ export function useViewportBevel({
         disposeBevelOverlayRig(rigRef.current)
         rigRef.current = null
       }
+      hideHandleLabel()
     }
-  }, [])
+  }, [hideHandleLabel])
 
   const pickTemps = React.useMemo(
     () => ({
@@ -997,6 +1077,7 @@ export function useViewportBevel({
         axisScreenY: ay,
         worldPerPx,
       }
+      hideHandleLabel()
       onBevelDragOverlayChangeRef.current?.({
         visible: true,
         x: clientX - rect.left,
@@ -1006,7 +1087,7 @@ export function useViewportBevel({
       })
       return true
     },
-    [sceneRef, getCamera]
+    [sceneRef, getCamera, hideHandleLabel]
   )
 
   const tryStartBevelHandleDrag = React.useCallback(
@@ -1079,8 +1160,9 @@ export function useViewportBevel({
     activeHandleDragRef.current = null
     onBevelDragOverlayChangeRef.current?.({ visible: false, x: 0, y: 0, label: "" })
     onBevelDragSizeCommitRef.current?.()
+    syncBevelOverlayMatrix()
     return true
-  }, [])
+  }, [syncBevelOverlayMatrix])
 
   const pickSegmentAt = React.useCallback(
     (

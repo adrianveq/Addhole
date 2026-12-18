@@ -104,9 +104,11 @@ import { computeMeasureMeshBox } from "../three/measureTool"
 import { useViewportMeasure } from "./viewport/useViewportMeasure"
 import {
   type BevelDragOverlayState,
+  type BevelHandleLabelState,
   type BevelTopologyStatus,
   useViewportBevel,
 } from "./viewport/useViewportBevel"
+import { BevelValueLabel } from "./viewport/BevelValueLabel"
 import type { BevelClampingWarning } from "../three/bevelGeometry"
 import {
   MeasureOverlayHost,
@@ -306,6 +308,13 @@ export interface ViewportCanvasProps {
     profile?: BevelProfile
   ) => void
   onBevelDragSizeCommit?: () => void
+  onBevelUpdateEntry?: (
+    id: string,
+    patch: Partial<
+      Pick<BevelModifierEntry, "name" | "enabled" | "profile" | "sizeMm">
+    >,
+    commitImmediate?: boolean
+  ) => void
   onBevelStatusChange?: (status: BevelTopologyStatus | null) => void
   onBevelWarningsChange?: (warnings: BevelClampingWarning[]) => void
 }
@@ -395,6 +404,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onBevelSelectEdgesForDrag,
     onBevelDragSizeLive,
     onBevelDragSizeCommit,
+    onBevelUpdateEntry,
     onBevelStatusChange,
     onBevelWarningsChange,
   } = props
@@ -722,6 +732,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
   const [bevelDragOverlay, setBevelDragOverlay] =
     React.useState<BevelDragOverlayState>({ visible: false, x: 0, y: 0, label: "" })
+  const [bevelHandleLabel, setBevelHandleLabel] =
+    React.useState<BevelHandleLabelState>({
+      visible: false,
+      x: 0,
+      y: 0,
+      entryId: "",
+      sizeMm: 0,
+      profile: "chamfer",
+      color: "#22D3EE",
+    })
+  const [bevelLabelFocusToken, setBevelLabelFocusToken] = React.useState(0)
 
   const {
     syncBevelOverlayMatrix,
@@ -753,6 +774,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onBevelStatusChange,
     onBevelWarningsChange,
     onBevelDragOverlayChange: setBevelDragOverlay,
+    onBevelHandleLabelChange: setBevelHandleLabel,
   })
 
   const bevelHandlersRef = React.useRef({
@@ -3796,6 +3818,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             e.altKey || down.altKey,
             e.shiftKey || down.shiftKey
           )
+          if (hitEdge && !down.isTouch) {
+            setBevelLabelFocusToken((n) => n + 1)
+          }
           if (!hitEdge) {
             updateRay(e)
             const hits = withFirstHitOnly(raycaster, () =>
@@ -5682,6 +5707,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         geom.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -bb.min.z)
         const refGroup = (sceneRef.current as InternalSceneHandle | null)?.refGroup
         if (refGroup) {
+          refGroup.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              child.geometry?.dispose()
+              if (Array.isArray(child.material)) {
+                for (const m of child.material) m?.dispose()
+              } else {
+                child.material?.dispose()
+              }
+            }
+          })
           refGroup.clear()
           refGroup.add(
             new THREE.Mesh(
@@ -7555,6 +7590,22 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           />
         )
       )}
+      {toolMode === "bevel" &&
+        bevelHandleLabel.visible &&
+        !bevelDragOverlay.visible &&
+        onBevelUpdateEntry && (
+          <BevelValueLabel
+            label={bevelHandleLabel}
+            lengthUnit={lengthUnit}
+            focusToken={bevelLabelFocusToken}
+            onCommitSize={(entryId, sizeMm) =>
+              onBevelUpdateEntry(entryId, { sizeMm }, true)
+            }
+            onToggleProfile={(entryId, profile) =>
+              onBevelUpdateEntry(entryId, { profile }, true)
+            }
+          />
+        )}
       {bevelDragOverlay.visible && (
         <div
           style={{
