@@ -10,58 +10,79 @@ export function BevelValueLabel({
   label,
   lengthUnit,
   focusToken = 0,
-  onCommitSize,
+  isDragging = false,
+  dragValueText,
+  onCommit,
   onToggleProfile,
 }: {
   label: BevelHandleLabelState
   lengthUnit: LengthUnit
   focusToken?: number
-  onCommitSize: (entryId: string, sizeMm: number) => void
+  isDragging?: boolean
+  dragValueText?: string
+  onCommit: (entryId: string, sizeMm: number, profile?: BevelProfile) => void
   onToggleProfile: (entryId: string, profile: BevelProfile) => void
 }) {
   const inputRef = React.useRef<HTMLInputElement | null>(null)
   const [draft, setDraft] = React.useState<string | undefined>(undefined)
-  const shown = fmt(lengthToDisplay(label.sizeMm / 10, lengthUnit))
+  const shown =
+    isDragging && dragValueText !== undefined
+      ? dragValueText
+      : fmt(lengthToDisplay(label.sizeMm / 10, lengthUnit))
 
-  // Reset draft whenever the user switches to a different bevel entry
+  // Reset draft whenever the user switches to a different bevel entry or starts dragging
   React.useEffect(() => {
     setDraft(undefined)
-  }, [label.entryId])
+  }, [label.entryId, isDragging])
 
-  // Auto-focus value after clicking an edge in the viewport (without selecting text)
+  // Auto-focus value after clicking an edge or finishing a drag (without selecting text)
   React.useEffect(() => {
-    if (!focusToken) return
+    if (!focusToken || isDragging) return
     const raf = requestAnimationFrame(() => {
       const el = inputRef.current
       if (!el) return
       el.focus()
     })
     return () => cancelAnimationFrame(raf)
-  }, [focusToken, label.entryId])
+  }, [focusToken, label.entryId, isDragging])
 
-  const parseToMm = (raw: string): number | null => {
-    const parsed = parseFloat(raw.replace(/,/g, ".").trim())
+  const parseInput = (
+    raw: string
+  ): { sizeMm: number; profile?: BevelProfile } | null => {
+    const cleaned = raw.replace(/,/g, ".").trim()
+    if (!cleaned || cleaned === "-") return null
+    const parsed = parseFloat(cleaned)
     if (!Number.isFinite(parsed)) return null
-    return Math.max(
+    const profile: BevelProfile | undefined =
+      parsed < 0 ? "fillet" : parsed > 0 ? "chamfer" : undefined
+    const sizeMm = Math.max(
       0,
-      Math.min(50, Math.round(lengthFromDisplay(parsed, lengthUnit) * 10 * 100) / 100)
+      Math.min(
+        50,
+        Math.round(Math.abs(lengthFromDisplay(parsed, lengthUnit)) * 10 * 100) / 100
+      )
     )
+    return { sizeMm, profile }
   }
 
   const commitRaw = (raw: string) => {
-    const nextMm = parseToMm(raw)
-    if (nextMm !== null && Math.abs(nextMm - label.sizeMm) > 1e-6) {
-      onCommitSize(label.entryId, nextMm)
+    const res = parseInput(raw)
+    if (res !== null) {
+      const sizeChanged = Math.abs(res.sizeMm - label.sizeMm) > 1e-6
+      const profileChanged = res.profile !== undefined && res.profile !== label.profile
+      if (sizeChanged || profileChanged) {
+        onCommit(label.entryId, res.sizeMm, res.profile)
+      }
     }
     setDraft(undefined)
   }
 
   const bump = (dir: 1 | -1, shiftKey: boolean) => {
-    const curMm = parseToMm(draft ?? shown) ?? label.sizeMm
+    const curMm = parseInput(draft ?? shown)?.sizeMm ?? label.sizeMm
     const stepMm = shiftKey ? 1 : 0.1
     const nextMm = Math.max(0, Math.min(50, Math.round((curMm + dir * stepMm) * 100) / 100))
     setDraft(undefined)
-    onCommitSize(label.entryId, nextMm)
+    onCommit(label.entryId, nextMm)
   }
 
   const nextProfile: BevelProfile = label.profile === "fillet" ? "chamfer" : "fillet"
@@ -81,7 +102,7 @@ export function BevelValueLabel({
         backgroundColor: "rgba(26, 32, 40, 0.94)",
         color: "#F8FAFC",
         boxShadow: `0 0 0 1px ${label.color}, 0 4px 14px rgba(0,0,0,0.4)`,
-        pointerEvents: "auto",
+        pointerEvents: isDragging ? "none" : "auto",
         zIndex: 18,
         overflow: "hidden",
       }}
@@ -144,7 +165,7 @@ export function BevelValueLabel({
           e.stopPropagation()
           const isPrintable =
             e.key.length === 1 &&
-            /[0-9.,]/.test(e.key) &&
+            /[0-9.,\-]/.test(e.key) &&
             !e.ctrlKey &&
             !e.metaKey
           if (isPrintable && draft === undefined) {

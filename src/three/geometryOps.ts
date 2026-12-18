@@ -8,6 +8,11 @@ import {
 import { SUBTRACTION, ADDITION, INTERSECTION, Brush, Evaluator } from "three-bvh-csg"
 import Module from "manifold-3d"
 import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
+import type {
+  DeletableManifold,
+  ManifoldApi,
+  ManifoldInstance,
+} from "./manifoldTypes"
 import { unshrinkWeldedVertices } from "./hardEdgeUnshrink"
 import {
   compactIndexedGeometry,
@@ -357,9 +362,9 @@ export function evaluateCsgGroup(
   return out
 }
 
-let manifoldApi: any = null
+let manifoldApi: ManifoldApi | null = null
 let manifoldLoadError: unknown = null
-export function getManifoldApi(): any {
+export function getManifoldApi(): ManifoldApi | null {
   return manifoldApi
 }
 export function getManifoldLoadError(): unknown {
@@ -368,7 +373,7 @@ export function getManifoldLoadError(): unknown {
 export const manifoldReady: Promise<void> = Module({
   locateFile: () => manifoldWasmUrl,
 })
-  .then((api: any) => {
+  .then((api) => {
     api.setup()
     manifoldApi = api
     manifoldLoadError = null
@@ -384,9 +389,12 @@ function evaluateManifoldUnion(
   solids: Array<{ geometry: THREE.BufferGeometry }>,
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
+  if (!manifoldApi) {
+    throw new Error("Manifold CSG engine is not ready yet.")
+  }
   const { Manifold, Mesh } = manifoldApi
-  const created: any[] = []
-  const track = <T,>(item: T): T => {
+  const created: DeletableManifold[] = []
+  const track = <T extends DeletableManifold>(item: T): T => {
     created.push(item)
     return item
   }
@@ -676,7 +684,7 @@ export function subtractKeepingVoids(
 ): THREE.BufferGeometry {
   if (manifoldApi) {
     const { Manifold, Mesh } = manifoldApi
-    const created: any[] = []
+    const created: DeletableManifold[] = []
     const build = (source: THREE.BufferGeometry, weldTolerance: number) => {
       const g = repairGeometryForCsg(source, weldTolerance)
       const p = g.getAttribute("position")
@@ -694,7 +702,7 @@ export function subtractKeepingVoids(
           vertProperties: vertProps,
           triVerts,
         })
-      let manifold: any = null
+      let manifold: ManifoldInstance | null = null
       try {
         manifold = new Manifold(make())
         if (manifold.status() !== "NoError") {

@@ -1,4 +1,5 @@
 const CACHE_NAME = "addhole-v3"
+const MAX_RUNTIME_ENTRIES = 60
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
@@ -7,6 +8,21 @@ const APP_SHELL = [
   "/icon-192.png",
   "/icon-512.png"
 ]
+const APP_SHELL_SET = new Set(APP_SHELL)
+
+async function trimRuntimeCache() {
+  const cache = await caches.open(CACHE_NAME)
+  const keys = await cache.keys()
+  const runtimeKeys = keys.filter((req) => {
+    const pathname = new URL(req.url).pathname
+    return !APP_SHELL_SET.has(pathname)
+  })
+  const overflow = runtimeKeys.length - MAX_RUNTIME_ENTRIES
+  if (overflow <= 0) return
+  for (let i = 0; i < overflow; i++) {
+    await cache.delete(runtimeKeys[i])
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -62,7 +78,11 @@ self.addEventListener("fetch", (event) => {
             return response
           }
           const copy = response.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy))
+          caches
+            .open(CACHE_NAME)
+            .then((cache) => cache.put(event.request, copy))
+            .then(() => trimRuntimeCache())
+            .catch(() => {})
           return response
         })
     )

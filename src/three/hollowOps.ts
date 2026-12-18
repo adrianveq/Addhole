@@ -11,6 +11,11 @@ import {
   signedVolumeAndCentroid,
 } from "./geometryOps"
 import { buildSdfInnerCore } from "./hollowSdf"
+import type {
+  CrossSectionInstance,
+  ManifoldApi,
+  ManifoldInstance,
+} from "./manifoldTypes"
 
 const HOLLOW_MIN_MM = 0.1
 const HOLLOW_MAX_MM = 20
@@ -57,9 +62,9 @@ function rotatedBounds(
 }
 
 function bufferGeometryToManifold(
-  api: any,
+  api: ManifoldApi,
   source: THREE.BufferGeometry
-): any | null {
+): ManifoldInstance | null {
   const { Manifold, Mesh } = api
   let g = source.index ? source.toNonIndexed() : source.clone()
   for (const key of Object.keys(g.attributes)) {
@@ -131,7 +136,7 @@ function bufferGeometryToManifold(
   return null
 }
 
-function manifoldToBufferGeometry(manifold: any): THREE.BufferGeometry | null {
+function manifoldToBufferGeometry(manifold: ManifoldInstance): THREE.BufferGeometry | null {
   const mesh = manifold.getMesh()
   if (!mesh || !mesh.vertProperties?.length || !mesh.triVerts?.length) return null
   const indexed = new THREE.BufferGeometry()
@@ -182,7 +187,7 @@ function buildCoreOpeningCutters(
     return []
   }
 
-  let coreManifold: any = null
+  let coreManifold: ManifoldInstance | null = null
   const cutters: THREE.BufferGeometry[] = []
   try {
     coreManifold = bufferGeometryToManifold(api, coreRotated)
@@ -195,10 +200,11 @@ function buildCoreOpeningCutters(
     const extrudeSlice = (sliceZ: number, zStart: number, zEnd: number) => {
       const height = zEnd - zStart
       if (!(height > 0.05)) return
-      let cs: any = null
-      let extruded: any = null
-      let translated: any = null
+      let cs: CrossSectionInstance | null = null
+      let extruded: ManifoldInstance | null = null
+      let translated: ManifoldInstance | null = null
       try {
+        if (!coreManifold) return
         cs = coreManifold.slice(sliceZ)
         if (!cs || cs.isEmpty()) return
         extruded = cs.extrude(height)

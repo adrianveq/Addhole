@@ -12,6 +12,7 @@ import {
   simplifyBufferGeometry,
   splitGeometryIntoParts,
 } from "./geometryOps"
+import type { ManifoldInstance } from "./manifoldTypes"
 export function inflateGeometry(
   baseGeometry: THREE.BufferGeometry,
   offsetMm: number,
@@ -407,7 +408,7 @@ export function remeshOffsetGeometry(
   }
 
   const { Manifold } = manifoldApi
-  let result: any = null
+  let result: ManifoldInstance | null = null
   try {
     result = Manifold.levelSet(
       (p: number[]) => offsetMm - sample(p[0], p[1], p[2]),

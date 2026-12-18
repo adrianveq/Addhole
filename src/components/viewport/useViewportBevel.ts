@@ -405,6 +405,8 @@ export function useViewportBevel({
     entryId: string
     startX: number
     startY: number
+    overlayX: number
+    overlayY: number
     startSignedMm: number
     lastProfile: BevelProfile
     axisScreenX: number
@@ -1067,10 +1069,14 @@ export function useViewportBevel({
         bevelEntriesRef.current.find((e) => e.id === entryId)?.profile ?? "chamfer"
       const startSignedMm = entryProfile === "fillet" ? -sizeMm : sizeMm
       const worldPerPx = worldUnitsPerPixelAt(baseWorld, cam, rect.height)
+      const overlayX = Math.round((tipProj.x + 1) * 0.5 * rect.width)
+      const overlayY = Math.round((1 - tipProj.y) * 0.5 * rect.height) - 14
       activeHandleDragRef.current = {
         entryId,
         startX: clientX,
         startY: clientY,
+        overlayX,
+        overlayY,
         startSignedMm,
         lastProfile: entryProfile,
         axisScreenX: ax,
@@ -1080,8 +1086,8 @@ export function useViewportBevel({
       hideHandleLabel()
       onBevelDragOverlayChangeRef.current?.({
         visible: true,
-        x: clientX - rect.left,
-        y: clientY - rect.top - 26,
+        x: overlayX,
+        y: overlayY,
         label: `${fmt(lengthToDisplay(sizeMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
         profile: entryProfile,
       })
@@ -1141,11 +1147,10 @@ export function useViewportBevel({
       drag.lastProfile = nextProfile
       onBevelDragSizeLiveRef.current?.(drag.entryId, nextMm, nextProfile)
       if (st?.renderer) {
-        const rect = st.renderer.domElement.getBoundingClientRect()
         onBevelDragOverlayChangeRef.current?.({
           visible: true,
-          x: clientX - rect.left,
-          y: clientY - rect.top - 26,
+          x: drag.overlayX,
+          y: drag.overlayY,
           label: `${fmt(lengthToDisplay(nextMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
           profile: nextProfile,
         })

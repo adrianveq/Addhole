@@ -7,6 +7,11 @@ import type {
   Scale3,
 } from "../types/editor"
 import { getManifoldApi } from "./geometryOps"
+import type {
+  DeletableManifold,
+  ManifoldApi,
+  ManifoldInstance,
+} from "./manifoldTypes"
 import {
   BevelEdgeChain,
   BevelTopology,
@@ -1327,9 +1332,9 @@ function repairGeometryForManifold(
 }
 
 function buildBaseManifold(
-  manifoldApi: any,
+  manifoldApi: ManifoldApi,
   scaledGeometry: THREE.BufferGeometry
-): any {
+): ManifoldInstance {
   const { Manifold, Mesh } = manifoldApi
   for (const tol of [1e-6, 1e-4]) {
     const g = repairGeometryForManifold(scaledGeometry, tol)
@@ -1401,7 +1406,7 @@ export function applyBevelToGeometry(
   baseGeometry: THREE.BufferGeometry,
   scaleInput: Scale3,
   entries: BevelModifierEntry[],
-  manifoldApiOverride?: any
+  manifoldApiOverride?: ManifoldApi
 ): BevelApplyResult {
   const manifoldApi = manifoldApiOverride ?? getManifoldApi()
   if (!manifoldApi) {
@@ -1445,8 +1450,8 @@ export function applyBevelToGeometry(
   scaledBase.scale(sx, sy, sz)
 
   const { Manifold, Mesh } = manifoldApi
-  const created: any[] = []
-  const track = <T,>(item: T): T => {
+  const created: DeletableManifold[] = []
+  const track = <T extends DeletableManifold>(item: T): T => {
     created.push(item)
     return item
   }
@@ -1462,7 +1467,7 @@ export function applyBevelToGeometry(
       stageResolved: ResolvedSweepChain[]
     ) => {
       if (stageResolved.length === 0) return
-      const orderedOps: Array<{ sign: "union" | "subtract"; manifold: any }> = []
+      const orderedOps: Array<{ sign: "union" | "subtract"; manifold: ManifoldInstance }> = []
 
       // Track open convex endpoints per welded vertex for optional unequal-size corner blends
       const concaveVertices = new Set<number>()
@@ -1588,7 +1593,7 @@ export function applyBevelToGeometry(
         }
       }
 
-      let toolManifold: any = null
+      let toolManifold: ManifoldInstance | null = null
       try {
         const mesh = new Mesh({
           numProp: 3,
@@ -1681,7 +1686,7 @@ export function applyBevelToGeometry(
     let opIdx = 0
     while (opIdx < orderedOps.length) {
       const sign = orderedOps[opIdx].sign
-      const batch: any[] = []
+      const batch: ManifoldInstance[] = []
       while (opIdx < orderedOps.length && orderedOps[opIdx].sign === sign) {
         batch.push(orderedOps[opIdx].manifold)
         opIdx++

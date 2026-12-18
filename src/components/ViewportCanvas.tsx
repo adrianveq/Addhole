@@ -3801,6 +3801,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         controls.enabled = true
         renderer.domElement.style.cursor = ""
         bevelHandlersRef.current.endBevelHandleDrag()
+        if (e.pointerType !== "touch") {
+          setBevelLabelFocusToken((n) => n + 1)
+        }
         return
       }
 
@@ -7580,52 +7583,40 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         )
       )}
       {toolMode === "bevel" &&
-        bevelHandleLabel.visible &&
-        !bevelDragOverlay.visible &&
+        (bevelHandleLabel.visible || bevelDragOverlay.visible) &&
         onBevelUpdateEntry && (
           <BevelValueLabel
-            label={bevelHandleLabel}
+            label={
+              bevelDragOverlay.visible
+                ? {
+                    ...bevelHandleLabel,
+                    visible: true,
+                    x: bevelDragOverlay.x,
+                    y: bevelDragOverlay.y,
+                    profile: bevelDragOverlay.profile ?? bevelHandleLabel.profile,
+                  }
+                : bevelHandleLabel
+            }
             lengthUnit={lengthUnit}
             focusToken={bevelLabelFocusToken}
-            onCommitSize={(entryId, sizeMm) =>
-              onBevelUpdateEntry(entryId, { sizeMm }, true)
+            isDragging={bevelDragOverlay.visible}
+            dragValueText={
+              bevelDragOverlay.visible
+                ? bevelDragOverlay.label.replace(/\s+\S+$/, "")
+                : undefined
+            }
+            onCommit={(entryId, sizeMm, profile) =>
+              onBevelUpdateEntry(
+                entryId,
+                { sizeMm, ...(profile ? { profile } : {}) },
+                true
+              )
             }
             onToggleProfile={(entryId, profile) =>
               onBevelUpdateEntry(entryId, { profile }, true)
             }
           />
         )}
-      {bevelDragOverlay.visible && (
-        <div
-          style={{
-            position: "absolute",
-            left: bevelDragOverlay.x,
-            top: bevelDragOverlay.y,
-            transform: "translate(-50%, -100%)",
-            padding: "3px 8px",
-            borderRadius: 6,
-            background: "rgba(15, 23, 42, 0.92)",
-            border: `1px solid ${accentBorder}`,
-            color: "#F8FAFC",
-            fontSize: 12,
-            fontWeight: 700,
-            fontVariantNumeric: "tabular-nums",
-            pointerEvents: "none",
-            zIndex: 25,
-            whiteSpace: "nowrap",
-            display: "flex",
-            alignItems: "center",
-            gap: 5,
-            boxShadow: "0 4px 12px rgba(0,0,0,0.35)",
-          }}
-        >
-          <Icon
-            name={bevelDragOverlay.profile === "fillet" ? "fillet" : "chamfer"}
-            size={14}
-          />
-          <span>{bevelDragOverlay.label}</span>
-        </div>
-      )}
       <MeasureOverlayHost
         updaterRef={measureOverlayUpdaterRef}
         lengthUnit={lengthUnit}

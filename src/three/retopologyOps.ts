@@ -9,6 +9,11 @@ import {
   clearedPrimitiveEdgeFields,
   getManifoldApi,
 } from "./geometryOps"
+import type {
+  CrossSectionInstance,
+  ManifoldApi,
+  ManifoldInstance,
+} from "./manifoldTypes"
 
 const RETOPO_TARGET_TRIS = [1200, 3500, 9000, 20000, 42000] as const
 const MAX_RETOPO_TRIS = 60000
@@ -81,7 +86,7 @@ function applyRegularGridToPlanarPatches(
   positions: Float32Array,
   indices: Uint32Array,
   L: number,
-  api: any
+  api: ManifoldApi
 ): { positions: Float32Array; indices: Uint32Array } {
   const { CrossSection, triangulate } = api
   if (!CrossSection || !triangulate) return { positions, indices }
@@ -268,12 +273,12 @@ function applyRegularGridToPlanarPatches(
       continue
     }
 
-    let patchCs: any = null
-    let gridCs: any = null
-    let borderCs: any = null
+    let patchCs: CrossSectionInstance | null = null
+    let gridCs: CrossSectionInstance | null = null
+    let borderCs: CrossSectionInstance | null = null
     try {
       patchCs = new CrossSection(loops2D)
-      const cellPolys = interiorCells.map(([i, j]) => [
+      const cellPolys: Array<Array<[number, number]>> = interiorCells.map(([i, j]) => [
         [i * L, j * L],
         [(i + 1) * L, j * L],
         [(i + 1) * L, (j + 1) * L],
@@ -379,8 +384,8 @@ export function retopologyGeometry(
   })
   clean.dispose()
 
-  let manifold: any = null
-  let simplified: any = null
+  let manifold: ManifoldInstance | null = null
+  let simplified: ManifoldInstance | null = null
 
   try {
     mesh.merge()
