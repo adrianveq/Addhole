@@ -1,0 +1,1143 @@
+import * as React from "react"
+import * as THREE from "three"
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js"
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js"
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js"
+import {
+  bevelEntryColor,
+  type BevelEdgeDescriptor,
+  type BevelEdgeSign,
+  type BevelModifierEntry,
+  type BevelSelectionScope,
+  type LengthUnit,
+  type SceneControllerHandle,
+  type SceneObject,
+  type ToolMode,
+} from "../../types/editor"
+import {
+  BevelTopology,
+  chainToDescriptor,
+  extractBevelTopology,
+  resolveEdgeDescriptor,
+  segmentToDescriptor,
+} from "../../three/bevelTopology"
+import {
+  BevelClampingWarning,
+  buildBevelPreviewByEntry,
+} from "../../three/bevelGeometry"
+import { ensureMeshBvh, withFirstHitOnly } from "../../three/meshBvh"
+import { fmt } from "../../utils/format"
+import { lengthToDisplay } from "../../utils/dimUnits"
+
+type BevelSceneRef = {
+  scene?: THREE.Scene
+  renderer?: THREE.WebGLRenderer
+  meshMap?: Map<string, THREE.Object3D>
+  objectMap?: Map<string, THREE.Object3D>
+} | null
+
+export interface BevelTopologyStatus {
+  tooDense: boolean
+  denseReason?: "triangles" | "segments"
+  triCount: number
+  sharpSegmentCount: number
+}
+
+export interface BevelDragOverlayState {
+  visible: boolean
+  x: number
+  y: number
+  label: string
+}
+
+export interface UseViewportBevelOptions {
+  toolMode: ToolMode
+  selectedIds: string[]
+  objects: SceneObject[]
+  accentHex: string
+  lengthUnit: LengthUnit
+  bevelEntries: BevelModifierEntry[]
+  activeBevelEntryId: string | null
+  selectionScope: BevelSelectionScope
+  showLiveRibbon: boolean
+  sceneRef: React.MutableRefObject<SceneControllerHandle | null>
+  getCamera: () => THREE.Camera | null
+  requestViewportRender: () => void
+  onBevelToggleEdges?: (descriptors: BevelEdgeDescriptor[], shiftKey?: boolean) => void
+  onBevelDragSizeLive?: (entryId: string, sizeMm: number) => void
+  onBevelDragSizeCommit?: () => void
+  onBevelStatusChange?: (status: BevelTopologyStatus | null) => void
+  onBevelWarningsChange?: (warnings: BevelClampingWarning[]) => void
+  onBevelDragOverlayChange?: (state: BevelDragOverlayState) => void
+}
+
+interface BevelEntryVisualSlot {
+  line: LineSegments2
+  lineMat: LineMaterial
+  ribbon: THREE.Mesh
+  ribbonMat: THREE.MeshBasicMaterial
+  outline: LineSegments2
+  outlineMat: LineMaterial
+  hasOutline: boolean
+  lastTopo: BevelTopology | null
+  lineSig: string
+  previewSig: string
+}
+
+interface BevelOverlayRig {
+  root: THREE.Group
+  guideLines: THREE.LineSegments
+  hoverLines: LineSegments2
+  hoverMat: LineMaterial
+  entryGroup: THREE.Group
+  entrySlots: BevelEntryVisualSlot[]
+  // World-space constant-size drag handle
+  handleRoot: THREE.Group
+  handleStem: THREE.Line
+  handleKnob: THREE.Mesh
+  handleKnobMat: THREE.MeshBasicMaterial
+}
+
+function makeEmptyLine2Geometry(): LineSegmentsGeometry {
+  const g = new LineSegmentsGeometry()
+  g.setPositions([0, 0, 0, 0, 0, 0])
+  return g
+}
+
+function setLine2Positions(line: LineSegments2, coords: Float32Array | number[]): void {
+  const prev = line.geometry
+  if (coords.length < 6) {
+    line.visible = false
+    return
+  }
+  const g = new LineSegmentsGeometry()
+  g.setPositions(coords)
+  line.geometry = g
+  line.visible = true
+  prev.dispose()
+}
+
+function createBevelOverlayRig(accentHex: string): BevelOverlayRig {
+  const root = new THREE.Group()
+  root.name = "bevel_overlay_rig"
+  root.matrixAutoUpdate = false
+  root.visible = false
+
+  const noRaycast = () => {}
+  const accentColor = new THREE.Color(accentHex || "#22D3EE")
+
+  const guideMat = new THREE.LineBasicMaterial({
+    color: 0x94a3b8,
+    transparent: true,
+    opacity: 0.28,
+    depthTest: true,
+    depthWrite: false,
+  })
+  const guideLines = new THREE.LineSegments(new THREE.BufferGeometry(), guideMat)
+  guideLines.renderOrder = 8
+  guideLines.raycast = noRaycast
+
+  const hoverMat = new LineMaterial({
+    color: accentColor.getHex(),
+    linewidth: 4,
+    transparent: true,
+    opacity: 1,
+    depthTest: false,
+    depthWrite: false,
+    resolution: new THREE.Vector2(window.innerWidth || 1280, window.innerHeight || 720),
+  })
+  const hoverLines = new LineSegments2(makeEmptyLine2Geometry(), hoverMat)
+  hoverLines.visible = false
+  hoverLines.renderOrder = 15
+  hoverLines.raycast = noRaycast
+
+  const entryGroup = new THREE.Group()
+  entryGroup.name = "bevel_entry_group"
+
+  root.add(guideLines, entryGroup, hoverLines)
+
+  // World-space 3D drag handle for adjusting bevel size directly on the viewport
+  const handleRoot = new THREE.Group()
+  handleRoot.name = "bevel_drag_handle"
+  handleRoot.visible = false
+  handleRoot.renderOrder = 50
+
+  const stemGeom = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(0, 0, 1),
+  ])
+  const stemMat = new THREE.LineBasicMaterial({
+    color: accentColor.getHex(),
+    transparent: true,
+    opacity: 0.95,
+    depthTest: false,
+    depthWrite: false,
+  })
+  const handleStem = new THREE.Line(stemGeom, stemMat)
+  handleStem.renderOrder = 50
+  handleStem.raycast = noRaycast
+
+  const knobGeom = new THREE.SphereGeometry(1, 20, 14)
+  const handleKnobMat = new THREE.MeshBasicMaterial({
+    color: accentColor.getHex(),
+    transparent: true,
+    opacity: 1,
+    depthTest: false,
+    depthWrite: false,
+  })
+  const handleKnob = new THREE.Mesh(knobGeom, handleKnobMat)
+  handleKnob.renderOrder = 51
+  handleKnob.raycast = noRaycast
+
+  handleRoot.add(handleStem, handleKnob)
+
+  return {
+    root,
+    guideLines,
+    hoverLines,
+    hoverMat,
+    entryGroup,
+    entrySlots: [],
+    handleRoot,
+    handleStem,
+    handleKnob,
+    handleKnobMat,
+  }
+}
+
+function disposeBevelOverlayRig(rig: BevelOverlayRig): void {
+  const disposeObj = (obj: THREE.Mesh | THREE.LineSegments | THREE.Line) => {
+    obj.geometry.dispose()
+    if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose())
+    else obj.material.dispose()
+  }
+  disposeObj(rig.guideLines)
+  disposeObj(rig.hoverLines)
+  for (const slot of rig.entrySlots) {
+    disposeObj(slot.line)
+    disposeObj(slot.ribbon)
+    disposeObj(slot.outline)
+  }
+  rig.entrySlots = []
+  disposeObj(rig.handleStem)
+  disposeObj(rig.handleKnob)
+  rig.root.removeFromParent()
+  rig.handleRoot.removeFromParent()
+}
+
+function buildUnscaledGuideGeometry(topo: BevelTopology): THREE.BufferGeometry {
+  const { sx, sy, sz } = topo.scale
+  const invSx = 1 / sx
+  const invSy = 1 / sy
+  const invSz = 1 / sz
+  const src = topo.pickPositions
+  const out = new Float32Array(src.length)
+  for (let i = 0; i < src.length; i += 3) {
+    out[i] = src[i] * invSx
+    out[i + 1] = src[i + 1] * invSy
+    out[i + 2] = src[i + 2] * invSz
+  }
+  const g = new THREE.BufferGeometry()
+  if (out.length > 0) g.setAttribute("position", new THREE.BufferAttribute(out, 3))
+  return g
+}
+
+function buildUnscaledSegmentCoords(
+  topo: BevelTopology,
+  segmentIds: string[]
+): Float32Array {
+  const { sx, sy, sz } = topo.scale
+  const invSx = 1 / sx
+  const invSy = 1 / sy
+  const invSz = 1 / sz
+  const coords = new Float32Array(segmentIds.length * 6)
+  let off = 0
+  for (const id of segmentIds) {
+    const seg = topo.segmentMap.get(id)
+    if (!seg) continue
+    coords[off++] = seg.start.x * invSx
+    coords[off++] = seg.start.y * invSy
+    coords[off++] = seg.start.z * invSz
+    coords[off++] = seg.end.x * invSx
+    coords[off++] = seg.end.y * invSy
+    coords[off++] = seg.end.z * invSz
+  }
+  return off === coords.length ? coords : coords.subarray(0, off)
+}
+
+function distSqPointToSeg2D(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const abx = bx - ax
+  const aby = by - ay
+  const lenSq = abx * abx + aby * aby
+  if (lenSq < 1e-6) {
+    const dx = px - ax
+    const dy = py - ay
+    return dx * dx + dy * dy
+  }
+  let t = ((px - ax) * abx + (py - ay) * aby) / lenSq
+  if (t < 0) t = 0
+  else if (t > 1) t = 1
+  const cx = ax + t * abx
+  const cy = ay + t * aby
+  const dx = px - cx
+  const dy = py - cy
+  return dx * dx + dy * dy
+}
+
+function worldUnitsPerPixelAt(
+  worldPos: THREE.Vector3,
+  camera: THREE.Camera,
+  viewportHeightPx: number
+): number {
+  const h = Math.max(200, viewportHeightPx)
+  if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+    const dist = Math.max(1, camera.position.distanceTo(worldPos))
+    const fovRad = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov)
+    return (2 * Math.tan(fovRad / 2) * dist) / h
+  }
+  const ortho = camera as THREE.OrthographicCamera
+  return Math.abs(ortho.top - ortho.bottom) / Math.max(0.01, ortho.zoom) / h
+}
+
+export function useViewportBevel({
+  toolMode,
+  selectedIds,
+  objects,
+  accentHex,
+  lengthUnit,
+  bevelEntries,
+  activeBevelEntryId,
+  selectionScope,
+  showLiveRibbon,
+  sceneRef,
+  getCamera,
+  requestViewportRender,
+  onBevelToggleEdges,
+  onBevelDragSizeLive,
+  onBevelDragSizeCommit,
+  onBevelStatusChange,
+  onBevelWarningsChange,
+  onBevelDragOverlayChange,
+}: UseViewportBevelOptions) {
+  const rigRef = React.useRef<BevelOverlayRig | null>(null)
+  const topoRef = React.useRef<BevelTopology | null>(null)
+  const targetObjIdRef = React.useRef<string | null>(null)
+  const baseRaycastMeshRef = React.useRef<THREE.Mesh | null>(null)
+  const hoverSegIdxRef = React.useRef<number>(-1)
+  const hoverRafRef = React.useRef<number | null>(null)
+  const pendingHoverRef = React.useRef<{ x: number; y: number; altKey: boolean } | null>(null)
+
+  // Handle anchor in local unscaled space + bisector normal in scaled space
+  const handleAnchorRef = React.useRef<{
+    entryId: string
+    sizeMm: number
+    localPoint: THREE.Vector3
+    localDir: THREE.Vector3
+    sign: BevelEdgeSign
+    knobWorldPos: THREE.Vector3
+  } | null>(null)
+
+  const activeHandleDragRef = React.useRef<{
+    entryId: string
+    startX: number
+    startY: number
+    startSizeMm: number
+    axisScreenX: number
+    axisScreenY: number
+    worldPerPx: number
+  } | null>(null)
+
+  const accentHexRef = React.useRef(accentHex)
+  accentHexRef.current = accentHex
+  const activeBevelIdx = React.useMemo(() => {
+    if (!bevelEntries.length) return 0
+    const idx = bevelEntries.findIndex((e) => e.id === activeBevelEntryId)
+    return idx >= 0 ? idx : 0
+  }, [bevelEntries, activeBevelEntryId])
+  const activeBevelColorRef = React.useRef(
+    bevelEntryColor(activeBevelIdx, accentHex)
+  )
+  activeBevelColorRef.current = bevelEntryColor(activeBevelIdx, accentHex)
+  const lengthUnitRef = React.useRef(lengthUnit)
+  lengthUnitRef.current = lengthUnit
+  const selectionScopeRef = React.useRef(selectionScope)
+  selectionScopeRef.current = selectionScope
+  const showLiveRibbonRef = React.useRef(showLiveRibbon)
+  showLiveRibbonRef.current = showLiveRibbon
+  const onBevelToggleEdgesRef = React.useRef(onBevelToggleEdges)
+  onBevelToggleEdgesRef.current = onBevelToggleEdges
+  const onBevelDragSizeLiveRef = React.useRef(onBevelDragSizeLive)
+  onBevelDragSizeLiveRef.current = onBevelDragSizeLive
+  const onBevelDragSizeCommitRef = React.useRef(onBevelDragSizeCommit)
+  onBevelDragSizeCommitRef.current = onBevelDragSizeCommit
+  const onBevelStatusChangeRef = React.useRef(onBevelStatusChange)
+  onBevelStatusChangeRef.current = onBevelStatusChange
+  const onBevelWarningsChangeRef = React.useRef(onBevelWarningsChange)
+  onBevelWarningsChangeRef.current = onBevelWarningsChange
+  const onBevelDragOverlayChangeRef = React.useRef(onBevelDragOverlayChange)
+  onBevelDragOverlayChangeRef.current = onBevelDragOverlayChange
+
+  const targetObj = React.useMemo(() => {
+    if (toolMode !== "bevel" || selectedIds.length !== 1) return null
+    const obj = objects.find((o) => o.id === selectedIds[0])
+    if (!obj || obj.isAssembly || !obj.visible) return null
+    return obj
+  }, [toolMode, selectedIds, objects])
+
+  const baseGeom = targetObj ? targetObj.bevelBaseGeometry ?? targetObj.geometry : null
+  const scaleKey = targetObj
+    ? `${targetObj.scale.sx}:${targetObj.scale.sy}:${targetObj.scale.sz}`
+    : ""
+
+  const topology = React.useMemo(() => {
+    if (!targetObj || !baseGeom) return null
+    return extractBevelTopology(baseGeom, targetObj.scale)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetObj?.id, baseGeom?.uuid, scaleKey])
+
+  topoRef.current = topology
+  targetObjIdRef.current = targetObj?.id ?? null
+
+  React.useEffect(() => {
+    if (!baseGeom || !targetObj) {
+      baseRaycastMeshRef.current = null
+      return
+    }
+    ensureMeshBvh(baseGeom)
+    baseRaycastMeshRef.current = new THREE.Mesh(baseGeom)
+    return () => {
+      baseRaycastMeshRef.current = null
+    }
+  }, [baseGeom, targetObj?.id])
+
+  React.useEffect(() => {
+    if (!topology) {
+      onBevelStatusChangeRef.current?.(null)
+      return
+    }
+    onBevelStatusChangeRef.current?.({
+      tooDense: topology.tooDense,
+      denseReason: topology.denseReason,
+      triCount: topology.triCount,
+      sharpSegmentCount: topology.sharpSegmentCount,
+    })
+  }, [topology])
+
+  // Sync accent color into first bevel entry and active hover color when theme or active set changes
+  React.useEffect(() => {
+    const rig = rigRef.current
+    if (!rig) return
+    if (rig.entrySlots.length > 0) {
+      const col = bevelEntryColor(0, accentHex)
+      rig.entrySlots[0].lineMat.color.set(col)
+      rig.entrySlots[0].ribbonMat.color.set(col)
+      rig.entrySlots[0].outlineMat.color.set(col)
+    }
+    rig.hoverMat.color.set(bevelEntryColor(activeBevelIdx, accentHex))
+    requestViewportRender()
+  }, [accentHex, activeBevelIdx, requestViewportRender])
+
+  const syncBevelOverlayMatrix = React.useCallback(() => {
+    const rig = rigRef.current
+    const st = sceneRef.current as BevelSceneRef
+    const objId = targetObjIdRef.current
+    const cam = getCamera()
+    if (!rig || !st?.scene || !objId) {
+      if (rig) {
+        rig.root.visible = false
+        rig.handleRoot.visible = false
+      }
+      return
+    }
+    if (!rig.root.parent) st.scene.add(rig.root)
+    if (!rig.handleRoot.parent) st.scene.add(rig.handleRoot)
+
+    // Keep LineMaterial screen resolutions exact
+    if (st.renderer) {
+      const rect = st.renderer.domElement.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) {
+        rig.hoverMat.resolution.set(rect.width, rect.height)
+        for (const slot of rig.entrySlots) {
+          slot.lineMat.resolution.set(rect.width, rect.height)
+          slot.outlineMat.resolution.set(rect.width, rect.height)
+        }
+      }
+    }
+
+    const targetNode = st.meshMap?.get(objId) || st.objectMap?.get(objId)
+    if (!targetNode) {
+      rig.root.visible = false
+      rig.handleRoot.visible = false
+      return
+    }
+    targetNode.updateMatrixWorld(true)
+    rig.root.matrix.copy(targetNode.matrixWorld)
+    rig.root.visible = true
+
+    // Position 3D drag handle in world space with constant screen size
+    const anchor = handleAnchorRef.current
+    if (anchor && cam && st.renderer) {
+      const rect = st.renderer.domElement.getBoundingClientRect()
+      const baseWorld = anchor.localPoint.clone().applyMatrix4(targetNode.matrixWorld)
+      const tipLocal = anchor.localPoint.clone().add(anchor.localDir)
+      const dirWorld = tipLocal
+        .applyMatrix4(targetNode.matrixWorld)
+        .sub(baseWorld)
+      if (dirWorld.lengthSq() > 1e-8) dirWorld.normalize()
+      else dirWorld.set(0, 0, 1)
+
+      const wpp = worldUnitsPerPixelAt(baseWorld, cam, rect.height)
+      const stemLen = Math.max(3, wpp * 30)
+      const knobRadius = Math.max(0.75, wpp * 5.2)
+      const knobWorld = baseWorld.clone().addScaledVector(dirWorld, stemLen)
+      anchor.knobWorldPos.copy(knobWorld)
+
+      const stemPos = rig.handleStem.geometry.getAttribute("position") as THREE.BufferAttribute
+      stemPos.setXYZ(0, baseWorld.x, baseWorld.y, baseWorld.z)
+      stemPos.setXYZ(1, knobWorld.x, knobWorld.y, knobWorld.z)
+      stemPos.needsUpdate = true
+
+      rig.handleKnob.position.copy(knobWorld)
+      rig.handleKnob.scale.setScalar(knobRadius)
+      rig.handleRoot.visible = true
+    } else {
+      rig.handleRoot.visible = false
+    }
+  }, [sceneRef, getCamera])
+
+  // Update guide lines when topology changes
+  React.useEffect(() => {
+    const st = sceneRef.current as BevelSceneRef
+    if (!topology || topology.tooDense || !st?.scene) {
+      if (rigRef.current) {
+        rigRef.current.root.visible = false
+        rigRef.current.handleRoot.visible = false
+        requestViewportRender()
+      }
+      return
+    }
+    if (!rigRef.current) {
+      rigRef.current = createBevelOverlayRig(accentHexRef.current)
+      st.scene.add(rigRef.current.root)
+      st.scene.add(rigRef.current.handleRoot)
+    }
+    const rig = rigRef.current
+    rig.guideLines.geometry.dispose()
+    rig.guideLines.geometry = buildUnscaledGuideGeometry(topology)
+    hoverSegIdxRef.current = -1
+    rig.hoverLines.visible = false
+    syncBevelOverlayMatrix()
+    requestViewportRender()
+  }, [topology, sceneRef, syncBevelOverlayMatrix, requestViewportRender])
+
+  // Update active edge highlight, drag handle anchor, and live ribbon (visible while dragging/busy)
+  React.useEffect(() => {
+    const rig = rigRef.current
+    if (!rig || !topology || topology.tooDense) {
+      handleAnchorRef.current = null
+      onBevelWarningsChangeRef.current?.([])
+      return
+    }
+
+    const preview = buildBevelPreviewByEntry(topology, bevelEntries)
+
+    const activeEntry =
+      bevelEntries.find((e) => e.id === activeBevelEntryId) ?? bevelEntries[0] ?? null
+    const activeIdx = activeEntry
+      ? bevelEntries.findIndex((e) => e.id === activeEntry.id)
+      : 0
+
+    const resVec = new THREE.Vector2(
+      window.innerWidth || 1280,
+      window.innerHeight || 720
+    )
+    const noRaycast = () => {}
+    while (rig.entrySlots.length < bevelEntries.length) {
+      const lineMat = new LineMaterial({
+        color: 0x22d3ee,
+        linewidth: 3,
+        transparent: true,
+        opacity: 0.95,
+        depthTest: false,
+        depthWrite: false,
+        resolution: resVec.clone(),
+      })
+      const line = new LineSegments2(makeEmptyLine2Geometry(), lineMat)
+      line.visible = false
+      line.renderOrder = 13
+      line.raycast = noRaycast
+
+      const ribbonMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.44,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+      const ribbon = new THREE.Mesh(new THREE.BufferGeometry(), ribbonMat)
+      ribbon.visible = false
+      ribbon.renderOrder = 10
+      ribbon.raycast = noRaycast
+
+      const outlineMat = new LineMaterial({
+        color: 0x22d3ee,
+        linewidth: 2.5,
+        transparent: true,
+        opacity: 0.95,
+        depthTest: true,
+        depthWrite: false,
+        resolution: resVec.clone(),
+      })
+      const outline = new LineSegments2(makeEmptyLine2Geometry(), outlineMat)
+      outline.visible = false
+      outline.renderOrder = 11
+      outline.raycast = noRaycast
+
+      rig.entryGroup.add(ribbon, outline, line)
+      rig.entrySlots.push({
+        line,
+        lineMat,
+        ribbon,
+        ribbonMat,
+        outline,
+        outlineMat,
+        hasOutline: false,
+        lastTopo: null,
+        lineSig: "",
+        previewSig: "",
+      })
+    }
+
+    for (let i = 0; i < rig.entrySlots.length; i++) {
+      const slot = rig.entrySlots[i]
+      if (i >= bevelEntries.length) {
+        slot.line.visible = false
+        slot.ribbon.visible = false
+        slot.outline.visible = false
+        continue
+      }
+      const entry = bevelEntries[i]
+      const entryColor = bevelEntryColor(i, accentHexRef.current)
+      const isAct = entry.id === activeEntry?.id
+
+      // Selected edge lines (only rebuild geometry when topology or entry edges change)
+      const entryLineSig = JSON.stringify(entry.edges)
+      if (slot.lastTopo !== topology || slot.lineSig !== entryLineSig) {
+        const segIds: string[] = []
+        for (const desc of entry.edges) {
+          const match = resolveEdgeDescriptor(topology, desc)
+          if (!match) continue
+          if (match.target === "chain") segIds.push(...match.chain.segmentIds)
+          else segIds.push(match.segment.id)
+        }
+        setLine2Positions(slot.line, buildUnscaledSegmentCoords(topology, segIds))
+        slot.lineSig = entryLineSig
+      }
+      slot.lineMat.color.set(entryColor)
+      slot.lineMat.linewidth = isAct ? 3.5 : 2.4
+      slot.lineMat.opacity = entry.enabled ? (isAct ? 0.98 : 0.72) : 0.25
+      slot.line.renderOrder = isAct ? 14 : 13
+
+      // Live bevel ribbon & outline in the exact same color as this entry (only rebuild changed entries)
+      const previewItem = preview.items[i]
+      slot.ribbonMat.color.set(entryColor)
+      slot.outlineMat.color.set(entryColor)
+
+      const entryPreviewSig = `${entry.enabled ? 1 : 0}:${entry.profile}:${entry.sizeMm}:${entryLineSig}`
+      if (slot.lastTopo !== topology || slot.previewSig !== entryPreviewSig) {
+        slot.ribbon.geometry.dispose()
+        if (previewItem) {
+          slot.ribbon.geometry = previewItem.ribbon
+          const outPos = previewItem.outline.getAttribute("position")
+          const coords = outPos ? (outPos.array as Float32Array) : []
+          slot.hasOutline = coords.length >= 6
+          setLine2Positions(slot.outline, coords)
+          previewItem.outline.dispose()
+        } else {
+          slot.ribbon.geometry = new THREE.BufferGeometry()
+          slot.hasOutline = false
+          slot.outline.visible = false
+        }
+        slot.previewSig = entryPreviewSig
+      } else if (previewItem) {
+        previewItem.ribbon.dispose()
+        previewItem.outline.dispose()
+      }
+      slot.lastTopo = topology
+
+      const showEntryRibbon = showLiveRibbonRef.current && isAct
+      slot.ribbon.visible = showEntryRibbon
+      slot.outline.visible = showEntryRibbon && slot.hasOutline
+    }
+
+    // Place 3D drag handle on the last edge of the active entry (even at size 0 so user can drag up)
+    let nextAnchor: typeof handleAnchorRef.current = null
+    if (activeEntry && activeEntry.enabled && activeEntry.edges.length > 0) {
+      const activeColor = bevelEntryColor(Math.max(0, activeIdx), accentHexRef.current)
+      rig.handleKnobMat.color.set(activeColor)
+      ;(rig.handleStem.material as THREE.LineBasicMaterial).color.set(activeColor)
+
+      const { sx, sy, sz } = topology.scale
+      const lastDesc = activeEntry.edges[activeEntry.edges.length - 1]
+      const lastMatch = resolveEdgeDescriptor(topology, lastDesc)
+      if (lastMatch) {
+        let midScaled: THREE.Vector3
+        let bisector: THREE.Vector3
+        if (lastMatch.target === "chain") {
+          const ch = lastMatch.chain
+          const idx = Math.floor(ch.segNormalsL.length / 2)
+          const p0 = ch.points[idx]
+          const p1 = ch.points[(idx + 1) % ch.points.length]
+          midScaled = p0.clone().add(p1).multiplyScalar(0.5)
+          bisector = ch.segNormalsL[idx].clone().add(ch.segNormalsR[idx])
+        } else {
+          const s = lastMatch.segment
+          midScaled = s.start.clone().add(s.end).multiplyScalar(0.5)
+          bisector = s.normalL.clone().add(s.normalR)
+        }
+        if (bisector.lengthSq() > 1e-8) bisector.normalize()
+        else bisector.set(0, 0, 1)
+        nextAnchor = {
+          entryId: activeEntry.id,
+          sizeMm: activeEntry.sizeMm,
+          localPoint: new THREE.Vector3(
+            midScaled.x / sx,
+            midScaled.y / sy,
+            midScaled.z / sz
+          ),
+          localDir: new THREE.Vector3(
+            bisector.x / sx,
+            bisector.y / sy,
+            bisector.z / sz
+          ),
+          sign: lastDesc.sign,
+          knobWorldPos: new THREE.Vector3(),
+        }
+      }
+    }
+
+    handleAnchorRef.current = nextAnchor
+
+    onBevelWarningsChangeRef.current?.(preview.warnings)
+    syncBevelOverlayMatrix()
+    requestViewportRender()
+  }, [
+    topology,
+    bevelEntries,
+    activeBevelEntryId,
+    syncBevelOverlayMatrix,
+    requestViewportRender,
+  ])
+
+  // Toggle live ribbon/outline visibility only for the active set without rebuilding geometries
+  React.useEffect(() => {
+    const rig = rigRef.current
+    if (!rig) return
+    const activeEntry =
+      bevelEntries.find((e) => e.id === activeBevelEntryId) ?? bevelEntries[0] ?? null
+    for (let i = 0; i < rig.entrySlots.length; i++) {
+      const slot = rig.entrySlots[i]
+      if (i >= bevelEntries.length) {
+        slot.ribbon.visible = false
+        slot.outline.visible = false
+        continue
+      }
+      const isAct = bevelEntries[i].id === activeEntry?.id
+      const showEntryRibbon = showLiveRibbon && isAct
+      slot.ribbon.visible = showEntryRibbon
+      slot.outline.visible = showEntryRibbon && slot.hasOutline
+    }
+    requestViewportRender()
+  }, [showLiveRibbon, activeBevelEntryId, bevelEntries, requestViewportRender])
+
+  React.useEffect(() => {
+    return () => {
+      if (hoverRafRef.current !== null) {
+        window.cancelAnimationFrame(hoverRafRef.current)
+        hoverRafRef.current = null
+      }
+      if (rigRef.current) {
+        disposeBevelOverlayRig(rigRef.current)
+        rigRef.current = null
+      }
+    }
+  }, [])
+
+  const pickTemps = React.useMemo(
+    () => ({
+      invScaleMat: new THREE.Matrix4(),
+      scaledToWorld: new THREE.Matrix4(),
+      worldToScaled: new THREE.Matrix4(),
+      mvp: new THREE.Matrix4(),
+      camInScaled: new THREE.Vector3(),
+      midScaled: new THREE.Vector3(),
+      midWorld: new THREE.Vector3(),
+      raycaster: new THREE.Raycaster(),
+      pointerNdc: new THREE.Vector2(),
+    }),
+    []
+  )
+
+  const isHoveringBevelHandle = React.useCallback(
+    (clientX: number, clientY: number, isTouch: boolean): boolean => {
+      const anchor = handleAnchorRef.current
+      const st = sceneRef.current as BevelSceneRef
+      const cam = getCamera()
+      if (!anchor || !st?.renderer || !cam || !rigRef.current?.handleRoot.visible) {
+        return false
+      }
+      const rect = st.renderer.domElement.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return false
+      const p = anchor.knobWorldPos.clone().project(cam)
+      if (p.z > 1) return false
+      const sx = rect.left + (p.x + 1) * 0.5 * rect.width
+      const sy = rect.top + (1 - p.y) * 0.5 * rect.height
+      const hitRadius = isTouch ? 28 : 18
+      return Math.hypot(clientX - sx, clientY - sy) <= hitRadius
+    },
+    [sceneRef, getCamera]
+  )
+
+  const tryStartBevelHandleDrag = React.useCallback(
+    (clientX: number, clientY: number, isTouch: boolean): boolean => {
+      if (!isHoveringBevelHandle(clientX, clientY, isTouch)) return false
+      const anchor = handleAnchorRef.current
+      const st = sceneRef.current as BevelSceneRef
+      const cam = getCamera()
+      const objId = targetObjIdRef.current
+      if (!anchor || !st?.renderer || !cam || !objId) return false
+      const targetNode = st.meshMap?.get(objId) || st.objectMap?.get(objId)
+      if (!targetNode) return false
+
+      const rect = st.renderer.domElement.getBoundingClientRect()
+      targetNode.updateMatrixWorld(true)
+      const baseWorld = anchor.localPoint.clone().applyMatrix4(targetNode.matrixWorld)
+      const baseProj = baseWorld.clone().project(cam)
+      const knobProj = anchor.knobWorldPos.clone().project(cam)
+
+      let ax = (knobProj.x - baseProj.x) * rect.width * 0.5
+      let ay = -(knobProj.y - baseProj.y) * rect.height * 0.5
+      const aLen = Math.hypot(ax, ay)
+      if (aLen > 4) {
+        ax /= aLen
+        ay /= aLen
+      } else {
+        ax = 1
+        ay = 0
+      }
+
+      const worldPerPx = worldUnitsPerPixelAt(baseWorld, cam, rect.height)
+      activeHandleDragRef.current = {
+        entryId: anchor.entryId,
+        startX: clientX,
+        startY: clientY,
+        startSizeMm: anchor.sizeMm,
+        axisScreenX: ax,
+        axisScreenY: ay,
+        worldPerPx,
+      }
+      onBevelDragOverlayChangeRef.current?.({
+        visible: true,
+        x: clientX - rect.left,
+        y: clientY - rect.top - 26,
+        label: `${fmt(lengthToDisplay(anchor.sizeMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
+      })
+      return true
+    },
+    [isHoveringBevelHandle, sceneRef, getCamera]
+  )
+
+  const updateBevelHandleDrag = React.useCallback(
+    (clientX: number, clientY: number): boolean => {
+      const drag = activeHandleDragRef.current
+      if (!drag) return false
+      const st = sceneRef.current as BevelSceneRef
+      const deltaPx =
+        (clientX - drag.startX) * drag.axisScreenX +
+        (clientY - drag.startY) * drag.axisScreenY
+      // Dragging towards the model (opposite the outward handle stem) increases bevel size
+      const deltaMm = -deltaPx * Math.max(0.025, drag.worldPerPx * 0.85)
+      const nextMm = Math.max(
+        0,
+        Math.min(50, Math.round((drag.startSizeMm + deltaMm) * 20) / 20)
+      )
+      onBevelDragSizeLiveRef.current?.(drag.entryId, nextMm)
+      if (st?.renderer) {
+        const rect = st.renderer.domElement.getBoundingClientRect()
+        onBevelDragOverlayChangeRef.current?.({
+          visible: true,
+          x: clientX - rect.left,
+          y: clientY - rect.top - 26,
+          label: `${fmt(lengthToDisplay(nextMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
+        })
+      }
+      return true
+    },
+    [sceneRef]
+  )
+
+  const endBevelHandleDrag = React.useCallback((): boolean => {
+    if (!activeHandleDragRef.current) return false
+    activeHandleDragRef.current = null
+    onBevelDragOverlayChangeRef.current?.({ visible: false, x: 0, y: 0, label: "" })
+    onBevelDragSizeCommitRef.current?.()
+    return true
+  }, [])
+
+  const pickSegmentIndexAt = React.useCallback(
+    (clientX: number, clientY: number, isTouch: boolean): number => {
+      const topo = topoRef.current
+      const st = sceneRef.current as BevelSceneRef
+      const cam = getCamera()
+      const objId = targetObjIdRef.current
+      if (!topo || topo.tooDense || topo.pickSegmentCount === 0 || !st?.renderer || !cam || !objId) {
+        return -1
+      }
+      const targetNode = st.meshMap?.get(objId) || st.objectMap?.get(objId)
+      if (!targetNode) return -1
+
+      const rect = st.renderer.domElement.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return -1
+      const localX = clientX - rect.left
+      const localY = clientY - rect.top
+      const thresholdPx = isTouch ? 24 : 12
+      const thresholdSq = thresholdPx * thresholdPx
+
+      targetNode.updateMatrixWorld(true)
+      cam.updateMatrixWorld()
+
+      const {
+        invScaleMat,
+        scaledToWorld,
+        worldToScaled,
+        mvp,
+        camInScaled,
+        midScaled,
+        midWorld,
+        raycaster,
+        pointerNdc,
+      } = pickTemps
+
+      invScaleMat.makeScale(1 / topo.scale.sx, 1 / topo.scale.sy, 1 / topo.scale.sz)
+      scaledToWorld.multiplyMatrices(targetNode.matrixWorld, invScaleMat)
+      worldToScaled.copy(scaledToWorld).invert()
+      mvp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(scaledToWorld)
+      camInScaled.copy(cam.position).applyMatrix4(worldToScaled)
+
+      let occDist = Infinity
+      const rayMesh = baseRaycastMeshRef.current
+      if (rayMesh) {
+        rayMesh.matrixWorld.copy(targetNode.matrixWorld)
+        pointerNdc.set((localX / rect.width) * 2 - 1, -(localY / rect.height) * 2 + 1)
+        raycaster.setFromCamera(pointerNdc, cam)
+        const hits = withFirstHitOnly(raycaster, () =>
+          raycaster.intersectObject(rayMesh, false)
+        )
+        if (hits.length > 0) occDist = hits[0].distance
+      }
+
+      const m = mvp.elements
+      const pos = topo.pickPositions
+      const nA = topo.pickNormalsA
+      const nB = topo.pickNormalsB
+      const count = topo.pickSegmentCount
+      const halfW = rect.width * 0.5
+      const halfH = rect.height * 0.5
+
+      let bestIdx = -1
+      let bestScore = Infinity
+
+      for (let i = 0; i < count; i++) {
+        const p6 = i * 6
+        const ax = pos[p6], ay = pos[p6 + 1], az = pos[p6 + 2]
+        const bx = pos[p6 + 3], by = pos[p6 + 4], bz = pos[p6 + 5]
+        const mx = 0.5 * (ax + bx)
+        const my = 0.5 * (ay + by)
+        const mz = 0.5 * (az + bz)
+
+        const vx = camInScaled.x - mx
+        const vy = camInScaled.y - my
+        const vz = camInScaled.z - mz
+        const n3 = i * 3
+        const dA = vx * nA[n3] + vy * nA[n3 + 1] + vz * nA[n3 + 2]
+        const dB = vx * nB[n3] + vy * nB[n3 + 1] + vz * nB[n3 + 2]
+        if (dA < -0.15 && dB < -0.15) continue
+
+        const aw = m[3] * ax + m[7] * ay + m[11] * az + m[15]
+        const bw = m[3] * bx + m[7] * by + m[11] * bz + m[15]
+        if (aw <= 1e-4 || bw <= 1e-4) continue
+        const invAw = 1 / aw
+        const invBw = 1 / bw
+        const sax = ((m[0] * ax + m[4] * ay + m[8] * az + m[12]) * invAw + 1) * halfW
+        const say = (1 - (m[1] * ax + m[5] * ay + m[9] * az + m[13]) * invAw) * halfH
+        const sbx = ((m[0] * bx + m[4] * by + m[8] * bz + m[12]) * invBw + 1) * halfW
+        const sby = (1 - (m[1] * bx + m[5] * by + m[9] * bz + m[13]) * invBw) * halfH
+
+        if (
+          localX < Math.min(sax, sbx) - thresholdPx ||
+          localX > Math.max(sax, sbx) + thresholdPx ||
+          localY < Math.min(say, sby) - thresholdPx ||
+          localY > Math.max(say, sby) + thresholdPx
+        ) {
+          continue
+        }
+
+        const dSq = distSqPointToSeg2D(localX, localY, sax, say, sbx, sby)
+        if (dSq > thresholdSq) continue
+
+        midScaled.set(mx, my, mz)
+        midWorld.copy(midScaled).applyMatrix4(scaledToWorld)
+        const camDist = cam.position.distanceTo(midWorld)
+        if (occDist < Infinity && camDist > occDist + 3.0) continue
+
+        const score = dSq + camDist * 1e-4
+        if (score < bestScore) {
+          bestScore = score
+          bestIdx = i
+        }
+      }
+
+      return bestIdx
+    },
+    [sceneRef, getCamera, pickTemps]
+  )
+
+  const resolvePickTargets = React.useCallback(
+    (segIdx: number, forceLoop: boolean) => {
+      const topo = topoRef.current
+      if (!topo || segIdx < 0 || segIdx >= topo.segments.length) return null
+      const seg = topo.segments[segIdx]
+      const chainIdx = topo.pickChainIndex[segIdx]
+      const chain = chainIdx >= 0 ? topo.chains[chainIdx] : undefined
+      const scope: BevelSelectionScope = forceLoop ? "loop" : selectionScopeRef.current
+
+      if (scope === "edge" || !chain) {
+        return {
+          sign: seg.sign,
+          segmentIds: [seg.id],
+          descriptors: [segmentToDescriptor(seg, topo.scale)],
+        }
+      }
+      if (scope === "loop") {
+        const loopIds = topo.getFaceLoopChainIds(chain.id)
+        const segIds: string[] = []
+        const descs: BevelEdgeDescriptor[] = []
+        for (const cid of loopIds) {
+          const ch = topo.chainMap.get(cid)
+          if (!ch) continue
+          segIds.push(...ch.segmentIds)
+          descs.push(chainToDescriptor(ch, topo.scale))
+        }
+        return {
+          sign: chain.sign,
+          segmentIds: segIds,
+          descriptors: descs,
+        }
+      }
+      return {
+        sign: chain.sign,
+        segmentIds: chain.segmentIds,
+        descriptors: [chainToDescriptor(chain, topo.scale)],
+      }
+    },
+    []
+  )
+
+  const clearHover = React.useCallback(() => {
+    if (hoverSegIdxRef.current === -1) return
+    hoverSegIdxRef.current = -1
+    const rig = rigRef.current
+    if (rig) {
+      rig.hoverLines.visible = false
+      requestViewportRender()
+    }
+  }, [requestViewportRender])
+
+  const handleBevelPointerMove = React.useCallback(
+    (clientX: number, clientY: number, altKey: boolean): "handle" | "edge" | "none" => {
+      if (isHoveringBevelHandle(clientX, clientY, false)) {
+        clearHover()
+        return "handle"
+      }
+      pendingHoverRef.current = { x: clientX, y: clientY, altKey }
+      if (hoverRafRef.current === null) {
+        hoverRafRef.current = window.requestAnimationFrame(() => {
+          hoverRafRef.current = null
+          const p = pendingHoverRef.current
+          pendingHoverRef.current = null
+          if (!p) return
+          const topo = topoRef.current
+          const rig = rigRef.current
+          if (!topo || topo.tooDense || !rig) return
+
+          const segIdx = pickSegmentIndexAt(p.x, p.y, false)
+          if (segIdx === hoverSegIdxRef.current) return
+          hoverSegIdxRef.current = segIdx
+          if (segIdx === -1) {
+            rig.hoverLines.visible = false
+          } else {
+            const targets = resolvePickTargets(segIdx, p.altKey)
+            if (targets) {
+              rig.hoverMat.color.set(activeBevelColorRef.current)
+              setLine2Positions(
+                rig.hoverLines,
+                buildUnscaledSegmentCoords(topo, targets.segmentIds)
+              )
+            } else {
+              rig.hoverLines.visible = false
+            }
+          }
+          syncBevelOverlayMatrix()
+          requestViewportRender()
+        })
+      }
+      return hoverSegIdxRef.current !== -1 ? "edge" : "none"
+    },
+    [
+      isHoveringBevelHandle,
+      clearHover,
+      pickSegmentIndexAt,
+      resolvePickTargets,
+      syncBevelOverlayMatrix,
+      requestViewportRender,
+    ]
+  )
+
+  const handleBevelTap = React.useCallback(
+    (
+      clientX: number,
+      clientY: number,
+      isTouch: boolean,
+      forceLoop: boolean,
+      shiftKey = false
+    ): boolean => {
+      const segIdx = pickSegmentIndexAt(clientX, clientY, isTouch)
+      if (segIdx === -1) return false
+      const targets = resolvePickTargets(segIdx, forceLoop)
+      if (!targets || targets.descriptors.length === 0) return false
+      onBevelToggleEdgesRef.current?.(targets.descriptors, shiftKey)
+      return true
+    },
+    [pickSegmentIndexAt, resolvePickTargets]
+  )
+
+  return {
+    syncBevelOverlayMatrix,
+    handleBevelPointerMove,
+    handleBevelTap,
+    clearBevelHover: clearHover,
+    tryStartBevelHandleDrag,
+    updateBevelHandleDrag,
+    endBevelHandleDrag,
+  }
+}

@@ -11,6 +11,7 @@ import { fmt } from "../../utils/format"
 import { lengthToDisplay } from "../../utils/dimUnits"
 import { inp, lbl, neutralChipBtn } from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
+import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import {
   TransformSectionActions,
   limitToTwoDecimals,
@@ -98,11 +99,15 @@ export function EdgeBevelSection({
               ...neutralChipBtn(edgeTreatment === value),
               height: 25,
               flex: 1,
+              gap: 5,
               fontSize: 11.5,
               fontWeight: 700,
             }}
           >
-            {label}
+            <span>{label}</span>
+            {value === "chamfer" && (
+              <PrintFriendlyBadge title={t("inspector.text.printFriendly")} />
+            )}
           </button>
         ))}
       </div>

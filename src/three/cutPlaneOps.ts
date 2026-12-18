@@ -236,3 +236,169 @@ export async function splitObjectByPlaneAsync(
 
   return results.length > 0 ? results : null
 }
+
+export interface LocalCutPiece {
+  geometry: THREE.BufferGeometry
+  localOffsetMm: THREE.Vector3
+  suffix: string
+}
+
+function buildLocalCutPiece(
+  geom: THREE.BufferGeometry,
+  suffix: string
+): LocalCutPiece | null {
+  const posAttr = geom.getAttribute("position")
+  if (!posAttr || posAttr.count < 3) {
+    geom.dispose()
+    return null
+  }
+  geom.computeBoundingBox()
+  const bb = geom.boundingBox
+  if (!bb || bb.isEmpty()) {
+    geom.dispose()
+    return null
+  }
+  const cx = (bb.min.x + bb.max.x) / 2
+  const cy = (bb.min.y + bb.max.y) / 2
+  const minZ = bb.min.z
+  geom.translate(-cx, -cy, -minZ)
+  geom.computeVertexNormals()
+  geom.computeBoundingBox()
+  geom.computeBoundingSphere()
+  return {
+    geometry: geom,
+    localOffsetMm: new THREE.Vector3(cx, cy, minZ),
+    suffix,
+  }
+}
+
+/**
+ * Splits `obj` along the cut plane and returns local-space geometry pieces
+ * so the cut can be applied across all linked instances.
+ */
+export async function splitObjectByPlanePiecesAsync(
+  obj: SceneObject,
+  state: CutPlaneState,
+  subtractFn: (solid: THREE.BufferGeometry, hole: THREE.BufferGeometry) => Promise<THREE.BufferGeometry>,
+  keepSide: "both" | "B" = "both",
+  parentWorld?: THREE.Matrix4
+): Promise<LocalCutPiece[] | null> {
+  if (obj.isAssembly || !obj.geometry) return null
+
+  const objLocalMatrix = objectLocalMatrix(obj)
+  const objWorldMatrix = parentWorld
+    ? parentWorld.clone().multiply(objLocalMatrix)
+    : objLocalMatrix.clone()
+  const objWorldMatrixInv = objWorldMatrix.clone().invert()
+
+  obj.geometry.computeBoundingBox()
+  const localBb = obj.geometry.boundingBox
+  if (!localBb || localBb.isEmpty()) return null
+  const worldBb = localBb.clone().applyMatrix4(objWorldMatrix)
+  const span = Math.max(200, worldBb.getSize(new THREE.Vector3()).length() * 2 + 100)
+
+  const planeMatrix = new THREE.Matrix4().compose(
+    new THREE.Vector3(state.pos.x * 10, state.pos.y * 10, state.pos.z * 10),
+    cutPlaneQuaternion(state.rot),
+    new THREE.Vector3(1, 1, 1)
+  )
+
+  const pieces: LocalCutPiece[] = []
+
+  if (keepSide !== "B") {
+    const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objWorldMatrixInv)
+    try {
+      const geomA = await subtractFn(obj.geometry, cutterB)
+      const pieceA = buildLocalCutPiece(geomA, "(A)")
+      if (pieceA) pieces.push(pieceA)
+    } catch (err) {
+      if (isCancelledError(err)) throw err
+    } finally {
+      cutterB.dispose()
+    }
+  }
+
+  const cutterA = makeHalfSpaceCutter(span, 1, planeMatrix, objWorldMatrixInv)
+  try {
+    const geomB = await subtractFn(obj.geometry, cutterA)
+    const pieceB = buildLocalCutPiece(geomB, keepSide === "B" ? "" : "(B)")
+    if (pieceB) pieces.push(pieceB)
+  } catch (err) {
+    if (isCancelledError(err)) throw err
+  } finally {
+    cutterA.dispose()
+  }
+
+  return pieces.length > 0 ? pieces : null
+}
+
+/**
+ * Applies local-space cut pieces to `source` and all sibling objects sharing its `instanceGroupId`.
+ */
+export function applyCutPiecesToInstances(
+  objects: SceneObject[],
+  source: SceneObject,
+  pieces: LocalCutPiece[],
+  uidFn: (prefix: string) => string
+): { nextObjects: SceneObject[]; selectedResultIds: string[] } {
+  const groupId = source.instanceGroupId
+  const pieceGroupIds = pieces.map((_, idx) =>
+    idx === 0 ? groupId : uidFn("inst")
+  )
+  const selectedResultIds: string[] = []
+  const deg2rad = Math.PI / 180
+
+  const nextObjects = objects.flatMap((o) => {
+    const isMatch =
+      o.id === source.id || (Boolean(groupId) && o.instanceGroupId === groupId)
+    if (!isMatch) return [o]
+
+    const rotQuat = new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(
+        o.rot.x * deg2rad,
+        o.rot.y * deg2rad,
+        o.rot.z * deg2rad,
+        "ZYX"
+      )
+    )
+    const baseName = o.name.replace(/\.[^/.]+$/, "")
+
+    return pieces.map((piece, idx) => {
+      const parentDeltaMm = piece.localOffsetMm
+        .clone()
+        .multiply(new THREE.Vector3(o.scale.sx, o.scale.sy, o.scale.sz))
+        .applyQuaternion(rotQuat)
+      const id = pieces.length === 1 ? o.id : uidFn("cut")
+      if (o.id === source.id) selectedResultIds.push(id)
+
+      return {
+        ...o,
+        id,
+        name: piece.suffix ? `${baseName} ${piece.suffix}` : baseName,
+        geometry: piece.geometry,
+        baseDim: baseDimCmFromGeometry(piece.geometry),
+        partCount: Math.max(1, findConnectedComponents(piece.geometry).length),
+        pos: {
+          x: Number((o.pos.x + parentDeltaMm.x / 10).toFixed(2)),
+          y: Number((o.pos.y + parentDeltaMm.y / 10).toFixed(2)),
+          z: Number((o.pos.z + parentDeltaMm.z / 10).toFixed(2)),
+        },
+        instanceGroupId: pieceGroupIds[idx],
+        primitiveKind: undefined,
+        ...clearedPrimitiveEdgeFields(),
+        inflateMm: undefined,
+        inflateBaseGeometry: undefined,
+        deform: undefined,
+        deformBaseGeometry: undefined,
+        hollowMm: undefined,
+        hollowOpenTop: undefined,
+        hollowOpenBottom: undefined,
+        hollowBaseGeometry: undefined,
+        bevelBaseGeometry: undefined,
+        bevelModifiers: undefined,
+      }
+    })
+  })
+
+  return { nextObjects, selectedResultIds }
+}

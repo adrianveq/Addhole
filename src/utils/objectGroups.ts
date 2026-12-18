@@ -190,6 +190,11 @@ export function sceneObjectStructuralKey(object: SceneObject): string {
       ? `${object.deform.axis}:${object.deform.taper}:${object.deform.twistDeg}:${object.deform.rangeMin}:${object.deform.rangeMax}`
       : "",
     object.hollowMm ?? "",
+    object.bevelModifiers
+      ? object.bevelModifiers
+          .map((m) => `${m.id}:${m.enabled ? 1 : 0}:${m.profile}:${m.sizeMm}:${m.edges.length}`)
+          .join(";")
+      : "",
     object.edgeTreatment ?? object.boxEdgeTreatment ?? object.cylinderEdgeTreatment ?? "",
     object.edgeSizeMm ?? object.boxEdgeSizeMm ?? object.cylinderEdgeSizeMm ?? "",
     object.boxEdgeTreatment ?? "",

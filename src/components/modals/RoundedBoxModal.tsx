@@ -6,6 +6,7 @@ import { iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../../styles/u
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
+import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import { displayLengthText, storeLengthText } from "./modalUtils"
 
 const RoundedBox3DPreview = React.lazy(() =>
@@ -198,15 +199,31 @@ export function RoundedBoxModal({
                     backgroundColor:
                       bevelMode === m ? accent : "rgba(255,255,255,0.06)",
                     color: "#FFF",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 5,
                     fontSize: 12,
                     fontWeight: 700,
                     textTransform: "capitalize",
                     cursor: "pointer",
                   }}
                 >
-                  {m === "chamfer"
-                    ? t("inspector.edges.chamfer")
-                    : t("inspector.edges.fillet")}
+                  <span>
+                    {m === "chamfer"
+                      ? t("inspector.edges.chamfer")
+                      : t("inspector.edges.fillet")}
+                  </span>
+                  {m === "chamfer" && (
+                    <PrintFriendlyBadge
+                      title={t("inspector.text.printFriendly")}
+                      color={
+                        bevelMode === "chamfer"
+                          ? "rgba(255,255,255,0.88)"
+                          : "#94A3B8"
+                      }
+                    />
+                  )}
                 </button>
               ))}
             </div>

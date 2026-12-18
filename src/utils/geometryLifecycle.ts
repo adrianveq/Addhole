@@ -88,6 +88,22 @@ export function cloneSceneObject(o: SceneObject, retain = false): SceneObject {
     hollowBaseGeometry: o.hollowBaseGeometry
       ? cloneGeom(o.hollowBaseGeometry)
       : undefined,
+    bevelModifiers: o.bevelModifiers
+      ? o.bevelModifiers.map((m) => ({
+          ...m,
+          edges: m.edges.map((e) => ({
+            ...e,
+            mid: [...e.mid] as [number, number, number],
+            start: [...e.start] as [number, number, number],
+            end: [...e.end] as [number, number, number],
+            normalA: [...e.normalA] as [number, number, number],
+            normalB: [...e.normalB] as [number, number, number],
+          })),
+        }))
+      : undefined,
+    bevelBaseGeometry: o.bevelBaseGeometry
+      ? cloneGeom(o.bevelBaseGeometry)
+      : undefined,
     groupChildren: o.groupChildren?.map((c) => cloneGroupChild(c, geomMap, retain)),
     groupOriginWorld: o.groupOriginWorld
       ? { ...o.groupOriginWorld }
@@ -148,6 +164,15 @@ function snapshotSceneObject(
     hollowOpenBottom: o.hollowOpenBottom,
     hollowBaseGeometry: o.hollowBaseGeometry
       ? holdGeom(o.hollowBaseGeometry)
+      : undefined,
+    bevelModifiers: o.bevelModifiers
+      ? o.bevelModifiers.map((m) => ({
+          ...m,
+          edges: m.edges.map((e) => ({ ...e })),
+        }))
+      : undefined,
+    bevelBaseGeometry: o.bevelBaseGeometry
+      ? holdGeom(o.bevelBaseGeometry)
       : undefined,
     groupChildren: o.groupChildren?.map((c) => ({
       ...c,
@@ -250,6 +275,7 @@ export function collectSceneObjectGeometries(
   add(o.inflateBaseGeometry)
   add(o.deformBaseGeometry)
   add(o.hollowBaseGeometry)
+  add(o.bevelBaseGeometry)
   o.groupChildren?.forEach((c) => add(c.geometry))
 }
 
@@ -266,6 +292,7 @@ export function releaseSceneObjectGeometries(
   release(o.inflateBaseGeometry)
   release(o.deformBaseGeometry)
   release(o.hollowBaseGeometry)
+  release(o.bevelBaseGeometry)
   o.groupChildren?.forEach((c) => release(c.geometry))
 }
 

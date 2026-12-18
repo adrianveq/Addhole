@@ -166,6 +166,10 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         selectToolMode("inflate")
         return
       }
+      if (!ctrl && key === "b" && selectedIds.length > 0) {
+        selectToolMode("bevel")
+        return
+      }
       if (ctrl && key === "d" && selectedIds.length > 0) {
         e.preventDefault()
         duplicateSelected()

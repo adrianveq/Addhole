@@ -17,6 +17,9 @@ import {
   SceneObject,
   ToolMode,
   VectorPoint,
+  BevelEdgeDescriptor,
+  BevelModifierEntry,
+  BevelSelectionScope,
   ClippingPreviewState,
   CutPlaneState,
   SavedMeasurement,
@@ -98,6 +101,12 @@ interface InternalSceneHandle extends SceneControllerHandle {
 installMeshBvhRaycast()
 import { computeMeasureMeshBox } from "../three/measureTool"
 import { useViewportMeasure } from "./viewport/useViewportMeasure"
+import {
+  type BevelDragOverlayState,
+  type BevelTopologyStatus,
+  useViewportBevel,
+} from "./viewport/useViewportBevel"
+import type { BevelClampingWarning } from "../three/bevelGeometry"
 import {
   MeasureOverlayHost,
 } from "./MeasureOverlay"
@@ -281,6 +290,15 @@ export interface ViewportCanvasProps {
   onSyncMeasurementDistances?: (updates: Array<{ id: string; distanceCm: number }>) => void
   onScaleMeasurement?: (id: string, factor: number) => void
   flashingMeasure?: { id: string; seq: number } | null
+  bevelEntries?: BevelModifierEntry[]
+  activeBevelEntryId?: string | null
+  bevelSelectionScope?: BevelSelectionScope
+  bevelShowLiveRibbon?: boolean
+  onBevelToggleEdges?: (descriptors: BevelEdgeDescriptor[], shiftKey?: boolean) => void
+  onBevelDragSizeLive?: (entryId: string, sizeMm: number) => void
+  onBevelDragSizeCommit?: () => void
+  onBevelStatusChange?: (status: BevelTopologyStatus | null) => void
+  onBevelWarningsChange?: (warnings: BevelClampingWarning[]) => void
 }
 
 export function ViewportCanvas(props: ViewportCanvasProps) {
@@ -360,6 +378,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onSyncMeasurementDistances,
     onScaleMeasurement,
     flashingMeasure,
+    bevelEntries = [],
+    activeBevelEntryId = null,
+    bevelSelectionScope = "chain",
+    bevelShowLiveRibbon = false,
+    onBevelToggleEdges,
+    onBevelDragSizeLive,
+    onBevelDragSizeCommit,
+    onBevelStatusChange,
+    onBevelWarningsChange,
   } = props
 
   const themeColorsRef = React.useRef({ bgHex, accentBorder })
@@ -678,6 +705,62 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onSyncMeasurementDistances,
   })
 
+  const getBevelCamera = React.useCallback(
+    () => measureCameraRef.current?.getCamera() ?? null,
+    [measureCameraRef]
+  )
+
+  const [bevelDragOverlay, setBevelDragOverlay] =
+    React.useState<BevelDragOverlayState>({ visible: false, x: 0, y: 0, label: "" })
+
+  const {
+    syncBevelOverlayMatrix,
+    handleBevelPointerMove,
+    handleBevelTap,
+    clearBevelHover,
+    tryStartBevelHandleDrag,
+    updateBevelHandleDrag,
+    endBevelHandleDrag,
+  } = useViewportBevel({
+    toolMode,
+    selectedIds,
+    objects,
+    accentHex: accentBorder,
+    lengthUnit,
+    bevelEntries,
+    activeBevelEntryId,
+    selectionScope: bevelSelectionScope,
+    showLiveRibbon: bevelShowLiveRibbon,
+    sceneRef,
+    getCamera: getBevelCamera,
+    requestViewportRender,
+    onBevelToggleEdges,
+    onBevelDragSizeLive,
+    onBevelDragSizeCommit,
+    onBevelStatusChange,
+    onBevelWarningsChange,
+    onBevelDragOverlayChange: setBevelDragOverlay,
+  })
+
+  const bevelHandlersRef = React.useRef({
+    syncBevelOverlayMatrix,
+    handleBevelPointerMove,
+    handleBevelTap,
+    clearBevelHover,
+    tryStartBevelHandleDrag,
+    updateBevelHandleDrag,
+    endBevelHandleDrag,
+  })
+  bevelHandlersRef.current = {
+    syncBevelOverlayMatrix,
+    handleBevelPointerMove,
+    handleBevelTap,
+    clearBevelHover,
+    tryStartBevelHandleDrag,
+    updateBevelHandleDrag,
+    endBevelHandleDrag,
+  }
+
   React.useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const st = sceneRef.current
@@ -938,6 +1021,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         tempOrthoFromPreset = false
         internalHandle.setOrthoMode(false)
       }
+      if (sceneRef.current?.toolMode === "bevel") {
+        bevelHandlersRef.current.syncBevelOverlayMatrix()
+      }
       scheduleFrame()
     }
     controls.addEventListener("start", onControlsStart)
@@ -1098,6 +1184,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     let lastGizmoHoveredId: string | null = null
     let leftPointerDownInfo: { x: number; y: number; onCanvas: boolean } | null =
       null
+    let bevelPointerDown: {
+      x: number
+      y: number
+      pointerId: number
+      isTouch: boolean
+      altKey: boolean
+      shiftKey: boolean
+    } | null = null
+    let bevelHandleDragging = false
     const clearFaceHighlight = (): boolean => {
       if (faceHighlightMesh.visible) {
         faceHighlightMesh.visible = false
@@ -1351,6 +1446,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const start = touchLongPressStart
         if (!start) return
         if (sceneRef.current?.layOnFaceMode) return
+        if (textSnapDrag) return
         if (
           sceneRef.current?.isEditingVector &&
           sceneRef.current.toolMode === "pen"
@@ -2038,6 +2134,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             (o) => o.id === snapId
           )
           if (snapObj && isTextSceneObject(snapObj)) {
+            clearTouchLongPressTracking()
+            touchLongPressFired = false
             textSnapDrag = {
               objectId: snapObj.id,
               historyBefore: captureHistoryRef.current(),
@@ -2339,6 +2437,32 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       }
 
+      if (sceneRef.current?.toolMode === "bevel") {
+        if (
+          bevelHandlersRef.current.tryStartBevelHandleDrag(
+            e.clientX,
+            e.clientY,
+            e.pointerType === "touch"
+          )
+        ) {
+          bevelHandleDragging = true
+          controls.enabled = false
+          renderer.domElement.style.cursor = "grabbing"
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+        bevelPointerDown = {
+          x: e.clientX,
+          y: e.clientY,
+          pointerId: e.pointerId,
+          isTouch: e.pointerType === "touch",
+          altKey: e.altKey,
+          shiftKey: e.shiftKey,
+        }
+        return
+      }
+
       if (sceneRef.current?.toolMode === "cut" && primaryId) {
         const planeGroup = scene.getObjectByName("cut_plane_preview_group")
         if (planeGroup) {
@@ -2485,6 +2609,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      if (bevelHandleDragging) {
+        bevelHandlersRef.current.updateBevelHandleDrag(e.clientX, e.clientY)
+        return
+      }
       updateRay(e)
 
       if (textSnapDrag) {
@@ -2837,6 +2965,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             clearedAny = true
           }
           if (clearedAny) requestSceneRender()
+          return
+        }
+
+        if (sceneRef.current?.toolMode === "bevel") {
+          if (e.pointerType !== "touch" && overCanvas && e.buttons === 0) {
+            const hitKind = bevelHandlersRef.current.handleBevelPointerMove(
+              e.clientX,
+              e.clientY,
+              e.altKey
+            )
+            renderer.domElement.style.cursor =
+              hitKind === "handle" ? "grab" : "crosshair"
+          } else if (!overCanvas) {
+            bevelHandlersRef.current.clearBevelHover()
+          }
           return
         }
 
@@ -3377,6 +3520,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const onPointerUp = (e: PointerEvent) => {
       if (textSnapDrag) {
+        clearTouchLongPressTracking()
+        touchLongPressFired = false
         historyRef.current.past.push(textSnapDrag.historyBefore)
         evictPastOverCap(historyRef.current.past, 40)
         disposeFutureStack(historyRef.current.future)
@@ -3463,6 +3608,50 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             current.filter((selectedId) => selectedId !== id)
           )
         }
+      }
+
+      if (bevelHandleDragging) {
+        bevelHandleDragging = false
+        controls.enabled = true
+        renderer.domElement.style.cursor = ""
+        bevelHandlersRef.current.endBevelHandleDrag()
+        return
+      }
+
+      if (bevelPointerDown && e.pointerId === bevelPointerDown.pointerId) {
+        const down = bevelPointerDown
+        bevelPointerDown = null
+        if (
+          !endedTouchLongPress &&
+          !touchPinchActive &&
+          Math.hypot(e.clientX - down.x, e.clientY - down.y) <= TAP_MOVE_PX
+        ) {
+          const hitEdge = bevelHandlersRef.current.handleBevelTap(
+            e.clientX,
+            e.clientY,
+            down.isTouch,
+            e.altKey || down.altKey,
+            e.shiftKey || down.shiftKey
+          )
+          if (!hitEdge) {
+            updateRay(e)
+            const hits = withFirstHitOnly(raycaster, () =>
+              raycaster.intersectObjects(getInteractiveMeshes(), false)
+            )
+            const rawHitId = hits[0]?.object.userData?.objId as string | undefined
+            if (rawHitId) {
+              const objs = sceneRef.current?.latestObjects || []
+              const folderId = sceneRef.current?.currentFolderId ?? null
+              const clickedId = selectTargetInFolder(objs, rawHitId, folderId)
+              const curSel = selectedIdsLiveRef.current
+              if (clickedId && !(curSel.length === 1 && curSel[0] === clickedId)) {
+                applySelectedIds([clickedId])
+              }
+            }
+          }
+        }
+        controls.enabled = true
+        return
       }
 
       const downSnapshot = leftPointerDownInfo
@@ -3618,6 +3807,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerCancel = (e: PointerEvent) => {
+      if (bevelHandleDragging) {
+        bevelHandleDragging = false
+        controls.enabled = true
+        renderer.domElement.style.cursor = ""
+        bevelHandlersRef.current.endBevelHandleDrag()
+      }
       if (e.pointerId === touchLongPressPointerId) {
         clearTouchLongPressTracking()
         touchLongPressFired = false
@@ -5919,7 +6114,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           st.gizmoCtrl.root.position.copy(frame.center)
           st.gizmoCtrl.root.quaternion.copy(frame.quaternion)
         }
-        st.gizmoCtrl.root.visible = !showTransform && !isCutInvalidTarget
+        st.gizmoCtrl.root.visible =
+          !showTransform && !isCutInvalidTarget && st.toolMode !== "bevel"
         st.transformRig.setVisible(showTransform)
       } else {
         st.gizmoCtrl.root.visible = false
@@ -5930,6 +6126,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.transformRig.setTargets([])
       st.transformRig.setVisible(false)
     }
+    bevelHandlersRef.current.syncBevelOverlayMatrix()
     requestViewportRender()
   }, [
     sceneStructureRevision,
@@ -7177,6 +7374,30 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             }}
           />
         )
+      )}
+      {bevelDragOverlay.visible && (
+        <div
+          style={{
+            position: "absolute",
+            left: bevelDragOverlay.x,
+            top: bevelDragOverlay.y,
+            transform: "translate(-50%, -100%)",
+            padding: "3px 8px",
+            borderRadius: 6,
+            background: "rgba(15, 23, 42, 0.92)",
+            border: `1px solid ${accentBorder}`,
+            color: "#F8FAFC",
+            fontSize: 12,
+            fontWeight: 700,
+            fontVariantNumeric: "tabular-nums",
+            pointerEvents: "none",
+            zIndex: 25,
+            whiteSpace: "nowrap",
+            boxShadow: "0 4px 12px rgba(0,0,0,0.35)",
+          }}
+        >
+          {bevelDragOverlay.label}
+        </div>
       )}
       <MeasureOverlayHost
         updaterRef={measureOverlayUpdaterRef}

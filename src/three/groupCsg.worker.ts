@@ -20,6 +20,7 @@ import {
   subtractKeepingVoids,
   symmetrizeBufferGeometry,
 } from "./geometryOps"
+import { applyBevelToGeometry } from "./bevelGeometry"
 
 type GroupCsgResponse =
   | { id: number; geometry: GeometryData; partCount: number }
@@ -223,6 +224,19 @@ workerScope.onmessage = async (event) => {
       postProgress(id, 0.9)
       postGeometry(id, result)
       result.dispose()
+      return
+    }
+    if (request.type === "bevel") {
+      postProgress(id, 0.2)
+      const unpacked = unpackGeometry(request.geometry)
+      try {
+        const result = applyBevelToGeometry(unpacked, request.scale, request.entries)
+        postProgress(id, 0.9)
+        postGeometry(id, result.geometry)
+        result.geometry.dispose()
+      } finally {
+        unpacked.dispose()
+      }
       return
     }
     if (request.type === "subtract") {

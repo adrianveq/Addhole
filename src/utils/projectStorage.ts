@@ -329,6 +329,19 @@ export function serializeProjectPayload(
       hollowBaseVertexColors: o.hollowBaseGeometry
         ? serializeVertexColors(o.hollowBaseGeometry, binary)
         : undefined,
+      bevelModifiers:
+        o.bevelModifiers && o.bevelModifiers.length > 0
+          ? o.bevelModifiers.map((m) => ({
+              ...m,
+              edges: m.edges.map((e) => ({ ...e })),
+            }))
+          : undefined,
+      bevelBaseCoords: o.bevelBaseGeometry
+        ? serializeGeometry(o.bevelBaseGeometry, binary)
+        : undefined,
+      bevelBaseVertexColors: o.bevelBaseGeometry
+        ? serializeVertexColors(o.bevelBaseGeometry, binary)
+        : undefined,
       parentId: o.parentId ?? null,
       isAssembly: o.isAssembly || undefined,
       type: o.type,
@@ -534,6 +547,35 @@ export function deserializeProjectPayload(data: any): {
               raw.hollowBaseGeomRef,
               raw.hollowBaseCoords,
               raw.hollowBaseVertexColors
+            )
+          : undefined,
+      bevelModifiers:
+        Array.isArray(raw.bevelModifiers) && raw.bevelModifiers.length > 0
+          ? raw.bevelModifiers
+              .filter(
+                (m: any) =>
+                  m &&
+                  typeof m.id === "string" &&
+                  typeof m.sizeMm === "number" &&
+                  Number.isFinite(m.sizeMm) &&
+                  Array.isArray(m.edges)
+              )
+              .map((m: any) => ({
+                id: m.id,
+                enabled: m.enabled !== false,
+                profile: m.profile === "fillet" ? ("fillet" as const) : ("chamfer" as const),
+                sizeMm: Math.max(0, Number(m.sizeMm)),
+                edges: m.edges,
+              }))
+          : undefined,
+      bevelBaseGeometry:
+        typeof raw.bevelBaseGeomRef === "string" ||
+        Array.isArray(raw.bevelBaseCoords) ||
+        raw.bevelBaseCoords instanceof Float32Array
+          ? resolveGeometry(
+              raw.bevelBaseGeomRef,
+              raw.bevelBaseCoords,
+              raw.bevelBaseVertexColors
             )
           : undefined,
       baseDim: {
@@ -742,6 +784,16 @@ export function buildIncrementalAutosaveManifest(
       hollowBaseGeomRef: o.hollowBaseGeometry
         ? register(o.hollowBaseGeometry)
         : undefined,
+      bevelModifiers:
+        o.bevelModifiers && o.bevelModifiers.length > 0
+          ? o.bevelModifiers.map((m) => ({
+              ...m,
+              edges: m.edges.map((e) => ({ ...e })),
+            }))
+          : undefined,
+      bevelBaseGeomRef: o.bevelBaseGeometry
+        ? register(o.bevelBaseGeometry)
+        : undefined,
       parentId: o.parentId ?? null,
       isAssembly: o.isAssembly || undefined,
       type: o.type,
@@ -864,6 +916,9 @@ function collectManifestGeomRefs(data: any): Set<string> {
     }
     if (typeof obj?.hollowBaseGeomRef === "string") {
       refs.add(obj.hollowBaseGeomRef)
+    }
+    if (typeof obj?.bevelBaseGeomRef === "string") {
+      refs.add(obj.bevelBaseGeomRef)
     }
     if (Array.isArray(obj?.groupChildren)) {
       for (const child of obj.groupChildren) {

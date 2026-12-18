@@ -130,6 +130,7 @@ export function AppearanceModeIcon({
   color,
   isAssembly,
   isHole,
+  onClick,
 }: {
   kind: "solid" | "hole"
   active: boolean
@@ -137,6 +138,7 @@ export function AppearanceModeIcon({
   color: string
   isAssembly?: boolean
   isHole: boolean
+  onClick?: React.MouseEventHandler<HTMLSpanElement>
 }) {
   const showChecker =
     kind === "solid" &&
@@ -145,6 +147,7 @@ export function AppearanceModeIcon({
     !isHole
   return (
     <span
+      onClick={onClick}
       style={{
         width: 26,
         height: 26,
@@ -220,6 +223,7 @@ export function AppearanceAddHoleRow({
   isAssembly,
   isHole,
   onSelectKind,
+  onSolidIconClick,
   showLabels = true,
 }: {
   rSm: number
@@ -228,6 +232,7 @@ export function AppearanceAddHoleRow({
   isAssembly?: boolean
   isHole: boolean
   onSelectKind: (kind: "solid" | "hole") => void
+  onSolidIconClick?: () => void
   showLabels?: boolean
 }) {
   const t = useT()
@@ -280,6 +285,14 @@ export function AppearanceAddHoleRow({
               color={appearanceColor}
               isAssembly={isAssembly}
               isHole={isHole}
+              onClick={
+                option.kind === "solid" && onSolidIconClick && !isHole
+                  ? (event) => {
+                      event.stopPropagation()
+                      onSolidIconClick()
+                    }
+                  : undefined
+              }
             />
             {showLabels && (
               <span

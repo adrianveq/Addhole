@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.00] - 2026-12-18
+### Added
+- **Non-Destructive Edge Bevel (`Chamfer` & `Fillet`)**: Added a multi-set edge bevel modifier (`BevelSection`, `useViewportBevel`, `bevelTopology`, `bevelGeometry`) with `Chamfer` and `Fillet` profiles, `Edge` / `Chain` / `Loop` selection scopes, an interactive 3D drag handle with live ribbon preview, Web Worker evaluation, and full persistence in Undo/Redo and `.aho`/`.adiv` project files.
+- **3D-Print Friendly Chamfer Badge**: Added the nozzle `Easy for 3D printing` badge next to `Chamfer` controls in `BevelSection`, `EdgeBevelSection`, and `RoundedBoxModal`.
+- **Instance Sync & Group Improvements**: Added `instanceSync` support and improved Cut / transform behavior inside groups.
+
+### Changed
+- **Bevel Set Highlighting & Polish Tooltip**: Edge hover/selection highlights now immediately reflect the currently selected bevel set's color (even when the set is empty), and updated the Polish `printFriendly` tooltip to `Łatwe do druku 3D`.
+
+### Fixed
+- **Bevel Set Preview Flicker**: Restricted live bevel ribbon/outline visibility to the active set only and cached per-set overlay geometries in `useViewportBevel` so editing one set no longer causes other sets to flicker.
+
 ## [0.1.97] - 2026-12-17
 ### Added
 - **Expanded 3D Text Font Library & Custom Font Import**: Added new 3D-print-oriented and Polish typefaces (including `Bead`, `Cyrulik`, `Zakład`, `Bona Nova`, `Brygada 1918`, `Signika`, `Anton`, `Pacifico`, `Baloo 2`, `Bungee`, `Bebas Neue`, `Orbitron`, `Overpass`, `Roboto`, and additional Regular/Bold/Black weights), custom `.ttf`/`.otf`/`.woff` font import, and informative font-list badges (`Designed for 3D printing`, `Easy for 3D printing`, `Polish typeface`, `Stencil`).

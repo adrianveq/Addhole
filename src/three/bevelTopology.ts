@@ -1,0 +1,1253 @@
+import * as THREE from "three"
+import type {
+  BevelChainKind,
+  BevelEdgeDescriptor,
+  BevelEdgeSign,
+  Scale3,
+} from "../types/editor"
+
+export const BEVEL_MAX_TRIANGLES = 60_000
+export const BEVEL_MAX_SHARP_SEGMENTS = 8_000
+export const BEVEL_MIN_DIHEDRAL_RAD = THREE.MathUtils.degToRad(20)
+export const BEVEL_MAX_DIHEDRAL_RAD = THREE.MathUtils.degToRad(155)
+
+const COLLINEAR_DIR_COS = Math.cos(THREE.MathUtils.degToRad(1.5))
+const COLLINEAR_NORMAL_COS = Math.cos(THREE.MathUtils.degToRad(2.5))
+const SMOOTH_TURN_COS = Math.cos(THREE.MathUtils.degToRad(26))
+const SMOOTH_FACE_COS = Math.cos(THREE.MathUtils.degToRad(28))
+const COPLANAR_PATCH_COS = Math.cos(THREE.MathUtils.degToRad(2.5))
+
+export type BevelEndpointType = "free" | "wall"
+
+export interface BevelSharpSegment {
+  id: string
+  /** Welded vertex indices of endpoints. */
+  vStart: number
+  vEnd: number
+  /** Start and end points in scaled local mm space. */
+  start: THREE.Vector3
+  end: THREE.Vector3
+  /** Unit direction from start -> end. */
+  dir: THREE.Vector3
+  /** Outward unit normals of left and right incident faces. */
+  normalL: THREE.Vector3
+  normalR: THREE.Vector3
+  /** Representative triangle indices for face-loop flood fill. */
+  triL: number
+  triR: number
+  dihedralRad: number
+  sign: BevelEdgeSign
+  lengthMm: number
+  chainId: string
+}
+
+export interface BevelEdgeChain {
+  id: string
+  kind: BevelChainKind
+  sign: BevelEdgeSign
+  closed: boolean
+  /** Welded vertex indices along the chain (length N for closed, M+1 for open). */
+  vertexIds: number[]
+  /** Points in scaled local mm space (length N for closed, M+1 for open). */
+  points: THREE.Vector3[]
+  /** Per-segment left face outward normal (length N for closed, M for open). */
+  segNormalsL: THREE.Vector3[]
+  /** Per-segment right face outward normal (length N for closed, M for open). */
+  segNormalsR: THREE.Vector3[]
+  /** Per-segment representative triangle indices for face-loop lookup. */
+  segTriL: number[]
+  segTriR: number[]
+  /** Constituent merged segment IDs. */
+  segmentIds: string[]
+  /** Total arc length in mm. */
+  totalLengthMm: number
+  /** Minimum local curvature radius in mm (Infinity for straight lines). */
+  minCurvatureRadiusMm: number
+  /** Safe maximum bevel size in mm before local ring inversion on curves. */
+  maxSafeSizeMm: number
+  /** Endpoint classification for open chains ("free" allows small end overhang; "wall" stops flush). */
+  startEndType: BevelEndpointType
+  endEndType: BevelEndpointType
+}
+
+export interface BevelTopology {
+  tooDense: boolean
+  denseReason?: "triangles" | "segments"
+  triCount: number
+  sharpSegmentCount: number
+  scale: Scale3
+  flipped: boolean
+  /** Welded vertices in scaled local mm space (flat xyz). */
+  weldedPos: Float64Array
+  weldedCount: number
+  /** Merged straight segments (for "edge" selection scope). */
+  segments: BevelSharpSegment[]
+  segmentMap: Map<string, BevelSharpSegment>
+  /** Chained lines/arcs/circles/curves (for "chain" selection scope). */
+  chains: BevelEdgeChain[]
+  chainMap: Map<string, BevelEdgeChain>
+  /** Pre-packed flat buffers for fast screen-space picking in viewport (scaled local mm). */
+  pickPositions: Float32Array
+  pickNormalsA: Float32Array
+  pickNormalsB: Float32Array
+  pickChainIndex: Int32Array
+  pickSegmentIndex: Int32Array
+  pickSegmentCount: number
+  /** Internal mesh adjacency for face-loop queries. */
+  getFaceLoopChainIds: (chainId: string) => string[]
+}
+
+function nextPow2(minItems: number): number {
+  const target = Math.max(16, Math.ceil(minItems * 1.6))
+  let size = 16
+  while (size < target && size < 1 << 26) size <<= 1
+  return size
+}
+
+function safeScaleAxis(v: number): number {
+  return Math.abs(v) > 1e-6 ? v : 1
+}
+
+function emptyTopology(
+  triCount: number,
+  scale: Scale3,
+  flipped: boolean,
+  tooDense = false,
+  denseReason?: "triangles" | "segments"
+): BevelTopology {
+  return {
+    tooDense,
+    denseReason,
+    triCount,
+    sharpSegmentCount: 0,
+    scale,
+    flipped,
+    weldedPos: new Float64Array(0),
+    weldedCount: 0,
+    segments: [],
+    segmentMap: new Map(),
+    chains: [],
+    chainMap: new Map(),
+    pickPositions: new Float32Array(0),
+    pickNormalsA: new Float32Array(0),
+    pickNormalsB: new Float32Array(0),
+    pickChainIndex: new Int32Array(0),
+    pickSegmentIndex: new Int32Array(0),
+    pickSegmentCount: 0,
+    getFaceLoopChainIds: () => [],
+  }
+}
+
+/**
+ * Extracts sharp manifold edges, classifies convex vs concave sign, merges
+ * collinear segments, chains smooth arcs/circles/curves, and computes curvature
+ * limits and endpoint wall-termination status in true scaled mm space.
+ */
+export function extractBevelTopology(
+  geometry: THREE.BufferGeometry,
+  scaleInput: Scale3 = { sx: 1, sy: 1, sz: 1 }
+): BevelTopology {
+  const sx = safeScaleAxis(scaleInput.sx)
+  const sy = safeScaleAxis(scaleInput.sy)
+  const sz = safeScaleAxis(scaleInput.sz)
+  const scale: Scale3 = { sx, sy, sz }
+  const flipped = sx * sy * sz < 0
+
+  const posAttr = geometry.getAttribute("position")
+  if (!posAttr) return emptyTopology(0, scale, flipped)
+
+  const indexAttr = geometry.index
+  const rawTriCount = indexAttr
+    ? Math.floor(indexAttr.count / 3)
+    : Math.floor(posAttr.count / 3)
+
+  if (rawTriCount <= 0) return emptyTopology(0, scale, flipped)
+  if (rawTriCount > BEVEL_MAX_TRIANGLES) {
+    return emptyTopology(rawTriCount, scale, flipped, true, "triangles")
+  }
+
+  // 1. Quantized spatial welding in scaled mm space (1e-4 mm tolerance)
+  const posCount = posAttr.count
+  const vBucketCount = nextPow2(posCount)
+  const vBucketMask = vBucketCount - 1
+  const vBuckets = new Int32Array(vBucketCount).fill(-1)
+  const vNext = new Int32Array(posCount)
+  const qxArr = new Float64Array(posCount)
+  const qyArr = new Float64Array(posCount)
+  const qzArr = new Float64Array(posCount)
+  const sumX = new Float64Array(posCount)
+  const sumY = new Float64Array(posCount)
+  const sumZ = new Float64Array(posCount)
+  const sumCnt = new Int32Array(posCount)
+  const posToWelded = new Int32Array(posCount)
+  let weldedCount = 0
+
+  for (let i = 0; i < posCount; i++) {
+    const x = posAttr.getX(i) * sx
+    const y = posAttr.getY(i) * sy
+    const z = posAttr.getZ(i) * sz
+    const qx = Math.round(x * 1e4)
+    const qy = Math.round(y * 1e4)
+    const qz = Math.round(z * 1e4)
+    let h =
+      Math.imul(qx | 0, 73856093) ^
+      Math.imul(qy | 0, 19349663) ^
+      Math.imul(qz | 0, 83492791)
+    h ^= h >>> 16
+    const slot = h & vBucketMask
+    let wid = vBuckets[slot]
+    while (wid !== -1) {
+      if (qxArr[wid] === qx && qyArr[wid] === qy && qzArr[wid] === qz) break
+      wid = vNext[wid]
+    }
+    if (wid === -1) {
+      wid = weldedCount++
+      qxArr[wid] = qx
+      qyArr[wid] = qy
+      qzArr[wid] = qz
+      vNext[wid] = vBuckets[slot]
+      vBuckets[slot] = wid
+    }
+    sumX[wid] += x
+    sumY[wid] += y
+    sumZ[wid] += z
+    sumCnt[wid]++
+    posToWelded[i] = wid
+  }
+
+  const weldedPos = new Float64Array(weldedCount * 3)
+  for (let w = 0; w < weldedCount; w++) {
+    const inv = 1 / Math.max(1, sumCnt[w])
+    weldedPos[w * 3] = sumX[w] * inv
+    weldedPos[w * 3 + 1] = sumY[w] * inv
+    weldedPos[w * 3 + 2] = sumZ[w] * inv
+  }
+
+  // 2. Build clean triangle list & normalize winding if signed volume < 0
+  const triVerts = new Int32Array(rawTriCount * 3)
+  let triCount = 0
+  let signedSixVol = 0
+
+  for (let t = 0; t < rawTriCount; t++) {
+    const t3 = t * 3
+    const ia = posToWelded[indexAttr ? indexAttr.getX(t3) : t3]
+    const ib = posToWelded[indexAttr ? indexAttr.getX(t3 + 1) : t3 + 1]
+    const ic = posToWelded[indexAttr ? indexAttr.getX(t3 + 2) : t3 + 2]
+    if (ia === ib || ib === ic || ic === ia) continue
+
+    const ax = weldedPos[ia * 3], ay = weldedPos[ia * 3 + 1], az = weldedPos[ia * 3 + 2]
+    const bx = weldedPos[ib * 3], by = weldedPos[ib * 3 + 1], bz = weldedPos[ib * 3 + 2]
+    const cx = weldedPos[ic * 3], cy = weldedPos[ic * 3 + 1], cz = weldedPos[ic * 3 + 2]
+
+    const abx = bx - ax, aby = by - ay, abz = bz - az
+    const acx = cx - ax, acy = cy - ay, acz = cz - az
+    const nx = aby * acz - abz * acy
+    const ny = abz * acx - abx * acz
+    const nz = abx * acy - aby * acx
+    if (nx * nx + ny * ny + nz * nz <= 1e-16) continue
+
+    signedSixVol += ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+
+    const out3 = triCount * 3
+    triVerts[out3] = ia
+    triVerts[out3 + 1] = ib
+    triVerts[out3 + 2] = ic
+    triCount++
+  }
+
+  if (triCount === 0) return emptyTopology(0, scale, flipped)
+
+  if (signedSixVol < 0) {
+    for (let t = 0; t < triCount; t++) {
+      const o = t * 3
+      const tmp = triVerts[o + 1]
+      triVerts[o + 1] = triVerts[o + 2]
+      triVerts[o + 2] = tmp
+    }
+  }
+
+  // 3. Compute unit face normals & vertex-to-triangle incidence
+  const triNormals = new Float64Array(triCount * 3)
+  const vTriHead = new Int32Array(weldedCount).fill(-1)
+  const vTriNext = new Int32Array(triCount * 3)
+
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 3
+    const ia = triVerts[o], ib = triVerts[o + 1], ic = triVerts[o + 2]
+    const ax = weldedPos[ia * 3], ay = weldedPos[ia * 3 + 1], az = weldedPos[ia * 3 + 2]
+    const bx = weldedPos[ib * 3], by = weldedPos[ib * 3 + 1], bz = weldedPos[ib * 3 + 2]
+    const cx = weldedPos[ic * 3], cy = weldedPos[ic * 3 + 1], cz = weldedPos[ic * 3 + 2]
+    const abx = bx - ax, aby = by - ay, abz = bz - az
+    const acx = cx - ax, acy = cy - ay, acz = cz - az
+    const nx = aby * acz - abz * acy
+    const ny = abz * acx - abx * acz
+    const nz = abx * acy - aby * acx
+    const invLen = 1 / Math.hypot(nx, ny, nz)
+    triNormals[o] = nx * invLen
+    triNormals[o + 1] = ny * invLen
+    triNormals[o + 2] = nz * invLen
+
+    for (let k = 0; k < 3; k++) {
+      const wid = triVerts[o + k]
+      vTriNext[o + k] = vTriHead[wid]
+      vTriHead[wid] = o + k
+    }
+  }
+
+  // 4. Undirected edge hash table for half-edge pairing
+  const maxEdges = triCount * 3
+  const eBucketCount = nextPow2(Math.ceil(triCount * 1.6))
+  const eBucketMask = eBucketCount - 1
+  const eBuckets = new Int32Array(eBucketCount).fill(-1)
+  const eNext = new Int32Array(maxEdges)
+  const eV0 = new Int32Array(maxEdges)
+  const eV1 = new Int32Array(maxEdges)
+  const eTri0 = new Int32Array(maxEdges)
+  const eTri1 = new Int32Array(maxEdges).fill(-1)
+  const eDir0 = new Int8Array(maxEdges) // +1 if tri0 has (v0->v1), -1 if (v1->v0)
+  const eDir1 = new Int8Array(maxEdges)
+  const eCount = new Uint8Array(maxEdges)
+  let edgeCount = 0
+
+  for (let t = 0; t < triCount; t++) {
+    const o = t * 3
+    for (let k = 0; k < 3; k++) {
+      const a = triVerts[o + k]
+      const b = triVerts[o + ((k + 1) % 3)]
+      const lo = a < b ? a : b
+      const hi = a < b ? b : a
+      const dir: 1 | -1 = a < b ? 1 : -1
+
+      let h = Math.imul(lo, 73856093) ^ Math.imul(hi, 19349663)
+      h ^= h >>> 16
+      const slot = h & eBucketMask
+      let eid = eBuckets[slot]
+      while (eid !== -1) {
+        if (eV0[eid] === lo && eV1[eid] === hi) break
+        eid = eNext[eid]
+      }
+      if (eid === -1) {
+        eid = edgeCount++
+        eV0[eid] = lo
+        eV1[eid] = hi
+        eTri0[eid] = t
+        eDir0[eid] = dir
+        eCount[eid] = 1
+        eNext[eid] = eBuckets[slot]
+        eBuckets[slot] = eid
+      } else {
+        const c = eCount[eid]
+        if (c === 1) {
+          eTri1[eid] = t
+          eDir1[eid] = dir
+        }
+        if (c < 255) eCount[eid] = c + 1
+      }
+    }
+  }
+
+  // 5. Extract raw sharp manifold edges
+  type RawSharpEdge = {
+    vA: number
+    vB: number
+    triL: number
+    triR: number
+    nL: THREE.Vector3
+    nR: THREE.Vector3
+    dir: THREE.Vector3
+    dihedralRad: number
+    sign: BevelEdgeSign
+    lengthMm: number
+  }
+
+  const rawEdges: RawSharpEdge[] = []
+  const tmpCross = new THREE.Vector3()
+
+  for (let e = 0; e < edgeCount; e++) {
+    if (eCount[e] !== 2) continue
+    if (eDir0[e] === eDir1[e]) continue // non-consistently oriented
+
+    const tL = eDir0[e] === 1 ? eTri0[e] : eTri1[e]
+    const tR = eDir0[e] === 1 ? eTri1[e] : eTri0[e]
+    const vA = eV0[e]
+    const vB = eV1[e]
+
+    const nLx = triNormals[tL * 3], nLy = triNormals[tL * 3 + 1], nLz = triNormals[tL * 3 + 2]
+    const nRx = triNormals[tR * 3], nRy = triNormals[tR * 3 + 1], nRz = triNormals[tR * 3 + 2]
+    const cosTheta = Math.max(-1, Math.min(1, nLx * nRx + nLy * nRy + nLz * nRz))
+    const dihedralRad = Math.acos(cosTheta)
+    if (dihedralRad < BEVEL_MIN_DIHEDRAL_RAD || dihedralRad > BEVEL_MAX_DIHEDRAL_RAD) {
+      continue
+    }
+
+    const dx = weldedPos[vB * 3] - weldedPos[vA * 3]
+    const dy = weldedPos[vB * 3 + 1] - weldedPos[vA * 3 + 1]
+    const dz = weldedPos[vB * 3 + 2] - weldedPos[vA * 3 + 2]
+    const len = Math.hypot(dx, dy, dz)
+    if (len < 1e-4) continue
+
+    const dir = new THREE.Vector3(dx / len, dy / len, dz / len)
+    const nL = new THREE.Vector3(nLx, nLy, nLz)
+    const nR = new THREE.Vector3(nRx, nRy, nRz)
+    tmpCross.crossVectors(nL, nR)
+    const crossDot = tmpCross.dot(dir)
+    if (Math.abs(crossDot) < 1e-6) continue
+
+    rawEdges.push({
+      vA,
+      vB,
+      triL: tL,
+      triR: tR,
+      nL,
+      nR,
+      dir,
+      dihedralRad,
+      sign: crossDot > 0 ? "convex" : "concave",
+      lengthMm: len,
+    })
+
+    if (rawEdges.length > BEVEL_MAX_SHARP_SEGMENTS) {
+      return emptyTopology(triCount, scale, flipped, true, "segments")
+    }
+  }
+
+  if (rawEdges.length === 0) {
+    return emptyTopology(triCount, scale, flipped)
+  }
+
+  // 6. Stage A: Merge collinear adjacent sharp edges of same sign & matching face normals
+  const vertToRaw = new Map<number, number[]>()
+  const addVertRaw = (v: number, idx: number) => {
+    let arr = vertToRaw.get(v)
+    if (!arr) {
+      arr = []
+      vertToRaw.set(v, arr)
+    }
+    arr.push(idx)
+  }
+  for (let i = 0; i < rawEdges.length; i++) {
+    addVertRaw(rawEdges[i].vA, i)
+    addVertRaw(rawEdges[i].vB, i)
+  }
+
+  const rawUsed = new Uint8Array(rawEdges.length)
+  const segments: BevelSharpSegment[] = []
+
+  const getOrientedRaw = (idx: number, fromVert: number) => {
+    const r = rawEdges[idx]
+    if (r.vA === fromVert) {
+      return {
+        toVert: r.vB,
+        dir: r.dir,
+        nL: r.nL,
+        nR: r.nR,
+        triL: r.triL,
+        triR: r.triR,
+        sign: r.sign,
+        dihedralRad: r.dihedralRad,
+        lengthMm: r.lengthMm,
+      }
+    }
+    return {
+      toVert: r.vA,
+      dir: r.dir.clone().negate(),
+      nL: r.nR,
+      nR: r.nL,
+      triL: r.triR,
+      triR: r.triL,
+      sign: r.sign,
+      dihedralRad: r.dihedralRad,
+      lengthMm: r.lengthMm,
+    }
+  }
+
+  const findCollinearNext = (
+    curVert: number,
+    curDir: THREE.Vector3,
+    curNL: THREE.Vector3,
+    curNR: THREE.Vector3,
+    sign: BevelEdgeSign
+  ): number => {
+    const inc = vertToRaw.get(curVert)
+    if (!inc) return -1
+    let bestIdx = -1
+    let bestScore = -Infinity
+    for (const cand of inc) {
+      if (rawUsed[cand]) continue
+      if (rawEdges[cand].sign !== sign) continue
+      const o = getOrientedRaw(cand, curVert)
+      const dirDot = curDir.dot(o.dir)
+      if (dirDot < COLLINEAR_DIR_COS) continue
+      if (curNL.dot(o.nL) < COLLINEAR_NORMAL_COS) continue
+      if (curNR.dot(o.nR) < COLLINEAR_NORMAL_COS) continue
+      if (dirDot > bestScore) {
+        bestScore = dirDot
+        bestIdx = cand
+      }
+    }
+    return bestIdx
+  }
+
+  for (let i = 0; i < rawEdges.length; i++) {
+    if (rawUsed[i]) continue
+    rawUsed[i] = 1
+    const seed = rawEdges[i]
+    let vStart = seed.vA
+    let vEnd = seed.vB
+    const sumNL = seed.nL.clone().multiplyScalar(seed.lengthMm)
+    const sumNR = seed.nR.clone().multiplyScalar(seed.lengthMm)
+    let totalLen = seed.lengthMm
+    let weightedDihedral = seed.dihedralRad * seed.lengthMm
+    const triL = seed.triL
+    const triR = seed.triR
+
+    // Extend forward from vEnd
+    while (true) {
+      const next = findCollinearNext(vEnd, seed.dir, seed.nL, seed.nR, seed.sign)
+      if (next === -1) break
+      rawUsed[next] = 1
+      const o = getOrientedRaw(next, vEnd)
+      vEnd = o.toVert
+      sumNL.addScaledVector(o.nL, o.lengthMm)
+      sumNR.addScaledVector(o.nR, o.lengthMm)
+      totalLen += o.lengthMm
+      weightedDihedral += o.dihedralRad * o.lengthMm
+      if (vEnd === vStart) break
+    }
+
+    // Extend backward from vStart
+    const negDir = seed.dir.clone().negate()
+    while (vEnd !== vStart) {
+      const prev = findCollinearNext(vStart, negDir, seed.nR, seed.nL, seed.sign)
+      if (prev === -1) break
+      rawUsed[prev] = 1
+      const o = getOrientedRaw(prev, vStart)
+      vStart = o.toVert
+      sumNL.addScaledVector(o.nR, o.lengthMm)
+      sumNR.addScaledVector(o.nL, o.lengthMm)
+      totalLen += o.lengthMm
+      weightedDihedral += o.dihedralRad * o.lengthMm
+    }
+
+    const start = new THREE.Vector3(
+      weldedPos[vStart * 3],
+      weldedPos[vStart * 3 + 1],
+      weldedPos[vStart * 3 + 2]
+    )
+    const end = new THREE.Vector3(
+      weldedPos[vEnd * 3],
+      weldedPos[vEnd * 3 + 1],
+      weldedPos[vEnd * 3 + 2]
+    )
+    const dir = end.clone().sub(start)
+    const segLen = dir.length()
+    if (segLen < 1e-4) continue
+    dir.multiplyScalar(1 / segLen)
+    const nL = sumNL.normalize()
+    const nR = sumNR.normalize()
+
+    segments.push({
+      id: `seg_${segments.length}`,
+      vStart,
+      vEnd,
+      start,
+      end,
+      dir,
+      normalL: nL,
+      normalR: nR,
+      triL,
+      triR,
+      dihedralRad: weightedDihedral / Math.max(1e-6, totalLen),
+      sign: seed.sign,
+      lengthMm: segLen,
+      chainId: "",
+    })
+  }
+
+  // 7. Stage B: Chain smooth curves / arcs / circles across shared vertices
+  const vertToSeg = new Map<number, number[]>()
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i]
+    let a = vertToSeg.get(s.vStart)
+    if (!a) {
+      a = []
+      vertToSeg.set(s.vStart, a)
+    }
+    a.push(i)
+    let b = vertToSeg.get(s.vEnd)
+    if (!b) {
+      b = []
+      vertToSeg.set(s.vEnd, b)
+    }
+    b.push(i)
+  }
+
+  const getOrientedSeg = (segIdx: number, fromVert: number) => {
+    const s = segments[segIdx]
+    if (s.vStart === fromVert) {
+      return {
+        segIdx,
+        id: s.id,
+        fromVert: s.vStart,
+        toVert: s.vEnd,
+        dir: s.dir,
+        nL: s.normalL,
+        nR: s.normalR,
+        triL: s.triL,
+        triR: s.triR,
+        sign: s.sign,
+        lengthMm: s.lengthMm,
+      }
+    }
+    return {
+      segIdx,
+      id: s.id,
+      fromVert: s.vEnd,
+      toVert: s.vStart,
+      dir: s.dir.clone().negate(),
+      nL: s.normalR,
+      nR: s.normalL,
+      triL: s.triR,
+      triR: s.triL,
+      sign: s.sign,
+      lengthMm: s.lengthMm,
+    }
+  }
+
+  const segUsed = new Uint8Array(segments.length)
+  const chains: BevelEdgeChain[] = []
+
+  const findSmoothNext = (
+    curVert: number,
+    curDir: THREE.Vector3,
+    curNL: THREE.Vector3,
+    curNR: THREE.Vector3,
+    sign: BevelEdgeSign
+  ): number => {
+    const inc = vertToSeg.get(curVert)
+    if (!inc) return -1
+    let bestIdx = -1
+    let bestScore = -Infinity
+    for (const cand of inc) {
+      if (segUsed[cand]) continue
+      if (segments[cand].sign !== sign) continue
+      const o = getOrientedSeg(cand, curVert)
+      const dirDot = curDir.dot(o.dir)
+      if (dirDot < SMOOTH_TURN_COS) continue
+      const nLDot = curNL.dot(o.nL)
+      const nRDot = curNR.dot(o.nR)
+      if (Math.min(nLDot, nRDot) < SMOOTH_FACE_COS) continue
+      const score = dirDot * 2 + nLDot + nRDot
+      if (score > bestScore) {
+        bestScore = score
+        bestIdx = cand
+      }
+    }
+    return bestIdx
+  }
+
+  // Helper to classify open chain endpoint ("free" vs "wall")
+  const classifyEndpoint = (
+    vertId: number,
+    outwardTangent: THREE.Vector3,
+    nL: THREE.Vector3,
+    nR: THREE.Vector3,
+    sign: BevelEdgeSign
+  ): BevelEndpointType => {
+    const vx = weldedPos[vertId * 3]
+    const vy = weldedPos[vertId * 3 + 1]
+    const vz = weldedPos[vertId * 3 + 2]
+    const bisector = nL.clone().add(nR)
+    if (bisector.lengthSq() < 1e-8) return "free"
+    bisector.normalize()
+    // For convex edges, air is along +bisector. A blocking wall extends into +bisector.
+    // For concave edges, air is also along +bisector; a wall closing the corner extends into +bisector or faces -outwardTangent.
+    let corner = vTriHead[vertId]
+    while (corner !== -1) {
+      const t = (corner / 3) | 0
+      const o = t * 3
+      const tnx = triNormals[o], tny = triNormals[o + 1], tnz = triNormals[o + 2]
+      const sameAsL = tnx * nL.x + tny * nL.y + tnz * nL.z > COPLANAR_PATCH_COS
+      const sameAsR = tnx * nR.x + tny * nR.y + tnz * nR.z > COPLANAR_PATCH_COS
+      if (!sameAsL && !sameAsR) {
+        for (let k = 0; k < 3; k++) {
+          const ov = triVerts[o + k]
+          if (ov === vertId) continue
+          const dx = weldedPos[ov * 3] - vx
+          const dy = weldedPos[ov * 3 + 1] - vy
+          const dz = weldedPos[ov * 3 + 2] - vz
+          const projBis = dx * bisector.x + dy * bisector.y + dz * bisector.z
+          const projOut = dx * outwardTangent.x + dy * outwardTangent.y + dz * outwardTangent.z
+          if (sign === "convex") {
+            if (projBis > 0.05 && projOut > -0.15) return "wall"
+          } else {
+            // For concave edges, a perpendicular wall ahead of the endpoint faces opposite to outwardTangent
+            const faceDotOut = tnx * outwardTangent.x + tny * outwardTangent.y + tnz * outwardTangent.z
+            if (faceDotOut < -0.2 && projBis > 0.05) return "wall"
+          }
+        }
+      }
+      corner = vTriNext[corner]
+    }
+    return "free"
+  }
+
+  for (let i = 0; i < segments.length; i++) {
+    if (segUsed[i]) continue
+    segUsed[i] = 1
+    const seed = segments[i]
+    const ordered: Array<ReturnType<typeof getOrientedSeg>> = [
+      getOrientedSeg(i, seed.vStart),
+    ]
+
+    // Extend forward
+    while (true) {
+      const tail = ordered[ordered.length - 1]
+      if (tail.toVert === ordered[0].fromVert) break
+      const next = findSmoothNext(tail.toVert, tail.dir, tail.nL, tail.nR, seed.sign)
+      if (next === -1) break
+      segUsed[next] = 1
+      ordered.push(getOrientedSeg(next, tail.toVert))
+    }
+
+    // Extend backward if not already closed
+    while (ordered[ordered.length - 1].toVert !== ordered[0].fromVert) {
+      const head = ordered[0]
+      const negDir = head.dir.clone().negate()
+      const prev = findSmoothNext(head.fromVert, negDir, head.nR, head.nL, seed.sign)
+      if (prev === -1) break
+      segUsed[prev] = 1
+      const rev = getOrientedSeg(prev, head.fromVert)
+      // Reverse `rev` so it points into head.fromVert
+      ordered.unshift({
+        segIdx: rev.segIdx,
+        id: rev.id,
+        fromVert: rev.toVert,
+        toVert: rev.fromVert,
+        dir: rev.dir.clone().negate(),
+        nL: rev.nR,
+        nR: rev.nL,
+        triL: rev.triR,
+        triR: rev.triL,
+        sign: rev.sign,
+        lengthMm: rev.lengthMm,
+      })
+    }
+
+    const closed = ordered.length >= 3 && ordered[ordered.length - 1].toVert === ordered[0].fromVert
+    const vertexIds: number[] = []
+    const points: THREE.Vector3[] = []
+    const segNormalsL: THREE.Vector3[] = []
+    const segNormalsR: THREE.Vector3[] = []
+    const segTriL: number[] = []
+    const segTriR: number[] = []
+    const segmentIds: string[] = []
+    let totalLengthMm = 0
+
+    for (let k = 0; k < ordered.length; k++) {
+      const item = ordered[k]
+      vertexIds.push(item.fromVert)
+      points.push(
+        new THREE.Vector3(
+          weldedPos[item.fromVert * 3],
+          weldedPos[item.fromVert * 3 + 1],
+          weldedPos[item.fromVert * 3 + 2]
+        )
+      )
+      segNormalsL.push(item.nL.clone())
+      segNormalsR.push(item.nR.clone())
+      segTriL.push(item.triL)
+      segTriR.push(item.triR)
+      segmentIds.push(item.id)
+      totalLengthMm += item.lengthMm
+    }
+    if (!closed) {
+      const lastVert = ordered[ordered.length - 1].toVert
+      vertexIds.push(lastVert)
+      points.push(
+        new THREE.Vector3(
+          weldedPos[lastVert * 3],
+          weldedPos[lastVert * 3 + 1],
+          weldedPos[lastVert * 3 + 2]
+        )
+      )
+    }
+
+    const { kind, minCurvatureRadiusMm } = classifyChainGeometry(
+      points,
+      ordered,
+      closed
+    )
+
+    const maxSafeSizeMm = Number.isFinite(minCurvatureRadiusMm)
+      ? Math.max(0.15, minCurvatureRadiusMm * 0.9)
+      : Infinity
+
+    let startEndType: BevelEndpointType = "free"
+    let endEndType: BevelEndpointType = "free"
+    if (!closed) {
+      const first = ordered[0]
+      const last = ordered[ordered.length - 1]
+      startEndType = classifyEndpoint(
+        first.fromVert,
+        first.dir.clone().negate(),
+        first.nL,
+        first.nR,
+        seed.sign
+      )
+      endEndType = classifyEndpoint(
+        last.toVert,
+        last.dir,
+        last.nL,
+        last.nR,
+        seed.sign
+      )
+    }
+
+    const chainId = `chain_${chains.length}`
+    for (const item of ordered) {
+      segments[item.segIdx].chainId = chainId
+    }
+
+    chains.push({
+      id: chainId,
+      kind,
+      sign: seed.sign,
+      closed,
+      vertexIds,
+      points,
+      segNormalsL,
+      segNormalsR,
+      segTriL,
+      segTriR,
+      segmentIds,
+      totalLengthMm,
+      minCurvatureRadiusMm,
+      maxSafeSizeMm,
+      startEndType,
+      endEndType,
+    })
+  }
+
+  const segmentMap = new Map<string, BevelSharpSegment>()
+  for (const s of segments) segmentMap.set(s.id, s)
+  const chainMap = new Map<string, BevelEdgeChain>()
+  const chainIdxMap = new Map<string, number>()
+  for (let i = 0; i < chains.length; i++) {
+    chainMap.set(chains[i].id, chains[i])
+    chainIdxMap.set(chains[i].id, i)
+  }
+
+  // 8. Pre-pack flat pick buffers (one entry per sharp segment)
+  const pickSegmentCount = segments.length
+  const pickPositions = new Float32Array(pickSegmentCount * 6)
+  const pickNormalsA = new Float32Array(pickSegmentCount * 3)
+  const pickNormalsB = new Float32Array(pickSegmentCount * 3)
+  const pickChainIndex = new Int32Array(pickSegmentCount)
+  const pickSegmentIndex = new Int32Array(pickSegmentCount)
+
+  for (let i = 0; i < pickSegmentCount; i++) {
+    const s = segments[i]
+    const p6 = i * 6
+    pickPositions[p6] = s.start.x
+    pickPositions[p6 + 1] = s.start.y
+    pickPositions[p6 + 2] = s.start.z
+    pickPositions[p6 + 3] = s.end.x
+    pickPositions[p6 + 4] = s.end.y
+    pickPositions[p6 + 5] = s.end.z
+    const n3 = i * 3
+    pickNormalsA[n3] = s.normalL.x
+    pickNormalsA[n3 + 1] = s.normalL.y
+    pickNormalsA[n3 + 2] = s.normalL.z
+    pickNormalsB[n3] = s.normalR.x
+    pickNormalsB[n3 + 1] = s.normalR.y
+    pickNormalsB[n3 + 2] = s.normalR.z
+    pickChainIndex[i] = chainIdxMap.get(s.chainId) ?? -1
+    pickSegmentIndex[i] = i
+  }
+
+  // 9. Face-loop lookup (coplanar flood-fill on incident face -> all bordering same-sign chains)
+  const triToChains = new Map<number, Set<string>>()
+  const registerTriChain = (tri: number, cid: string) => {
+    let set = triToChains.get(tri)
+    if (!set) {
+      set = new Set()
+      triToChains.set(tri, set)
+    }
+    set.add(cid)
+  }
+  for (const ch of chains) {
+    for (let k = 0; k < ch.segTriL.length; k++) {
+      registerTriChain(ch.segTriL[k], ch.id)
+      registerTriChain(ch.segTriR[k], ch.id)
+    }
+  }
+
+  const floodCoplanarChains = (seedTri: number, targetSign: BevelEdgeSign): string[] => {
+    if (seedTri < 0 || seedTri >= triCount) return []
+    const snx = triNormals[seedTri * 3]
+    const sny = triNormals[seedTri * 3 + 1]
+    const snz = triNormals[seedTri * 3 + 2]
+    const visited = new Uint8Array(triCount)
+    const queue = new Int32Array(triCount)
+    let qH = 0
+    let qT = 0
+    visited[seedTri] = 1
+    queue[qT++] = seedTri
+    const foundChains = new Set<string>()
+
+    while (qH < qT) {
+      const cur = queue[qH++]
+      const linked = triToChains.get(cur)
+      if (linked) {
+        for (const cid of linked) {
+          const ch = chainMap.get(cid)
+          if (ch && ch.sign === targetSign) foundChains.add(cid)
+        }
+      }
+      const o = cur * 3
+      for (let k = 0; k < 3; k++) {
+        let corner = vTriHead[triVerts[o + k]]
+        while (corner !== -1) {
+          const nb = (corner / 3) | 0
+          if (!visited[nb]) {
+            const n3 = nb * 3
+            if (snx * triNormals[n3] + sny * triNormals[n3 + 1] + snz * triNormals[n3 + 2] >= COPLANAR_PATCH_COS) {
+              visited[nb] = 1
+              queue[qT++] = nb
+            }
+          }
+          corner = vTriNext[corner]
+        }
+      }
+    }
+    return Array.from(foundChains)
+  }
+
+  const getFaceLoopChainIds = (chainId: string): string[] => {
+    const ch = chainMap.get(chainId)
+    if (!ch) return []
+    if (ch.closed) return [ch.id]
+    const loopL = floodCoplanarChains(ch.segTriL[0], ch.sign)
+    const loopR = floodCoplanarChains(ch.segTriR[0], ch.sign)
+    if (loopL.length >= 2 && loopR.length >= 2) {
+      return loopL.length <= loopR.length ? loopL : loopR
+    }
+    if (loopL.length >= 2) return loopL
+    if (loopR.length >= 2) return loopR
+    return [ch.id]
+  }
+
+  return {
+    tooDense: false,
+    triCount,
+    sharpSegmentCount: segments.length,
+    scale,
+    flipped,
+    weldedPos,
+    weldedCount,
+    segments,
+    segmentMap,
+    chains,
+    chainMap,
+    pickPositions,
+    pickNormalsA,
+    pickNormalsB,
+    pickChainIndex,
+    pickSegmentIndex,
+    pickSegmentCount,
+    getFaceLoopChainIds,
+  }
+}
+
+function classifyChainGeometry(
+  points: THREE.Vector3[],
+  ordered: Array<{ dir: THREE.Vector3; lengthMm: number }>,
+  closed: boolean
+): { kind: BevelChainKind; minCurvatureRadiusMm: number } {
+  if (!closed && ordered.length === 1) {
+    return { kind: "line", minCurvatureRadiusMm: Infinity }
+  }
+
+  // Estimate minimum discrete local curvature radius along consecutive segment pairs
+  let minRadius = Infinity
+  const segCount = ordered.length
+  const pairCount = closed ? segCount : segCount - 1
+  for (let i = 0; i < pairCount; i++) {
+    const a = ordered[i]
+    const b = ordered[(i + 1) % segCount]
+    const cosTurn = Math.max(-1, Math.min(1, a.dir.dot(b.dir)))
+    const turn = Math.acos(cosTurn)
+    if (turn > 1e-3) {
+      const avgLen = 0.5 * (a.lengthMm + b.lengthMm)
+      const r = avgLen / (2 * Math.sin(turn * 0.5))
+      if (r < minRadius) minRadius = r
+    }
+  }
+
+  // Check if planar & circular
+  if (points.length >= 4) {
+    const centroid = new THREE.Vector3()
+    for (const p of points) centroid.add(p)
+    centroid.multiplyScalar(1 / points.length)
+
+    // Estimate plane normal from first non-collinear triplet
+    const planeNormal = new THREE.Vector3()
+    for (let i = 0; i < segCount - 1; i++) {
+      const c = new THREE.Vector3().crossVectors(ordered[i].dir, ordered[i + 1].dir)
+      if (c.lengthSq() > 1e-6) {
+        planeNormal.copy(c).normalize()
+        break
+      }
+    }
+
+    if (planeNormal.lengthSq() > 0.5) {
+      let maxPlaneDev = 0
+      for (const p of points) {
+        const dev = Math.abs(p.clone().sub(centroid).dot(planeNormal))
+        if (dev > maxPlaneDev) maxPlaneDev = dev
+      }
+
+      if (maxPlaneDev <= 0.08) {
+        if (closed && points.length >= 8) {
+          let sumR = 0
+          for (const p of points) sumR += p.distanceTo(centroid)
+          const meanR = sumR / points.length
+          let maxRDev = 0
+          for (const p of points) {
+            const dev = Math.abs(p.distanceTo(centroid) - meanR)
+            if (dev > maxRDev) maxRDev = dev
+          }
+          if (meanR > 0.1 && maxRDev <= Math.max(0.06, meanR * 0.02)) {
+            return { kind: "circle", minCurvatureRadiusMm: Math.min(minRadius, meanR) }
+          }
+        } else if (!closed && points.length >= 4) {
+          // 3-point circle fit on start, mid, end
+          const p0 = points[0]
+          const pm = points[Math.floor(points.length / 2)]
+          const p1 = points[points.length - 1]
+          const u = p1.clone().sub(p0)
+          const uLen = u.length()
+          if (uLen > 0.1) {
+            const center = circumcenter3D(p0, pm, p1)
+            if (center) {
+              const fitR = center.distanceTo(p0)
+              let maxRDev = 0
+              for (const p of points) {
+                const dev = Math.abs(p.distanceTo(center) - fitR)
+                if (dev > maxRDev) maxRDev = dev
+              }
+              if (fitR > 0.1 && maxRDev <= Math.max(0.06, fitR * 0.025)) {
+                return { kind: "arc", minCurvatureRadiusMm: Math.min(minRadius, fitR) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return { kind: "curve", minCurvatureRadiusMm: minRadius }
+}
+
+function circumcenter3D(
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  c: THREE.Vector3
+): THREE.Vector3 | null {
+  const ab = b.clone().sub(a)
+  const ac = c.clone().sub(a)
+  const abXac = new THREE.Vector3().crossVectors(ab, ac)
+  const denom = 2 * abXac.lengthSq()
+  if (denom < 1e-8) return null
+  const term1 = new THREE.Vector3().crossVectors(abXac, ab).multiplyScalar(ac.lengthSq())
+  const term2 = new THREE.Vector3().crossVectors(ac, abXac).multiplyScalar(ab.lengthSq())
+  return a.clone().add(term1.add(term2).divideScalar(denom))
+}
+
+function unscalePoint(p: THREE.Vector3, scale: Scale3): [number, number, number] {
+  return [
+    Math.round((p.x / scale.sx) * 1e4) / 1e4,
+    Math.round((p.y / scale.sy) * 1e4) / 1e4,
+    Math.round((p.z / scale.sz) * 1e4) / 1e4,
+  ]
+}
+
+function unscaleNormal(n: THREE.Vector3, scale: Scale3): [number, number, number] {
+  const v = new THREE.Vector3(n.x * scale.sx, n.y * scale.sy, n.z * scale.sz)
+  if (v.lengthSq() > 1e-12) v.normalize()
+  return [
+    Math.round(v.x * 1e4) / 1e4,
+    Math.round(v.y * 1e4) / 1e4,
+    Math.round(v.z * 1e4) / 1e4,
+  ]
+}
+
+/**
+ * Converts a resolved chain in `BevelTopology` into a persistent local-space
+ * `BevelEdgeDescriptor` that survives scale changes, Undo/Redo, and reload.
+ */
+export function chainToDescriptor(
+  chain: BevelEdgeChain,
+  scale: Scale3
+): BevelEdgeDescriptor {
+  const mid = new THREE.Vector3()
+  if (chain.closed) {
+    for (const p of chain.points) mid.add(p)
+    mid.multiplyScalar(1 / Math.max(1, chain.points.length))
+  } else {
+    const midIdx = Math.floor(chain.points.length / 2)
+    if (chain.points.length === 2) {
+      mid.addVectors(chain.points[0], chain.points[1]).multiplyScalar(0.5)
+    } else {
+      mid.copy(chain.points[midIdx])
+    }
+  }
+  const avgNL = new THREE.Vector3()
+  const avgNR = new THREE.Vector3()
+  for (let i = 0; i < chain.segNormalsL.length; i++) {
+    avgNL.add(chain.segNormalsL[i])
+    avgNR.add(chain.segNormalsR[i])
+  }
+  if (avgNL.lengthSq() > 1e-8) avgNL.normalize()
+  else avgNL.copy(chain.segNormalsL[0] ?? new THREE.Vector3(0, 0, 1))
+  if (avgNR.lengthSq() > 1e-8) avgNR.normalize()
+  else avgNR.copy(chain.segNormalsR[0] ?? new THREE.Vector3(1, 0, 0))
+
+  return {
+    mid: unscalePoint(mid, scale),
+    start: unscalePoint(chain.points[0], scale),
+    end: unscalePoint(chain.points[chain.points.length - 1], scale),
+    normalA: unscaleNormal(avgNL, scale),
+    normalB: unscaleNormal(avgNR, scale),
+    closed: chain.closed,
+    sign: chain.sign,
+    kind: chain.kind,
+  }
+}
+
+/**
+ * Converts a single merged segment into a persistent local-space descriptor.
+ */
+export function segmentToDescriptor(
+  seg: BevelSharpSegment,
+  scale: Scale3
+): BevelEdgeDescriptor {
+  const mid = new THREE.Vector3().addVectors(seg.start, seg.end).multiplyScalar(0.5)
+  return {
+    mid: unscalePoint(mid, scale),
+    start: unscalePoint(seg.start, scale),
+    end: unscalePoint(seg.end, scale),
+    normalA: unscaleNormal(seg.normalL, scale),
+    normalB: unscaleNormal(seg.normalR, scale),
+    closed: false,
+    sign: seg.sign,
+    kind: "line",
+  }
+}
+
+/**
+ * Matches a saved `BevelEdgeDescriptor` back to either a chain or a single segment
+ * in `topology`. Returns `{ kind: "chain", chain }` or `{ kind: "segment", segment }`.
+ */
+export function resolveEdgeDescriptor(
+  topology: BevelTopology,
+  desc: BevelEdgeDescriptor
+):
+  | { target: "chain"; chain: BevelEdgeChain }
+  | { target: "segment"; segment: BevelSharpSegment }
+  | null {
+  const { sx, sy, sz } = topology.scale
+  const targetMid = new THREE.Vector3(desc.mid[0] * sx, desc.mid[1] * sy, desc.mid[2] * sz)
+  const targetStart = new THREE.Vector3(desc.start[0] * sx, desc.start[1] * sy, desc.start[2] * sz)
+  const targetEnd = new THREE.Vector3(desc.end[0] * sx, desc.end[1] * sy, desc.end[2] * sz)
+
+  const tolSq = 0.25 * 0.25 // 0.25 mm tolerance in scaled space
+
+  // 1. Try matching a full chain first
+  let bestChain: BevelEdgeChain | null = null
+  let bestChainDistSq = tolSq
+  for (const ch of topology.chains) {
+    if (ch.closed !== desc.closed) continue
+    if (ch.sign !== desc.sign) continue
+    let mid: THREE.Vector3
+    if (ch.closed) {
+      mid = new THREE.Vector3()
+      for (const p of ch.points) mid.add(p)
+      mid.multiplyScalar(1 / Math.max(1, ch.points.length))
+      const dSq = mid.distanceToSquared(targetMid)
+      if (dSq < bestChainDistSq) {
+        bestChainDistSq = dSq
+        bestChain = ch
+      }
+    } else {
+      const p0 = ch.points[0]
+      const p1 = ch.points[ch.points.length - 1]
+      const dFwd = Math.max(p0.distanceToSquared(targetStart), p1.distanceToSquared(targetEnd))
+      const dRev = Math.max(p0.distanceToSquared(targetEnd), p1.distanceToSquared(targetStart))
+      const dEnd = Math.min(dFwd, dRev)
+      if (dEnd < bestChainDistSq) {
+        bestChainDistSq = dEnd
+        bestChain = ch
+      }
+    }
+  }
+  if (bestChain) return { target: "chain", chain: bestChain }
+
+  // 2. Fallback: match a single segment (when user selected with "edge" scope)
+  if (!desc.closed) {
+    let bestSeg: BevelSharpSegment | null = null
+    let bestSegDistSq = tolSq
+    for (const seg of topology.segments) {
+      if (seg.sign !== desc.sign) continue
+      const dFwd = Math.max(
+        seg.start.distanceToSquared(targetStart),
+        seg.end.distanceToSquared(targetEnd)
+      )
+      const dRev = Math.max(
+        seg.start.distanceToSquared(targetEnd),
+        seg.end.distanceToSquared(targetStart)
+      )
+      const dEnd = Math.min(dFwd, dRev)
+      if (dEnd < bestSegDistSq) {
+        bestSegDistSq = dEnd
+        bestSeg = seg
+      }
+    }
+    if (bestSeg) return { target: "segment", segment: bestSeg }
+  }
+
+  return null
+}
+
+/**
+ * Wraps a single `BevelSharpSegment` as a 1-segment `BevelEdgeChain` so both
+ * chains and single segments run through the exact same preview & CSG pipeline.
+ */
+export function segmentAsChain(
+  seg: BevelSharpSegment,
+  topology: BevelTopology
+): BevelEdgeChain {
+  const parent = topology.chainMap.get(seg.chainId)
+  return {
+    id: seg.id,
+    kind: "line",
+    sign: seg.sign,
+    closed: false,
+    vertexIds: [seg.vStart, seg.vEnd],
+    points: [seg.start.clone(), seg.end.clone()],
+    segNormalsL: [seg.normalL.clone()],
+    segNormalsR: [seg.normalR.clone()],
+    segTriL: [seg.triL],
+    segTriR: [seg.triR],
+    segmentIds: [seg.id],
+    totalLengthMm: seg.lengthMm,
+    minCurvatureRadiusMm: Infinity,
+    maxSafeSizeMm: Infinity,
+    startEndType: parent && parent.vertexIds[0] === seg.vStart ? parent.startEndType : "free",
+    endEndType:
+      parent && parent.vertexIds[parent.vertexIds.length - 1] === seg.vEnd
+        ? parent.endEndType
+        : "free",
+  }
+}

@@ -118,6 +118,12 @@ export function Icon({
         <path d="M8 16h8L17.5 21h-11L8 16Z" />
       </>
     ),
+    bevel: (
+      <>
+        <path d="M4 20V14L14 4H20V20H4Z" />
+        <path d="M4 14V4H14" strokeDasharray="2.2 2.2" opacity={0.55} />
+      </>
+    ),
     solidIcon: (
       <>
         <circle cx="12" cy="12" r="8" fill="currentColor" stroke="none" />

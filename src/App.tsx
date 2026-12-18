@@ -1,5 +1,11 @@
 import * as React from "react"
-import { splitObjectByPlaneAsync } from "./three/cutPlaneOps"
+import {
+  applyCutPiecesToInstances,
+  splitObjectByPlaneAsync,
+  splitObjectByPlanePiecesAsync,
+} from "./three/cutPlaneOps"
+import type { BevelClampingWarning } from "./three/bevelGeometry"
+import type { BevelTopologyStatus } from "./components/viewport/useViewportBevel"
 import * as THREE from "three"
 import { getTransformHome } from "./utils/transformHome"
 import { useUndoRedo } from "./hooks/useUndoRedo"
@@ -8,7 +14,10 @@ import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js"
 import {
   AdiviEditorProps,
+  BevelEdgeDescriptor,
   BevelMode,
+  BevelModifierEntry,
+  BevelSelectionScope,
   ConfirmDialogState,
   DEFAULT_EDGE_SIZE_MM,
   DEFAULT_PIPE_DIMENSIONS,
@@ -84,6 +93,11 @@ import {
   unifiedGroupDisplayColor,
   worldMatrixOf,
 } from "./utils/objectGroups"
+import {
+  copySharedInstanceFields,
+  syncAssemblySubtreesFromMaster,
+  syncInstancesInObjects,
+} from "./utils/instanceSync"
 import {
   cloneSceneObject,
   disposeFutureStack,
@@ -817,6 +831,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     DEFAULT_CUT_PLANE_STATE
   )
   const [cutError, setCutError] = React.useState<string | null>(null)
+  const [bevelEntries, setBevelEntries] = React.useState<BevelModifierEntry[]>([])
+  const [activeBevelEntryId, setActiveBevelEntryId] = React.useState<string | null>(null)
+  const [bevelSelectionScope, setBevelSelectionScope] =
+    React.useState<BevelSelectionScope>("chain")
+  const [bevelStatus, setBevelStatus] = React.useState<BevelTopologyStatus | null>(null)
+  const [bevelWarnings, setBevelWarnings] = React.useState<BevelClampingWarning[]>([])
+  const [bevelError, setBevelError] = React.useState<string | null>(null)
+  const [bevelBusy, setBevelBusy] = React.useState(false)
+  const [bevelDragLive, setBevelDragLive] = React.useState(false)
+  const [bevelDebouncing, setBevelDebouncing] = React.useState(false)
+  const bevelDebounceRef = React.useRef<number | null>(null)
+  const bevelTaskRef = React.useRef<ReturnType<typeof createGroupCsgTask> | null>(null)
+  const bevelLastCommittedSigRef = React.useRef<string>("")
+  const bevelEntriesRef = React.useRef<BevelModifierEntry[]>([])
+  bevelEntriesRef.current = bevelEntries
   const [isOrtho, setIsOrtho] = React.useState(false)
   const [colorPopoverId, setColorPopoverId] = React.useState<string | null>(null)
   const [confirmDialog, setConfirmDialog] =
@@ -1270,76 +1299,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         ).object
       })
 
-      // Sync shared model properties (including scale) across linked instances
-      const syncedSources = new Map<string, SceneObject>()
-      for (const obj of next) {
-        const groupId = obj.instanceGroupId
-        if (!groupId) continue
-        const previous = previousById.get(obj.id)
-        if (!previous || previous.instanceGroupId !== groupId) continue
-        const changed =
-          obj.scale.sx !== previous.scale.sx ||
-          obj.scale.sy !== previous.scale.sy ||
-          obj.scale.sz !== previous.scale.sz ||
-          SHARED_INSTANCE_KEYS.some((key) => obj[key] !== previous[key])
-        if (changed && !syncedSources.has(groupId)) {
-          syncedSources.set(groupId, obj)
-        }
-      }
-      if (syncedSources.size > 0) {
-        next = next.map((o) => {
-          const src = o.instanceGroupId
-            ? syncedSources.get(o.instanceGroupId)
-            : undefined
-          if (!src || src.id === o.id) return o
-          const prevSrc = previousById.get(src.id)
-          const scaleChanged =
-            prevSrc &&
-            (src.scale.sx !== prevSrc.scale.sx ||
-              src.scale.sy !== prevSrc.scale.sy ||
-              src.scale.sz !== prevSrc.scale.sz)
-          const nextPos =
-            scaleChanged && prevSrc
-              ? {
-                  x: o.pos.x + (src.pos.x - prevSrc.pos.x),
-                  y: o.pos.y + (src.pos.y - prevSrc.pos.y),
-                  z: o.pos.z + (src.pos.z - prevSrc.pos.z),
-                }
-              : o.pos
-          return {
-            ...o,
-            pos: nextPos,
-            geometry: src.geometry,
-            scale: { ...src.scale },
-            color: src.color,
-            opacity: src.opacity,
-            materialType: src.materialType,
-            isHole: src.isHole,
-            partCount: src.partCount,
-            baseDim: { ...src.baseDim },
-            primitiveKind: src.primitiveKind,
-            pipeDimensions: src.pipeDimensions,
-            torusDimensions: src.torusDimensions,
-            prismWalls: src.prismWalls,
-            vectorData: src.vectorData,
-            textData: src.textData,
-            boxEdgeTreatment: src.boxEdgeTreatment,
-            boxEdgeSizeMm: src.boxEdgeSizeMm,
-            cylinderEdgeTreatment: src.cylinderEdgeTreatment,
-            cylinderEdgeSizeMm: src.cylinderEdgeSizeMm,
-            edgeTreatment: src.edgeTreatment,
-            edgeSizeMm: src.edgeSizeMm,
-            inflateMm: src.inflateMm,
-            inflateBaseGeometry: src.inflateBaseGeometry,
-            deform: src.deform ? { ...src.deform } : undefined,
-            deformBaseGeometry: src.deformBaseGeometry,
-            hollowMm: src.hollowMm,
-            hollowOpenTop: src.hollowOpenTop,
-            hollowOpenBottom: src.hollowOpenBottom,
-            hollowBaseGeometry: src.hollowBaseGeometry,
-          }
-        })
-      }
+      // Sync shared model properties and assembly subtrees across linked instances
+      next = syncInstancesInObjects(prev, next, uid)
 
       if (recordHistory) {
         pushPast(
@@ -2030,37 +1991,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
   }, [toolMode])
 
-  const SHARED_INSTANCE_KEYS = [
-    "geometry",
-    "scale",
-    "color",
-    "opacity",
-    "materialType",
-    "isHole",
-    "partCount",
-    "baseDim",
-    "primitiveKind",
-    "pipeDimensions",
-    "torusDimensions",
-    "prismWalls",
-    "vectorData",
-    "textData",
-    "boxEdgeTreatment",
-    "boxEdgeSizeMm",
-    "cylinderEdgeTreatment",
-    "cylinderEdgeSizeMm",
-    "edgeTreatment",
-    "edgeSizeMm",
-    "inflateMm",
-    "inflateBaseGeometry",
-    "deform",
-    "deformBaseGeometry",
-    "hollowMm",
-    "hollowOpenTop",
-    "hollowOpenBottom",
-    "hollowBaseGeometry",
-  ] as const
-
   const patchObject = React.useCallback(
     (
       id: string,
@@ -2370,6 +2300,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     hollowMm: undefined,
     hollowOpenTop: undefined,
     hollowOpenBottom: undefined,
+    bevelBaseGeometry: undefined,
+    bevelModifiers: undefined,
     baseDim: baseDimCmFromGeometry(geometry),
     primitiveKind: undefined,
     ...clearedPrimitiveEdgeFields(),
@@ -2449,44 +2381,19 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         const groupId =
           master.instanceGroupId ||
           `inst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-        return prev.map((o) => {
+        const linked = prev.map((o) => {
           if (!idSet.has(o.id)) return o
           if (o.id === master.id) {
             return { ...o, instanceGroupId: groupId }
           }
           return {
-            ...o,
+            ...copySharedInstanceFields(o, master),
             instanceGroupId: groupId,
-            geometry: master.geometry,
-            scale: { ...master.scale },
-            color: master.color,
-            opacity: master.opacity,
-            materialType: master.materialType,
-            isHole: master.isHole,
-            partCount: master.partCount,
-            baseDim: { ...master.baseDim },
-            primitiveKind: master.primitiveKind,
-            pipeDimensions: master.pipeDimensions,
-            torusDimensions: master.torusDimensions,
-            prismWalls: master.prismWalls,
-            vectorData: master.vectorData,
-            textData: master.textData,
-            boxEdgeTreatment: master.boxEdgeTreatment,
-            boxEdgeSizeMm: master.boxEdgeSizeMm,
-            cylinderEdgeTreatment: master.cylinderEdgeTreatment,
-            cylinderEdgeSizeMm: master.cylinderEdgeSizeMm,
-            edgeTreatment: master.edgeTreatment,
-            edgeSizeMm: master.edgeSizeMm,
-            inflateMm: master.inflateMm,
-            inflateBaseGeometry: master.inflateBaseGeometry,
-            deform: master.deform ? { ...master.deform } : undefined,
-            deformBaseGeometry: master.deformBaseGeometry,
-            hollowMm: master.hollowMm,
-            hollowOpenTop: master.hollowOpenTop,
-            hollowOpenBottom: master.hollowOpenBottom,
-            hollowBaseGeometry: master.hollowBaseGeometry,
           }
         })
+        return master.isAssembly
+          ? syncAssemblySubtreesFromMaster(linked, master.id, targetIds, uid)
+          : linked
       })
     },
     [commitObjects]
@@ -3449,85 +3356,90 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const [cutDeleteHover, setCutDeleteHover] = React.useState(false)
 
-  const handleApplyCut = React.useCallback(async () => {
-    if (!selectedObj || selectedObj.isAssembly) return
-    setCutError(null)
-    let results: SceneObject[] | null = null
-    try {
-      results = await splitObjectByPlaneAsync(
-        selectedObj,
-        cutPlaneState,
-        uid,
-        async (solid, hole) => {
-          const res = await runCsgTask({
-            type: "subtract",
-            solid: packGeometry(solid),
-            hole: packGeometry(hole),
+  const performCut = React.useCallback(
+    async (keepSide: "both" | "B"): Promise<string[] | null> => {
+      if (!selectedObj || selectedObj.isAssembly) return null
+      setCutError(null)
+      const subtractFn = async (
+        solid: THREE.BufferGeometry,
+        hole: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "subtract",
+          solid: packGeometry(solid),
+          hole: packGeometry(hole),
+        })
+        return res.geometry
+      }
+      const parentMat = parentWorldMatrix(objects, selectedObj.parentId ?? null)
+
+      try {
+        if (selectedObj.instanceGroupId) {
+          const pieces = await splitObjectByPlanePiecesAsync(
+            selectedObj,
+            cutPlaneState,
+            subtractFn,
+            keepSide,
+            parentMat
+          )
+          if (!pieces || pieces.length === 0) {
+            setCutError(t("inspector.cut.errEmpty"))
+            return null
+          }
+          let nextSelectedIds: string[] = []
+          commitObjects((prev) => {
+            const { nextObjects, selectedResultIds } = applyCutPiecesToInstances(
+              prev,
+              selectedObj,
+              pieces,
+              uid
+            )
+            nextSelectedIds = selectedResultIds
+            return nextObjects
           })
-          return res.geometry
-        },
-        "both",
-        parentWorldMatrix(objects, selectedObj.parentId ?? null)
-      )
-    } catch (err) {
-      if (err instanceof Error && /cancel/i.test(err.message)) return
-      setCutError(t("inspector.cut.errEmpty"))
-      return
-    }
-    if (!results || results.length === 0) {
-      setCutError(t("inspector.cut.errEmpty"))
-      return
-    }
-    const finalResults = results
-    setCutError(null)
-    beginHistorySession()
-    setObjects((prev) =>
-      prev.flatMap((o) => (o.id === selectedObj.id ? finalResults : [o]))
-    )
-    setSelectedIds(finalResults.map((r) => r.id))
+          return nextSelectedIds
+        }
+
+        const results = await splitObjectByPlaneAsync(
+          selectedObj,
+          cutPlaneState,
+          uid,
+          subtractFn,
+          keepSide,
+          parentMat
+        )
+        if (!results || results.length === 0) {
+          setCutError(t("inspector.cut.errEmpty"))
+          return null
+        }
+        commitObjects((prev) =>
+          prev.flatMap((o) => (o.id === selectedObj.id ? results : [o]))
+        )
+        return results.map((r) => r.id)
+      } catch (err) {
+        if (err instanceof Error && /cancel/i.test(err.message)) return null
+        setCutError(t("inspector.cut.errEmpty"))
+        return null
+      }
+    },
+    [commitObjects, cutPlaneState, objects, runCsgTask, selectedObj, t]
+  )
+
+  const handleApplyCut = React.useCallback(async () => {
+    const nextIds = await performCut("both")
+    if (!nextIds?.length) return
+    setSelectedIds(nextIds)
     setToolMode("transform")
-  }, [beginHistorySession, cutPlaneState, objects, runCsgTask, selectedObj, t])
+  }, [performCut])
 
   const handleDeleteCut = React.useCallback(async () => {
-    if (!selectedObj || selectedObj.isAssembly) return
-    setCutError(null)
-    let results: SceneObject[] | null = null
-    try {
-      results = await splitObjectByPlaneAsync(
-        selectedObj,
-        cutPlaneState,
-        uid,
-        async (solid, hole) => {
-          const res = await runCsgTask({
-            type: "subtract",
-            solid: packGeometry(solid),
-            hole: packGeometry(hole),
-          })
-          return res.geometry
-        },
-        "B",
-        parentWorldMatrix(objects, selectedObj.parentId ?? null)
-      )
-    } catch (err) {
-      if (err instanceof Error && /cancel/i.test(err.message)) return
-      setCutError(t("inspector.cut.errEmpty"))
-      return
-    }
-    if (!results || results.length === 0) {
-      setCutError(t("inspector.cut.errEmpty"))
-      return
-    }
-    const finalResults = results
-    setCutError(null)
+    const nextIds = await performCut("B")
+    if (!nextIds?.length) return
     setCutDeleteHover(false)
-    beginHistorySession()
-    setObjects((prev) =>
-      prev.flatMap((o) => (o.id === selectedObj.id ? finalResults : [o]))
-    )
-    lastCutObjectIdRef.current = finalResults[0].id
+    lastCutObjectIdRef.current = nextIds[0]
     lastCutBoundsCenterRef.current = null
-    setSelectedIds(finalResults.map((r) => r.id))
-  }, [beginHistorySession, cutPlaneState, objects, runCsgTask, selectedObj, t])
+    setSelectedIds(nextIds)
+  }, [performCut])
 
   const handleInvertCut = React.useCallback(() => {
     setCutPlaneState((prev) => {
@@ -3555,6 +3467,435 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
     })
   }, [])
+
+  // ========================================================================
+  // BEVEL TOOL (LIVE NON-DESTRUCTIVE EDITABLE LIST + SILENT WORKER CSG)
+  // ========================================================================
+  const bevelObjectId =
+    toolMode === "bevel" && selectedIds.length === 1 && selectedObj && !selectedObj.isAssembly
+      ? selectedObj.id
+      : null
+  const bevelSavedSig = React.useMemo(() => {
+    const mods = selectedObj?.bevelModifiers
+    if (!mods || mods.length === 0) return ""
+    return JSON.stringify(mods)
+  }, [selectedObj?.bevelModifiers])
+
+  React.useEffect(() => {
+    setBevelError(null)
+    setBevelDragLive(false)
+    setBevelDebouncing(false)
+    if (bevelDebounceRef.current !== null) {
+      window.clearTimeout(bevelDebounceRef.current)
+      bevelDebounceRef.current = null
+    }
+    if (!bevelObjectId || !selectedObj) {
+      if (bevelTaskRef.current) {
+        bevelTaskRef.current.cancel()
+        bevelTaskRef.current = null
+      }
+      setBevelBusy(false)
+      setBevelEntries([])
+      setActiveBevelEntryId(null)
+      bevelLastCommittedSigRef.current = ""
+      return
+    }
+    // Skip resetting local entries if this sig came from our own live auto-commit
+    if (
+      bevelSavedSig === bevelLastCommittedSigRef.current &&
+      bevelEntriesRef.current.length > 0
+    ) {
+      return
+    }
+    bevelLastCommittedSigRef.current = bevelSavedSig
+    if (selectedObj.bevelModifiers && selectedObj.bevelModifiers.length > 0) {
+      const cloned = selectedObj.bevelModifiers.map((m) => ({
+        ...m,
+        edges: m.edges.map((e) => ({ ...e })),
+      }))
+      setBevelEntries(cloned)
+      setActiveBevelEntryId(cloned[0].id)
+    } else {
+      const initial: BevelModifierEntry = {
+        id: uid("bvl"),
+        enabled: true,
+        profile: "chamfer",
+        sizeMm: 1,
+        edges: [],
+      }
+      setBevelEntries([initial])
+      setActiveBevelEntryId(initial.id)
+    }
+  }, [bevelObjectId, bevelSavedSig])
+
+  const runLiveBevelCompute = React.useCallback(
+    async (nextEntries: BevelModifierEntry[]) => {
+      if (bevelDebounceRef.current !== null) {
+        window.clearTimeout(bevelDebounceRef.current)
+        bevelDebounceRef.current = null
+      }
+      setBevelDebouncing(false)
+      const currentObj = objectsRef.current.find((o) => o.id === bevelObjectId)
+      if (!currentObj || currentObj.isAssembly) return
+      const targetId = currentObj.id
+
+      if (bevelTaskRef.current) {
+        bevelTaskRef.current.cancel()
+        bevelTaskRef.current = null
+      }
+
+      const nonEmpty = nextEntries.filter((e) => e.edges.length > 0)
+      const enabledEntries = nonEmpty.filter((e) => e.enabled && e.sizeMm >= 0.05)
+      setBevelError(null)
+
+      if (enabledEntries.length === 0) {
+        setBevelBusy(false)
+        const nextMods = nonEmpty.length > 0 ? nonEmpty : undefined
+        bevelLastCommittedSigRef.current = nextMods ? JSON.stringify(nextMods) : ""
+        if (currentObj.bevelBaseGeometry) {
+          const restored = currentObj.bevelBaseGeometry.clone()
+          restored.computeBoundingBox()
+          restored.computeBoundingSphere()
+          patchObject(
+            targetId,
+            (o) => ({
+              ...o,
+              geometry: restored,
+              partCount: Math.max(1, connectedComponentCount(restored)),
+              baseDim: baseDimCmFromGeometry(restored),
+              bevelModifiers: nextMods,
+              bevelBaseGeometry: nextMods ? o.bevelBaseGeometry : undefined,
+            }),
+            true
+          )
+        } else if (nextMods || currentObj.bevelModifiers?.length) {
+          patchObject(
+            targetId,
+            (o) => ({
+              ...o,
+              bevelModifiers: nextMods,
+            }),
+            true
+          )
+        }
+        return
+      }
+
+      const baseGeomSource = currentObj.bevelBaseGeometry ?? currentObj.geometry
+      const task = createGroupCsgTask({
+        type: "bevel",
+        geometry: packGeometry(baseGeomSource),
+        scale: { ...currentObj.scale },
+        entries: enabledEntries,
+      })
+      bevelTaskRef.current = task
+      setBevelBusy(true)
+
+      try {
+        const { geometry, partCount } = await task.promise
+        if (bevelTaskRef.current !== task) {
+          geometry.dispose()
+          return
+        }
+        bevelTaskRef.current = null
+        const storedBase = currentObj.bevelBaseGeometry
+          ? currentObj.bevelBaseGeometry
+          : compactIndexedGeometry(baseGeomSource.clone(), true)
+        const nextMods = nonEmpty.map((m) => ({
+          ...m,
+          edges: m.edges.map((e) => ({ ...e })),
+        }))
+        bevelLastCommittedSigRef.current = JSON.stringify(nextMods)
+        patchObject(
+          targetId,
+          (o) => ({
+            ...o,
+            geometry,
+            partCount: Math.max(1, partCount),
+            baseDim: baseDimCmFromGeometry(geometry),
+            bevelBaseGeometry: storedBase,
+            bevelModifiers: nextMods,
+            inflateBaseGeometry: undefined,
+            inflateMm: undefined,
+            deformBaseGeometry: undefined,
+            deform: undefined,
+            hollowBaseGeometry: undefined,
+            hollowMm: undefined,
+            hollowOpenTop: undefined,
+            hollowOpenBottom: undefined,
+            primitiveKind: undefined,
+            ...clearedPrimitiveEdgeFields(),
+          }),
+          true
+        )
+      } catch (err) {
+        if (err instanceof Error && (err.name === "AbortError" || /cancel/i.test(err.message))) {
+          return
+        }
+        const msg = err instanceof Error ? err.message : ""
+        if (msg.includes("BEVEL_NON_MANIFOLD")) {
+          setBevelError(t("inspector.bevel.errNonManifold"))
+        } else if (msg.includes("BEVEL_TOO_DENSE")) {
+          setBevelError(t("inspector.bevel.errTooDense"))
+        } else if (msg.includes("BEVEL_EMPTY_RESULT")) {
+          setBevelError(t("inspector.bevel.errEmpty"))
+        } else {
+          setBevelError(t("inspector.bevel.errFailed"))
+        }
+      } finally {
+        if (bevelTaskRef.current === task || bevelTaskRef.current === null) {
+          setBevelBusy(false)
+        }
+      }
+    },
+    [bevelObjectId, patchObject, t]
+  )
+
+  const handleBevelAddEntry = React.useCallback(() => {
+    const next: BevelModifierEntry = {
+      id: uid("bvl"),
+      enabled: true,
+      profile: "chamfer",
+      sizeMm: 1,
+      edges: [],
+    }
+    setBevelEntries((prev) => [...prev, next])
+    setActiveBevelEntryId(next.id)
+    setBevelError(null)
+  }, [])
+
+  const handleBevelUpdateEntry = React.useCallback(
+    (
+      id: string,
+      patch: Partial<Pick<BevelModifierEntry, "enabled" | "profile" | "sizeMm">>,
+      commitImmediate = true
+    ) => {
+      setBevelError(null)
+      const next = bevelEntriesRef.current.map((entry) =>
+        entry.id === id ? { ...entry, ...patch } : entry
+      )
+      setBevelEntries(next)
+      if (!commitImmediate) return
+      if (patch.sizeMm !== undefined) {
+        setBevelDebouncing(true)
+        if (bevelDebounceRef.current !== null) {
+          window.clearTimeout(bevelDebounceRef.current)
+        }
+        bevelDebounceRef.current = window.setTimeout(() => {
+          bevelDebounceRef.current = null
+          setBevelDebouncing(false)
+          void runLiveBevelCompute(bevelEntriesRef.current)
+        }, 220)
+      } else {
+        void runLiveBevelCompute(next)
+      }
+    },
+    [runLiveBevelCompute]
+  )
+
+  const handleBevelDragSizeLive = React.useCallback(
+    (entryId: string, sizeMm: number) => {
+      setBevelDragLive(true)
+      setBevelError(null)
+      setBevelEntries((prev) =>
+        prev.map((entry) => (entry.id === entryId ? { ...entry, sizeMm } : entry))
+      )
+    },
+    []
+  )
+
+  const handleBevelSizeDragStart = React.useCallback(() => {
+    setBevelDragLive(true)
+  }, [])
+
+  const handleBevelSizeDragEnd = React.useCallback(() => {
+    setBevelDragLive(false)
+    void runLiveBevelCompute(bevelEntriesRef.current)
+  }, [runLiveBevelCompute])
+
+  const handleBevelDeleteEntry = React.useCallback(
+    (id: string) => {
+      setBevelError(null)
+      const prev = bevelEntriesRef.current
+      const remaining = prev.filter((e) => e.id !== id)
+      let next: BevelModifierEntry[]
+      if (remaining.length === 0) {
+        const fresh: BevelModifierEntry = {
+          id: uid("bvl"),
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 1,
+          edges: [],
+        }
+        setActiveBevelEntryId(fresh.id)
+        next = [fresh]
+      } else {
+        if (activeBevelEntryId === id) {
+          setActiveBevelEntryId(remaining[0].id)
+        }
+        next = remaining
+      }
+      setBevelEntries(next)
+      void runLiveBevelCompute(next)
+    },
+    [activeBevelEntryId, runLiveBevelCompute]
+  )
+
+  const handleBevelToggleEdges = React.useCallback(
+    (descriptors: BevelEdgeDescriptor[], shiftKey = false) => {
+      if (!descriptors.length) return
+      setBevelError(null)
+      const sameDesc = (a: BevelEdgeDescriptor, b: BevelEdgeDescriptor) =>
+        a.closed === b.closed &&
+        a.sign === b.sign &&
+        Math.hypot(
+          a.mid[0] - b.mid[0],
+          a.mid[1] - b.mid[1],
+          a.mid[2] - b.mid[2]
+        ) < 0.12
+
+      let list = bevelEntriesRef.current
+      if (shiftKey) {
+        const owner = list.find((entry) =>
+          descriptors.some((d) => entry.edges.some((e) => sameDesc(e, d)))
+        )
+        if (owner) {
+          setActiveBevelEntryId(owner.id)
+        }
+        return
+      }
+      let targetId = activeBevelEntryId
+      if (!list.length) {
+        const fresh: BevelModifierEntry = {
+          id: uid("bvl"),
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 1,
+          edges: [],
+        }
+        list = [fresh]
+        targetId = fresh.id
+        setActiveBevelEntryId(fresh.id)
+      }
+      const activeIdx = Math.max(
+        0,
+        list.findIndex((e) => e.id === targetId)
+      )
+      const active = list[activeIdx]
+      const allPresentInActive = descriptors.every((d) =>
+        active.edges.some((e) => sameDesc(e, d))
+      )
+
+      const next = list.map((entry, idx) => {
+        if (idx === activeIdx) {
+          if (allPresentInActive) {
+            return {
+              ...entry,
+              edges: entry.edges.filter(
+                (e) => !descriptors.some((d) => sameDesc(e, d))
+              ),
+            }
+          }
+          const nextEdges = [...entry.edges]
+          for (const d of descriptors) {
+            if (!nextEdges.some((e) => sameDesc(e, d))) {
+              nextEdges.push(d)
+            }
+          }
+          return { ...entry, edges: nextEdges }
+        }
+        if (allPresentInActive) return entry
+        return {
+          ...entry,
+          edges: entry.edges.filter(
+            (e) => !descriptors.some((d) => sameDesc(e, d))
+          ),
+        }
+      })
+
+      setBevelEntries(next)
+      void runLiveBevelCompute(next)
+    },
+    [activeBevelEntryId, runLiveBevelCompute]
+  )
+
+  const handleBakeBevel = React.useCallback(() => {
+    if (!selectedObj) return
+    setBevelError(null)
+    if (bevelDebounceRef.current !== null) {
+      window.clearTimeout(bevelDebounceRef.current)
+      bevelDebounceRef.current = null
+    }
+    setBevelDebouncing(false)
+    if (bevelTaskRef.current) {
+      bevelTaskRef.current.cancel()
+      bevelTaskRef.current = null
+    }
+    setBevelBusy(false)
+    bevelLastCommittedSigRef.current = ""
+    if (selectedObj.bevelBaseGeometry || selectedObj.bevelModifiers?.length) {
+      patchObject(
+        selectedObj.id,
+        (o) => ({
+          ...o,
+          bevelBaseGeometry: undefined,
+          bevelModifiers: undefined,
+        }),
+        true
+      )
+    }
+    const fresh: BevelModifierEntry = {
+      id: uid("bvl"),
+      enabled: true,
+      profile: "chamfer",
+      sizeMm: 1,
+      edges: [],
+    }
+    setBevelEntries([fresh])
+    setActiveBevelEntryId(fresh.id)
+  }, [patchObject, selectedObj])
+
+  const handleResetBevel = React.useCallback(() => {
+    if (!selectedObj) return
+    setBevelError(null)
+    if (bevelDebounceRef.current !== null) {
+      window.clearTimeout(bevelDebounceRef.current)
+      bevelDebounceRef.current = null
+    }
+    setBevelDebouncing(false)
+    if (bevelTaskRef.current) {
+      bevelTaskRef.current.cancel()
+      bevelTaskRef.current = null
+    }
+    setBevelBusy(false)
+    bevelLastCommittedSigRef.current = ""
+    if (selectedObj.bevelBaseGeometry) {
+      const restored = selectedObj.bevelBaseGeometry.clone()
+      restored.computeBoundingBox()
+      restored.computeBoundingSphere()
+      patchObject(
+        selectedObj.id,
+        (o) => ({
+          ...o,
+          geometry: restored,
+          partCount: Math.max(1, connectedComponentCount(restored)),
+          baseDim: baseDimCmFromGeometry(restored),
+          bevelBaseGeometry: undefined,
+          bevelModifiers: undefined,
+        }),
+        true
+      )
+    }
+    const fresh: BevelModifierEntry = {
+      id: uid("bvl"),
+      enabled: true,
+      profile: "chamfer",
+      sizeMm: 1,
+      edges: [],
+    }
+    setBevelEntries([fresh])
+    setActiveBevelEntryId(fresh.id)
+  }, [patchObject, selectedObj])
 
   const handleSplitSelected = () => {
     if (!selectedObj || !sceneRef.current) return
@@ -3851,39 +4192,61 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         throw new Error("Unify produced empty geometry.")
       }
 
-      const unified: SceneObject = {
-        id: uid("unify"),
-        name: group.name,
-        color: unifiedGroupDisplayColor(objects, group, solids),
-        opacity: group.opacity ?? solids[0].opacity ?? 1,
-        materialType: group.materialType ?? solids[0]?.materialType,
-        isHole: group.isHole,
+      const displayColor = unifiedGroupDisplayColor(objects, group, solids)
+      const displayOpacity = group.opacity ?? solids[0].opacity ?? 1
+      const displayMaterialType = group.materialType ?? solids[0]?.materialType
+      const displayBaseDim = baseDimCmFromGeometry(resultGeom)
+      const makeUnifiedForGroup = (targetGroup: SceneObject, id: string): SceneObject => ({
+        id,
+        name: targetGroup.name,
+        color: displayColor,
+        opacity: displayOpacity,
+        materialType: displayMaterialType,
+        isHole: targetGroup.isHole,
         type: "mesh",
-        parentId: group.parentId ?? null,
+        parentId: targetGroup.parentId ?? null,
         partCount,
-        visible: group.visible,
+        visible: targetGroup.visible,
+        isGhostContext: targetGroup.isGhostContext,
+        instanceGroupId: targetGroup.instanceGroupId,
         geometry: resultGeom,
-        baseDim: baseDimCmFromGeometry(resultGeom),
-        scale: { ...group.scale },
-        pos: { ...group.pos },
-        rot: { ...group.rot },
-      }
+        baseDim: { ...displayBaseDim },
+        scale: { ...targetGroup.scale },
+        pos: { ...targetGroup.pos },
+        rot: { ...targetGroup.rot },
+      })
+
+      const unifiedId = uid("unify")
+      const unified = makeUnifiedForGroup(group, unifiedId)
+      const siblingGroups = group.instanceGroupId
+        ? objects.filter(
+            (o) =>
+              o.isAssembly &&
+              o.instanceGroupId === group.instanceGroupId &&
+              o.id !== group.id
+          )
+        : []
       const removedIds = new Set([
         group.id,
         ...descendants.map((object) => object.id),
+        ...siblingGroups.flatMap((sib) => [
+          sib.id,
+          ...descendantsOf(objects, sib.id).map((d) => d.id),
+        ]),
       ])
+      const replacementByGroupId = new Map<string, SceneObject>([[group.id, unified]])
+      for (const sib of siblingGroups) {
+        replacementByGroupId.set(sib.id, makeUnifiedForGroup(sib, uid("unify")))
+      }
+
       commitObjects((prev) => {
-        const groupIndex = prev.findIndex((o) => o.id === group.id)
-        if (groupIndex < 0) return prev
-        const remaining = prev.filter((o) => !removedIds.has(o.id))
-        const insertionIndex = prev
-          .slice(0, groupIndex)
-          .filter((o) => !removedIds.has(o.id)).length
-        return [
-          ...remaining.slice(0, insertionIndex),
-          unified,
-          ...remaining.slice(insertionIndex),
-        ]
+        if (!prev.some((o) => o.id === group.id)) return prev
+        return prev.flatMap((o) => {
+          const replacement = replacementByGroupId.get(o.id)
+          if (replacement) return [replacement]
+          if (removedIds.has(o.id)) return []
+          return [o]
+        })
       })
       const groupWorld = worldMatrixOf(objects, group)
       const groupWorldInv = groupWorld.clone().invert()
@@ -5119,6 +5482,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         cutPlaneState={cutPlaneState}
         cutDeleteHover={cutDeleteHover}
         onCutPlaneChange={setCutPlaneState}
+        bevelEntries={bevelEntries}
+        activeBevelEntryId={activeBevelEntryId}
+        bevelSelectionScope={bevelSelectionScope}
+        bevelShowLiveRibbon={bevelDragLive || bevelDebouncing || bevelBusy}
+        onBevelToggleEdges={handleBevelToggleEdges}
+        onBevelDragSizeLive={handleBevelDragSizeLive}
+        onBevelDragSizeCommit={handleBevelSizeDragEnd}
+        onBevelStatusChange={setBevelStatus}
+        onBevelWarningsChange={setBevelWarnings}
       />
 
       {/* RIGHT-CLICK (PPM) CONTEXT MENU */}
@@ -6401,6 +6773,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           onInvertCut={handleInvertCut}
           onDeleteCutHoverChange={setCutDeleteHover}
           cutError={cutError}
+          bevelProps={{
+            entries: bevelEntries,
+            activeEntryId: activeBevelEntryId,
+            setActiveEntryId: setActiveBevelEntryId,
+            selectionScope: bevelSelectionScope,
+            setSelectionScope: setBevelSelectionScope,
+            status: bevelStatus,
+            warnings: bevelWarnings,
+            error: bevelError,
+            isBusy: bevelBusy,
+            onAddEntry: handleBevelAddEntry,
+            onUpdateEntry: handleBevelUpdateEntry,
+            onSizeDragStart: handleBevelSizeDragStart,
+            onSizeDragEnd: handleBevelSizeDragEnd,
+            onDeleteEntry: handleBevelDeleteEntry,
+            onBake: handleBakeBevel,
+            onReset: handleResetBevel,
+          }}
         />
       )}
 

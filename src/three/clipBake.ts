@@ -91,6 +91,8 @@ export function bakeClipPlane(
     hollowMm: undefined,
     hollowOpenTop: undefined,
     hollowOpenBottom: undefined,
+    bevelBaseGeometry: undefined,
+    bevelModifiers: undefined,
     baseDim: baseDimCmFromGeometry(result),
     primitiveKind: undefined,
     ...clearedPrimitiveEdgeFields(),

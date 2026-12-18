@@ -2,6 +2,18 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
+## [0.2.00] - 2026-12-18
+### Dodano
+- **Nieniszczące fazowanie i zaokrąglanie krawędzi (`Chamfer` / `Fillet`)**: Dodano wielozestawowy modyfikator krawędzi (`BevelSection`, `useViewportBevel`, `bevelTopology`, `bevelGeometry`) z profilami `Faza` (`Chamfer`) i `Zaokrąglenie` (`Fillet`), zakresami zaznaczania (`Krawędź` / `Łańcuch` / `Pętla`), interaktywnym uchwytem 3D i podglądem wstążki na żywo, obliczeniami w Web Workerze oraz zapisem w Undo/Redo i plikach projektu `.aho`/`.adiv`.
+- **Odznaka druku 3D przy fazowaniu (`Chamfer`)**: Dodano ikonkę dyszy `Łatwe do druku 3D` przy przełącznikach `Faza` / `Chamfer` w `BevelSection`, `EdgeBevelSection` oraz `RoundedBoxModal`.
+- **Synchronizacja instancji i praca w grupach**: Dodano obsługę `instanceSync` oraz ulepszono cięcie (`Cut`) i transformacje wewnątrz grup.
+
+### Zmieniono
+- **Kolor zaznaczenia zestawu Bevel i polski tooltip**: Podświetlenie krawędzi od razu przyjmuje kolor aktywnego zestawu (nawet gdy jest jeszcze pusty), a polski tooltip `printFriendly` zmieniono na `Łatwe do druku 3D`.
+
+### Poprawiono
+- **Migotanie podglądu zestawów Bevel**: Ograniczono widoczność wstążki i obrysu na żywo wyłącznie do aktywnie edytowanego zestawu oraz dodano cache geometrii slotów w `useViewportBevel`, dzięki czemu zmiana w jednym secie nie powoduje migotania pozostałych.
+
 ## [0.1.97] - 2026-12-17
 ### Dodano
 - **Rozszerzona biblioteka fontów 3D i import własnych czcionek**: Dodano nowe kroje zaprojektowane do druku 3D oraz polskie fonty (m.in. `Bead`, `Cyrulik`, `Zakład`, `Bona Nova`, `Brygada 1918`, `Signika`, `Anton`, `Pacifico`, `Baloo 2`, `Bungee`, `Bebas Neue`, `Orbitron`, `Overpass`, `Roboto` oraz dodatkowe odmiany Regular/Bold/Black), import własnych plików `.ttf`/`.otf`/`.woff` i odznaki na liście fontów (`Zaprojektowana do druku 3D`, `Do druku 3D`, `Polski krój`, `Szablon`).

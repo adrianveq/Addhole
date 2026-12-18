@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { GroupChild, SceneObject } from "../types/editor"
+import { BevelModifierEntry, GroupChild, SceneObject } from "../types/editor"
 
 export type GeometryData = {
   position: Float32Array
@@ -79,6 +79,12 @@ export type GroupCsgRequest =
       geometry: GeometryData
       axis: "x" | "y" | "z"
       recenter: boolean
+    }
+  | {
+      type: "bevel"
+      geometry: GeometryData
+      scale: { sx: number; sy: number; sz: number }
+      entries: BevelModifierEntry[]
     }
 
 export type GroupCsgWorkerMessage = {
@@ -349,6 +355,7 @@ export function packSceneObject(object: SceneObject): PackedSceneObject {
     inflateBaseGeometry: undefined,
     deformBaseGeometry: undefined,
     hollowBaseGeometry: undefined,
+    bevelBaseGeometry: undefined,
     geometry: packGeometry(object.geometry),
     groupChildren: object.groupChildren?.map((child) => ({
       ...child,
@@ -366,7 +373,8 @@ function transferables(request: GroupCsgRequest): Transferable[] {
           request.type === "remesh" ||
           request.type === "clayPolish" ||
           request.type === "symmetrize" ||
-          request.type === "mirror"
+          request.type === "mirror" ||
+          request.type === "bevel"
         ? [request.geometry]
         : request.type === "subtract"
           ? [request.solid, request.hole]

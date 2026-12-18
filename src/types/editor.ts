@@ -2,7 +2,7 @@ import * as THREE from "three"
 import * as React from "react"
 import type { MaterialType } from "../three/materialTypes"
 
-export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "deform" | "cut" | "pen" | "measure"
+export type ToolMode = "transform" | "move" | "rotate" | "scale" | "inflate" | "hollow" | "deform" | "cut" | "bevel" | "pen" | "measure"
 
 export interface CutPlaneState {
   /** World-space plane origin in cm. */
@@ -42,6 +42,48 @@ export type ScaleDimUnit = LengthUnit | "%"
 export type DimUnit = ScaleDimUnit
 export type BevelMode = "fillet" | "chamfer"
 export type BoxEdgeTreatment = BevelMode | "none"
+export type BevelProfile = "chamfer" | "fillet"
+export type BevelSelectionScope = "chain" | "loop" | "edge"
+export type BevelEdgeSign = "convex" | "concave"
+export type BevelChainKind = "line" | "circle" | "arc" | "curve"
+
+/**
+ * Stable geometric descriptor for a selected edge/chain on `bevelBaseGeometry`
+ * in unscaled local geometry space (mm).
+ */
+export interface BevelEdgeDescriptor {
+  mid: [number, number, number]
+  start: [number, number, number]
+  end: [number, number, number]
+  normalA: [number, number, number]
+  normalB: [number, number, number]
+  closed: boolean
+  sign: BevelEdgeSign
+  kind?: BevelChainKind
+}
+
+export const BEVEL_PASTEL_COLORS = [
+  "#FDBA74", // warm peach
+  "#C4B5FD", // lavender
+  "#F9A8D4", // rose
+  "#86EFAC", // mint
+  "#FDE047", // soft yellow
+  "#93C5FD", // sky blue
+  "#FCA5A5", // coral
+] as const
+
+export function bevelEntryColor(index: number, accentHex: string): string {
+  if (index <= 0) return accentHex || "#22D3EE"
+  return BEVEL_PASTEL_COLORS[(index - 1) % BEVEL_PASTEL_COLORS.length]
+}
+
+export interface BevelModifierEntry {
+  id: string
+  enabled: boolean
+  profile: BevelProfile
+  sizeMm: number
+  edges: BevelEdgeDescriptor[]
+}
 export type SnapAction = "clipboard" | "file"
 
 /** World-space clip sliders. 0% shows the full axis, 50% shows half. */
@@ -720,6 +762,9 @@ export interface SceneObject {
   hollowOpenTop?: boolean
   hollowOpenBottom?: boolean
   hollowBaseGeometry?: THREE.BufferGeometry
+  /** Non-destructive edge bevel modifiers & base mesh before baking. */
+  bevelModifiers?: BevelModifierEntry[]
+  bevelBaseGeometry?: THREE.BufferGeometry
   baseDim: Vec3
   scale: Scale3
   pos: Vec3

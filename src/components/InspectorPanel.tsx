@@ -89,6 +89,7 @@ import { PrimitiveDimensionsSection } from "./inspector/PrimitiveDimensionsSecti
 import { InflateSection } from "./inspector/InflateSection"
 import { DeformSection } from "./inspector/DeformSection"
 import { CutSection } from "./inspector/CutSection"
+import { BevelSection, type BevelSectionProps } from "./inspector/BevelSection"
 import { HollowSection, SHOW_OPEN_FACES } from "./inspector/HollowSection"
 import { RemeshAndMeshSection } from "./inspector/RemeshAndMeshSection"
 import { SnappingSection } from "./inspector/SnappingSection"
@@ -120,6 +121,8 @@ function inspectorPanelToolIcon(toolMode: ToolMode): string {
       return "deform"
     case "cut":
       return "planeCut"
+    case "bevel":
+      return "bevel"
     case "pen":
       return "vector"
     default:
@@ -198,6 +201,7 @@ export function InspectorPanel({
   onInvertCut,
   onDeleteCutHoverChange,
   cutError,
+  bevelProps,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -279,6 +283,10 @@ export function InspectorPanel({
   onInvertCut: () => void
   onDeleteCutHoverChange: (hovered: boolean) => void
   cutError: string | null
+  bevelProps?: Omit<
+    BevelSectionProps,
+    "selectedObj" | "isSingleMeshSelected" | "lengthUnit" | "rSm" | "accent" | "accentBorder"
+  >
 }) {
   const t = useT()
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
@@ -1289,7 +1297,11 @@ export function InspectorPanel({
                    ? t("transform.hollow")
                    : toolMode === "deform"
                      ? t("transform.deform")
-                     : toolMode === "cut" ? t("transform.cut") : t("transform.transform")}
+                     : toolMode === "cut"
+                       ? t("transform.cut")
+                       : toolMode === "bevel"
+                         ? t("transform.bevel")
+                         : t("transform.transform")}
           </span>
           <Icon
             name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
@@ -1525,12 +1537,18 @@ export function InspectorPanel({
               isHole={selectedObj.isHole}
               onSelectKind={(kind) => {
                 if (kind === "solid") {
-                  patchSelected((o) => ({ ...o, isHole: false }))
-                  setAppearanceOpen((open) => !open || selectedObj.isHole)
+                  if (selectedObj.isHole) {
+                    patchSelected((o) => ({ ...o, isHole: false }))
+                  }
                 } else {
-                  patchSelected((o) => ({ ...o, isHole: true }))
+                  if (!selectedObj.isHole) {
+                    patchSelected((o) => ({ ...o, isHole: true }))
+                  }
                   setAppearanceOpen(false)
                 }
+              }}
+              onSolidIconClick={() => {
+                setAppearanceOpen((open) => !open)
               }}
             />
           </div>
@@ -1669,12 +1687,25 @@ export function InspectorPanel({
         />
       )}
 
+      {!inspectorCollapsed && !isEditingText && toolMode === "bevel" && bevelProps && (
+        <BevelSection
+          selectedObj={selectedObj}
+          isSingleMeshSelected={isSingleMeshSelected}
+          lengthUnit={lengthUnit}
+          rSm={rSm}
+          accent={accent}
+          accentBorder={accentBorder}
+          {...bevelProps}
+        />
+      )}
+
       {!inspectorCollapsed &&
         !isEditingText &&
         toolMode !== "inflate" &&
         toolMode !== "hollow" &&
         toolMode !== "deform" &&
-        toolMode !== "cut" && (
+        toolMode !== "cut" &&
+        toolMode !== "bevel" && (
         <>
           {selectedIds.length >= 2 && (
             <AlignSection
@@ -1810,7 +1841,8 @@ export function InspectorPanel({
         toolMode !== "inflate" &&
         toolMode !== "hollow" &&
         toolMode !== "deform" &&
-        toolMode !== "cut" && (
+        toolMode !== "cut" &&
+        toolMode !== "bevel" && (
         <SnappingSection
           snapEnabled={snapEnabled}
           setSnapEnabled={setSnapEnabled}

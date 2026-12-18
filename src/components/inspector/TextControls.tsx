@@ -16,6 +16,7 @@ import { fmt } from "../../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import { inp } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
+import { NozzleIconSvg, PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import { useT } from "../../i18n/LanguageContext"
 
 export const textFieldTitle: React.CSSProperties = {
@@ -154,23 +155,6 @@ function PolishFlagBadge({
   )
 }
 
-function NozzleIconSvg() {
-  return (
-    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-      <path
-        d="M2 2.2h6v2.2L5.8 6.8H4.2L2 4.4V2.2Z"
-        fill="currentColor"
-      />
-      <path
-        d="M5 7.8v0.6a0.9 0.9 0 0 1-0.9 0.9H2"
-        stroke="currentColor"
-        strokeWidth="1.2"
-        strokeLinecap="round"
-      />
-    </svg>
-  )
-}
-
 function DesignedFor3DBadge({
   title,
   accentColor,
@@ -189,25 +173,6 @@ function DesignedFor3DBadge({
         height: 11,
         flexShrink: 0,
         color: accentColor,
-      }}
-    >
-      <NozzleIconSvg />
-    </span>
-  )
-}
-
-function PrintFriendlyBadge({ title }: { title: string }) {
-  return (
-    <span
-      title={title}
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        width: 11,
-        height: 11,
-        flexShrink: 0,
-        color: "#94A3B8",
       }}
     >
       <NozzleIconSvg />

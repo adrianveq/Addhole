@@ -1,7 +1,7 @@
 import type { SceneObject, ToolMode } from "../types/editor"
 
 /** Tools whose settings live in the inspector; flash the collapsed panel header when selected. */
-export const INSPECTOR_HINT_TOOL_MODES = new Set<ToolMode>(["inflate", "hollow"])
+export const INSPECTOR_HINT_TOOL_MODES = new Set<ToolMode>(["inflate", "hollow", "bevel"])
 
 export const PANEL_HINT_FLASH_MS = 900
 
