@@ -376,4 +376,47 @@ describe("bevelTopology & bevelGeometry", () => {
     box.dispose()
     res.geometry.dispose()
   })
+
+  it("chamfers all 4 edges of a square pocket loop with clean mitered corners", () => {
+    const { Manifold } = manifoldApi
+    const outer = Manifold.cube([20, 20, 20], true)
+    const inner = Manifold.cube([10, 10, 10], true).translate([0, 5, 0])
+    const baseManifold = Manifold.difference(outer, inner)
+    const pocketBox = manifoldToGeom(baseManifold)
+    baseManifold.delete()
+    outer.delete()
+    inner.delete()
+
+    const topo = extractBevelTopology(pocketBox, { sx: 1, sy: 1, sz: 1 })
+    const pocketTopEdges = topo.chains.filter(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.every(
+          (p) =>
+            Math.abs(p.y - 10) < 0.05 &&
+            Math.abs(p.x) < 5.5 &&
+            Math.abs(p.z) < 5.5
+        )
+    )
+    expect(pocketTopEdges.length).toBe(4)
+
+    const res = applyBevelToGeometry(
+      pocketBox,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "pocket",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 2,
+          edges: pocketTopEdges.map((e) => chainToDescriptor(e, topo.scale)),
+        },
+      ],
+      manifoldApi
+    )
+    // Base volume 7000 minus exact mitered bevel (4 * 20 + 4 * 8/3 = 90.67) = 6909.33
+    expect(geomVolume(res.geometry)).toBeCloseTo(6909.33, 0)
+    pocketBox.dispose()
+    res.geometry.dispose()
+  })
 })

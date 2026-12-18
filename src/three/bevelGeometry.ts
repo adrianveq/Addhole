@@ -471,9 +471,15 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
   // Partition by (entryId, sign, profile, sizeMm)
   const buckets = new Map<string, ResolvedSweepChain[]>()
   for (const item of items) {
-    // Open convex chamfer segments intersect cleanly via Manifold CSG with endOverhang;
-    // skipping miter-stitching avoids non-planar corner twist when vertical & horizontal edges meet.
-    if (item.chain.closed || (item.chain.sign === "convex" && item.profile === "chamfer")) {
+    // Open convex chamfer segments with free endpoints intersect cleanly via Manifold CSG with endOverhang;
+    // keep them separate unless at least one endpoint is a wall (e.g. square pocket corners that require mitering).
+    if (
+      item.chain.closed ||
+      (item.chain.sign === "convex" &&
+        item.profile === "chamfer" &&
+        item.chain.startEndType === "free" &&
+        item.chain.endEndType === "free")
+    ) {
       result.push(item)
       continue
     }
