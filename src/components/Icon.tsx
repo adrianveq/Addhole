@@ -126,14 +126,14 @@ export function Icon({
     ),
     chamfer: (
       <>
-        <path d="M4 20V14L14 4H20V20H4Z" />
-        <path d="M4 14V4H14" strokeDasharray="2.2 2.2" opacity={0.55} />
+        <path d="M3.5 20.5V18L18 3.5H20.5V20.5H3.5Z" strokeWidth={2.5} />
+        <path d="M3.5 18V3.5H18" strokeDasharray="2.5 2.5" strokeWidth={2} opacity={0.5} />
       </>
     ),
     fillet: (
       <>
-        <path d="M4 20V14A10 10 0 0 1 14 4H20V20H4Z" />
-        <path d="M4 14V4H14" strokeDasharray="2.2 2.2" opacity={0.55} />
+        <path d="M3.5 20.5V18A14.5 14.5 0 0 1 18 3.5H20.5V20.5H3.5Z" strokeWidth={2.5} />
+        <path d="M3.5 18V3.5H18" strokeDasharray="2.5 2.5" strokeWidth={2} opacity={0.5} />
       </>
     ),
     solidIcon: (

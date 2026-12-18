@@ -370,7 +370,7 @@ export function useViewportMeasure({
     const dom = st.renderer.domElement
     const raycaster = new THREE.Raycaster()
     raycaster.firstHitOnly = true
-    let downPos: { x: number; y: number } | null = null
+    let downPos: { pointerId: number; x: number; y: number } | null = null
 
     const pickSnapPoint = (
       clientX: number,
@@ -569,14 +569,17 @@ export function useViewportMeasure({
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button === 0) {
-        e.stopImmediatePropagation()
-        downPos = { x: e.clientX, y: e.clientY }
+        if (downPos && downPos.pointerId !== e.pointerId) {
+          // Multi-touch (pinch-zoom/pan): cancel tap placement
+          downPos = null
+        } else {
+          downPos = { pointerId: e.pointerId, x: e.clientX, y: e.clientY }
+        }
       }
     }
 
     const onPointerUp = (e: PointerEvent) => {
-      if (e.button !== 0 || !downPos) return
-      e.stopImmediatePropagation()
+      if (e.button !== 0 || !downPos || downPos.pointerId !== e.pointerId) return
       const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y)
       downPos = null
       if (moved >= 5) return

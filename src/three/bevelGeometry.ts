@@ -43,6 +43,7 @@ export interface BevelEntryPreviewItem {
   entryId: string
   ribbon: THREE.BufferGeometry
   outline: THREE.BufferGeometry
+  removedWedge: THREE.BufferGeometry
 }
 
 export interface BevelPreviewByEntryResult {
@@ -205,6 +206,175 @@ function intersectProfileLines(
     return new THREE.Vector3(v.x + ox * s, v.y + oy * s, v.z + oz * s)
   }
   return new THREE.Vector3(v.x + ox, v.y + oy, v.z + oz)
+}
+
+function intersectTwoLines3D(
+  pA: THREE.Vector3,
+  dirA: THREE.Vector3,
+  pB: THREE.Vector3,
+  dirB: THREE.Vector3,
+  fallbackRef: THREE.Vector3,
+  maxOffsetLen: number
+): THREE.Vector3 {
+  const b = dirA.dot(dirB)
+  const denom = 1 - b * b
+  if (denom < 1e-5) {
+    return pA.clone().lerp(pB, 0.5)
+  }
+  const wx = pA.x - pB.x
+  const wy = pA.y - pB.y
+  const wz = pA.z - pB.z
+  const d = dirA.x * wx + dirA.y * wy + dirA.z * wz
+  const e = dirB.x * wx + dirB.y * wy + dirB.z * wz
+  const t = (b * e - d) / denom
+  const u = (e - b * d) / denom
+  const mid = new THREE.Vector3(
+    0.5 * (pA.x + t * dirA.x + pB.x + u * dirB.x),
+    0.5 * (pA.y + t * dirA.y + pB.y + u * dirB.y),
+    0.5 * (pA.z + t * dirA.z + pB.z + u * dirB.z)
+  )
+  const maxAllowed = Math.max(maxOffsetLen, 1e-4) * MITER_LIMIT * 2.0
+  if (mid.distanceTo(fallbackRef) > maxAllowed) {
+    return pA.clone().lerp(pB, 0.5)
+  }
+  return mid
+}
+
+/**
+ * Collapses local inward fold-overs along tight convex corner arcs (e.g., when
+ * a chamfer/fillet size exceeds the corner fillet radius) to the miter
+ * intersection of the incoming and outgoing non-inverted segments.
+ * Returns a boolean mask `[seg][track]` of intentionally collapsed segments, or
+ * `null` if any track is globally inverted and cannot be collapsed.
+ */
+function collapseInwardFolds(
+  rings: THREE.Vector3[][],
+  segDirs: THREE.Vector3[],
+  pts: THREE.Vector3[],
+  segOffsets: THREE.Vector3[][],
+  closed: boolean
+): boolean[][] | null {
+  const segCount = segDirs.length
+  const ringCount = rings.length
+  const trackLen = rings[0]?.length ?? 0
+  const collapsed: boolean[][] = Array.from({ length: segCount }, () =>
+    new Array<boolean>(trackLen).fill(false)
+  )
+
+  for (let k = 0; k < trackLen; k++) {
+    const isInv = new Array<boolean>(segCount)
+    let firstNonInv = -1
+    let anyInv = false
+    for (let i = 0; i < segCount; i++) {
+      const rA = rings[i][k]
+      const rB = rings[(i + 1) % ringCount][k]
+      const dir = segDirs[i]
+      const adv = (rB.x - rA.x) * dir.x + (rB.y - rA.y) * dir.y + (rB.z - rA.z) * dir.z
+      isInv[i] = adv <= 1e-4
+      if (isInv[i]) anyInv = true
+      else if (firstNonInv === -1) firstNonInv = i
+    }
+    if (!anyInv) continue
+    if (firstNonInv === -1) return null
+
+    const runs: Array<{ start: number; len: number }> = []
+    if (closed) {
+      let step = 0
+      while (step < segCount) {
+        const idx = (firstNonInv + step) % segCount
+        if (!isInv[idx]) {
+          step++
+          continue
+        }
+        const runStart = idx
+        let runLen = 0
+        while (step < segCount && isInv[(firstNonInv + step) % segCount]) {
+          runLen++
+          step++
+        }
+        runs.push({ start: runStart, len: runLen })
+      }
+    } else {
+      let i = 0
+      while (i < segCount) {
+        if (!isInv[i]) {
+          i++
+          continue
+        }
+        const runStart = i
+        while (i < segCount && isInv[i]) i++
+        const runLen = i - runStart
+        if (runStart === 0 || runStart + runLen >= segCount) {
+          return null
+        }
+        runs.push({ start: runStart, len: runLen })
+      }
+    }
+
+    for (const run of runs) {
+      let curStart = run.start
+      let curLen = run.len
+      let miter: THREE.Vector3 | null = null
+
+      // Expand the collapsed run outward if the miter intersection overtakes
+      // the adjacent incoming/outgoing segment (common on multi-segment arcs).
+      while (true) {
+        if (!closed && (curStart <= 0 || curStart + curLen >= segCount)) {
+          return null
+        }
+        if (closed && curLen >= segCount - 1) {
+          return null
+        }
+        const inSeg = (curStart - 1 + segCount) % segCount
+        const outSeg = (curStart + curLen) % segCount
+        const endVertIdx = (curStart + curLen) % pts.length
+        const pA = pts[curStart].clone().add(segOffsets[inSeg][k])
+        const pB = pts[endVertIdx].clone().add(segOffsets[outSeg][k])
+        const cand = intersectTwoLines3D(
+          pA,
+          segDirs[inSeg],
+          pB,
+          segDirs[outSeg],
+          pts[curStart],
+          Math.max(segOffsets[inSeg][k].length(), segOffsets[outSeg][k].length())
+        )
+
+        const inStart = rings[inSeg][k]
+        const inAdv =
+          (cand.x - inStart.x) * segDirs[inSeg].x +
+          (cand.y - inStart.y) * segDirs[inSeg].y +
+          (cand.z - inStart.z) * segDirs[inSeg].z
+        const outEnd = rings[(outSeg + 1) % ringCount][k]
+        const outAdv =
+          (outEnd.x - cand.x) * segDirs[outSeg].x +
+          (outEnd.y - cand.y) * segDirs[outSeg].y +
+          (outEnd.z - cand.z) * segDirs[outSeg].z
+
+        if (inAdv > 1e-4 && outAdv > 1e-4) {
+          miter = cand
+          break
+        }
+        if (inAdv <= 1e-4) {
+          curStart = (curStart - 1 + segCount) % segCount
+          curLen++
+        }
+        if (outAdv <= 1e-4) {
+          curLen++
+        }
+      }
+
+      if (!miter) return null
+
+      for (let j = 0; j <= curLen; j++) {
+        rings[(curStart + j) % ringCount][k].copy(miter)
+      }
+      for (let j = 0; j < curLen; j++) {
+        collapsed[(curStart + j) % segCount][k] = true
+      }
+    }
+  }
+
+  return collapsed
 }
 
 interface SweepRingsResult {
@@ -388,6 +558,26 @@ function buildRingsForChain(
     }
   }
 
+  let collapsedMask: boolean[][] | null = null
+  if (chain.sign === "convex" && segCount >= 3) {
+    collapsedMask = collapseInwardFolds(
+      rings,
+      segDirs,
+      pts,
+      segProfiles.map((sp) => sp.offsets),
+      chain.closed
+    )
+    if (collapsedMask) {
+      collapseInwardFolds(
+        ribbonRings,
+        segDirs,
+        pts,
+        segProfiles.map((sp) => sp.ribbonOffsets),
+        chain.closed
+      )
+    }
+  }
+
   // Ring-inversion self-intersection check: every swept edge must advance forward along segDir
   let inverted = false
   const ringCount = rings.length
@@ -396,6 +586,7 @@ function buildRingsForChain(
     const rB = rings[(i + 1) % ringCount]
     const dir = segDirs[i]
     for (let k = 0; k < profLen; k++) {
+      if (collapsedMask?.[i][k]) continue
       const dx = rB[k].x - rA[k].x
       const dy = rB[k].y - rA[k].y
       const dz = rB[k].z - rA[k].z
@@ -707,18 +898,35 @@ function buildWatertightSweepMesh(
   const profLen = rings[0].length
   if (profLen < 3) return null
 
-  const vertProperties = new Float32Array(ringCount * profLen * 3)
+  // Deduplicate identical vertex positions (e.g. collapsed inward miter fans)
+  // so Manifold receives a clean, non-degenerate watertight mesh.
+  const vertIndexMap = new Uint32Array(ringCount * profLen)
+  const posKeyToIdx = new Map<string, number>()
+  const uniqueCoords: number[] = []
+  let uniqueCount = 0
   for (let r = 0; r < ringCount; r++) {
     const ring = rings[r]
     for (let k = 0; k < profLen; k++) {
-      const idx = (r * profLen + k) * 3
-      vertProperties[idx] = ring[k].x
-      vertProperties[idx + 1] = ring[k].y
-      vertProperties[idx + 2] = ring[k].z
+      const p = ring[k]
+      const key = `${Math.round(p.x * 1e5)}_${Math.round(p.y * 1e5)}_${Math.round(p.z * 1e5)}`
+      let uIdx = posKeyToIdx.get(key)
+      if (uIdx === undefined) {
+        uIdx = uniqueCount++
+        posKeyToIdx.set(key, uIdx)
+        uniqueCoords.push(p.x, p.y, p.z)
+      }
+      vertIndexMap[r * profLen + k] = uIdx
+    }
+  }
+  const vertProperties = Float32Array.from(uniqueCoords)
+
+  const tris: number[] = []
+  const pushTri = (i0: number, i1: number, i2: number) => {
+    if (i0 !== i1 && i1 !== i2 && i2 !== i0) {
+      tris.push(i0, i1, i2)
     }
   }
 
-  const tris: number[] = []
   const segCount = closed ? ringCount : ringCount - 1
   for (let r = 0; r < segCount; r++) {
     const rNext = (r + 1) % ringCount
@@ -726,12 +934,12 @@ function buildWatertightSweepMesh(
     const baseB = rNext * profLen
     for (let k = 0; k < profLen; k++) {
       const kNext = (k + 1) % profLen
-      const a0 = baseA + k
-      const a1 = baseA + kNext
-      const b0 = baseB + k
-      const b1 = baseB + kNext
-      tris.push(a0, b0, b1)
-      tris.push(a0, b1, a1)
+      const a0 = vertIndexMap[baseA + k]
+      const a1 = vertIndexMap[baseA + kNext]
+      const b0 = vertIndexMap[baseB + k]
+      const b1 = vertIndexMap[baseB + kNext]
+      pushTri(a0, b0, b1)
+      pushTri(a0, b1, a1)
     }
   }
 
@@ -743,12 +951,20 @@ function buildWatertightSweepMesh(
     // Start cap (ring 0): half-edge (k -> k+1)
     const startBase = 0
     for (let k = 0; k < apexIdx - 1; k++) {
-      tris.push(startBase + apexIdx, startBase + k, startBase + k + 1)
+      pushTri(
+        vertIndexMap[startBase + apexIdx],
+        vertIndexMap[startBase + k],
+        vertIndexMap[startBase + k + 1]
+      )
     }
     // End cap (last ring): half-edge (k+1 -> k)
     const endBase = (ringCount - 1) * profLen
     for (let k = 0; k < apexIdx - 1; k++) {
-      tris.push(endBase + apexIdx, endBase + k + 1, endBase + k)
+      pushTri(
+        vertIndexMap[endBase + apexIdx],
+        vertIndexMap[endBase + k + 1],
+        vertIndexMap[endBase + k]
+      )
     }
   }
 
@@ -899,9 +1115,12 @@ export function buildBevelPreviewByEntry(
   entries: BevelModifierEntry[]
 ): BevelPreviewByEntryResult {
   const resolved = resolveEnabledSweepChains(topology, entries)
-  const coordsByEntry = new Map<string, { ribbon: number[]; lines: number[] }>()
+  const coordsByEntry = new Map<
+    string,
+    { ribbon: number[]; lines: number[]; removedWedge: number[] }
+  >()
   for (const e of entries) {
-    coordsByEntry.set(e.id, { ribbon: [], lines: [] })
+    coordsByEntry.set(e.id, { ribbon: [], lines: [], removedWedge: [] })
   }
   const warnings: BevelClampingWarning[] = []
   const { sx, sy, sz } = topology.scale
@@ -975,6 +1194,52 @@ export function buildBevelPreviewByEntry(
         }
       }
     }
+
+    // Build semi-transparent removed-corner wedge preview for convex edges
+    if (item.chain.sign === "convex" && item.chain.points.length >= ringCount) {
+      const wedgeLift = 0.015
+      const pts = item.chain.points
+      for (let r = 0; r < segCount; r++) {
+        const rNext = (r + 1) % ringCount
+        const qLA = ribbonRings[r][0]
+        const qLB = ribbonRings[rNext][0]
+        const qRA = ribbonRings[r][ribLen - 1]
+        const qRB = ribbonRings[rNext][ribLen - 1]
+        const pA = pts[r]
+        const pB = pts[rNext]
+        const nA = ringNormals[r]
+        const nB = ringNormals[rNext]
+
+        // Left original face strip (qL <-> P)
+        pushPt(bucket.removedWedge, qLA, nA, wedgeLift)
+        pushPt(bucket.removedWedge, pA, nA, wedgeLift)
+        pushPt(bucket.removedWedge, pB, nB, wedgeLift)
+        pushPt(bucket.removedWedge, qLA, nA, wedgeLift)
+        pushPt(bucket.removedWedge, pB, nB, wedgeLift)
+        pushPt(bucket.removedWedge, qLB, nB, wedgeLift)
+
+        // Right original face strip (P <-> qR)
+        pushPt(bucket.removedWedge, pA, nA, wedgeLift)
+        pushPt(bucket.removedWedge, qRA, nA, wedgeLift)
+        pushPt(bucket.removedWedge, qRB, nB, wedgeLift)
+        pushPt(bucket.removedWedge, pA, nA, wedgeLift)
+        pushPt(bucket.removedWedge, qRB, nB, wedgeLift)
+        pushPt(bucket.removedWedge, pB, nB, wedgeLift)
+      }
+
+      if (!item.chain.closed) {
+        for (const rIdx of [0, ringCount - 1]) {
+          const ring = ribbonRings[rIdx]
+          const p = pts[rIdx]
+          const n = ringNormals[rIdx]
+          for (let k = 0; k < ribLen - 1; k++) {
+            pushPt(bucket.removedWedge, p, n, wedgeLift)
+            pushPt(bucket.removedWedge, ring[k], n, wedgeLift)
+            pushPt(bucket.removedWedge, ring[k + 1], n, wedgeLift)
+          }
+        }
+      }
+    }
   }
 
   const makeGeom = (coords: number[], computeNormals: boolean) => {
@@ -992,6 +1257,7 @@ export function buildBevelPreviewByEntry(
       entryId: e.id,
       ribbon: makeGeom(b.ribbon, true),
       outline: makeGeom(b.lines, false),
+      removedWedge: makeGeom(b.removedWedge, true),
     }
   })
 

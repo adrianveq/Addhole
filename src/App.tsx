@@ -17,6 +17,7 @@ import {
   BevelEdgeDescriptor,
   BevelMode,
   BevelModifierEntry,
+  BevelProfile,
   BevelSelectionScope,
   nextBevelColorIndex,
   ConfirmDialogState,
@@ -3801,11 +3802,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
 
   const handleBevelDragSizeLive = React.useCallback(
-    (entryId: string, sizeMm: number) => {
+    (entryId: string, sizeMm: number, profile?: BevelProfile) => {
       setBevelDragLive(true)
       setBevelError(null)
       setBevelEntries((prev) =>
-        prev.map((entry) => (entry.id === entryId ? { ...entry, sizeMm } : entry))
+        prev.map((entry) =>
+          entry.id === entryId
+            ? { ...entry, sizeMm, ...(profile ? { profile } : {}) }
+            : entry
+        )
       )
     },
     []
@@ -5702,7 +5707,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         bevelEntries={bevelEntries}
         activeBevelEntryId={activeBevelEntryId}
         bevelSelectionScope={bevelSelectionScope}
-        bevelShowLiveRibbon={bevelDragLive || bevelDebouncing}
+        bevelShowLiveRibbon={bevelDragLive || bevelDebouncing || bevelBusy}
         onBevelToggleEdges={handleBevelToggleEdges}
         onBevelSelectEdgesForDrag={handleBevelSelectEdgesForDrag}
         onBevelDragSizeLive={handleBevelDragSizeLive}

@@ -19,6 +19,7 @@ import {
   VectorPoint,
   BevelEdgeDescriptor,
   BevelModifierEntry,
+  BevelProfile,
   BevelSelectionScope,
   ClippingPreviewState,
   CutPlaneState,
@@ -110,6 +111,7 @@ import type { BevelClampingWarning } from "../three/bevelGeometry"
 import {
   MeasureOverlayHost,
 } from "./MeasureOverlay"
+import { Icon } from "./Icon"
 import {
   createTransformBoxRig,
   dimensionEditScale,
@@ -298,7 +300,11 @@ export interface ViewportCanvasProps {
   onBevelSelectEdgesForDrag?: (
     descriptors: BevelEdgeDescriptor[]
   ) => { entryId: string; sizeMm: number } | null
-  onBevelDragSizeLive?: (entryId: string, sizeMm: number) => void
+  onBevelDragSizeLive?: (
+    entryId: string,
+    sizeMm: number,
+    profile?: BevelProfile
+  ) => void
   onBevelDragSizeCommit?: () => void
   onBevelStatusChange?: (status: BevelTopologyStatus | null) => void
   onBevelWarningsChange?: (warnings: BevelClampingWarning[]) => void
@@ -1400,6 +1406,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     let touchLongPressPointerId: number | null = null
     let touchLongPressStart: null | { x: number; y: number } = null
     let touchLongPressFired = false
+    let pendingGearTabClick: { pointerId: number; x: number; y: number } | null = null
     const TAP_MOVE_PX = 5
     let pendingAdditiveTap: null | {
       id: string
@@ -1460,11 +1467,26 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         if (sceneRef.current?.layOnFaceMode) return
         if (textSnapDrag) return
         if (
+          bevelHandleDragging ||
+          bevelPointerDown ||
+          pendingGearTabClick ||
+          marqueeState ||
+          dragPreviewActiveRef.current
+        ) {
+          return
+        }
+        if (activeDrag && activeDrag.axis !== "mxy_direct") return
+        if (
           sceneRef.current?.isEditingVector &&
           sceneRef.current.toolMode === "pen"
         ) {
           return
         }
+        updateRayFromClient(start.x, start.y)
+        const modelHits = withFirstHitOnly(raycaster, () =>
+          raycaster.intersectObjects(getInteractiveMeshes(), false)
+        )
+        if (modelHits.length === 0) return
         touchLongPressFired = true
         controls.enabled = true
         emptyPointerDown = null
@@ -1955,11 +1977,31 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         touchLongPressFired = false
       }
 
-      if (
-        plateObj.group.visible &&
-        raycaster.intersectObject(plateObj.gearTab, false).length > 0
-      ) {
-        setPlateSettingsOpen((v) => !v)
+      pendingGearTabClick = null
+      if (e.button === 0 && plateObj.group.visible) {
+        const gearHits = raycaster.intersectObject(plateObj.gearTab, false)
+        if (gearHits.length > 0) {
+          const meshHits = withFirstHitOnly(raycaster, () =>
+            raycaster.intersectObjects(getInteractiveMeshes(), false)
+          )
+          if (
+            meshHits.length === 0 ||
+            gearHits[0].distance <= meshHits[0].distance
+          ) {
+            pendingGearTabClick = {
+              pointerId: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+            }
+            clearTouchLongPressTracking()
+            touchLongPressFired = false
+          }
+        }
+      }
+
+      if (sceneRef.current?.toolMode === "measure") {
+        clearTouchLongPressTracking()
+        touchLongPressFired = false
         return
       }
 
@@ -2061,6 +2103,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               ? Math.atan2(hitPt.x - pivot.x, hitPt.z - pivot.z)
               : Math.atan2(hitPt.y - pivot.y, hitPt.x - pivot.x)
         const startTransforms = captureStartTransforms(curSelIds)
+        clearTouchLongPressTracking()
+        touchLongPressFired = false
         activeDrag = {
           axis,
           ids: curSelIds,
@@ -2485,6 +2529,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           )
         ) {
           bevelHandleDragging = true
+          clearTouchLongPressTracking()
+          touchLongPressFired = false
           controls.enabled = false
           renderer.domElement.style.cursor = "grabbing"
           e.preventDefault()
@@ -2509,6 +2555,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           altKey: e.altKey,
           shiftKey: e.shiftKey,
           hitEdge,
+        }
+        if (hitEdge) {
+          clearTouchLongPressTracking()
+          touchLongPressFired = false
         }
         return
       }
@@ -2659,6 +2709,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      if (
+        pendingGearTabClick &&
+        e.pointerId === pendingGearTabClick.pointerId &&
+        Math.hypot(
+          e.clientX - pendingGearTabClick.x,
+          e.clientY - pendingGearTabClick.y
+        ) > TAP_MOVE_PX
+      ) {
+        pendingGearTabClick = null
+      }
+
       if (bevelHandleDragging) {
         bevelHandlersRef.current.updateBevelHandleDrag(e.clientX, e.clientY)
         return
@@ -2682,6 +2743,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           )
         ) {
           bevelHandleDragging = true
+          clearTouchLongPressTracking()
+          touchLongPressFired = false
           controls.enabled = false
           renderer.domElement.style.cursor = "grabbing"
           bevelHandlersRef.current.updateBevelHandleDrag(e.clientX, e.clientY)
@@ -3618,6 +3681,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       const endedTouchLongPress =
         touchLongPressFired && e.pointerId === touchLongPressPointerId
+      if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
+        pendingGearTabClick = null
+      }
       if (e.pointerId === touchLongPressPointerId) {
         if (!endedTouchLongPress) {
           clearTouchLongPressTracking()
@@ -3685,6 +3751,23 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             current.filter((selectedId) => selectedId !== id)
           )
         }
+      }
+
+      if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
+        const gearDown = pendingGearTabClick
+        pendingGearTabClick = null
+        if (
+          !endedTouchLongPress &&
+          !touchPinchActive &&
+          Math.hypot(e.clientX - gearDown.x, e.clientY - gearDown.y) <= TAP_MOVE_PX
+        ) {
+          setPlateSettingsOpen((v) => !v)
+          return
+        }
+      }
+
+      if (sceneRef.current?.toolMode === "measure") {
+        return
       }
 
       if (bevelHandleDragging) {
@@ -3889,6 +3972,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerCancel = (e: PointerEvent) => {
+      if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
+        pendingGearTabClick = null
+      }
+
       if (bevelHandleDragging) {
         bevelHandleDragging = false
         controls.enabled = true
@@ -3900,6 +3987,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           controls.enabled = true
         }
         bevelPointerDown = null
+      }
+      if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
+        pendingGearTabClick = null
       }
       if (e.pointerId === touchLongPressPointerId) {
         clearTouchLongPressTracking()
@@ -7483,10 +7573,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             pointerEvents: "none",
             zIndex: 25,
             whiteSpace: "nowrap",
+            display: "flex",
+            alignItems: "center",
+            gap: 5,
             boxShadow: "0 4px 12px rgba(0,0,0,0.35)",
           }}
         >
-          {bevelDragOverlay.label}
+          <Icon
+            name={bevelDragOverlay.profile === "fillet" ? "fillet" : "chamfer"}
+            size={14}
+          />
+          <span>{bevelDragOverlay.label}</span>
         </div>
       )}
       <MeasureOverlayHost

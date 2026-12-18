@@ -29,7 +29,26 @@ export const SHARED_INSTANCE_KEYS = [
   "hollowOpenTop",
   "hollowOpenBottom",
   "hollowBaseGeometry",
+  "bevelModifiers",
+  "bevelBaseGeometry",
 ] as const
+
+function cloneBevelModifiers(
+  mods: SceneObject["bevelModifiers"]
+): SceneObject["bevelModifiers"] {
+  if (!mods) return undefined
+  return mods.map((m) => ({
+    ...m,
+    edges: m.edges.map((e) => ({
+      ...e,
+      mid: [...e.mid] as [number, number, number],
+      start: [...e.start] as [number, number, number],
+      end: [...e.end] as [number, number, number],
+      normalA: [...e.normalA] as [number, number, number],
+      normalB: [...e.normalB] as [number, number, number],
+    })),
+  }))
+}
 
 export function copySharedInstanceFields(
   target: SceneObject,
@@ -65,6 +84,8 @@ export function copySharedInstanceFields(
     hollowOpenTop: source.hollowOpenTop,
     hollowOpenBottom: source.hollowOpenBottom,
     hollowBaseGeometry: source.hollowBaseGeometry,
+    bevelModifiers: cloneBevelModifiers(source.bevelModifiers),
+    bevelBaseGeometry: source.bevelBaseGeometry,
   }
 }
 
@@ -181,6 +202,7 @@ export function syncAssemblySubtreesFromMaster(
       scale: { ...src.scale },
       baseDim: { ...src.baseDim },
       deform: src.deform ? { ...src.deform } : undefined,
+      bevelModifiers: cloneBevelModifiers(src.bevelModifiers),
     }))
     replacementsByTargetId.set(targetId, clonedDesc)
   }

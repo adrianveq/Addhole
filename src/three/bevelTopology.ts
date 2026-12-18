@@ -806,9 +806,11 @@ export function extractBevelTopology(
       closed
     )
 
-    const maxSafeSizeMm = Number.isFinite(minCurvatureRadiusMm)
-      ? Math.max(0.15, minCurvatureRadiusMm * 0.9)
-      : Infinity
+    const maxSafeSizeMm =
+      Number.isFinite(minCurvatureRadiusMm) &&
+      (kind === "circle" || seed.sign === "concave")
+        ? Math.max(0.15, minCurvatureRadiusMm * 0.9)
+        : Infinity
 
     let startEndType: BevelEndpointType = "free"
     let endEndType: BevelEndpointType = "free"

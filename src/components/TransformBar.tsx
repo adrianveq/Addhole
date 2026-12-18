@@ -442,35 +442,6 @@ export function TransformBar({
           </div>
         )}
 
-      {toolMode === "bevel" &&
-        !textToolActive &&
-        bevelProfile &&
-        onBevelProfileChange && (
-          <div style={{ display: "flex", gap: 5 }}>
-            {(
-              [
-                { value: "chamfer", label: t("inspector.edges.chamfer"), icon: "chamfer" },
-                { value: "fillet", label: t("inspector.edges.fillet"), icon: "fillet" },
-              ] as const
-            ).map(({ value, label, icon }) => {
-              const active = bevelProfile === value
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={active}
-                  title={label}
-                  onClick={() => onBevelProfileChange(value)}
-                  style={contextualBtnStyle(active)}
-                >
-                  <Icon name={icon} size={15} />
-                  <span>{label}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-
       {toolMode === "scale" && showResetScaleButton && handleResetScale && (
         <div style={{ display: "flex", gap: 5 }}>
           <button

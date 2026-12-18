@@ -8,6 +8,7 @@ import {
   type BevelEdgeDescriptor,
   type BevelEdgeSign,
   type BevelModifierEntry,
+  type BevelProfile,
   type BevelSelectionScope,
   type LengthUnit,
   type SceneControllerHandle,
@@ -48,6 +49,7 @@ export interface BevelDragOverlayState {
   x: number
   y: number
   label: string
+  profile?: BevelProfile
 }
 
 export interface UseViewportBevelOptions {
@@ -67,7 +69,11 @@ export interface UseViewportBevelOptions {
   onBevelSelectEdgesForDrag?: (
     descriptors: BevelEdgeDescriptor[]
   ) => { entryId: string; sizeMm: number } | null
-  onBevelDragSizeLive?: (entryId: string, sizeMm: number) => void
+  onBevelDragSizeLive?: (
+    entryId: string,
+    sizeMm: number,
+    profile?: BevelProfile
+  ) => void
   onBevelDragSizeCommit?: () => void
   onBevelStatusChange?: (status: BevelTopologyStatus | null) => void
   onBevelWarningsChange?: (warnings: BevelClampingWarning[]) => void
@@ -81,8 +87,13 @@ interface BevelEntryVisualSlot {
   ribbonMat: THREE.MeshBasicMaterial
   outline: LineSegments2
   outlineMat: LineMaterial
+  removedWedge: THREE.Mesh
+  removedWedgeMat: THREE.MeshBasicMaterial
+  removedWedgeMask: THREE.Mesh
+  removedWedgeMaskMat: THREE.MeshBasicMaterial
   hasLine: boolean
   hasOutline: boolean
+  hasRemovedWedge: boolean
   lastTopo: BevelTopology | null
   lineSig: string
   previewSig: string
@@ -228,6 +239,8 @@ function disposeBevelOverlayRig(rig: BevelOverlayRig): void {
     disposeObj(slot.line)
     disposeObj(slot.ribbon)
     disposeObj(slot.outline)
+    disposeObj(slot.removedWedge)
+    slot.removedWedgeMaskMat.dispose()
   }
   rig.entrySlots = []
   disposeObj(rig.handleStem)
@@ -369,7 +382,8 @@ export function useViewportBevel({
     entryId: string
     startX: number
     startY: number
-    startSizeMm: number
+    startSignedMm: number
+    lastProfile: BevelProfile
     axisScreenX: number
     axisScreenY: number
     worldPerPx: number
@@ -468,6 +482,7 @@ export function useViewportBevel({
         rig.entrySlots[i].lineMat.color.set(col)
         rig.entrySlots[i].ribbonMat.color.set(col)
         rig.entrySlots[i].outlineMat.color.set(col)
+        rig.entrySlots[i].removedWedgeMat.color.set(col)
       }
     }
     rig.hoverMat.color.set(activeBevelColor)
@@ -612,12 +627,13 @@ export function useViewportBevel({
       const ribbonMat = new THREE.MeshBasicMaterial({
         color: 0x22d3ee,
         transparent: true,
-        opacity: 0.44,
+        opacity: 0.15,
         side: THREE.DoubleSide,
         depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
+        depthTest: false,
+        stencilWrite: false,
+        stencilRef: 1,
+        stencilFunc: THREE.EqualStencilFunc,
       })
       const ribbon = new THREE.Mesh(new THREE.BufferGeometry(), ribbonMat)
       ribbon.visible = false
@@ -628,9 +644,12 @@ export function useViewportBevel({
         color: 0x22d3ee,
         linewidth: 2.5,
         transparent: true,
-        opacity: 0.95,
-        depthTest: true,
+        opacity: 1,
+        depthTest: false,
         depthWrite: false,
+        stencilWrite: false,
+        stencilRef: 1,
+        stencilFunc: THREE.EqualStencilFunc,
         resolution: resVec.clone(),
       })
       const outline = new LineSegments2(makeEmptyLine2Geometry(), outlineMat)
@@ -638,7 +657,47 @@ export function useViewportBevel({
       outline.renderOrder = 11
       outline.raycast = noRaycast
 
-      rig.entryGroup.add(ribbon, outline, line)
+      const removedWedgeMaskMat = new THREE.MeshBasicMaterial({
+        colorWrite: false,
+        depthWrite: false,
+        depthTest: true,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+        stencilWrite: true,
+        stencilRef: 1,
+        stencilFunc: THREE.AlwaysStencilFunc,
+        stencilZPass: THREE.ReplaceStencilOp,
+      })
+      const removedWedgeMask = new THREE.Mesh(
+        new THREE.BufferGeometry(),
+        removedWedgeMaskMat
+      )
+      removedWedgeMask.visible = false
+      removedWedgeMask.renderOrder = 9
+      removedWedgeMask.raycast = noRaycast
+
+      const removedWedgeMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.12,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        depthTest: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      })
+      const removedWedge = new THREE.Mesh(
+        removedWedgeMask.geometry,
+        removedWedgeMat
+      )
+      removedWedge.visible = false
+      removedWedge.renderOrder = 12
+      removedWedge.raycast = noRaycast
+
+      rig.entryGroup.add(removedWedgeMask, ribbon, outline, removedWedge, line)
       rig.entrySlots.push({
         line,
         lineMat,
@@ -646,8 +705,13 @@ export function useViewportBevel({
         ribbonMat,
         outline,
         outlineMat,
+        removedWedge,
+        removedWedgeMat,
+        removedWedgeMask,
+        removedWedgeMaskMat,
         hasLine: false,
         hasOutline: false,
+        hasRemovedWedge: false,
         lastTopo: null,
         lineSig: "",
         previewSig: "",
@@ -660,6 +724,8 @@ export function useViewportBevel({
         slot.line.visible = false
         slot.ribbon.visible = false
         slot.outline.visible = false
+        slot.removedWedge.visible = false
+        slot.removedWedgeMask.visible = false
         continue
       }
       const entry = bevelEntries[i]
@@ -685,6 +751,8 @@ export function useViewportBevel({
         slot.line.visible = false
         slot.ribbon.visible = false
         slot.outline.visible = false
+        slot.removedWedge.visible = false
+        slot.removedWedgeMask.visible = false
         slot.lastTopo = topology
         continue
       }
@@ -698,10 +766,12 @@ export function useViewportBevel({
       const previewItem = preview.items[i]
       slot.ribbonMat.color.set(entryColor)
       slot.outlineMat.color.set(entryColor)
+      slot.removedWedgeMat.color.set(entryColor)
 
       const entryPreviewSig = `${entry.enabled ? 1 : 0}:${entry.profile}:${entry.sizeMm}:${entryLineSig}`
       if (slot.lastTopo !== topology || slot.previewSig !== entryPreviewSig) {
         slot.ribbon.geometry.dispose()
+        slot.removedWedge.geometry.dispose()
         if (previewItem) {
           slot.ribbon.geometry = previewItem.ribbon
           const outPos = previewItem.outline.getAttribute("position")
@@ -709,21 +779,43 @@ export function useViewportBevel({
           slot.hasOutline = coords.length >= 6
           setLine2Positions(slot.outline, coords)
           previewItem.outline.dispose()
+          slot.removedWedge.geometry = previewItem.removedWedge
+          slot.removedWedgeMask.geometry = previewItem.removedWedge
+          const wedgePos = previewItem.removedWedge.getAttribute("position")
+          slot.hasRemovedWedge = Boolean(wedgePos && wedgePos.count >= 3)
         } else {
+          const emptyWedge = new THREE.BufferGeometry()
           slot.ribbon.geometry = new THREE.BufferGeometry()
           slot.hasOutline = false
           slot.outline.visible = false
+          slot.removedWedge.geometry = emptyWedge
+          slot.removedWedgeMask.geometry = emptyWedge
+          slot.hasRemovedWedge = false
+          slot.removedWedge.visible = false
+          slot.removedWedgeMask.visible = false
         }
         slot.previewSig = entryPreviewSig
       } else if (previewItem) {
         previewItem.ribbon.dispose()
         previewItem.outline.dispose()
+        previewItem.removedWedge.dispose()
       }
       slot.lastTopo = topology
+
+      slot.ribbonMat.stencilFunc = slot.hasRemovedWedge
+        ? THREE.EqualStencilFunc
+        : THREE.AlwaysStencilFunc
+      slot.ribbonMat.depthTest = !slot.hasRemovedWedge
+      slot.outlineMat.stencilFunc = slot.hasRemovedWedge
+        ? THREE.EqualStencilFunc
+        : THREE.AlwaysStencilFunc
+      slot.outlineMat.depthTest = !slot.hasRemovedWedge
 
       const showEntryRibbon = showLiveRibbonRef.current && isAct
       slot.ribbon.visible = showEntryRibbon
       slot.outline.visible = showEntryRibbon && slot.hasOutline
+      slot.removedWedge.visible = showEntryRibbon && slot.hasRemovedWedge
+      slot.removedWedgeMask.visible = showEntryRibbon && slot.hasRemovedWedge
     }
 
     // Place 3D drag handle on the last edge of the active entry (even at size 0 so user can drag up)
@@ -800,12 +892,16 @@ export function useViewportBevel({
       if (i >= bevelEntries.length) {
         slot.ribbon.visible = false
         slot.outline.visible = false
+        slot.removedWedge.visible = false
+        slot.removedWedgeMask.visible = false
         continue
       }
       const isAct = bevelEntries[i].id === activeEntry?.id
       const showEntryRibbon = showLiveRibbon && isAct
       slot.ribbon.visible = showEntryRibbon
       slot.outline.visible = showEntryRibbon && slot.hasOutline
+      slot.removedWedge.visible = showEntryRibbon && slot.hasRemovedWedge
+      slot.removedWedgeMask.visible = showEntryRibbon && slot.hasRemovedWedge
     }
     requestViewportRender()
   }, [showLiveRibbon, activeBevelEntryId, bevelEntries, requestViewportRender])
@@ -887,12 +983,16 @@ export function useViewportBevel({
         ay = 0
       }
 
+      const entryProfile: BevelProfile =
+        bevelEntriesRef.current.find((e) => e.id === entryId)?.profile ?? "chamfer"
+      const startSignedMm = entryProfile === "fillet" ? -sizeMm : sizeMm
       const worldPerPx = worldUnitsPerPixelAt(baseWorld, cam, rect.height)
       activeHandleDragRef.current = {
         entryId,
         startX: clientX,
         startY: clientY,
-        startSizeMm: sizeMm,
+        startSignedMm,
+        lastProfile: entryProfile,
         axisScreenX: ax,
         axisScreenY: ay,
         worldPerPx,
@@ -902,6 +1002,7 @@ export function useViewportBevel({
         x: clientX - rect.left,
         y: clientY - rect.top - 26,
         label: `${fmt(lengthToDisplay(sizeMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
+        profile: entryProfile,
       })
       return true
     },
@@ -940,13 +1041,24 @@ export function useViewportBevel({
       const deltaPx =
         (clientX - drag.startX) * drag.axisScreenX +
         (clientY - drag.startY) * drag.axisScreenY
-      // Dragging towards the model (opposite the outward handle stem) increases bevel size
-      const deltaMm = -deltaPx * Math.max(0.025, drag.worldPerPx * 0.85)
-      const nextMm = Math.max(
-        0,
-        Math.min(50, Math.round((drag.startSizeMm + deltaMm) * 20) / 20)
-      )
-      onBevelDragSizeLiveRef.current?.(drag.entryId, nextMm)
+      // Dragging inward (towards model) -> Chamfer (+); outward past 0 (with ~7px 0-snap) -> Fillet (-)
+      const mmPerPx = Math.max(0.025, drag.worldPerPx * 0.85)
+      const deltaMm = -deltaPx * mmPerPx
+      const rawSigned = drag.startSignedMm + deltaMm
+      const snapHalfMm = Math.max(0.35, Math.min(2.0, 7 * mmPerPx))
+      const snappedSigned =
+        Math.abs(rawSigned) <= snapHalfMm
+          ? 0
+          : Math.max(-50, Math.min(50, Math.round(rawSigned * 20) / 20))
+      const nextMm = Math.abs(snappedSigned)
+      const nextProfile: BevelProfile =
+        snappedSigned < 0
+          ? "fillet"
+          : snappedSigned > 0
+            ? "chamfer"
+            : drag.lastProfile
+      drag.lastProfile = nextProfile
+      onBevelDragSizeLiveRef.current?.(drag.entryId, nextMm, nextProfile)
       if (st?.renderer) {
         const rect = st.renderer.domElement.getBoundingClientRect()
         onBevelDragOverlayChangeRef.current?.({
@@ -954,6 +1066,7 @@ export function useViewportBevel({
           x: clientX - rect.left,
           y: clientY - rect.top - 26,
           label: `${fmt(lengthToDisplay(nextMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
+          profile: nextProfile,
         })
       }
       return true

@@ -586,18 +586,14 @@ export function BevelSection({
           </div>
           )}
 
-          <div style={sectionHead}>
-            <span style={sectionTitle}>{t("inspector.bevel.type")}</span>
-          </div>
-
           {/* Profile toggle: Chamfer / Fillet */}
           <div style={{ display: "flex", gap: 5 }}>
             {(
               [
-                { value: "chamfer", label: t("inspector.edges.chamfer") },
-                { value: "fillet", label: t("inspector.edges.fillet") },
+                { value: "chamfer", label: t("inspector.edges.chamfer"), icon: "chamfer" },
+                { value: "fillet", label: t("inspector.edges.fillet"), icon: "fillet" },
               ] as const
-            ).map(({ value, label }) => {
+            ).map(({ value, label, icon }) => {
               const active = (activeEntry?.profile ?? "chamfer") === value
               return (
                 <button
@@ -622,6 +618,7 @@ export function BevelSection({
                     fontWeight: 700,
                   }}
                 >
+                  <Icon name={icon} size={14} />
                   <span>{label}</span>
                   {value === "chamfer" && (
                     <PrintFriendlyBadge title={t("inspector.text.printFriendly")} />

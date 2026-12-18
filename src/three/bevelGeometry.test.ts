@@ -419,4 +419,99 @@ describe("bevelTopology & bevelGeometry", () => {
     pocketBox.dispose()
     res.geometry.dispose()
   })
+
+  it("allows chamfer larger than vertical fillet radius without clamping (stacked & baked)", () => {
+    const box = new THREE.BoxGeometry(20, 20, 20).toNonIndexed()
+    const topo = extractBevelTopology(box, { sx: 1, sy: 1, sz: 1 })
+
+    const vertEdge = topo.chains.find(
+      (c) =>
+        Math.abs(c.points[0].x - 10) < 0.05 &&
+        Math.abs(c.points[0].z - 10) < 0.05 &&
+        Math.abs(c.points[0].y - c.points[1].y) > 15
+    )!
+    const topEdges = topo.chains.filter(
+      (c) =>
+        Math.abs(c.points[0].y - 10) < 0.05 &&
+        Math.abs(c.points[1].y - 10) < 0.05 &&
+        (Math.abs(c.points[0].x - 10) < 0.05 || Math.abs(c.points[0].z - 10) < 0.05) &&
+        (Math.abs(c.points[1].x - 10) < 0.05 || Math.abs(c.points[1].z - 10) < 0.05)
+    )
+    expect(vertEdge).toBeDefined()
+    expect(topEdges.length).toBe(2)
+
+    // 1. Stacked: Fillet 3.30 mm first, Chamfer 5.30 mm second
+    const stackedRes = applyBevelToGeometry(
+      box,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "f1",
+          enabled: true,
+          profile: "fillet",
+          sizeMm: 3.3,
+          edges: [chainToDescriptor(vertEdge, topo.scale)],
+        },
+        {
+          id: "c1",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 5.3,
+          edges: topEdges.map((e) => chainToDescriptor(e, topo.scale)),
+        },
+      ],
+      manifoldApi
+    )
+    expect(stackedRes.warnings.length).toBe(0)
+    expect(stackedRes.appliedChains).toBe(2)
+
+    // 2. Baked: Fillet 3.30 mm baked, then Chamfer 4.05 mm on the resulting rounded top chain
+    const filletOnly = applyBevelToGeometry(
+      box,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "f1",
+          enabled: true,
+          profile: "fillet",
+          sizeMm: 3.3,
+          edges: [chainToDescriptor(vertEdge, topo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    const bakedTopo = extractBevelTopology(filletOnly.geometry, { sx: 1, sy: 1, sz: 1 })
+    const roundedTopChain = bakedTopo.chains.find(
+      (c) =>
+        c.points.length >= 6 &&
+        c.points.every((p) => Math.abs(p.y - 10) < 0.05)
+    )!
+    expect(roundedTopChain).toBeDefined()
+    expect(roundedTopChain.maxSafeSizeMm).toBe(Infinity)
+
+    const bakedChamferRes = applyBevelToGeometry(
+      filletOnly.geometry,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "c2",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 4.05,
+          edges: [chainToDescriptor(roundedTopChain, bakedTopo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(bakedChamferRes.warnings.length).toBe(0)
+    expect(bakedChamferRes.appliedChains).toBe(1)
+    // A 4.05 mm chamfer on the rounded top chain should remove significantly more volume than a clamped 2.97 mm one
+    const baseFilletVol = geomVolume(filletOnly.geometry)
+    expect(baseFilletVol - geomVolume(bakedChamferRes.geometry)).toBeGreaterThan(250)
+
+    box.dispose()
+    stackedRes.geometry.dispose()
+    filletOnly.geometry.dispose()
+    bakedChamferRes.geometry.dispose()
+  })
 })
