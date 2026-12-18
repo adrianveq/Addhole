@@ -545,8 +545,12 @@ export function ImageImportModal({
         })
         onConfirm(geom, `${baseName}_lithophane`)
       }
-    } catch (err: any) {
-      setErrorMsg(err?.message || "Failed to generate 3D geometry from image.")
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Failed to generate 3D geometry from image."
+      )
     }
   }
 

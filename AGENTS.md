@@ -19,6 +19,7 @@ Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vit
 
 ## Rules & Notes for Future Edits
 - **Do not alter** core grouping, boolean CSG, or existing tool behaviors unless explicitly asked.
+- **Prefer splitting over appending**: When adding features or fixing bugs in large files (`src/App.tsx`, `src/components/ViewportCanvas.tsx`, `src/components/toolbar/ObjectsTreePanel.tsx`, `src/components/InspectorPanel.tsx`), extract cohesive hooks (`src/hooks/`), helpers (`src/utils/`, `src/components/viewport/`), or sub-components instead of appending more code to the monolith.
 - **Vector Pen** is scheduled for a full future rewrite — avoid small patches to it.
 - Use `StepperNumberInput` for numeric inputs in modals/panels.
 - **Build Verification (Vercel safety)**: Always run `npm run build` (`tsc && vite build`) after code edits and verify it passes (exit code 0) before finishing a task or pushing.

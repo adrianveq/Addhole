@@ -717,29 +717,60 @@ export function export3mf(
   return new Blob([blobBuffer], { type: "model/3mf" })
 }
 
-let occtPromise: Promise<any> | null = null
+interface OcctMesh {
+  attributes: { position: { array: ArrayLike<number> } }
+  index?: { array: ArrayLike<number> }
+}
+
+interface OcctModule {
+  ReadStepFile(
+    data: Uint8Array,
+    options: {
+      linearUnit: string
+      linearDeflectionType: string
+      linearDeflection: number
+      angularDeflection: number
+    }
+  ): { success: boolean; meshes?: OcctMesh[] }
+}
+
+type OcctImportFn = (opts: {
+  locateFile: (file: string) => string
+}) => Promise<OcctModule>
+
+type OcctWindow = Window & { occtimportjs?: OcctImportFn }
+
+let occtPromise: Promise<OcctModule> | null = null
 
 export async function parseStepToGeometry(
   buffer: ArrayBuffer
 ): Promise<THREE.BufferGeometry> {
   if (!occtPromise) {
-    occtPromise = new Promise((resolve, reject) => {
-      const boot = (fn: any) =>
+    occtPromise = new Promise<OcctModule>((resolve, reject) => {
+      const fail = (err: unknown) => {
+        occtPromise = null
+        reject(err instanceof Error ? err : new Error("Failed to load STEP decoder"))
+      }
+      const boot = (fn: OcctImportFn | undefined) => {
+        if (typeof fn !== "function") {
+          fail(new Error("STEP decoder script did not expose occtimportjs"))
+          return
+        }
         fn({ locateFile: (f: string) => `${OCCT_CDN}/${f}` })
           .then(resolve)
-          .catch(reject)
+          .catch(fail)
+      }
 
-      if (typeof (window as any).occtimportjs === "function") {
-        return boot((window as any).occtimportjs)
+      const existing = (window as OcctWindow).occtimportjs
+      if (typeof existing === "function") {
+        boot(existing)
+        return
       }
       const s = document.createElement("script")
       s.src = `${OCCT_CDN}/occt-import-js.js`
       s.async = true
-      s.onload = () => boot((window as any).occtimportjs)
-      s.onerror = () => {
-        occtPromise = null
-        reject(new Error("Failed to load STEP decoder"))
-      }
+      s.onload = () => boot((window as OcctWindow).occtimportjs)
+      s.onerror = () => fail(new Error("Failed to load STEP decoder"))
       document.head.appendChild(s)
     })
   }

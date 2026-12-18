@@ -95,4 +95,32 @@ describe("projectStorage round-trip", () => {
     expect(restored.measurements[0].axis).toBe("x")
     expect(restored.measurements[0].label).toBe("20 mm")
   })
+
+  it("rejects empty or invalid project payloads", () => {
+    expect(() => deserializeProjectPayload(null)).toThrow()
+    expect(() => deserializeProjectPayload({})).toThrow()
+    expect(() => deserializeProjectPayload({ objects: "not-an-array" })).toThrow()
+  })
+
+  it("sanitizes NaN, Infinity, and zero scale values on deserialize", () => {
+    const restored = deserializeProjectPayload({
+      objects: [
+        {
+          id: "bad-1",
+          name: "Bad",
+          type: "mesh",
+          pos: { x: NaN, y: Infinity, z: -Infinity },
+          rot: { x: "oops", y: null, z: 45 },
+          scale: { sx: 0, sy: NaN, sz: Infinity },
+          baseDim: { x: 1, y: 1, z: 1 },
+          coords: [],
+        },
+      ],
+    })
+    expect(restored.objects).toHaveLength(1)
+    const obj = restored.objects[0]
+    expect(obj.pos).toEqual({ x: 0, y: 0, z: 0 })
+    expect(obj.rot).toEqual({ x: 0, y: 0, z: 45 })
+    expect(obj.scale).toEqual({ sx: 1, sy: 1, sz: 1 })
+  })
 })

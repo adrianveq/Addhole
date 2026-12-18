@@ -8,9 +8,11 @@ import type { BevelClampingWarning } from "./three/bevelGeometry"
 import type { BevelTopologyStatus } from "./components/viewport/useViewportBevel"
 import * as THREE from "three"
 import { getTransformHome } from "./utils/transformHome"
-import { safeGetItem, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
+import { safeRemoveItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
+import { useInitialModelLoader } from "./hooks/useInitialModelLoader"
+import { usePanelLayout } from "./hooks/usePanelLayout"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js"
 import {
@@ -728,32 +730,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     window.addEventListener("resize", handleResize)
     return () => window.removeEventListener("resize", handleResize)
   }, [])
-  const [objectsListHeight, setObjectsListHeight] = React.useState<number>(() => {
-    const saved = Number(safeGetItem("adivi-objects-panel-height"))
-    return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
-  })
-  React.useEffect(() => {
-    safeSetItem("adivi-objects-panel-height", String(objectsListHeight))
-    document.documentElement.style.setProperty("--adivi-mobile-objects-height", `${objectsListHeight}px`)
-  }, [objectsListHeight])
-  const [objectsPanelWidth, setObjectsPanelWidth] =
-    React.useState<number>(() => {
-      const raw = safeGetItem("adivi.objectsPanelWidth")
-      const stored = raw === null ? NaN : Number(raw)
-      return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 308
-    })
-  const [inspectorPanelWidth, setInspectorPanelWidth] =
-    React.useState<number>(() => {
-      const raw = safeGetItem("adivi.inspectorPanelWidth")
-      const stored = raw === null ? NaN : Number(raw)
-      return Number.isFinite(stored) ? Math.max(220, Math.min(520, stored)) : 308
-    })
-  React.useEffect(() => {
-    safeSetItem("adivi.objectsPanelWidth", String(objectsPanelWidth))
-  }, [objectsPanelWidth])
-  React.useEffect(() => {
-    safeSetItem("adivi.inspectorPanelWidth", String(inspectorPanelWidth))
-  }, [inspectorPanelWidth])
+  const {
+    objectsListHeight,
+    setObjectsListHeight,
+    objectsPanelWidth,
+    setObjectsPanelWidth,
+    inspectorPanelWidth,
+    setInspectorPanelWidth,
+  } = usePanelLayout()
   const [collapsedGroups, setCollapsedGroups] = React.useState<
     Record<string, boolean>
   >({})
@@ -4880,66 +4864,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }, [clearProject])
 
   // Load initialModel URL if provided
-  React.useEffect(() => {
-    const url = initialModel?.file
-    if (!url) return
-    let dead = false
-    ;(async () => {
-      try {
-        const res = await fetch(url)
-        if (!res.ok || dead) return
-        const buf = await res.arrayBuffer()
-        const name =
-          initialModel?.name ||
-          url.split("?")[0].split("/").pop() ||
-          "model.stl"
-        const ext = name.split(".").pop()?.toLowerCase()
-        if (ext === "svg") {
-          const an = analyzeSvg(new TextDecoder().decode(buf), name)
-          const active = an.layers.filter((l) => l.included)
-          if (active.length === 0) return
-          const b = an.getBounds(active)
-          const width = b.maxX - b.minX
-          const height = b.maxY - b.minY
-          if (
-            !Number.isFinite(an.spanX) ||
-            an.spanX <= 0 ||
-            !Number.isFinite(an.spanY) ||
-            an.spanY <= 0 ||
-            !Number.isFinite(width) ||
-            width <= 0 ||
-            !Number.isFinite(height) ||
-            height <= 0
-          ) {
-            return
-          }
-          const asp = an.spanY / an.spanX
-          const geom = buildGeometryFromContourGroups(
-            active.flatMap((l) => l.contourGroups),
-            b.minX,
-            b.minY,
-            ((asp <= 1 ? svgLongCm : svgLongCm / asp) * 10) / width,
-            ((asp <= 1 ? svgLongCm * asp : svgLongCm) * 10) / height,
-            svgHeightCm * 10
-          )
-          if (!dead) addSceneObject(geom, name)
-        } else {
-          const geom =
-            ext === "step" || ext === "stp"
-              ? await parseStepToGeometry(buf)
-              : ext === "3mf"
-                ? await parse3mfToGeometry(buf)
-                : compactIndexedGeometry(new STLLoader().parse(buf), true)
-          if (!dead) addSceneObject(geom, name)
-        }
-      } catch {
-        // Ignore invalid initialModel URL
-      }
-    })()
-    return () => {
-      dead = true
-    }
-  }, [initialModel?.file, initialModel?.name, svgLongCm, svgHeightCm, addSceneObject])
+  useInitialModelLoader({
+    initialModel,
+    svgLongCm,
+    svgHeightCm,
+    addSceneObject,
+  })
 
   const getPlacementPosition = () => {
     const roots = selectionRoots(objects, selectedIds).filter(

@@ -1,5 +1,9 @@
 import * as React from "react"
 import * as THREE from "three"
+import {
+  disposeRefGroupChildren,
+  loadScaleRefGeometry,
+} from "./viewport/scaleRefHelpers"
 
 const _marqueeBox3 = new THREE.Box3()
 const _marqueeCorners = Array.from({ length: 8 }, () => new THREE.Vector3())
@@ -5669,7 +5673,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const st = sceneRef.current as InternalSceneHandle | null
     if (!st) return
     if (customRefModel?.geometry) {
-      st.refGroup.clear()
+      disposeRefGroupChildren(st.refGroup, false)
       st.refGroup.add(
         new THREE.Mesh(
           customRefModel.geometry,
@@ -5681,7 +5685,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
     const url = scaleRefModel?.file
     if (!url) {
-      st.refGroup.clear()
+      disposeRefGroupChildren(st.refGroup, true)
       st.refGroup.add(createBananaMesh(bananaCm))
       requestViewportRender()
       return
@@ -5689,35 +5693,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     let dead = false
     ;(async () => {
       try {
-        const res = await fetch(url)
-        if (!res.ok || dead) return
-        const buf = await res.arrayBuffer()
-        const name =
-          scaleRefModel?.name || url.split("?")[0].split("/").pop() || "ref.stl"
-        const ext = name.split(".").pop()?.toLowerCase()
-        const geom =
-          ext === "step" || ext === "stp"
-            ? await parseStepToGeometry(buf)
-            : ext === "3mf"
-              ? await parse3mfToGeometry(buf)
-              : compactIndexedGeometry(new STLLoader().parse(buf), true)
-        if (dead || !sceneRef.current) return
-        geom.computeBoundingBox()
-        const bb = geom.boundingBox!
-        geom.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -bb.min.z)
+        const geom = await loadScaleRefGeometry(url, scaleRefModel?.name)
+        if (!geom || dead || !sceneRef.current) {
+          geom?.dispose()
+          return
+        }
         const refGroup = (sceneRef.current as InternalSceneHandle | null)?.refGroup
         if (refGroup) {
-          refGroup.traverse((child) => {
-            if (child instanceof THREE.Mesh) {
-              child.geometry?.dispose()
-              if (Array.isArray(child.material)) {
-                for (const m of child.material) m?.dispose()
-              } else {
-                child.material?.dispose()
-              }
-            }
-          })
-          refGroup.clear()
+          disposeRefGroupChildren(refGroup, true)
           refGroup.add(
             new THREE.Mesh(
               geom,
@@ -5838,17 +5821,23 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
         })
         if (section) mesh.remove(section)
-        mesh.traverse((child: any) => {
+        mesh.traverse((child: THREE.Object3D) => {
           if (
             child.name === "clip_solid_section" ||
             child.parent?.name === "clip_solid_section"
           ) {
             return
           }
-          if (child.geometry && child.geometry !== mesh.geometry) {
-            child.geometry.dispose()
+          const geomChild = child as THREE.Mesh
+          if (geomChild.geometry && geomChild.geometry !== mesh.geometry) {
+            geomChild.geometry.dispose()
           }
-          if (child !== mesh && child.material) child.material.dispose()
+          if (child !== mesh && geomChild.material) {
+            const materials = Array.isArray(geomChild.material)
+              ? geomChild.material
+              : [geomChild.material]
+            for (const mat of materials) mat?.dispose()
+          }
         })
         releaseGeometry(
           (mesh.userData?.retainedGeometry as THREE.BufferGeometry | undefined) ??

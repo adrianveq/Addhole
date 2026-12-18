@@ -5,6 +5,7 @@ import {
   type Language,
   type TranslationKey,
 } from "./translations";
+import { safeGetItem, safeSetItem } from "../utils/safeStorage";
 
 const STORAGE_KEY = "addhole_language";
 
@@ -31,12 +32,8 @@ export function getLanguageFromUrl(): Language | null {
 export function getSavedLanguage(): Language {
   const fromUrl = getLanguageFromUrl();
   if (fromUrl) return fromUrl;
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (isLanguage(saved)) return saved;
-  } catch {
-    // ignore storage errors
-  }
+  const saved = safeGetItem(STORAGE_KEY);
+  if (isLanguage(saved)) return saved;
   return "en";
 }
 
@@ -73,11 +70,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const setLang = useCallback((next: Language) => {
     setLangState(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // ignore storage errors
-    }
+    safeSetItem(STORAGE_KEY, next);
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete("lang");

@@ -370,18 +370,24 @@ function finiteNum(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback
 }
 
-function sanitizeVec3(raw: any, fallback = 0) {
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null
+}
+
+function sanitizeVec3(raw: unknown, fallback = 0) {
+  const rec = asRecord(raw)
   return {
-    x: finiteNum(raw?.x, fallback),
-    y: finiteNum(raw?.y, fallback),
-    z: finiteNum(raw?.z, fallback),
+    x: finiteNum(rec?.x, fallback),
+    y: finiteNum(rec?.y, fallback),
+    z: finiteNum(rec?.z, fallback),
   }
 }
 
-function sanitizeScale3(raw: any) {
-  const sx = finiteNum(raw?.sx, 1)
-  const sy = finiteNum(raw?.sy, 1)
-  const sz = finiteNum(raw?.sz, 1)
+function sanitizeScale3(raw: unknown) {
+  const rec = asRecord(raw)
+  const sx = finiteNum(rec?.sx, 1)
+  const sy = finiteNum(rec?.sy, 1)
+  const sz = finiteNum(rec?.sz, 1)
   return {
     sx: Math.abs(sx) > 1e-6 ? sx : 1,
     sy: Math.abs(sy) > 1e-6 ? sy : 1,
@@ -900,7 +906,7 @@ export async function saveIncrementalAutosaveToIdb(
   }
 }
 
-export async function saveAutosaveToIdb(payload: any): Promise<void> {
+export async function saveAutosaveToIdb(payload: unknown): Promise<void> {
   try {
     const db = await openIdb()
     await new Promise<void>((resolve, reject) => {
@@ -915,18 +921,21 @@ export async function saveAutosaveToIdb(payload: any): Promise<void> {
   }
 }
 
-function collectManifestGeomRefs(data: any): Set<string> {
+function collectManifestGeomRefs(data: unknown): Set<string> {
   const refs = new Set<string>()
-  if (!data || !Array.isArray(data.objects)) return refs
-  for (const obj of data.objects) {
-    if (typeof obj?.geomRef === "string") refs.add(obj.geomRef)
-    if (typeof obj?.inflateBaseGeomRef === "string") {
+  const root = asRecord(data)
+  if (!root || !Array.isArray(root.objects)) return refs
+  for (const rawObj of root.objects) {
+    const obj = asRecord(rawObj)
+    if (!obj) continue
+    if (typeof obj.geomRef === "string") refs.add(obj.geomRef)
+    if (typeof obj.inflateBaseGeomRef === "string") {
       refs.add(obj.inflateBaseGeomRef)
     }
-    if (typeof obj?.deformBaseGeomRef === "string") {
+    if (typeof obj.deformBaseGeomRef === "string") {
       refs.add(obj.deformBaseGeomRef)
     }
-    if (typeof obj?.hollowBaseGeomRef === "string") {
+    if (typeof obj.hollowBaseGeomRef === "string") {
       refs.add(obj.hollowBaseGeomRef)
     }
     if (typeof obj?.bevelBaseGeomRef === "string") {

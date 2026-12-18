@@ -8,14 +8,27 @@ import {
   SnapAction,
   SvgModalState,
 } from "../types/editor"
-import { AboutModal } from "./modals/AboutModal"
-import { ChangelogModal } from "./modals/ChangelogModal"
 import { AddShapeModal } from "./modals/AddShapeModal"
-import { RoundedBoxModal } from "./modals/RoundedBoxModal"
-import { SnapshotModal } from "./modals/SnapshotModal"
-import { PlateSettingsModal } from "./modals/PlateSettingsModal"
 import { ConfirmModal } from "./modals/ConfirmModal"
-import { SvgImportModal } from "./modals/SvgImportModal"
+
+const AboutModal = React.lazy(() =>
+  import("./modals/AboutModal").then((m) => ({ default: m.AboutModal }))
+)
+const ChangelogModal = React.lazy(() =>
+  import("./modals/ChangelogModal").then((m) => ({ default: m.ChangelogModal }))
+)
+const RoundedBoxModal = React.lazy(() =>
+  import("./modals/RoundedBoxModal").then((m) => ({ default: m.RoundedBoxModal }))
+)
+const SnapshotModal = React.lazy(() =>
+  import("./modals/SnapshotModal").then((m) => ({ default: m.SnapshotModal }))
+)
+const PlateSettingsModal = React.lazy(() =>
+  import("./modals/PlateSettingsModal").then((m) => ({ default: m.PlateSettingsModal }))
+)
+const SvgImportModal = React.lazy(() =>
+  import("./modals/SvgImportModal").then((m) => ({ default: m.SvgImportModal }))
+)
 
 export function EditorModals({
   glass,
@@ -147,29 +160,33 @@ export function EditorModals({
   return (
     <>
       {aboutModalOpen && (
-        <AboutModal
-          glass={glass}
-          radius={radius}
-          rSm={rSm}
-          accent={accent}
-          accentBorder={accentBorder}
-          onClose={() => setAboutModalOpen(false)}
-          onOpenChangelog={() => {
-            setAboutModalOpen(false)
-            setChangelogModalOpen(true)
-          }}
-        />
+        <React.Suspense fallback={null}>
+          <AboutModal
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
+            onClose={() => setAboutModalOpen(false)}
+            onOpenChangelog={() => {
+              setAboutModalOpen(false)
+              setChangelogModalOpen(true)
+            }}
+          />
+        </React.Suspense>
       )}
 
       {changelogModalOpen && (
-        <ChangelogModal
-          glass={glass}
-          radius={radius}
-          rSm={rSm}
-          accent={accent}
-          accentBorder={accentBorder}
-          onClose={() => setChangelogModalOpen(false)}
-        />
+        <React.Suspense fallback={null}>
+          <ChangelogModal
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
+            onClose={() => setChangelogModalOpen(false)}
+          />
+        </React.Suspense>
       )}
 
       <AddShapeModal
@@ -189,60 +206,66 @@ export function EditorModals({
       />
 
       {roundedBoxModalOpen && (
-        <RoundedBoxModal
-          glass={glass}
-          radius={radius}
-          rSm={rSm}
-          accent={accent}
-          accentBorder={accentBorder}
-          lengthUnit={lengthUnit}
-          onClose={() => setRoundedBoxModalOpen(false)}
-          rbDimCm={rbDimCm}
-          setRbDimCm={setRbDimCm}
-          rbLockProp={rbLockProp}
-          setRbLockProp={setRbLockProp}
-          bevelRadiusMm={bevelRadiusMm}
-          setBevelRadiusMm={setBevelRadiusMm}
-          bevelMode={bevelMode}
-          setBevelMode={setBevelMode}
-          confirmAddRoundedBox={confirmAddRoundedBox}
-        />
+        <React.Suspense fallback={null}>
+          <RoundedBoxModal
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
+            lengthUnit={lengthUnit}
+            onClose={() => setRoundedBoxModalOpen(false)}
+            rbDimCm={rbDimCm}
+            setRbDimCm={setRbDimCm}
+            rbLockProp={rbLockProp}
+            setRbLockProp={setRbLockProp}
+            bevelRadiusMm={bevelRadiusMm}
+            setBevelRadiusMm={setBevelRadiusMm}
+            bevelMode={bevelMode}
+            setBevelMode={setBevelMode}
+            confirmAddRoundedBox={confirmAddRoundedBox}
+          />
+        </React.Suspense>
       )}
 
       {snapshotModalOpen && (
-        <SnapshotModal
-          glass={glass}
-          radius={radius}
-          rSm={rSm}
-          accent={accent}
-          accentBorder={accentBorder}
-          onClose={() => setSnapshotModalOpen(false)}
-          snapIncludeModel={snapIncludeModel}
-          setSnapIncludeModel={setSnapIncludeModel}
-          snapIncludePlate={snapIncludePlate}
-          setSnapIncludePlate={setSnapIncludePlate}
-          snapIncludeBg={snapIncludeBg}
-          setSnapIncludeBg={setSnapIncludeBg}
-          snapAction={snapAction}
-          setSnapAction={setSnapAction}
-        />
+        <React.Suspense fallback={null}>
+          <SnapshotModal
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
+            onClose={() => setSnapshotModalOpen(false)}
+            snapIncludeModel={snapIncludeModel}
+            setSnapIncludeModel={setSnapIncludeModel}
+            snapIncludePlate={snapIncludePlate}
+            setSnapIncludePlate={setSnapIncludePlate}
+            snapIncludeBg={snapIncludeBg}
+            setSnapIncludeBg={setSnapIncludeBg}
+            snapAction={snapAction}
+            setSnapAction={setSnapAction}
+          />
+        </React.Suspense>
       )}
 
       {plateSettingsOpen && (
-        <PlateSettingsModal
-          glass={glass}
-          radius={radius}
-          rSm={rSm}
-          accent={accent}
-          onClose={() => setPlateSettingsOpen(false)}
-          plateSizeText={plateSizeText}
-          setPlateSizeText={setPlateSizeText}
-          plateStepText={plateStepText}
-          setPlateStepText={setPlateStepText}
-          plateAxes={plateAxes}
-          setPlateAxes={setPlateAxes}
-          applyPlateSettings={applyPlateSettings}
-        />
+        <React.Suspense fallback={null}>
+          <PlateSettingsModal
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accent={accent}
+            onClose={() => setPlateSettingsOpen(false)}
+            plateSizeText={plateSizeText}
+            setPlateSizeText={setPlateSizeText}
+            plateStepText={plateStepText}
+            setPlateStepText={setPlateStepText}
+            plateAxes={plateAxes}
+            setPlateAxes={setPlateAxes}
+            applyPlateSettings={applyPlateSettings}
+          />
+        </React.Suspense>
       )}
 
       {confirmDialog && (
@@ -259,16 +282,18 @@ export function EditorModals({
       )}
 
       {svgModal && (
-        <SvgImportModal
-          glass={glass}
-          radius={radius}
-          rSm={rSm}
-          accent={accent}
-          lengthUnit={lengthUnit}
-          svgModal={svgModal}
-          setSvgModal={setSvgModal}
-          confirmSvgImport={confirmSvgImport}
-        />
+        <React.Suspense fallback={null}>
+          <SvgImportModal
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accent={accent}
+            lengthUnit={lengthUnit}
+            svgModal={svgModal}
+            setSvgModal={setSvgModal}
+            confirmSvgImport={confirmSvgImport}
+          />
+        </React.Suspense>
       )}
     </>
   )

@@ -1,4 +1,5 @@
 import * as React from "react"
+import { safeGetItem, safeRemoveItem, safeSetItem } from "../utils/safeStorage"
 
 export function rangePctStyle(
   value: number,
@@ -119,7 +120,7 @@ export function lightenHex(hex: string, amount: number): string {
 
 export function readStoredUiTheme(): Partial<UiTheme> {
   try {
-    const raw = localStorage.getItem(THEME_STORAGE_KEY)
+    const raw = safeGetItem(THEME_STORAGE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as Partial<UiTheme>
     const next: Partial<UiTheme> = {}
@@ -135,19 +136,11 @@ export function readStoredUiTheme(): Partial<UiTheme> {
 }
 
 export function writeStoredUiTheme(theme: UiTheme): void {
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(theme))
-  } catch {
-    // Ignore private-mode storage failures
-  }
+  safeSetItem(THEME_STORAGE_KEY, JSON.stringify(theme))
 }
 
 export function clearStoredUiTheme(): void {
-  try {
-    localStorage.removeItem(THEME_STORAGE_KEY)
-  } catch {
-    // Ignore private-mode storage failures
-  }
+  safeRemoveItem(THEME_STORAGE_KEY)
 }
 
 export const ACCENT_GRADIENT =

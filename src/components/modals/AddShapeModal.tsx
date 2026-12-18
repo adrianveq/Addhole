@@ -5,6 +5,7 @@ import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon, ObjectMiniature } from "../Icon"
 import { AppearanceAddHoleRow } from "../AppearancePopover"
+import { safeGetItem, safeSetItem } from "../../utils/safeStorage"
 
 function PrimitivePreview({
   kind,
@@ -73,20 +74,12 @@ export function AddShapeModal({
   onTriggerSvgInput: () => void
 }) {
   const t = useT()
-  const [isHole, setIsHole] = React.useState(() => {
-    try {
-      return window.localStorage.getItem("adivi-add-shape-is-hole") === "1"
-    } catch {
-      return false
-    }
-  })
+  const [isHole, setIsHole] = React.useState(
+    () => safeGetItem("adivi-add-shape-is-hole") === "1"
+  )
   const updateIsHole = React.useCallback((next: boolean) => {
     setIsHole(next)
-    try {
-      window.localStorage.setItem("adivi-add-shape-is-hole", next ? "1" : "0")
-    } catch {
-      // ignore storage errors
-    }
+    safeSetItem("adivi-add-shape-is-hole", next ? "1" : "0")
   }, [])
   const isHoleRef = React.useRef(isHole)
   isHoleRef.current = isHole
