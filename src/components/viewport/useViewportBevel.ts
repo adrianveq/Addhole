@@ -4,7 +4,7 @@ import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js"
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js"
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js"
 import {
-  bevelEntryColor,
+  resolveBevelEntryColor,
   type BevelEdgeDescriptor,
   type BevelEdgeSign,
   type BevelModifierEntry,
@@ -64,6 +64,9 @@ export interface UseViewportBevelOptions {
   getCamera: () => THREE.Camera | null
   requestViewportRender: () => void
   onBevelToggleEdges?: (descriptors: BevelEdgeDescriptor[], shiftKey?: boolean) => void
+  onBevelSelectEdgesForDrag?: (
+    descriptors: BevelEdgeDescriptor[]
+  ) => { entryId: string; sizeMm: number } | null
   onBevelDragSizeLive?: (entryId: string, sizeMm: number) => void
   onBevelDragSizeCommit?: () => void
   onBevelStatusChange?: (status: BevelTopologyStatus | null) => void
@@ -328,6 +331,7 @@ export function useViewportBevel({
   getCamera,
   requestViewportRender,
   onBevelToggleEdges,
+  onBevelSelectEdgesForDrag,
   onBevelDragSizeLive,
   onBevelDragSizeCommit,
   onBevelStatusChange,
@@ -373,15 +377,14 @@ export function useViewportBevel({
 
   const accentHexRef = React.useRef(accentHex)
   accentHexRef.current = accentHex
-  const activeBevelIdx = React.useMemo(() => {
-    if (!bevelEntries.length) return 0
+  const activeBevelColor = React.useMemo(() => {
+    if (!bevelEntries.length) return resolveBevelEntryColor(null, 0, accentHex)
     const idx = bevelEntries.findIndex((e) => e.id === activeBevelEntryId)
-    return idx >= 0 ? idx : 0
-  }, [bevelEntries, activeBevelEntryId])
-  const activeBevelColorRef = React.useRef(
-    bevelEntryColor(activeBevelIdx, accentHex)
-  )
-  activeBevelColorRef.current = bevelEntryColor(activeBevelIdx, accentHex)
+    const safeIdx = idx >= 0 ? idx : 0
+    return resolveBevelEntryColor(bevelEntries[safeIdx], safeIdx, accentHex)
+  }, [bevelEntries, activeBevelEntryId, accentHex])
+  const activeBevelColorRef = React.useRef(activeBevelColor)
+  activeBevelColorRef.current = activeBevelColor
   const bevelEntriesRef = React.useRef(bevelEntries)
   bevelEntriesRef.current = bevelEntries
   const lengthUnitRef = React.useRef(lengthUnit)
@@ -392,6 +395,8 @@ export function useViewportBevel({
   showLiveRibbonRef.current = showLiveRibbon
   const onBevelToggleEdgesRef = React.useRef(onBevelToggleEdges)
   onBevelToggleEdgesRef.current = onBevelToggleEdges
+  const onBevelSelectEdgesForDragRef = React.useRef(onBevelSelectEdgesForDrag)
+  onBevelSelectEdgesForDragRef.current = onBevelSelectEdgesForDrag
   const onBevelDragSizeLiveRef = React.useRef(onBevelDragSizeLive)
   onBevelDragSizeLiveRef.current = onBevelDragSizeLive
   const onBevelDragSizeCommitRef = React.useRef(onBevelDragSizeCommit)
@@ -453,15 +458,21 @@ export function useViewportBevel({
   React.useEffect(() => {
     const rig = rigRef.current
     if (!rig) return
-    if (rig.entrySlots.length > 0) {
-      const col = bevelEntryColor(0, accentHex)
-      rig.entrySlots[0].lineMat.color.set(col)
-      rig.entrySlots[0].ribbonMat.color.set(col)
-      rig.entrySlots[0].outlineMat.color.set(col)
+    for (let i = 0; i < rig.entrySlots.length; i++) {
+      if (i < bevelEntriesRef.current.length) {
+        const col = resolveBevelEntryColor(
+          bevelEntriesRef.current[i],
+          i,
+          accentHex
+        )
+        rig.entrySlots[i].lineMat.color.set(col)
+        rig.entrySlots[i].ribbonMat.color.set(col)
+        rig.entrySlots[i].outlineMat.color.set(col)
+      }
     }
-    rig.hoverMat.color.set(bevelEntryColor(activeBevelIdx, accentHex))
+    rig.hoverMat.color.set(activeBevelColor)
     requestViewportRender()
-  }, [accentHex, activeBevelIdx, requestViewportRender])
+  }, [accentHex, activeBevelColor, requestViewportRender])
 
   const syncBevelOverlayMatrix = React.useCallback(() => {
     const rig = rigRef.current
@@ -652,7 +663,7 @@ export function useViewportBevel({
         continue
       }
       const entry = bevelEntries[i]
-      const entryColor = bevelEntryColor(i, accentHexRef.current)
+      const entryColor = resolveBevelEntryColor(entry, i, accentHexRef.current)
       const isAct = entry.id === activeEntry?.id
 
       // Selected edge lines (only rebuild geometry when topology or entry edges change)
@@ -718,7 +729,11 @@ export function useViewportBevel({
     // Place 3D drag handle on the last edge of the active entry (even at size 0 so user can drag up)
     let nextAnchor: typeof handleAnchorRef.current = null
     if (activeEntry && activeEntry.enabled && activeEntry.edges.length > 0) {
-      const activeColor = bevelEntryColor(Math.max(0, activeIdx), accentHexRef.current)
+      const activeColor = resolveBevelEntryColor(
+        activeEntry,
+        Math.max(0, activeIdx),
+        accentHexRef.current
+      )
       rig.handleKnobMat.color.set(activeColor)
       rig.handleStemMat.color.set(activeColor)
 
@@ -843,25 +858,26 @@ export function useViewportBevel({
     [sceneRef, getCamera]
   )
 
-  const tryStartBevelHandleDrag = React.useCallback(
-    (clientX: number, clientY: number, isTouch: boolean): boolean => {
-      if (!isHoveringBevelHandle(clientX, clientY, isTouch)) return false
-      const anchor = handleAnchorRef.current
+  const beginBevelDragFromAnchor = React.useCallback(
+    (
+      entryId: string,
+      sizeMm: number,
+      baseWorld: THREE.Vector3,
+      tipWorld: THREE.Vector3,
+      clientX: number,
+      clientY: number
+    ): boolean => {
       const st = sceneRef.current as BevelSceneRef
       const cam = getCamera()
-      const objId = targetObjIdRef.current
-      if (!anchor || !st?.renderer || !cam || !objId) return false
-      const targetNode = st.meshMap?.get(objId) || st.objectMap?.get(objId)
-      if (!targetNode) return false
-
+      if (!st?.renderer || !cam) return false
       const rect = st.renderer.domElement.getBoundingClientRect()
-      targetNode.updateMatrixWorld(true)
-      const baseWorld = anchor.localPoint.clone().applyMatrix4(targetNode.matrixWorld)
-      const baseProj = baseWorld.clone().project(cam)
-      const knobProj = anchor.knobWorldPos.clone().project(cam)
+      if (rect.width <= 0 || rect.height <= 0) return false
 
-      let ax = (knobProj.x - baseProj.x) * rect.width * 0.5
-      let ay = -(knobProj.y - baseProj.y) * rect.height * 0.5
+      const baseProj = baseWorld.clone().project(cam)
+      const tipProj = tipWorld.clone().project(cam)
+
+      let ax = (tipProj.x - baseProj.x) * rect.width * 0.5
+      let ay = -(tipProj.y - baseProj.y) * rect.height * 0.5
       const aLen = Math.hypot(ax, ay)
       if (aLen > 4) {
         ax /= aLen
@@ -873,10 +889,10 @@ export function useViewportBevel({
 
       const worldPerPx = worldUnitsPerPixelAt(baseWorld, cam, rect.height)
       activeHandleDragRef.current = {
-        entryId: anchor.entryId,
+        entryId,
         startX: clientX,
         startY: clientY,
-        startSizeMm: anchor.sizeMm,
+        startSizeMm: sizeMm,
         axisScreenX: ax,
         axisScreenY: ay,
         worldPerPx,
@@ -885,11 +901,35 @@ export function useViewportBevel({
         visible: true,
         x: clientX - rect.left,
         y: clientY - rect.top - 26,
-        label: `${fmt(lengthToDisplay(anchor.sizeMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
+        label: `${fmt(lengthToDisplay(sizeMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
       })
       return true
     },
-    [isHoveringBevelHandle, sceneRef, getCamera]
+    [sceneRef, getCamera]
+  )
+
+  const tryStartBevelHandleDrag = React.useCallback(
+    (clientX: number, clientY: number, isTouch: boolean): boolean => {
+      if (!isHoveringBevelHandle(clientX, clientY, isTouch)) return false
+      const anchor = handleAnchorRef.current
+      const st = sceneRef.current as BevelSceneRef
+      const objId = targetObjIdRef.current
+      if (!anchor || !st || !objId) return false
+      const targetNode = st.meshMap?.get(objId) || st.objectMap?.get(objId)
+      if (!targetNode) return false
+
+      targetNode.updateMatrixWorld(true)
+      const baseWorld = anchor.localPoint.clone().applyMatrix4(targetNode.matrixWorld)
+      return beginBevelDragFromAnchor(
+        anchor.entryId,
+        anchor.sizeMm,
+        baseWorld,
+        anchor.knobWorldPos,
+        clientX,
+        clientY
+      )
+    },
+    [isHoveringBevelHandle, sceneRef, beginBevelDragFromAnchor]
   )
 
   const updateBevelHandleDrag = React.useCallback(
@@ -1237,7 +1277,11 @@ export function useViewportBevel({
               )
             )
             if (ownerIdx >= 0) {
-              hoverColor = bevelEntryColor(ownerIdx, accentHexRef.current)
+              hoverColor = resolveBevelEntryColor(
+                bevelEntriesRef.current[ownerIdx],
+                ownerIdx,
+                accentHexRef.current
+              )
             }
           }
           rig.hoverMat.color.set(hoverColor)
@@ -1338,11 +1382,96 @@ export function useViewportBevel({
     [pickSegmentAt, resolvePickTargets]
   )
 
+  const hasBevelEdgeAt = React.useCallback(
+    (clientX: number, clientY: number, isTouch: boolean): boolean => {
+      return pickSegmentAt(clientX, clientY, isTouch).segIdx !== -1
+    },
+    [pickSegmentAt]
+  )
+
+  const tryStartBevelEdgeDrag = React.useCallback(
+    (
+      clientX: number,
+      clientY: number,
+      isTouch: boolean,
+      forceLoop: boolean
+    ): boolean => {
+      const topo = topoRef.current
+      const st = sceneRef.current as BevelSceneRef
+      const cam = getCamera()
+      const objId = targetObjIdRef.current
+      if (!topo || !st?.renderer || !cam || !objId) return false
+      const targetNode = st.meshMap?.get(objId) || st.objectMap?.get(objId)
+      if (!targetNode) return false
+
+      const { segIdx, preferredNormal } = pickSegmentAt(clientX, clientY, isTouch)
+      if (segIdx === -1) return false
+      const targets = resolvePickTargets(segIdx, forceLoop, preferredNormal)
+      if (!targets || targets.descriptors.length === 0) return false
+
+      const started = onBevelSelectEdgesForDragRef.current?.(targets.descriptors)
+      if (!started) return false
+
+      const seg = topo.segments[segIdx]
+      const { sx, sy, sz } = topo.scale
+      const midScaled = seg.start.clone().add(seg.end).multiplyScalar(0.5)
+      const bisector = seg.normalL.clone().add(seg.normalR)
+      if (bisector.lengthSq() > 1e-8) bisector.normalize()
+      else bisector.set(0, 0, 1)
+
+      const localPoint = new THREE.Vector3(
+        midScaled.x / sx,
+        midScaled.y / sy,
+        midScaled.z / sz
+      )
+      const localDir = new THREE.Vector3(
+        bisector.x / sx,
+        bisector.y / sy,
+        bisector.z / sz
+      )
+
+      targetNode.updateMatrixWorld(true)
+      const baseWorld = localPoint.clone().applyMatrix4(targetNode.matrixWorld)
+      const dirWorld = localPoint
+        .clone()
+        .add(localDir)
+        .applyMatrix4(targetNode.matrixWorld)
+        .sub(baseWorld)
+      if (dirWorld.lengthSq() > 1e-8) dirWorld.normalize()
+      else dirWorld.set(0, 0, 1)
+
+      const rect = st.renderer.domElement.getBoundingClientRect()
+      const wpp = worldUnitsPerPixelAt(baseWorld, cam, rect.height)
+      const stemLen = Math.max(3, wpp * 30)
+      const tipWorld = baseWorld.clone().addScaledVector(dirWorld, stemLen)
+
+      clearHover()
+      return beginBevelDragFromAnchor(
+        started.entryId,
+        started.sizeMm,
+        baseWorld,
+        tipWorld,
+        clientX,
+        clientY
+      )
+    },
+    [
+      sceneRef,
+      getCamera,
+      pickSegmentAt,
+      resolvePickTargets,
+      clearHover,
+      beginBevelDragFromAnchor,
+    ]
+  )
+
   return {
     syncBevelOverlayMatrix,
     handleBevelPointerMove,
     handleBevelTap,
     clearBevelHover: clearHover,
+    hasBevelEdgeAt,
+    tryStartBevelEdgeDrag,
     tryStartBevelHandleDrag,
     updateBevelHandleDrag,
     endBevelHandleDrag,

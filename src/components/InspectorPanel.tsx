@@ -189,6 +189,7 @@ export function InspectorPanel({
   setSimplifyPercent,
   handleSimplifySelected,
   handleRemeshSelected,
+  onConfirmBakeModifiers,
   handleClayPolishSelected,
   clippingPreview,
   setClippingPreview,
@@ -271,6 +272,7 @@ export function InspectorPanel({
   setSimplifyPercent: React.Dispatch<React.SetStateAction<number>>
   handleSimplifySelected: () => void
   handleRemeshSelected?: (obj: SceneObject, targetTriangleLevel: number) => Promise<boolean>
+  onConfirmBakeModifiers?: (targets: SceneObject[]) => Promise<boolean>
   handleClayPolishSelected?: (obj: SceneObject, strength: number) => Promise<boolean>
   clippingPreview: ClippingPreviewState
   setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
@@ -579,10 +581,7 @@ export function InspectorPanel({
       const snap = pending.get(id)
       patchObject(
         id,
-        (object) =>
-          snap
-            ? restoreFromMeshOp(object, snap)
-            : applyHollowModifier(object, 0, cutTop, cutBottom).object,
+        (object) => applyHollowModifier(object, 0, cutTop, cutBottom).object,
         false
       )
       if (snap) {
@@ -1650,6 +1649,7 @@ export function InspectorPanel({
           hollowPendingRestoreRef={hollowPendingRestoreRef}
           clippingPreview={clippingPreview}
           setClippingPreview={setClippingPreview}
+          onConfirmBakeModifiers={onConfirmBakeModifiers}
           patchObject={patchObject}
         />
       )}

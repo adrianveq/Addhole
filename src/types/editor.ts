@@ -77,9 +77,29 @@ export function bevelEntryColor(index: number, accentHex: string): string {
   return BEVEL_PASTEL_COLORS[(index - 1) % BEVEL_PASTEL_COLORS.length]
 }
 
+export function resolveBevelEntryColor(
+  entry: Pick<BevelModifierEntry, "colorIndex"> | null | undefined,
+  fallbackIndex: number,
+  accentHex: string
+): string {
+  const idx = entry?.colorIndex ?? fallbackIndex
+  return bevelEntryColor(idx, accentHex)
+}
+
+export function nextBevelColorIndex(
+  entries: Array<Pick<BevelModifierEntry, "colorIndex">>
+): number {
+  const used = new Set<number>()
+  entries.forEach((e, idx) => used.add(e.colorIndex ?? idx))
+  let candidate = 0
+  while (used.has(candidate)) candidate++
+  return candidate
+}
+
 export interface BevelModifierEntry {
   id: string
   name?: string
+  colorIndex?: number
   enabled: boolean
   profile: BevelProfile
   sizeMm: number
@@ -858,7 +878,9 @@ export interface ConfirmDialogState {
   title: string
   message: string
   confirmLabel: string
+  confirmColor?: string
   onConfirm: () => void
+  onCancel?: () => void
 }
 
 export interface AdiviEditorProps {

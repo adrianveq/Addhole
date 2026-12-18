@@ -295,6 +295,9 @@ export interface ViewportCanvasProps {
   bevelSelectionScope?: BevelSelectionScope
   bevelShowLiveRibbon?: boolean
   onBevelToggleEdges?: (descriptors: BevelEdgeDescriptor[], shiftKey?: boolean) => void
+  onBevelSelectEdgesForDrag?: (
+    descriptors: BevelEdgeDescriptor[]
+  ) => { entryId: string; sizeMm: number } | null
   onBevelDragSizeLive?: (entryId: string, sizeMm: number) => void
   onBevelDragSizeCommit?: () => void
   onBevelStatusChange?: (status: BevelTopologyStatus | null) => void
@@ -383,6 +386,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     bevelSelectionScope = "chain",
     bevelShowLiveRibbon = false,
     onBevelToggleEdges,
+    onBevelSelectEdgesForDrag,
     onBevelDragSizeLive,
     onBevelDragSizeCommit,
     onBevelStatusChange,
@@ -718,6 +722,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     handleBevelPointerMove,
     handleBevelTap,
     clearBevelHover,
+    hasBevelEdgeAt,
+    tryStartBevelEdgeDrag,
     tryStartBevelHandleDrag,
     updateBevelHandleDrag,
     endBevelHandleDrag,
@@ -735,6 +741,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     getCamera: getBevelCamera,
     requestViewportRender,
     onBevelToggleEdges,
+    onBevelSelectEdgesForDrag,
     onBevelDragSizeLive,
     onBevelDragSizeCommit,
     onBevelStatusChange,
@@ -747,6 +754,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     handleBevelPointerMove,
     handleBevelTap,
     clearBevelHover,
+    hasBevelEdgeAt,
+    tryStartBevelEdgeDrag,
     tryStartBevelHandleDrag,
     updateBevelHandleDrag,
     endBevelHandleDrag,
@@ -756,6 +765,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     handleBevelPointerMove,
     handleBevelTap,
     clearBevelHover,
+    hasBevelEdgeAt,
+    tryStartBevelEdgeDrag,
     tryStartBevelHandleDrag,
     updateBevelHandleDrag,
     endBevelHandleDrag,
@@ -1191,6 +1202,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       isTouch: boolean
       altKey: boolean
       shiftKey: boolean
+      hitEdge: boolean
     } | null = null
     let bevelHandleDragging = false
     const clearFaceHighlight = (): boolean => {
@@ -2479,6 +2491,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           e.stopPropagation()
           return
         }
+        const hitEdge =
+          !e.shiftKey &&
+          bevelHandlersRef.current.hasBevelEdgeAt(
+            e.clientX,
+            e.clientY,
+            e.pointerType === "touch"
+          )
+        if (hitEdge) {
+          controls.enabled = false
+        }
         bevelPointerDown = {
           x: e.clientX,
           y: e.clientY,
@@ -2486,6 +2508,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           isTouch: e.pointerType === "touch",
           altKey: e.altKey,
           shiftKey: e.shiftKey,
+          hitEdge,
         }
         return
       }
@@ -2639,6 +2662,32 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (bevelHandleDragging) {
         bevelHandlersRef.current.updateBevelHandleDrag(e.clientX, e.clientY)
         return
+      }
+      if (
+        bevelPointerDown &&
+        bevelPointerDown.hitEdge &&
+        !bevelPointerDown.shiftKey &&
+        e.pointerId === bevelPointerDown.pointerId &&
+        Math.hypot(e.clientX - bevelPointerDown.x, e.clientY - bevelPointerDown.y) >
+          TAP_MOVE_PX
+      ) {
+        const down = bevelPointerDown
+        bevelPointerDown = null
+        if (
+          bevelHandlersRef.current.tryStartBevelEdgeDrag(
+            down.x,
+            down.y,
+            down.isTouch,
+            e.altKey || down.altKey
+          )
+        ) {
+          bevelHandleDragging = true
+          controls.enabled = false
+          renderer.domElement.style.cursor = "grabbing"
+          bevelHandlersRef.current.updateBevelHandleDrag(e.clientX, e.clientY)
+          return
+        }
+        controls.enabled = true
       }
       updateRay(e)
 
@@ -3649,6 +3698,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (bevelPointerDown && e.pointerId === bevelPointerDown.pointerId) {
         const down = bevelPointerDown
         bevelPointerDown = null
+        if (down.hitEdge) {
+          controls.enabled = true
+        }
         if (
           !endedTouchLongPress &&
           !touchPinchActive &&
@@ -3842,6 +3894,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         controls.enabled = true
         renderer.domElement.style.cursor = ""
         bevelHandlersRef.current.endBevelHandleDrag()
+      }
+      if (bevelPointerDown && e.pointerId === bevelPointerDown.pointerId) {
+        if (bevelPointerDown.hitEdge) {
+          controls.enabled = true
+        }
+        bevelPointerDown = null
       }
       if (e.pointerId === touchLongPressPointerId) {
         clearTouchLongPressTracking()

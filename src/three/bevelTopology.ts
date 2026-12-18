@@ -68,6 +68,9 @@ export interface BevelEdgeChain {
   /** Endpoint classification for open chains ("free" allows small end overhang; "wall" stops flush). */
   startEndType: BevelEndpointType
   endEndType: BevelEndpointType
+  /** Extra outward overhang ratio (relative to sizeMm) needed to clear sloped faces at free convex ends. */
+  startSlopeRatio?: number
+  endSlopeRatio?: number
 }
 
 export interface BevelTopology {
@@ -650,16 +653,22 @@ export function extractBevelTopology(
   const classifyEndpoint = (
     vertId: number,
     outwardTangent: THREE.Vector3,
+    segDir: THREE.Vector3,
     nL: THREE.Vector3,
     nR: THREE.Vector3,
     sign: BevelEdgeSign
-  ): BevelEndpointType => {
+  ): { endType: BevelEndpointType; slopeRatio: number } => {
     const vx = weldedPos[vertId * 3]
     const vy = weldedPos[vertId * 3 + 1]
     const vz = weldedPos[vertId * 3 + 2]
     const bisector = nL.clone().add(nR)
-    if (bisector.lengthSq() < 1e-8) return "free"
+    if (bisector.lengthSq() < 1e-8) return { endType: "free", slopeRatio: 0 }
     bisector.normalize()
+    const uL = new THREE.Vector3().crossVectors(nL, segDir)
+    if (uL.lengthSq() > 1e-10) uL.normalize()
+    const uR = new THREE.Vector3().crossVectors(segDir, nR)
+    if (uR.lengthSq() > 1e-10) uR.normalize()
+    let maxSlopeRatio = 0
     // For convex edges, air is along +bisector. A blocking wall extends into +bisector.
     // For concave edges, air is also along +bisector; a wall closing the corner extends into +bisector or faces -outwardTangent.
     let corner = vTriHead[vertId]
@@ -670,6 +679,20 @@ export function extractBevelTopology(
       const sameAsL = tnx * nL.x + tny * nL.y + tnz * nL.z > COPLANAR_PATCH_COS
       const sameAsR = tnx * nR.x + tny * nR.y + tnz * nR.z > COPLANAR_PATCH_COS
       if (!sameAsL && !sameAsR) {
+        if (sign === "convex") {
+          const outDot =
+            tnx * outwardTangent.x +
+            tny * outwardTangent.y +
+            tnz * outwardTangent.z
+          if (outDot > 0.05) {
+            const inL = -(uL.x * tnx + uL.y * tny + uL.z * tnz)
+            const inR = -(uR.x * tnx + uR.y * tny + uR.z * tnz)
+            const need = Math.max(0, inL, inR) / outDot
+            if (need > maxSlopeRatio) {
+              maxSlopeRatio = Math.min(3.0, need)
+            }
+          }
+        }
         for (let k = 0; k < 3; k++) {
           const ov = triVerts[o + k]
           if (ov === vertId) continue
@@ -679,17 +702,21 @@ export function extractBevelTopology(
           const projBis = dx * bisector.x + dy * bisector.y + dz * bisector.z
           const projOut = dx * outwardTangent.x + dy * outwardTangent.y + dz * outwardTangent.z
           if (sign === "convex") {
-            if (projBis > 0.05 && projOut > -0.15) return "wall"
+            if (projBis > 0.05 && projOut > -0.15) {
+              return { endType: "wall", slopeRatio: 0 }
+            }
           } else {
             // For concave edges, a perpendicular wall ahead of the endpoint faces opposite to outwardTangent
             const faceDotOut = tnx * outwardTangent.x + tny * outwardTangent.y + tnz * outwardTangent.z
-            if (faceDotOut < -0.2 && projBis > 0.05) return "wall"
+            if (faceDotOut < -0.2 && projBis > 0.05) {
+              return { endType: "wall", slopeRatio: 0 }
+            }
           }
         }
       }
       corner = vTriNext[corner]
     }
-    return "free"
+    return { endType: "free", slopeRatio: maxSlopeRatio }
   }
 
   for (let i = 0; i < segments.length; i++) {
@@ -785,23 +812,31 @@ export function extractBevelTopology(
 
     let startEndType: BevelEndpointType = "free"
     let endEndType: BevelEndpointType = "free"
+    let startSlopeRatio = 0
+    let endSlopeRatio = 0
     if (!closed) {
       const first = ordered[0]
       const last = ordered[ordered.length - 1]
-      startEndType = classifyEndpoint(
+      const startInfo = classifyEndpoint(
         first.fromVert,
         first.dir.clone().negate(),
+        first.dir,
         first.nL,
         first.nR,
         seed.sign
       )
-      endEndType = classifyEndpoint(
+      startEndType = startInfo.endType
+      startSlopeRatio = startInfo.slopeRatio
+      const endInfo = classifyEndpoint(
         last.toVert,
+        last.dir,
         last.dir,
         last.nL,
         last.nR,
         seed.sign
       )
+      endEndType = endInfo.endType
+      endSlopeRatio = endInfo.slopeRatio
     }
 
     const chainId = `chain_${chains.length}`
@@ -826,6 +861,8 @@ export function extractBevelTopology(
       maxSafeSizeMm,
       startEndType,
       endEndType,
+      startSlopeRatio,
+      endSlopeRatio,
     })
   }
 
@@ -1345,5 +1382,11 @@ export function segmentAsChain(
       parent && parent.vertexIds[parent.vertexIds.length - 1] === seg.vEnd
         ? parent.endEndType
         : "free",
+    startSlopeRatio:
+      parent && parent.vertexIds[0] === seg.vStart ? parent.startSlopeRatio : 0,
+    endSlopeRatio:
+      parent && parent.vertexIds[parent.vertexIds.length - 1] === seg.vEnd
+        ? parent.endSlopeRatio
+        : 0,
   }
 }

@@ -24,6 +24,8 @@ export function TransformBar({
   onDeleteCut,
   onDeleteCutHoverChange,
   onInvertCut,
+  bevelProfile,
+  onBevelProfileChange,
   handleResetScale,
   handleMirrorAxis,
   handleSymmetrizeAxis,
@@ -34,6 +36,7 @@ export function TransformBar({
   showTextTool,
   textToolActive,
   onTextTool,
+  unbakedTools,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -53,6 +56,8 @@ export function TransformBar({
   onDeleteCut?: () => void
   onDeleteCutHoverChange?: (hovered: boolean) => void
   onInvertCut?: () => void
+  bevelProfile?: "chamfer" | "fillet"
+  onBevelProfileChange?: (profile: "chamfer" | "fillet") => void
   handleResetScale?: () => void
   handleMirrorAxis: (axis: "x" | "y" | "z") => void
   handleSymmetrizeAxis: (axis: "x" | "y" | "z") => void
@@ -65,8 +70,26 @@ export function TransformBar({
   showTextTool: boolean
   textToolActive: boolean
   onTextTool: () => void
+  unbakedTools?: Partial<Record<"deform" | "bevel" | "hollow" | "inflate", boolean>>
 }) {
   const t = useT()
+  const renderUnbakedDot = (visible?: boolean) =>
+    visible ? (
+      <span
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          top: -2,
+          right: 1,
+          width: 6,
+          height: 6,
+          borderRadius: "50%",
+          backgroundColor: "#F97316",
+          boxShadow: "0 1px 2px rgba(0, 0, 0, 0.45)",
+          pointerEvents: "none",
+        }}
+      />
+    ) : null
   return (
     <div
       className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}${inspectorCollapsed ? "" : " adivi-transform-bar-below-inspector"}`}
@@ -189,9 +212,11 @@ export function TransformBar({
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              position: "relative",
             }}
           >
             <Icon name="deform" size={18} />
+            {renderUnbakedDot(unbakedTools?.deform)}
           </button>
           <button
             type="button"
@@ -237,9 +262,11 @@ export function TransformBar({
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              position: "relative",
             }}
           >
             <Icon name="bevel" size={18} />
+            {renderUnbakedDot(unbakedTools?.bevel)}
           </button>
           <button
             type="button"
@@ -265,9 +292,11 @@ export function TransformBar({
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              position: "relative",
             }}
           >
             <Icon name="hollow" size={18} />
+            {renderUnbakedDot(unbakedTools?.hollow)}
           </button>
           <button
             type="button"
@@ -293,9 +322,11 @@ export function TransformBar({
               alignItems: "center",
               justifyContent: "center",
               cursor: "pointer",
+              position: "relative",
             }}
           >
             <Icon name="inflate" size={18} />
+            {renderUnbakedDot(unbakedTools?.inflate)}
           </button>
           {showTextTool && (
             <button
@@ -408,6 +439,35 @@ export function TransformBar({
                   <span>{t("transform.center")}</span>
                 </button>
               )}
+          </div>
+        )}
+
+      {toolMode === "bevel" &&
+        !textToolActive &&
+        bevelProfile &&
+        onBevelProfileChange && (
+          <div style={{ display: "flex", gap: 5 }}>
+            {(
+              [
+                { value: "chamfer", label: t("inspector.edges.chamfer"), icon: "chamfer" },
+                { value: "fillet", label: t("inspector.edges.fillet"), icon: "fillet" },
+              ] as const
+            ).map(({ value, label, icon }) => {
+              const active = bevelProfile === value
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={active}
+                  title={label}
+                  onClick={() => onBevelProfileChange(value)}
+                  style={contextualBtnStyle(active)}
+                >
+                  <Icon name={icon} size={15} />
+                  <span>{label}</span>
+                </button>
+              )
+            })}
           </div>
         )}
 

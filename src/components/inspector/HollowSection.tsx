@@ -1,6 +1,6 @@
 import * as React from "react"
 import { ClippingPreviewState, SceneObject } from "../../types/editor"
-import { bakeHollowModifier } from "../../three/geometryOps"
+import { applyHollowModifier, bakeHollowModifier } from "../../three/geometryOps"
 import { bakeClipPlane } from "../../three/clipBake"
 import { ACCENT_GRADIENT, inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
@@ -61,6 +61,7 @@ export interface HollowSectionProps {
   hollowPendingRestoreRef: React.MutableRefObject<Map<string, MeshOpRestore>>
   clippingPreview: ClippingPreviewState
   setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
+  onConfirmBakeModifiers?: (targets: SceneObject[]) => Promise<boolean>
   patchObject: (
     id: string,
     fn: (o: SceneObject) => SceneObject,
@@ -226,6 +227,7 @@ export function HollowSection({
   hollowPendingRestoreRef,
   clippingPreview,
   setClippingPreview,
+  onConfirmBakeModifiers,
   patchObject,
 }: HollowSectionProps) {
   const t = useT()
@@ -248,7 +250,16 @@ export function HollowSection({
             setOpenTop(true)
             setOpenBottom(false)
             setHollowMessage(null)
-            revertPendingHollow(selectedObj.id)
+            const snap = hollowPendingRestoreRef.current.get(selectedObj.id)
+            if (snap) {
+              disposeMeshOpRestore(snap)
+              hollowPendingRestoreRef.current.delete(selectedObj.id)
+            }
+            patchObject(
+              selectedObj.id,
+              (o) => applyHollowModifier(o, 0, true, false).object,
+              true
+            )
           }}
           style={{
             ...miniChip(false),
@@ -714,7 +725,13 @@ export function HollowSection({
                               )}
                               aria-label={t("inspector.hollow.clipApply", { axis: axis.toUpperCase() })}
                               disabled={clipIdle}
-                              onClick={() => {
+                              onClick={async () => {
+                                if (
+                                  onConfirmBakeModifiers &&
+                                  !(await onConfirmBakeModifiers([selectedObj]))
+                                ) {
+                                  return
+                                }
                                 const pct = clippingPreview[axis]
                                 const id = selectedObj.id
                                 const hadHollow = hollowActive

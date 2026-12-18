@@ -1,6 +1,6 @@
 import * as React from "react"
 import {
-  bevelEntryColor,
+  resolveBevelEntryColor,
   type BevelModifierEntry,
   type BevelProfile,
   type BevelSelectionScope,
@@ -269,16 +269,59 @@ export function BevelSection({
         </>
       ) : (
         <>
-          {/* List of bevels on object (first) */}
+          {/* Selection scope */}
           <div
             style={{
               display: "flex",
               flexDirection: "column",
-              gap: 6,
+              gap: 5,
               paddingBottom: 10,
               borderBottom: "1px solid rgba(255,255,255,0.1)",
             }}
           >
+            <span style={sectionTitle}>{t("inspector.bevel.scope")}</span>
+            <div style={{ display: "flex", gap: 5 }}>
+              {(
+                [
+                  { value: "chain", label: t("inspector.bevel.scopeChain") },
+                  { value: "loop", label: t("inspector.bevel.scopeLoop") },
+                  { value: "edge", label: t("inspector.bevel.scopeEdge") },
+                ] as const
+              ).map(({ value, label }) => {
+                const active = effectiveScope === value
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    title={value === "loop" ? `${label} (Alt)` : undefined}
+                    onClick={() => setSelectionScope(value)}
+                    style={{
+                      ...neutralChipBtn(active),
+                      height: 28,
+                      flex: 1,
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {/* List of bevels on object (only when at least one bevel has edges) */}
+          {hasAnyEdges && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                paddingBottom: 10,
+                borderBottom: "1px solid rgba(255,255,255,0.1)",
+              }}
+            >
             <div style={sectionHead}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
                 <span style={sectionTitle}>
@@ -321,7 +364,11 @@ export function BevelSection({
             >
               {entries.map((entry, idx) => {
                 const isSelected = entry.id === activeEntry?.id
-                const pastelColor = bevelEntryColor(idx, accentBorder)
+                const pastelColor = resolveBevelEntryColor(
+                  entry,
+                  idx,
+                  accentBorder
+                )
                 const profileShort =
                   entry.profile === "fillet"
                     ? t("inspector.bevel.shortFillet")
@@ -536,16 +583,11 @@ export function BevelSection({
               <Icon name="plus" size={12} />
               <span>{t("inspector.bevel.add")}</span>
             </button>
-
-            {!hasAnyEdges && (
-              <div style={{ fontSize: 10.5, color: "#94A3B8", lineHeight: 1.35 }}>
-                {t("inspector.bevel.pickHint")}
-              </div>
-            )}
           </div>
+          )}
 
           <div style={sectionHead}>
-            <span style={sectionTitle}>{t("inspector.bevel.title")}</span>
+            <span style={sectionTitle}>{t("inspector.bevel.type")}</span>
           </div>
 
           {/* Profile toggle: Chamfer / Fillet */}
@@ -673,40 +715,6 @@ export function BevelSection({
             >
               <span>{`0 ${lengthUnit}`}</span>
               <span>{`${fmt(lengthToDisplay(10 / 10, lengthUnit))} ${lengthUnit}`}</span>
-            </div>
-          </div>
-
-          {/* Selection scope */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-            <span style={sectionTitle}>{t("inspector.bevel.scope")}</span>
-            <div style={{ display: "flex", gap: 5 }}>
-              {(
-                [
-                  { value: "chain", label: t("inspector.bevel.scopeChain") },
-                  { value: "loop", label: t("inspector.bevel.scopeLoop") },
-                  { value: "edge", label: t("inspector.bevel.scopeEdge") },
-                ] as const
-              ).map(({ value, label }) => {
-                const active = effectiveScope === value
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={active}
-                    title={value === "loop" ? `${label} (Alt)` : undefined}
-                    onClick={() => setSelectionScope(value)}
-                    style={{
-                      ...neutralChipBtn(active),
-                      height: 28,
-                      flex: 1,
-                      fontSize: 12,
-                      fontWeight: 700,
-                    }}
-                  >
-                    {label}
-                  </button>
-                )
-              })}
             </div>
           </div>
 

@@ -71,7 +71,7 @@ export function ConfirmModal({
               padding: "0 14px",
               borderRadius: rSm,
               border: "none",
-              background: "#DC2626",
+              background: confirmDialog.confirmColor ?? "#DC2626",
               color: "#FFF",
               fontSize: 12.5,
               fontWeight: 700,

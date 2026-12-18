@@ -18,6 +18,7 @@ import {
   BevelMode,
   BevelModifierEntry,
   BevelSelectionScope,
+  nextBevelColorIndex,
   ConfirmDialogState,
   DEFAULT_EDGE_SIZE_MM,
   DEFAULT_PIPE_DIMENSIONS,
@@ -139,6 +140,7 @@ import {
   findConnectedComponents,
   getTriangleCount,
   applyDeformModifier,
+  hasActiveDeform,
   applyHollowModifier,
   inflateGeometry,
   mergeBakedGeometries,
@@ -2281,6 +2283,61 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
   }
 
+  const getUnbakedModifierNames = React.useCallback(
+    (targets: SceneObject[]): string[] => {
+      const names = new Set<string>()
+      for (const o of targets) {
+        if (o.isAssembly) continue
+        if (hasActiveDeform(o.deform)) names.add("Deform")
+        if (
+          (o.bevelBaseGeometry && (o.bevelModifiers?.length ?? 0) > 0) ||
+          (o.bevelModifiers ?? []).some((e) => e.edges.length > 0) ||
+          (toolMode === "bevel" &&
+            selectedIds.length === 1 &&
+            selectedIds[0] === o.id &&
+            bevelEntriesRef.current.some((e) => e.edges.length > 0))
+        ) {
+          names.add("Bevel")
+        }
+        if (Math.abs(o.hollowMm ?? 0) > 1e-6) names.add("Hollow")
+        if (Math.abs(o.inflateMm ?? 0) > 1e-6) names.add("Inflate")
+      }
+      return Array.from(names)
+    },
+    [selectedIds, toolMode]
+  )
+
+  const confirmBakeModifiersIfNeeded = React.useCallback(
+    (
+      targets: SceneObject[],
+      exclude?: Array<"Deform" | "Bevel" | "Hollow" | "Inflate">
+    ): Promise<boolean> => {
+      const excluded = new Set(exclude ?? [])
+      const modifiers = getUnbakedModifierNames(targets).filter(
+        (m) => !excluded.has(m as "Deform" | "Bevel" | "Hollow" | "Inflate")
+      )
+      if (modifiers.length === 0) return Promise.resolve(true)
+      return new Promise((resolve) => {
+        setConfirmDialog({
+          title: t("app.confirm.bakeModifiersTitle"),
+          message: t("app.confirm.bakeModifiersMsg", {
+            modifiers: modifiers.join(", "),
+          }),
+          confirmLabel: t("app.confirm.bakeModifiersBtn"),
+          confirmColor: "#F97316",
+          onConfirm: () => {
+            setConfirmDialog(null)
+            resolve(true)
+          },
+          onCancel: () => {
+            resolve(false)
+          },
+        })
+      })
+    },
+    [getUnbakedModifierNames, t]
+  )
+
   const applyBakedMeshResult = (
     o: SceneObject,
     geometry: THREE.BufferGeometry,
@@ -2312,6 +2369,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     targetObj: SceneObject,
     targetTriangleLevel: number
   ): Promise<boolean> => {
+    if (!(await confirmBakeModifiersIfNeeded([targetObj]))) return false
     setLoadingText("Remeshing mesh...")
     await new Promise((r) => setTimeout(r, 20))
     try {
@@ -2339,6 +2397,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     targetObj: SceneObject,
     strength: number
   ): Promise<boolean> => {
+    if (!(await confirmBakeModifiersIfNeeded([targetObj]))) return false
     setLoadingText("Polishing mesh...")
     await new Promise((r) => setTimeout(r, 20))
     try {
@@ -3360,6 +3419,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const performCut = React.useCallback(
     async (keepSide: "both" | "B"): Promise<string[] | null> => {
       if (!selectedObj || selectedObj.isAssembly) return null
+      if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return null
       setCutError(null)
       const subtractFn = async (
         solid: THREE.BufferGeometry,
@@ -3423,7 +3483,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         return null
       }
     },
-    [commitObjects, cutPlaneState, objects, runCsgTask, selectedObj, t]
+    [commitObjects, confirmBakeModifiersIfNeeded, cutPlaneState, objects, runCsgTask, selectedObj, t]
   )
 
   const handleApplyCut = React.useCallback(async () => {
@@ -3510,8 +3570,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     }
     bevelLastCommittedSigRef.current = bevelSavedSig
     if (selectedObj.bevelModifiers && selectedObj.bevelModifiers.length > 0) {
-      const cloned = selectedObj.bevelModifiers.map((m) => ({
+      const cloned = selectedObj.bevelModifiers.map((m, idx) => ({
         ...m,
+        colorIndex: m.colorIndex ?? idx,
         edges: m.edges.map((e) => ({ ...e })),
       }))
       setBevelEntries(cloned)
@@ -3519,6 +3580,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     } else {
       const initial: BevelModifierEntry = {
         id: uid("bvl"),
+        colorIndex: 0,
         enabled: true,
         profile: "chamfer",
         sizeMm: 1,
@@ -3578,6 +3640,30 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             }),
             true
           )
+        }
+        return
+      }
+
+      if (!(await confirmBakeModifiersIfNeeded([currentObj], ["Bevel"]))) {
+        if (currentObj.bevelModifiers && currentObj.bevelModifiers.length > 0) {
+          const restored = currentObj.bevelModifiers.map((m, idx) => ({
+            ...m,
+            colorIndex: m.colorIndex ?? idx,
+            edges: m.edges.map((e) => ({ ...e })),
+          }))
+          setBevelEntries(restored)
+          setActiveBevelEntryId(restored[0].id)
+        } else {
+          const fresh: BevelModifierEntry = {
+            id: uid("bvl"),
+            colorIndex: 0,
+            enabled: true,
+            profile: "chamfer",
+            sizeMm: 1,
+            edges: [],
+          }
+          setBevelEntries([fresh])
+          setActiveBevelEntryId(fresh.id)
         }
         return
       }
@@ -3653,15 +3739,18 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
 
   const handleBevelAddEntry = React.useCallback(() => {
-    const next: BevelModifierEntry = {
-      id: uid("bvl"),
-      enabled: true,
-      profile: "chamfer",
-      sizeMm: 1,
-      edges: [],
-    }
-    setBevelEntries((prev) => [...prev, next])
-    setActiveBevelEntryId(next.id)
+    setBevelEntries((prev) => {
+      const next: BevelModifierEntry = {
+        id: uid("bvl"),
+        colorIndex: nextBevelColorIndex(prev),
+        enabled: true,
+        profile: "chamfer",
+        sizeMm: 1,
+        edges: [],
+      }
+      setActiveBevelEntryId(next.id)
+      return [...prev, next]
+    })
     setBevelError(null)
   }, [])
 
@@ -3867,6 +3956,70 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [activeBevelEntryId, runLiveBevelCompute]
   )
 
+  const handleBevelSelectEdgesForDrag = React.useCallback(
+    (
+      descriptors: BevelEdgeDescriptor[]
+    ): { entryId: string; sizeMm: number } | null => {
+      if (!descriptors.length) return null
+      setBevelError(null)
+      const sameDesc = (a: BevelEdgeDescriptor, b: BevelEdgeDescriptor) =>
+        a.closed === b.closed &&
+        a.sign === b.sign &&
+        Math.hypot(
+          a.mid[0] - b.mid[0],
+          a.mid[1] - b.mid[1],
+          a.mid[2] - b.mid[2]
+        ) < 0.12
+
+      let list = bevelEntriesRef.current
+      let targetId = activeBevelEntryId
+      if (!list.length) {
+        const fresh: BevelModifierEntry = {
+          id: uid("bvl"),
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 1,
+          edges: [],
+        }
+        list = [fresh]
+        targetId = fresh.id
+        setActiveBevelEntryId(fresh.id)
+      }
+      const activeIdx = Math.max(
+        0,
+        list.findIndex((e) => e.id === targetId)
+      )
+      const active = list[activeIdx]
+      const allPresentInActive = descriptors.every((d) =>
+        active.edges.some((e) => sameDesc(e, d))
+      )
+
+      if (!allPresentInActive) {
+        const next = list.map((entry, idx) => {
+          if (idx === activeIdx) {
+            const nextEdges = [...entry.edges]
+            for (const d of descriptors) {
+              if (!nextEdges.some((e) => sameDesc(e, d))) {
+                nextEdges.push(d)
+              }
+            }
+            return { ...entry, edges: nextEdges }
+          }
+          return {
+            ...entry,
+            edges: entry.edges.filter(
+              (e) => !descriptors.some((d) => sameDesc(e, d))
+            ),
+          }
+        })
+        setBevelEntries(next)
+      }
+      setBevelDragLive(true)
+      return { entryId: active.id, sizeMm: active.sizeMm }
+    },
+    [activeBevelEntryId]
+  )
+
   const handleBakeBevel = React.useCallback(() => {
     if (!selectedObj) return
     setBevelError(null)
@@ -3945,8 +4098,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setActiveBevelEntryId(fresh.id)
   }, [patchObject, selectedObj])
 
-  const handleSplitSelected = () => {
+  const handleSplitSelected = async () => {
     if (!selectedObj || !sceneRef.current) return
+    if (
+      !(await confirmBakeModifiersIfNeeded(
+        selectedObj.isAssembly
+          ? [selectedObj, ...descendantsOf(objects, selectedObj.id)]
+          : [selectedObj]
+      ))
+    ) {
+      return
+    }
     const makeSplitItems = (
       parts: THREE.BufferGeometry[],
       source: {
@@ -4222,6 +4384,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           (child) => !child.isHole && child.visible !== false
         )
     if (!solids.length) return
+    if (
+      !(await confirmBakeModifiersIfNeeded(
+        group.isAssembly ? descendants : [group]
+      ))
+    ) {
+      return
+    }
 
     setLoadingText("Unifying group...")
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -5535,6 +5704,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         bevelSelectionScope={bevelSelectionScope}
         bevelShowLiveRibbon={bevelDragLive || bevelDebouncing}
         onBevelToggleEdges={handleBevelToggleEdges}
+        onBevelSelectEdgesForDrag={handleBevelSelectEdgesForDrag}
         onBevelDragSizeLive={handleBevelDragSizeLive}
         onBevelDragSizeCommit={handleBevelSizeDragEnd}
         onBevelStatusChange={setBevelStatus}
@@ -6441,6 +6611,21 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onDeleteCut={handleDeleteCut}
         onDeleteCutHoverChange={setCutDeleteHover}
         onInvertCut={handleInvertCut}
+        bevelProfile={
+          bevelObjectId
+            ? (
+                bevelEntries.find((e) => e.id === activeBevelEntryId) ??
+                bevelEntries[0]
+              )?.profile ?? "chamfer"
+            : undefined
+        }
+        onBevelProfileChange={(profile) => {
+          const active =
+            bevelEntries.find((e) => e.id === activeBevelEntryId) ?? bevelEntries[0]
+          if (active) {
+            handleBevelUpdateEntry(active.id, { profile }, true)
+          }
+        }}
           handleResetScale={() => {
             beginHistorySession()
             selectedIds.forEach((id) => {
@@ -6469,6 +6654,38 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             } else {
               enterTextEditor(selectedObj.id)
             }
+          }}
+          unbakedTools={{
+            deform: objects.some(
+              (o) =>
+                selectedIds.includes(o.id) &&
+                !o.isAssembly &&
+                hasActiveDeform(o.deform)
+            ),
+            bevel:
+              objects.some(
+                (o) =>
+                  selectedIds.includes(o.id) &&
+                  !o.isAssembly &&
+                  Boolean(
+                    (o.bevelBaseGeometry && (o.bevelModifiers?.length ?? 0) > 0) ||
+                      (o.bevelModifiers ?? []).some((e) => e.edges.length > 0)
+                  )
+              ) ||
+              (Boolean(bevelObjectId) &&
+                bevelEntries.some((e) => e.edges.length > 0)),
+            hollow: objects.some(
+              (o) =>
+                selectedIds.includes(o.id) &&
+                !o.isAssembly &&
+                Math.abs(o.hollowMm ?? 0) > 1e-6
+            ),
+            inflate: objects.some(
+              (o) =>
+                selectedIds.includes(o.id) &&
+                !o.isAssembly &&
+                Math.abs(o.inflateMm ?? 0) > 1e-6
+            ),
           }}
         />
       )}
@@ -6813,6 +7030,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setSimplifyPercent={setSimplifyPercent}
           handleSimplifySelected={handleSimplifySelected}
           handleRemeshSelected={handleRemeshSelected}
+          onConfirmBakeModifiers={confirmBakeModifiersIfNeeded}
           handleClayPolishSelected={handleClayPolishSelected}
           clippingPreview={clippingPreview}
           setClippingPreview={setClippingPreview}

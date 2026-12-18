@@ -251,7 +251,10 @@ export function EditorModals({
           radius={radius}
           rSm={rSm}
           confirmDialog={confirmDialog}
-          onClose={() => setConfirmDialog(null)}
+          onClose={() => {
+            confirmDialog.onCancel?.()
+            setConfirmDialog(null)
+          }}
         />
       )}
 

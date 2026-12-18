@@ -214,6 +214,26 @@ interface SweepRingsResult {
   inverted: boolean
 }
 
+function computeEndpointOverhang(
+  chain: BevelEdgeChain,
+  sizeMm: number,
+  end: "start" | "end",
+  includeEndOverhang: boolean
+): number {
+  if (!includeEndOverhang) return 0
+  if (chain.sign !== "convex") {
+    return clampNum(sizeMm * 0.02, 0.02, 0.06)
+  }
+  const baseOverhang = clampNum(sizeMm * 0.55, 0.12, 8.0)
+  const slopeRatio =
+    end === "start" ? (chain.startSlopeRatio ?? 0) : (chain.endSlopeRatio ?? 0)
+  if (slopeRatio <= 0) return baseOverhang
+  return Math.max(
+    baseOverhang,
+    Math.min(sizeMm * slopeRatio + 0.25, Math.max(baseOverhang, sizeMm * 3.0 + 0.25))
+  )
+}
+
 function buildRingsForChain(
   chain: BevelEdgeChain,
   sizeMm: number,
@@ -251,11 +271,18 @@ function buildRingsForChain(
   const profLen = segProfiles[0].offsets.length
   const ribLen = segProfiles[0].ribbonOffsets.length
 
-  const endOverhang = includeEndOverhang
-    ? chain.sign === "convex"
-      ? clampNum(sizeMm * 0.55, 0.12, 8.0)
-      : clampNum(sizeMm * 0.02, 0.02, 0.06)
-    : 0
+  const startOverhang = computeEndpointOverhang(
+    chain,
+    sizeMm,
+    "start",
+    includeEndOverhang
+  )
+  const endOverhang = computeEndpointOverhang(
+    chain,
+    sizeMm,
+    "end",
+    includeEndOverhang
+  )
 
   if (chain.closed) {
     for (let i = 0; i < segCount; i++) {
@@ -302,10 +329,10 @@ function buildRingsForChain(
         const shift =
           chain.sign === "convex"
             ? chain.startEndType === "free"
-              ? -endOverhang
+              ? -startOverhang
               : 0
             : chain.startEndType === "wall"
-              ? -endOverhang
+              ? -startOverhang
               : 0
         const base = p.clone().addScaledVector(segDirs[0], shift)
         rings.push(curProf.offsets.map((o) => base.clone().add(o)))
@@ -479,6 +506,8 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
       segmentIds: revSegIds,
       startEndType: ch.endEndType,
       endEndType: ch.startEndType,
+      startSlopeRatio: ch.endSlopeRatio,
+      endSlopeRatio: ch.startSlopeRatio,
     }
   }
 
@@ -562,6 +591,7 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
           nextOriented.maxSafeSizeMm
         )
         merged.endEndType = nextOriented.endEndType
+        merged.endSlopeRatio = nextOriented.endSlopeRatio
       }
 
       // Extend backward if still open
@@ -600,6 +630,7 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
           prevOriented.maxSafeSizeMm
         )
         merged.startEndType = prevOriented.startEndType
+        merged.startSlopeRatio = prevOriented.startSlopeRatio
       }
 
       // Convert to closed loop if head === tail
@@ -1240,7 +1271,18 @@ export function applyBevelToGeometry(
       }
 
       if (!item.chain.closed && item.chain.sign === "convex" && result.rings.length >= 2) {
-        const overhang = clampNum(appliedSizeMm * 0.55, 0.12, 8.0)
+        const startOverhang = computeEndpointOverhang(
+          item.chain,
+          appliedSizeMm,
+          "start",
+          true
+        )
+        const endOverhang = computeEndpointOverhang(
+          item.chain,
+          appliedSizeMm,
+          "end",
+          true
+        )
         const pts = item.chain.points
         if (item.chain.startEndType === "free") {
           const d0 = pts[1].clone().sub(pts[0]).normalize()
@@ -1249,7 +1291,7 @@ export function applyBevelToGeometry(
             pts[0],
             result.rings[0],
             d0,
-            overhang,
+            startOverhang,
             d0,
             item.chain.segNormalsL[0],
             item.chain.segNormalsR[0],
@@ -1265,7 +1307,7 @@ export function applyBevelToGeometry(
             pts[n - 1],
             result.rings[result.rings.length - 1],
             d1,
-            -overhang,
+            -endOverhang,
             d1,
             item.chain.segNormalsL[segIdx],
             item.chain.segNormalsR[segIdx],
