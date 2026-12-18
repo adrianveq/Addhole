@@ -1,4 +1,4 @@
-﻿import * as THREE from "three"
+import * as THREE from "three"
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import {
   BevelMode,
@@ -100,27 +100,23 @@ function createChamferedPolygonExtrude(
   mode: BevelMode,
   sides: number
 ): THREE.BufferGeometry {
-  const isRound = sides >= 48
   const radius = circumradiusFromDimMm(dimMm)
   const bevel = THREE.MathUtils.clamp(
     bevelMm,
     0.1,
     Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
   )
-  const shape = isRound
-    ? (() => {
-        const round = new THREE.Shape()
-        round.absarc(0, 0, radius, 0, Math.PI * 2, false)
-        return round
-      })()
-    : buildRegularPolygonShape(radius, sides, Math.PI / 2)
+  // Build an explicit closed polygon for all side counts (including cylinders)
+  // because Shape.absarc(0, 0, r, 0, 2π) emits a duplicate seam vertex that
+  // produces degenerate triangles, non-manifold edges, and a visible bevel crease.
+  const shape = buildRegularPolygonShape(radius, sides, Math.PI / 2)
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(0.2, dimMm.z - 2 * bevel),
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelSegments: mode === "chamfer" ? 1 : 6,
-    curveSegments: Math.max(sides, mode === "chamfer" ? 1 : 8),
+    curveSegments: 1,
   })
   geometry.computeBoundingBox()
   const bounds = geometry.boundingBox!
@@ -168,6 +164,43 @@ function applyFrustumTaper(
   position.needsUpdate = true
 }
 
+function buildArchShape(arcSegments = 24): THREE.Shape {
+  // Sample the semicircle explicitly to avoid duplicate seam vertices that
+  // Shape.absarc() introduces where the arc joins the straight base edges.
+  const shape = new THREE.Shape()
+  shape.moveTo(-10, 0)
+  for (let i = 0; i <= arcSegments; i++) {
+    const angle = Math.PI - (i / arcSegments) * Math.PI
+    shape.lineTo(Math.cos(angle) * 5.2, Math.sin(angle) * 5.2)
+  }
+  shape.lineTo(10, 0)
+  shape.lineTo(10, 16)
+  shape.lineTo(-10, 16)
+  shape.closePath()
+  return shape
+}
+
+function stripDegenerateTriangles(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const index = geometry.getIndex()
+  if (!index) return geometry
+  const nextIndices: number[] = []
+  let removed = false
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i)
+    const b = index.getX(i + 1)
+    const c = index.getX(i + 2)
+    if (a === b || b === c || c === a) {
+      removed = true
+      continue
+    }
+    nextIndices.push(a, b, c)
+  }
+  if (!removed) return geometry
+  geometry.setIndex(nextIndices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 function createChamferedArchGeometry(
   dimMm: { x: number; y: number; z: number },
   bevelMm: number,
@@ -178,21 +211,14 @@ function createChamferedArchGeometry(
     0.1,
     Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
   )
-  const shape = new THREE.Shape()
-  shape.moveTo(-10, 0)
-  shape.lineTo(-5.2, 0)
-  shape.absarc(0, 0, 5.2, Math.PI, 0, true)
-  shape.lineTo(10, 0)
-  shape.lineTo(10, 16)
-  shape.lineTo(-10, 16)
-  shape.closePath()
+  const shape = buildArchShape(24)
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(0.2, 12 - 2 * bevel),
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
     bevelSegments: mode === "chamfer" ? 1 : 6,
-    curveSegments: 24,
+    curveSegments: 1,
   })
   geometry.rotateX(Math.PI / 2)
   geometry.computeBoundingBox()
@@ -516,18 +542,11 @@ export function createPrimitiveGeometry(
     if (opts?.mode && opts.sizeMm !== undefined) {
       g = createChamferedArchGeometry(dimMm, opts.sizeMm, opts.mode)
     } else {
-      const s = new THREE.Shape()
-      s.moveTo(-10, 0)
-      s.lineTo(-5.2, 0)
-      s.absarc(0, 0, 5.2, Math.PI, 0, true)
-      s.lineTo(10, 0)
-      s.lineTo(10, 16)
-      s.lineTo(-10, 16)
-      s.closePath()
+      const s = buildArchShape(24)
       g = new THREE.ExtrudeGeometry(s, {
         depth: 12,
         bevelEnabled: false,
-        curveSegments: 24,
+        curveSegments: 1,
       })
       g.rotateX(Math.PI / 2)
       g.computeBoundingBox()
@@ -560,6 +579,6 @@ export function createPrimitiveGeometry(
       )
     }
   }
-  return normalizeBottomCenter(sealCoincidentVertices(g))
+  return normalizeBottomCenter(stripDegenerateTriangles(sealCoincidentVertices(g)))
 }
 

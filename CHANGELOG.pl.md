@@ -2,6 +2,14 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
+## [0.2.01] - 2026-12-18
+### Zmieniono
+- **Ujednolicone pola krokowe `−` / `+`**: Wszystkie duże przyciski `−` / `+` w szerokich polach inspektora i okien dialogowych (`BevelSection`, `EdgeBevelSection`, `HollowSection`, `RemeshAndMeshSection` — `Remesh` i `Clay Polish`, `PrimitiveDimensionsSection`, `TextControls`, `InflateSection`, `DeformSection` oraz `RoundedBoxModal`) korzystają teraz z jednej klasy `.adivi-stepper-input--segmented` / `.adivi-stepper-btn` ze spójnymi stanami hover, active i disabled oraz prostymi wewnętrznymi narożnikami pola liczbowego (`border-radius: 0`).
+- **Wyrównanie ikony dyszy**: Nieznacznie przesunięto ikonę dyszy w górę w `PrintFriendlyBadge` dla lepszego wyrównania w pionie.
+
+### Poprawiono
+- **Szew na fazowanych cylindrach i łukach**: Zastąpiono `Shape.absarc()` jawnym próbkowaniem wielokąta/łuku i dodano `stripDegenerateTriangles` w `primitives.ts`, usuwając zduplikowane wierzchołki na szwie, zdegenerowane trójkąty, krawędzie niemanifold oraz widoczny szew fazy (dodano testy jednostkowe w `primitives.test.ts`).
+
 ## [0.2.00] - 2026-12-18
 ### Dodano
 - **Nieniszczące fazowanie i zaokrąglanie krawędzi (`Chamfer` / `Fillet`)**: Dodano wielozestawowy modyfikator krawędzi (`BevelSection`, `useViewportBevel`, `bevelTopology`, `bevelGeometry`) z profilami `Faza` (`Chamfer`) i `Zaokrąglenie` (`Fillet`), zakresami zaznaczania (`Krawędź` / `Łańcuch` / `Pętla`), interaktywnym uchwytem 3D i podglądem wstążki na żywo, obliczeniami w Web Workerze oraz zapisem w Undo/Redo i plikach projektu `.aho`/`.adiv`.

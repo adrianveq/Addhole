@@ -234,6 +234,7 @@ export function RoundedBoxModal({
                   : t("modal.rbox.filletRadius", { unit: lengthUnit })}
               </span>
               <StepperNumberInput
+                segmented
                 className="adivi-num-input"
                 type="number"
                 min={lengthUnit === "mm" ? 0.5 : 0.05}

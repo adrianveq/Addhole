@@ -131,6 +131,7 @@ export function InflateSection({
         ) : (
           <>
             <StepperNumberInput
+              segmented
               className="adivi-num-input"
               type="number"
               aria-label="Inflate (mm)"

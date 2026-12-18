@@ -538,6 +538,7 @@ export function DeformSection({
               </div>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <StepperNumberInput
+                  segmented
                   className="adivi-num-input"
                   type="number"
                   aria-label={`${t("inspector.deform.taper")} (%)`}
@@ -713,6 +714,7 @@ export function DeformSection({
               </div>
               <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                 <StepperNumberInput
+                  segmented
                   className="adivi-num-input"
                   type="number"
                   aria-label={`${t("inspector.deform.twist")} (°)`}
@@ -886,6 +888,7 @@ export function DeformSection({
                 </button>
               </div>
               <StepperNumberInput
+                segmented
                 className="adivi-num-input"
                 type="number"
                 aria-label={t("inspector.deform.height", { unit: lengthUnit })}

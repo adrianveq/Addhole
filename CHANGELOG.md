@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.01] - 2026-12-18
+### Changed
+- **Unified Segmented Stepper Inputs**: Standardized large `−` / `+` stepper buttons across all spacious inspector and modal fields (`BevelSection`, `EdgeBevelSection`, `HollowSection`, `RemeshAndMeshSection` for `Remesh` & `Clay Polish`, `PrimitiveDimensionsSection`, `TextControls`, `InflateSection`, `DeformSection`, and `RoundedBoxModal`) to share the `.adivi-stepper-input--segmented` / `.adivi-stepper-btn` styles with consistent hover, active, and disabled states and square inner input corners (`border-radius: 0`).
+- **Print-Friendly Nozzle Icon Alignment**: Slightly shifted the nozzle path upward in `PrintFriendlyBadge` for better vertical alignment.
+
+### Fixed
+- **Cylinder & Arch Bevel Seam Artifacts**: Replaced `Shape.absarc()` with explicit polygon/arc sampling and added `stripDegenerateTriangles` in `primitives.ts` to eliminate duplicate seam vertices, degenerate triangles, non-manifold edges, and visible bevel creases on chamfered/filleted cylinders and arches (with unit tests in `primitives.test.ts`).
+
 ## [0.2.00] - 2026-12-18
 ### Added
 - **Non-Destructive Edge Bevel (`Chamfer` & `Fillet`)**: Added a multi-set edge bevel modifier (`BevelSection`, `useViewportBevel`, `bevelTopology`, `bevelGeometry`) with `Chamfer` and `Fillet` profiles, `Edge` / `Chain` / `Loop` selection scopes, an interactive 3D drag handle with live ribbon preview, Web Worker evaluation, and full persistence in Undo/Redo and `.aho`/`.adiv` project files.

@@ -63,25 +63,13 @@ export function PrimitiveDimensionsSection({
           <span style={sectionTitle}>{t("prim.prism")}</span>
           <label style={lbl}>
             <span>{t("inspector.prim.walls")}</span>
-            <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
+            <div className="adivi-stepper-input adivi-stepper-input--segmented">
               <button
                 type="button"
+                className="adivi-stepper-btn"
                 title={t("inspector.prim.decreaseWalls")}
                 disabled={prismWalls <= 3}
                 onClick={() => updatePrismWalls(Math.max(3, prismWalls - 1))}
-                style={{
-                  ...inp,
-                  width: 32,
-                  height: 28,
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: prismWalls <= 3 ? "default" : "pointer",
-                  fontSize: 16,
-                  fontWeight: 400,
-                }}
               >
                 −
               </button>
@@ -112,26 +100,14 @@ export function PrimitiveDimensionsSection({
                     event.currentTarget.blur()
                   }
                 }}
-                style={{ ...inp, flex: 1, minWidth: 0, margin: "0 4px" }}
+                style={{ ...inp, flex: 1, minWidth: 0 }}
               />
               <button
                 type="button"
+                className="adivi-stepper-btn"
                 title={t("inspector.prim.increaseWalls")}
                 disabled={prismWalls >= 64}
                 onClick={() => updatePrismWalls(Math.min(64, prismWalls + 1))}
-                style={{
-                  ...inp,
-                  width: 32,
-                  height: 28,
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: prismWalls >= 64 ? "default" : "pointer",
-                  fontSize: 16,
-                  fontWeight: 400,
-                }}
               >
                 +
               </button>

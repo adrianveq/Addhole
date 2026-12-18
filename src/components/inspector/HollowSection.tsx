@@ -293,9 +293,13 @@ export function HollowSection({
       ) : (
         <>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
+            <div
+              className="adivi-stepper-input adivi-stepper-input--segmented"
+              style={{ flex: 1, minWidth: 0, width: "auto" }}
+            >
               <button
                 type="button"
+                className="adivi-stepper-btn"
                 title={t("inspector.hollow.dec")}
                 aria-label={t("inspector.hollow.dec")}
                 onClick={() => {
@@ -314,19 +318,6 @@ export function HollowSection({
                     openTop,
                     openBottom
                   )
-                }}
-                style={{
-                  ...inp,
-                  width: 32,
-                  height: 28,
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: "pointer",
-                  fontSize: 16,
-                  fontWeight: 400,
                 }}
               >
                 −
@@ -368,11 +359,11 @@ export function HollowSection({
                   flex: 1,
                   minWidth: 0,
                   textAlign: "center",
-                  margin: "0 4px",
                 }}
               />
               <button
                 type="button"
+                className="adivi-stepper-btn"
                 title={t("inspector.hollow.inc")}
                 aria-label={t("inspector.hollow.inc")}
                 onClick={() => {
@@ -390,19 +381,6 @@ export function HollowSection({
                     openTop,
                     openBottom
                   )
-                }}
-                style={{
-                  ...inp,
-                  width: 32,
-                  height: 28,
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: "pointer",
-                  fontSize: 16,
-                  fontWeight: 400,
                 }}
               >
                 +
@@ -617,6 +595,7 @@ export function HollowSection({
               {openTop && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <StepperNumberInput
+                    segmented
                     className="adivi-num-input"
                     type="number"
                     aria-label="Open Top cut depth (mm)"
@@ -795,6 +774,7 @@ export function HollowSection({
               {openBottom && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <StepperNumberInput
+                    segmented
                     className="adivi-num-input"
                     type="number"
                     aria-label="Open Bottom cut depth (mm)"

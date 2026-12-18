@@ -216,26 +216,17 @@ export function RemeshAndMeshSection({
             )}
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
+            <div
+              className="adivi-stepper-input adivi-stepper-input--segmented"
+              style={{ flex: 1, minWidth: 0, width: "auto" }}
+            >
               <button
                 type="button"
+                className="adivi-stepper-btn"
                 title={t("inspector.remesh.dec")}
                 onClick={() =>
                   setRemeshInput(String(getNextRemeshPreset(remeshValue, "down")))
                 }
-                style={{
-                  ...inp,
-                  width: 32,
-                  height: 28,
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: "pointer",
-                  fontSize: 16,
-                  fontWeight: 400,
-                }}
               >
                 −
               </button>
@@ -265,28 +256,15 @@ export function RemeshAndMeshSection({
                   flex: 1,
                   minWidth: 0,
                   textAlign: "center",
-                  margin: "0 4px",
                 }}
               />
               <button
                 type="button"
+                className="adivi-stepper-btn"
                 title={t("inspector.remesh.inc")}
                 onClick={() =>
                   setRemeshInput(String(getNextRemeshPreset(remeshValue, "up")))
                 }
-                style={{
-                  ...inp,
-                  width: 32,
-                  height: 28,
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: "pointer",
-                  fontSize: 16,
-                  fontWeight: 400,
-                }}
               >
                 +
               </button>
@@ -420,26 +398,17 @@ export function RemeshAndMeshSection({
             )}
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
+            <div
+              className="adivi-stepper-input adivi-stepper-input--segmented"
+              style={{ flex: 1, minWidth: 0, width: "auto" }}
+            >
               <button
                 type="button"
+                className="adivi-stepper-btn"
                 title={t("inspector.polish.dec")}
                 onClick={() =>
                   setPolishInput(String(getNextPolishPreset(polishValue, "down")))
                 }
-                style={{
-                  ...inp,
-                  width: 32,
-                  height: 28,
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: "pointer",
-                  fontSize: 16,
-                  fontWeight: 400,
-                }}
               >
                 −
               </button>
@@ -469,28 +438,15 @@ export function RemeshAndMeshSection({
                   flex: 1,
                   minWidth: 0,
                   textAlign: "center",
-                  margin: "0 4px",
                 }}
               />
               <button
                 type="button"
+                className="adivi-stepper-btn"
                 title={t("inspector.polish.inc")}
                 onClick={() =>
                   setPolishInput(String(getNextPolishPreset(polishValue, "up")))
                 }
-                style={{
-                  ...inp,
-                  width: 32,
-                  height: 28,
-                  padding: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  flexShrink: 0,
-                  cursor: "pointer",
-                  fontSize: 16,
-                  fontWeight: 400,
-                }}
               >
                 +
               </button>

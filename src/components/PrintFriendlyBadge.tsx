@@ -4,11 +4,11 @@ export function NozzleIconSvg() {
   return (
     <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
       <path
-        d="M2 2.2h6v2.2L5.8 6.8H4.2L2 4.4V2.2Z"
+        d="M2 1.2h6v2.2L5.8 5.8H4.2L2 3.4V1.2Z"
         fill="currentColor"
       />
       <path
-        d="M5 7.8v0.6a0.9 0.9 0 0 1-0.9 0.9H2"
+        d="M5 6.8v0.6a0.9 0.9 0 0 1-0.9 0.9H2"
         stroke="currentColor"
         strokeWidth="1.2"
         strokeLinecap="round"

@@ -28,24 +28,6 @@ export const textFieldTitle: React.CSSProperties = {
   alignSelf: "stretch",
 }
 
-const textStepBtn: React.CSSProperties = {
-  width: 32,
-  height: 28,
-  borderRadius: 5,
-  border: "1px solid rgba(255,255,255,0.16)",
-  backgroundColor: "rgba(255,255,255,0.07)",
-  color: "#F8FAFC",
-  padding: 0,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  flexShrink: 0,
-  cursor: "pointer",
-  fontSize: 16,
-  fontWeight: 400,
-  boxSizing: "border-box",
-}
-
 export function TextMmField({
   label,
   valueMm,
@@ -79,13 +61,13 @@ export function TextMmField({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <span style={textFieldTitle}>{label}</span>
-      <div style={{ display: "flex", alignItems: "center", width: "100%" }}>
+      <div className="adivi-stepper-input adivi-stepper-input--segmented">
         <button
           type="button"
+          className="adivi-stepper-btn"
           title={t("inspector.text.decrease", { label })}
           aria-label={t("inspector.text.decrease", { label })}
           onClick={() => bump(-1)}
-          style={textStepBtn}
         >
           −
         </button>
@@ -108,15 +90,14 @@ export function TextMmField({
             flex: 1,
             minWidth: 0,
             textAlign: "center",
-            margin: "0 4px",
           }}
         />
         <button
           type="button"
+          className="adivi-stepper-btn"
           title={t("inspector.text.increase", { label })}
           aria-label={t("inspector.text.increase", { label })}
           onClick={() => bump(1)}
-          style={textStepBtn}
         >
           +
         </button>

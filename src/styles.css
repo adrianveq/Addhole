@@ -235,6 +235,7 @@ button:not(:disabled):active {
   width: auto;
   padding-left: 4px;
   padding-right: 4px;
+  border-radius: 0 !important;
 }
 
 .adivi-stepper-input--segmented > .adivi-stepper-btn {
@@ -254,14 +255,20 @@ button:not(:disabled):active {
   justify-content: center;
 }
 
-.adivi-stepper-input--segmented > .adivi-stepper-btn.adivi-stepper-btn--hot {
+.adivi-stepper-input--segmented > .adivi-stepper-btn:hover:not(:disabled),
+.adivi-stepper-input--segmented > .adivi-stepper-btn.adivi-stepper-btn--hot:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
   color: #f8fafc;
   border-color: rgba(255, 255, 255, 0.16);
 }
 
-.adivi-stepper-input--segmented > .adivi-stepper-btn:active {
+.adivi-stepper-input--segmented > .adivi-stepper-btn:active:not(:disabled) {
   background: rgba(255, 255, 255, 0.07);
+}
+
+.adivi-stepper-input--segmented > .adivi-stepper-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .adivi-ctx-btn:hover {
