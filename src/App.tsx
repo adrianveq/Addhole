@@ -6837,7 +6837,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               justifyContent: "center",
               gap: 12,
               marginBottom: "clamp(18px, 2.4vw, 24px)",
-              transform: "translateX(-8px)",
+              transform: "translateX(-4px)",
             }}
           >
             <img
@@ -6849,7 +6849,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 display: "block",
               }}
             />
-            <div style={{ textAlign: "left", lineHeight: 1.05, minWidth: 112 }}>
+            <div style={{ textAlign: "left", lineHeight: 1.05 }}>
               <div
                 style={{
                   fontSize: "clamp(18px, 2.2vw, 22px)",

@@ -246,7 +246,20 @@ export function AboutModal({
                 {t("modal.about.headline")}
               </div>
               <div>{t("modal.about.body")}</div>
-              <div>{t("modal.about.tagline")}</div>
+              <div>
+                {(() => {
+                  const tagline = t("modal.about.tagline")
+                  const idx = tagline.indexOf("_holernie")
+                  if (idx === -1) return tagline
+                  return (
+                    <>
+                      {tagline.slice(0, idx)}
+                      <span style={{ color: accentBorder }}>_</span>
+                      {tagline.slice(idx + 1)}
+                    </>
+                  )
+                })()}
+              </div>
             </div>
             <a
               href="https://www.adivi.pl/"

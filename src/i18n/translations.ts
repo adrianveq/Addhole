@@ -721,7 +721,7 @@ export const translations = {
     "inspector.bevel.removeAll": "Usuń wszystkie fazy",
     "inspector.bevel.selectSingle": "Wybierz pojedynczą bryłę, aby fazować krawędzie.",
     "inspector.bevel.tooDense": "Siatka jest zbyt gęsta ({count} tys. trójkątów) dla Bevel — uprość ją najpierw (Simplify/Remesh).",
-    "inspector.bevel.scope": "Wybór",
+    "inspector.bevel.scope": "Zaznaczenie",
     "inspector.bevel.scopeChain": "Łańcuch",
     "inspector.bevel.scopeLoop": "Pętla",
     "inspector.bevel.scopeEdge": "Odcinek",
@@ -790,7 +790,7 @@ export const translations = {
     // Okna modalne: Info, Dodaj kształt, Zaokrąglone pudełko, Zrzut, Potwierdź, SVG
     "modal.about.headline": "W *holerę nowych możliwości tworzenia w 3D.",
     "modal.about.body": "Wycinaj otwory, grupuj, wydrążaj i przetwarzaj pliki SVG oraz zwykłe obrazki. Wszystko działa lokalnie na Twoim komputerze, tablecie lub telefonie z eksportem STL i 3MF gotowym do druku.",
-    "modal.about.tagline": "Addhole – *holernie praktyczny",
+    "modal.about.tagline": "Addhole – _holernie praktyczny",
     "modal.about.tabInfo": "O programie",
     "modal.about.tabLicenses": "Licencje",
     "modal.about.tabChangelog": "Historia zmian",
