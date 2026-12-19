@@ -26,7 +26,8 @@ import {
   BevelClampingWarning,
   buildBevelPreviewByEntry,
 } from "../../three/bevelGeometry"
-import { ensureMeshBvh, withFirstHitOnly } from "../../three/meshBvh"
+import { ensureBoundingBox, ensureMeshBvh, withFirstHitOnly } from "../../three/meshBvh"
+import { projectHandleCalloutLabel } from "./viewportSceneHelpers"
 import { fmt } from "../../utils/format"
 import { lengthToDisplay } from "../../utils/dimUnits"
 
@@ -48,6 +49,8 @@ export interface BevelDragOverlayState {
   visible: boolean
   x: number
   y: number
+  tipX?: number
+  tipY?: number
   label: string
   profile?: BevelProfile
 }
@@ -56,6 +59,8 @@ export interface BevelHandleLabelState {
   visible: boolean
   x: number
   y: number
+  tipX?: number
+  tipY?: number
   entryId: string
   sizeMm: number
   profile: BevelProfile
@@ -407,6 +412,8 @@ export function useViewportBevel({
     startY: number
     overlayX: number
     overlayY: number
+    tipX?: number
+    tipY?: number
     startSignedMm: number
     lastProfile: BevelProfile
     axisScreenX: number
@@ -456,6 +463,8 @@ export function useViewportBevel({
         prev.visible === next.visible &&
         prev.x === next.x &&
         prev.y === next.y &&
+        prev.tipX === next.tipX &&
+        prev.tipY === next.tipY &&
         prev.entryId === next.entryId &&
         prev.sizeMm === next.sizeMm &&
         prev.profile === next.profile &&
@@ -614,14 +623,44 @@ export function useViewportBevel({
       rig.handleRoot.visible = true
 
       if (!activeHandleDragRef.current && rect.width > 0 && rect.height > 0) {
-        const proj = knobWorld.clone().project(cam)
-        if (proj.z >= -1 && proj.z <= 1) {
-          const sx = Math.round((proj.x + 1) * 0.5 * rect.width)
-          const sy = Math.round((1 - proj.y) * 0.5 * rect.height) - 14
+        const localBox = baseRaycastMeshRef.current?.geometry
+          ? ensureBoundingBox(baseRaycastMeshRef.current.geometry)
+          : undefined
+        const placed = projectHandleCalloutLabel(
+          knobWorld,
+          dirWorld,
+          cam,
+          rect.width,
+          rect.height,
+          {
+            tailWorld: baseWorld,
+            alongPx: 58,
+            perpPx: 16,
+            avoidObject: localBox
+              ? {
+                  localBox,
+                  matrixWorld: targetNode.matrixWorld,
+                  padPx: 16,
+                  halfWidthPx: 58,
+                  halfHeightPx: 14,
+                }
+              : undefined,
+            clamp: {
+              padX: 12,
+              padTop: 64,
+              padBottom: 16,
+              halfWidthPx: 58,
+              halfHeightPx: 14,
+            },
+          }
+        )
+        if (placed) {
           emitHandleLabel({
             visible: true,
-            x: sx,
-            y: sy,
+            x: Math.round(placed.labelX),
+            y: Math.round(placed.labelY),
+            tipX: Math.round(placed.tipX),
+            tipY: Math.round(placed.tipY),
             entryId: anchor.entryId,
             sizeMm: anchor.sizeMm,
             profile: anchor.profile,
@@ -1069,14 +1108,60 @@ export function useViewportBevel({
         bevelEntriesRef.current.find((e) => e.id === entryId)?.profile ?? "chamfer"
       const startSignedMm = entryProfile === "fillet" ? -sizeMm : sizeMm
       const worldPerPx = worldUnitsPerPixelAt(baseWorld, cam, rect.height)
-      const overlayX = Math.round((tipProj.x + 1) * 0.5 * rect.width)
-      const overlayY = Math.round((1 - tipProj.y) * 0.5 * rect.height) - 14
+      const dirWorld = tipWorld.clone().sub(baseWorld)
+      const objId = targetObjIdRef.current
+      const targetNode = objId
+        ? st.meshMap?.get(objId) || st.objectMap?.get(objId)
+        : null
+      const localBox =
+        targetNode && baseRaycastMeshRef.current?.geometry
+          ? ensureBoundingBox(baseRaycastMeshRef.current.geometry)
+          : undefined
+      const placed = projectHandleCalloutLabel(
+        tipWorld,
+        dirWorld,
+        cam,
+        rect.width,
+        rect.height,
+        {
+          tailWorld: baseWorld,
+          alongPx: 58,
+          perpPx: 16,
+          avoidObject:
+            targetNode && localBox
+              ? {
+                  localBox,
+                  matrixWorld: targetNode.matrixWorld,
+                  padPx: 16,
+                  halfWidthPx: 58,
+                  halfHeightPx: 14,
+                }
+              : undefined,
+          clamp: {
+            padX: 12,
+            padTop: 64,
+            padBottom: 16,
+            halfWidthPx: 58,
+            halfHeightPx: 14,
+          },
+        }
+      )
+      const overlayX = placed
+        ? Math.round(placed.labelX)
+        : Math.round((tipProj.x + 1) * 0.5 * rect.width)
+      const overlayY = placed
+        ? Math.round(placed.labelY)
+        : Math.round((1 - tipProj.y) * 0.5 * rect.height) - 14
+      const tipX = placed ? Math.round(placed.tipX) : undefined
+      const tipY = placed ? Math.round(placed.tipY) : undefined
       activeHandleDragRef.current = {
         entryId,
         startX: clientX,
         startY: clientY,
         overlayX,
         overlayY,
+        tipX,
+        tipY,
         startSignedMm,
         lastProfile: entryProfile,
         axisScreenX: ax,
@@ -1088,6 +1173,8 @@ export function useViewportBevel({
         visible: true,
         x: overlayX,
         y: overlayY,
+        tipX,
+        tipY,
         label: `${fmt(lengthToDisplay(sizeMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
         profile: entryProfile,
       })
@@ -1151,6 +1238,8 @@ export function useViewportBevel({
           visible: true,
           x: drag.overlayX,
           y: drag.overlayY,
+          tipX: drag.tipX,
+          tipY: drag.tipY,
           label: `${fmt(lengthToDisplay(nextMm / 10, lengthUnitRef.current))} ${lengthUnitRef.current}`,
           profile: nextProfile,
         })

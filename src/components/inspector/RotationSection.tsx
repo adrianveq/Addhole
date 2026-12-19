@@ -16,6 +16,7 @@ import { useT } from "../../i18n/LanguageContext"
 
 export interface RotationSectionProps {
   selectedObj: SceneObject
+  hideTopBorder?: boolean
   rotInputs: { x: string; y: string; z: string }
   setRotInputs: React.Dispatch<React.SetStateAction<{ x: string; y: string; z: string }>>
   isRotModified: boolean
@@ -75,6 +76,7 @@ export function RotationSection({
   onAcceptRot,
   commitRotAxis,
   patchObject,
+  hideTopBorder = false,
 }: RotationSectionProps) {
   const t = useT()
   return (
@@ -83,8 +85,12 @@ export function RotationSection({
         display: "flex",
         flexDirection: "column",
         gap: 6,
-        paddingTop: 10,
-        borderTop: "1px solid rgba(255,255,255,0.12)",
+        ...(hideTopBorder
+          ? {}
+          : {
+              paddingTop: 10,
+              borderTop: "1px solid rgba(255,255,255,0.12)",
+            }),
       }}
     >
       <div style={sectionHead}>

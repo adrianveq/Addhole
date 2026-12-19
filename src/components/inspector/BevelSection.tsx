@@ -44,7 +44,10 @@ export interface BevelSectionProps {
   onUpdateEntry: (
     id: string,
     patch: Partial<
-      Pick<BevelModifierEntry, "name" | "enabled" | "profile" | "sizeMm">
+      Pick<
+        BevelModifierEntry,
+        "name" | "enabled" | "profile" | "sizeMm" | "edges"
+      >
     >,
     commitImmediate?: boolean
   ) => void
@@ -239,14 +242,16 @@ export function BevelSection({
     !selectedObj.isAssembly &&
     (hasAppliedBevels || hasAnyEdges) &&
     !showComputing
+  const canAddEntry = entries.every((e) => e.edges.length > 0)
   const canResetActiveEntry = Boolean(
     isSingleMeshSelected &&
       !selectedObj.isAssembly &&
       !showComputing &&
       activeEntry &&
       (activeEntry.profile !== "chamfer" ||
-        activeEntry.sizeMm !== 1 ||
-        !activeEntry.enabled)
+        activeEntry.sizeMm !== 0 ||
+        !activeEntry.enabled ||
+        activeEntry.edges.length > 0)
   )
 
   const maxWarning = warnings.reduce<BevelClampingWarning | null>(
@@ -356,7 +361,7 @@ export function BevelSection({
                   if (!activeEntry) return
                   onUpdateEntry(
                     activeEntry.id,
-                    { profile: "chamfer", sizeMm: 1, enabled: true },
+                    { profile: "chamfer", sizeMm: 0, enabled: true, edges: [] },
                     true
                   )
                 }}
@@ -579,6 +584,7 @@ export function BevelSection({
 
             <button
               type="button"
+              disabled={!canAddEntry}
               onClick={onAddEntry}
               style={{
                 height: 30,
@@ -589,7 +595,8 @@ export function BevelSection({
                 color: "#E2E8F0",
                 fontWeight: 700,
                 fontSize: 12,
-                cursor: "pointer",
+                cursor: canAddEntry ? "pointer" : "default",
+                opacity: canAddEntry ? 1 : 0.45,
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",

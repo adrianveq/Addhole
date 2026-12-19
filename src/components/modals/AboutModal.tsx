@@ -2,10 +2,26 @@ import * as React from "react"
 import { APP_VERSION } from "../../constants/editorConfig"
 import { FONT_LICENSE_ENTRIES, SIL_OFL_1_1_TEXT } from "../../data/fontLicenses"
 import { useLanguage } from "../../i18n/LanguageContext"
-import { ACCENT_GRADIENT, iconBtn, modalBackdrop } from "../../styles/uiStyles"
+import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { buildDiagnosticReport } from "../../utils/diagnostics"
 import { Icon } from "../Icon"
 import { ChangelogContent } from "./ChangelogModal"
+
+function renderAccentUnderscore(
+  text: string,
+  token: string,
+  color: string
+): React.ReactNode {
+  const idx = text.indexOf(token)
+  if (idx === -1) return text
+  return (
+    <>
+      {text.slice(0, idx)}
+      <span style={{ color }}>_</span>
+      {text.slice(idx + 1)}
+    </>
+  )
+}
 
 export function AboutModal({
   glass,
@@ -35,72 +51,7 @@ export function AboutModal({
   const [copiedEmail, setCopiedEmail] = React.useState(false)
   const [copiedReport, setCopiedReport] = React.useState(false)
   const [hoveredAuthor, setHoveredAuthor] = React.useState(false)
-  const [fbEmail, setFbEmail] = React.useState("")
-  const [fbMessage, setFbMessage] = React.useState("")
-  const [fbHoney, setFbHoney] = React.useState("")
-  const [fbCooldownUntil, setFbCooldownUntil] = React.useState(0)
-  const [fbStatus, setFbStatus] = React.useState<"idle" | "sending" | "sent" | "error">("idle")
-  const [fbError, setFbError] = React.useState("")
-
-  const handleSubmitFeedback = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const message = fbMessage.trim()
-    if (!message || fbStatus === "sending" || Date.now() < fbCooldownUntil) return
-    if (fbHoney.trim()) {
-      setFbStatus("sent")
-      setFbMessage("")
-      return
-    }
-    setFbStatus("sending")
-    setFbError("")
-    const report = buildDiagnosticReport({ uiLang: lang })
-    try {
-      const res = await fetch("/api/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: fbEmail.trim(),
-          message,
-          report,
-          _honey: fbHoney,
-        }),
-      })
-      if (res.ok) {
-        setFbStatus("sent")
-        setFbMessage("")
-        setFbCooldownUntil(Date.now() + 20_000)
-        return
-      }
-      if (res.status === 404 || res.status === 503) {
-        const fsRes = await fetch("https://formsubmit.co/ajax/info.adivi@gmail.com", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({
-            _subject: `Addhole Feedback (${APP_VERSION})`,
-            _honey: fbHoney,
-            email: fbEmail.trim() || "(not provided)",
-            message,
-            diagnostics: report,
-          }),
-        })
-        if (fsRes.ok) {
-          setFbStatus("sent")
-          setFbMessage("")
-          setFbCooldownUntil(Date.now() + 20_000)
-          return
-        }
-      }
-      const data = (await res.json().catch(() => ({}))) as { error?: string }
-      setFbStatus("error")
-      setFbError(data.error || t("modal.about.fbErrorGeneric"))
-    } catch {
-      setFbStatus("error")
-      setFbError(t("modal.about.fbErrorGeneric"))
-    }
-  }
+  const [hoveredDiag, setHoveredDiag] = React.useState(false)
 
   return (
     <div onClick={onClose} style={modalBackdrop}>
@@ -236,30 +187,21 @@ export function AboutModal({
                 flexShrink: 0,
                 display: "flex",
                 flexDirection: "column",
-                gap: 6,
+                gap: 8,
                 fontSize: 12.5,
-                color: "#CBD5E1",
+                color: "#B4C0D0",
                 lineHeight: 1.5,
               }}
             >
-              <div style={{ color: "#F1F5F9", fontWeight: 600 }}>
-                {t("modal.about.headline")}
+              <div style={{ color: "#E2E8F0", fontWeight: 700, fontSize: 13 }}>
+                {renderAccentUnderscore(
+                  t("modal.about.headline"),
+                  "_holerę",
+                  accentBorder
+                )}
               </div>
               <div>{t("modal.about.body")}</div>
-              <div>
-                {(() => {
-                  const tagline = t("modal.about.tagline")
-                  const idx = tagline.indexOf("_holernie")
-                  if (idx === -1) return tagline
-                  return (
-                    <>
-                      {tagline.slice(0, idx)}
-                      <span style={{ color: accentBorder }}>_</span>
-                      {tagline.slice(idx + 1)}
-                    </>
-                  )
-                })()}
-              </div>
+              <div>{t("modal.about.body2")}</div>
             </div>
             <a
               href="https://www.adivi.pl/"
@@ -272,8 +214,8 @@ export function AboutModal({
                 padding: "8px 12px",
                 borderRadius: rSm,
                 backgroundColor: hoveredAuthor
-                  ? "rgba(255,255,255,0.04)"
-                  : "rgba(0,0,0,0.55)",
+                  ? "rgba(255,255,255,0.065)"
+                  : "rgba(255,255,255,0.035)",
                 border: "1px solid rgba(255,255,255,0.08)",
                 fontSize: 12,
                 display: "flex",
@@ -287,82 +229,10 @@ export function AboutModal({
               <div style={{ color: "#94A3B8", fontSize: 11 }}>
                 {t("modal.about.createdBy")}
               </div>
-              <div style={{ fontWeight: 700, color: "#F8FAFC" }}>
+              <div style={{ fontWeight: 700, color: "#E2E8F0" }}>
                 Adrian Fałkowski - Adivi Studio
               </div>
             </a>
-            <form
-              id="adhole-about-feedback-form"
-              onSubmit={handleSubmitFeedback}
-              style={{
-                flex: 1,
-                minHeight: 0,
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-              }}
-            >
-              <input
-                type="text"
-                name="_honey"
-                tabIndex={-1}
-                autoComplete="off"
-                aria-hidden="true"
-                value={fbHoney}
-                onChange={(e) => setFbHoney(e.target.value)}
-                style={{ display: "none" }}
-              />
-              <input
-                type="email"
-                spellCheck={false}
-                value={fbEmail}
-                onChange={(e) => setFbEmail(e.target.value)}
-                placeholder={t("modal.about.fbEmailPlaceholder")}
-                style={{
-                  width: "100%",
-                  height: 32,
-                  boxSizing: "border-box",
-                  flexShrink: 0,
-                  borderRadius: rSm,
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  background: "rgba(0,0,0,0.4)",
-                  color: "#F8FAFC",
-                  padding: "0 10px",
-                  fontSize: 12,
-                  outline: "none",
-                }}
-              />
-              <textarea
-                required
-                rows={3}
-                spellCheck={false}
-                value={fbMessage}
-                onChange={(e) => {
-                  setFbMessage(e.target.value)
-                  if (fbStatus !== "idle" && fbStatus !== "sending") {
-                    setFbStatus("idle")
-                    setFbError("")
-                  }
-                }}
-                placeholder={t("modal.about.fbDescPlaceholder")}
-                style={{
-                  width: "100%",
-                  flex: 1,
-                  minHeight: 64,
-                  boxSizing: "border-box",
-                  resize: "none",
-                  borderRadius: rSm,
-                  border: "1px solid rgba(255,255,255,0.12)",
-                  background: "rgba(0,0,0,0.4)",
-                  color: "#F8FAFC",
-                  padding: "8px 10px",
-                  fontSize: 12,
-                  fontFamily: "inherit",
-                  lineHeight: 1.4,
-                  outline: "none",
-                }}
-              />
-            </form>
           </div>
         ) : tab === "changelog" ? (
           <ChangelogContent
@@ -383,11 +253,11 @@ export function AboutModal({
               overflowY: "auto",
               paddingRight: 4,
               fontSize: 12,
-              color: "#CBD5E1",
+              color: "#B4C0D0",
               lineHeight: 1.45,
             }}
           >
-            <div style={{ color: "#94A3B8" }}>
+            <div style={{ color: "#B4C0D0" }}>
               {t("modal.about.licensesIntro")}
             </div>
             <div
@@ -407,10 +277,10 @@ export function AboutModal({
                     border: "1px solid rgba(255,255,255,0.08)",
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: "#F8FAFC" }}>
+                  <div style={{ fontWeight: 600, color: "#E2E8F0" }}>
                     {entry.family}
                   </div>
-                  <div style={{ fontSize: 11, color: "#94A3B8" }}>
+                  <div style={{ fontSize: 11, color: "#B4C0D0" }}>
                     {entry.copyright}
                     {entry.reservedName
                       ? ` · Reserved Font Name: ${entry.reservedName}`
@@ -430,12 +300,12 @@ export function AboutModal({
                 fontFamily: "var(--adivi-font-sans)",
                 fontSize: 11,
                 lineHeight: 1.45,
-                color: "#94A3B8",
+                color: "#B4C0D0",
               }}
             >
               {SIL_OFL_1_1_TEXT}
             </pre>
-            <div style={{ fontWeight: 700, color: "#F8FAFC", marginTop: 4 }}>
+            <div style={{ fontWeight: 600, color: "#E2E8F0", marginTop: 4 }}>
               {t("modal.about.librariesTitle")}
             </div>
             <div
@@ -462,10 +332,10 @@ export function AboutModal({
                     border: "1px solid rgba(255,255,255,0.08)",
                   }}
                 >
-                  <div style={{ fontWeight: 700, color: "#F8FAFC" }}>
+                  <div style={{ fontWeight: 600, color: "#E2E8F0" }}>
                     {lib.name}
                   </div>
-                  <div style={{ fontSize: 11, color: "#94A3B8" }}>
+                  <div style={{ fontSize: 11, color: "#B4C0D0" }}>
                     {lib.license}
                   </div>
                 </div>
@@ -474,143 +344,121 @@ export function AboutModal({
           </div>
         )}
         {tab === "info" && (
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-            minHeight: 32,
-            flexShrink: 0,
-          }}
-        >
           <div
             style={{
-              fontSize: 11.5,
-              color:
-                fbStatus === "sent"
-                  ? "#34D399"
-                  : fbStatus === "error"
-                    ? "#FCA5A5"
-                    : "#94A3B8",
               display: "flex",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: 4,
-              minWidth: 0,
-              flex: 1,
+              flexDirection: "column",
+              gap: 10,
+              flexShrink: 0,
             }}
           >
-            {tab === "info" && (fbStatus === "sent" || fbStatus === "error") ? (
-              <span>{fbStatus === "sent" ? t("modal.about.fbSent") : fbError}</span>
-            ) : (
-              <>
-                <span>{t("modal.about.reportBug")}</span>
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: 4,
-                  }}
-                >
-                  <a
-                    href="mailto:adrian@adivi.pl"
-                    style={{
-                      color: "#CBD5E1",
-                      textDecoration: "none",
-                      fontWeight: 500,
-                    }}
-                  >
-                    adrian@adivi.pl
-                  </a>
-                  <button
-                    type="button"
-                    title={
-                      copiedEmail
-                        ? t("modal.about.copied")
-                        : t("modal.about.copyEmail")
-                    }
-                    onClick={() => {
-                      navigator.clipboard?.writeText("adrian@adivi.pl")
-                      setCopiedEmail(true)
-                      setTimeout(() => setCopiedEmail(false), 1800)
-                    }}
-                    style={{
-                      padding: 2,
-                      border: "none",
-                      background: "transparent",
-                      color: copiedEmail ? accentBorder : "#94A3B8",
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                    }}
-                  >
-                    <Icon name={copiedEmail ? "check" : "copy"} size={13} />
-                  </button>
-                </span>
-              </>
-            )}
-          </div>
-          {tab === "info" && (
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-              {fbStatus === "error" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard
-                      ?.writeText(buildDiagnosticReport({ note: fbMessage }))
-                      .then(() => {
-                        setCopiedReport(true)
-                        setTimeout(() => setCopiedReport(false), 1800)
-                      })
-                      .catch(() => {})
-                  }}
-                  style={{
-                    height: 32,
-                    padding: "0 10px",
-                    borderRadius: rSm,
-                    border: "1px solid rgba(255,255,255,0.16)",
-                    background: "rgba(255,255,255,0.06)",
-                    color: "#E2E8F0",
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {copiedReport
-                    ? t("modal.about.copied")
-                    : t("modal.about.copyReport")}
-                </button>
-              )}
-              <button
-                type="submit"
-                form="adhole-about-feedback-form"
-                disabled={fbStatus === "sending" || !fbMessage.trim()}
+            <div
+              style={{
+                fontSize: 13,
+                color: "#B4C0D0",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                whiteSpace: "nowrap",
+                gap: 6,
+                minHeight: 22,
+              }}
+            >
+              <span>{t("modal.about.reportBug")}</span>
+              <span
                 style={{
-                  height: 32,
-                  padding: "0 16px",
-                  borderRadius: rSm,
-                  border: "none",
-                  backgroundColor: accent,
-                  backgroundImage: ACCENT_GRADIENT,
-                  color: "#FFF",
-                  fontSize: 12.5,
-                  fontWeight: 700,
-                  cursor:
-                    fbStatus === "sending" || !fbMessage.trim()
-                      ? "not-allowed"
-                      : "pointer",
-                  opacity:
-                    fbStatus === "sending" || !fbMessage.trim() ? 0.5 : 1,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
                 }}
               >
-                {fbStatus === "sending"
-                  ? t("modal.about.fbSending")
-                  : t("modal.about.fbSend")}
-              </button>
+                <a
+                  href="mailto:adrian@adivi.pl"
+                  style={{
+                    color: "#E2E8F0",
+                    textDecoration: "none",
+                    fontWeight: 600,
+                  }}
+                >
+                  adrian@adivi.pl
+                </a>
+                <button
+                  type="button"
+                  title={
+                    copiedEmail
+                      ? t("modal.about.copied")
+                      : t("modal.about.copyEmail")
+                  }
+                  onClick={() => {
+                    navigator.clipboard?.writeText("adrian@adivi.pl")
+                    setCopiedEmail(true)
+                    setTimeout(() => setCopiedEmail(false), 1800)
+                  }}
+                  style={{
+                    padding: 2,
+                    border: "none",
+                    background: "transparent",
+                    color: copiedEmail ? accentBorder : "#94A3B8",
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                  }}
+                >
+                  <Icon name={copiedEmail ? "check" : "copy"} size={14} />
+                </button>
+              </span>
             </div>
-          )}
-        </div>
+            <button
+              type="button"
+              onMouseEnter={() => setHoveredDiag(true)}
+              onMouseLeave={() => setHoveredDiag(false)}
+              title={
+                copiedReport
+                  ? t("modal.about.copied")
+                  : t("modal.about.diagnosticsHint")
+              }
+              onClick={() => {
+                navigator.clipboard
+                  ?.writeText(buildDiagnosticReport({ uiLang: lang }))
+                  .then(() => {
+                    setCopiedReport(true)
+                    setTimeout(() => setCopiedReport(false), 1800)
+                  })
+                  .catch(() => {})
+              }}
+              style={{
+                width: "100%",
+                height: 36,
+                padding: "0 14px",
+                boxSizing: "border-box",
+                borderRadius: rSm,
+                border: copiedReport
+                  ? `1px solid ${accentBorder}`
+                  : "1px solid rgba(255,255,255,0.08)",
+                backgroundColor: copiedReport
+                  ? "rgba(13,148,136,0.18)"
+                  : hoveredDiag
+                    ? "rgba(255,255,255,0.065)"
+                    : "rgba(255,255,255,0.035)",
+                color: copiedReport ? accentBorder : "#E2E8F0",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 7,
+                transition: "background-color 0.15s ease",
+              }}
+            >
+              <Icon name={copiedReport ? "check" : "copy"} size={14} />
+              <span>
+                {copiedReport
+                  ? t("modal.about.copied")
+                  : t("modal.about.copyReport")}
+              </span>
+            </button>
+          </div>
         )}
       </div>
     </div>

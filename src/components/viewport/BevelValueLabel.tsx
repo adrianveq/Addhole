@@ -86,26 +86,56 @@ export function BevelValueLabel({
   }
 
   const nextProfile: BevelProfile = label.profile === "fillet" ? "chamfer" : "fillet"
+  const hasLeader =
+    typeof label.tipX === "number" &&
+    typeof label.tipY === "number" &&
+    Math.hypot(label.x - label.tipX, label.y - label.tipY) > 6
 
   return (
-    <div
-      style={{
-        position: "absolute",
-        left: label.x,
-        top: label.y,
-        transform: "translate(-50%, -100%)",
-        display: "inline-flex",
-        alignItems: "center",
-        height: 24,
-        borderRadius: 6,
-        border: `1px solid ${label.color}`,
-        backgroundColor: "rgba(26, 32, 40, 0.94)",
-        color: "#F8FAFC",
-        boxShadow: `0 0 0 1px ${label.color}, 0 4px 14px rgba(0,0,0,0.4)`,
-        pointerEvents: isDragging ? "none" : "auto",
-        zIndex: 18,
-        overflow: "hidden",
-      }}
+    <>
+      {hasLeader && (
+        <svg
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            pointerEvents: "none",
+            overflow: "visible",
+            zIndex: 5,
+          }}
+        >
+          <line
+            x1={label.tipX}
+            y1={label.tipY}
+            x2={label.x}
+            y2={label.y}
+            stroke={label.color}
+            strokeWidth={1.25}
+            strokeOpacity={0.75}
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+      <div
+        style={{
+          position: "absolute",
+          left: label.x,
+          top: label.y,
+          transform: "translate(-50%, -50%)",
+          display: "inline-flex",
+          alignItems: "center",
+          height: 24,
+          borderRadius: 6,
+          border: `1px solid ${label.color}`,
+          backgroundColor: "rgba(26, 32, 40, 0.94)",
+          color: "#F8FAFC",
+          boxShadow: `0 0 0 1px ${label.color}, 0 4px 14px rgba(0,0,0,0.4)`,
+          pointerEvents: isDragging ? "none" : "auto",
+          zIndex: 6,
+          overflow: "hidden",
+        }}
       onPointerDown={blockOverlayEvent}
       onPointerMove={blockIdlePointer}
       onPointerUp={blockOverlayEvent}
@@ -222,6 +252,7 @@ export function BevelValueLabel({
       >
         {lengthUnit}
       </span>
-    </div>
+      </div>
+    </>
   )
 }

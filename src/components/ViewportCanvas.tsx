@@ -161,6 +161,7 @@ import {
   type SceneTransformSyncCtx,
   showsDimensionCallout,
   dimensionHandleActive,
+  projectHandleCalloutLabel,
   MOVE_GIZMO_TO_PIN,
   MOVE_PIN_TO_GIZMO,
   MOVE_PIN_TO_AXIS,
@@ -211,6 +212,7 @@ export interface ViewportCanvasProps {
   mirrorPreview?: {
     mode: "mirror" | "flip"
     axis: "x" | "y" | "z"
+    space?: "local" | "global"
   } | null
   alignMode?: boolean
   onAlignSelect?: (axis: "x" | "y" | "z", mode: "min" | "center" | "max") => void
@@ -321,7 +323,10 @@ export interface ViewportCanvasProps {
   onBevelUpdateEntry?: (
     id: string,
     patch: Partial<
-      Pick<BevelModifierEntry, "name" | "enabled" | "profile" | "sizeMm">
+      Pick<
+        BevelModifierEntry,
+        "name" | "enabled" | "profile" | "sizeMm" | "edges"
+      >
     >,
     commitImmediate?: boolean
   ) => void
@@ -1131,6 +1136,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     mirrorGhostGroup.renderOrder = 20
     scene.add(mirrorGhostGroup)
     let lastMirrorGhostKey = ""
+    let prevGizmoVisibleForMirror: boolean | null = null
+    const mirrorGhostMaterials: THREE.Material[] = []
+    const mirrorDimmedMeshes = new Map<
+      THREE.Mesh,
+      { transparent: boolean; opacity: number; depthWrite: boolean }
+    >()
     const alignGuideGroup = new THREE.Group()
     alignGuideGroup.renderOrder = 21
     scene.add(alignGuideGroup)
@@ -4205,38 +4216,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         axisDir: THREE.Vector3
       ): { labelX: number; labelY: number } | null => {
         if (!container || !host) return null
-        const dir = axisDir.clone()
-        if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1)
-        else dir.normalize()
-        const tailWorld = tipWorld.clone().add(dir.clone().multiplyScalar(-22))
-        activeCam.updateMatrixWorld()
         const hostRect = host.getBoundingClientRect()
         const canvasRect = renderer.domElement.getBoundingClientRect()
-        const originX = canvasRect.left - hostRect.left
-        const originY = canvasRect.top - hostRect.top
-        const project = (point: THREE.Vector3) => {
-          ndc.copy(point).project(activeCam)
-          return {
-            x: originX + (ndc.x + 1) * 0.5 * canvasRect.width,
-            y: originY + (-ndc.y + 1) * 0.5 * canvasRect.height,
-            behind: ndc.z > 1 || !Number.isFinite(ndc.x) || !Number.isFinite(ndc.y),
+        const pt = projectHandleCalloutLabel(
+          tipWorld,
+          axisDir,
+          activeCam,
+          canvasRect.width,
+          canvasRect.height,
+          {
+            originX: canvasRect.left - hostRect.left,
+            originY: canvasRect.top - hostRect.top,
+            ndc,
           }
-        }
-        const tipPt = project(tipWorld)
-        const tailPt = project(tailWorld)
-        if (tailPt.behind && tipPt.behind) return null
-        const dx = tipPt.x - tailPt.x
-        const dy = tipPt.y - tailPt.y
-        const dLen = Math.hypot(dx, dy) || 1
-        const along = dx / dLen
-        const across = dy / dLen
-        /** Past the arrow tip along the axis, with a screen-space side nudge so the input does not cover the handle. */
-        const alongPx = 58
-        const perpPx = 16
-        return {
-          labelX: tipPt.x + along * alongPx - across * perpPx,
-          labelY: tipPt.y + across * alongPx + along * perpPx,
-        }
+        )
+        return pt ? { labelX: pt.labelX, labelY: pt.labelY } : null
       }
 
       const resolvePinnedLabelPosition = (
@@ -4678,21 +4672,163 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       const currentSelectedIds = (sceneRef.current?.selectedIds ?? []) as string[]
       const mirrorPrev = mirrorPreviewRef.current
-      const mirrorGhostKey =
-        mirrorPrev && currentSelectedIds.length >= 1
-          ? `${mirrorPrev.mode}:${mirrorPrev.axis}:${currentSelectedIds.join(",")}`
-          : ""
+      let mirrorGhostKey = ""
+      if (mirrorPrev && currentSelectedIds.length >= 1) {
+        const parts: string[] = [
+          mirrorPrev.mode,
+          mirrorPrev.axis,
+          mirrorPrev.space ?? "local",
+        ]
+        for (const id of currentSelectedIds) {
+          const srcObj = objectMap.get(id) || meshMap.get(id)
+          if (!srcObj) continue
+          srcObj.updateMatrixWorld(true)
+          const el = srcObj.matrixWorld.elements
+          parts.push(
+            id,
+            el[0].toFixed(2),
+            el[5].toFixed(2),
+            el[10].toFixed(2),
+            el[12].toFixed(2),
+            el[13].toFixed(2),
+            el[14].toFixed(2),
+            el[1].toFixed(2),
+            el[2].toFixed(2),
+            el[4].toFixed(2),
+            el[6].toFixed(2),
+            el[8].toFixed(2),
+            el[9].toFixed(2)
+          )
+          srcObj.traverse((ch) => {
+            if ((ch as THREE.Mesh).isMesh) {
+              parts.push((ch as THREE.Mesh).geometry.uuid)
+            }
+          })
+        }
+        mirrorGhostKey = parts.join(":")
+      }
       if (mirrorGhostKey !== lastMirrorGhostKey) {
         lastMirrorGhostKey = mirrorGhostKey
         mirrorGhostGroup.clear()
+        for (const mat of mirrorGhostMaterials) mat.dispose()
+        mirrorGhostMaterials.length = 0
+        for (const [m, saved] of mirrorDimmedMeshes) {
+          const mat = m.material as THREE.Material & {
+            transparent: boolean
+            opacity: number
+            depthWrite: boolean
+          }
+          if (mat && typeof mat.opacity === "number") {
+            mat.transparent = saved.transparent
+            mat.opacity = saved.opacity
+            mat.depthWrite = saved.depthWrite
+            mat.needsUpdate = true
+          }
+        }
+        mirrorDimmedMeshes.clear()
         if (mirrorPrev && currentSelectedIds.length >= 1) {
+          if (prevGizmoVisibleForMirror === null) {
+            prevGizmoVisibleForMirror = gizmoCtrl.root.visible
+          }
+          gizmoCtrl.root.visible = false
           const ax = mirrorPrev.axis
           const ghostMat = alignGhostMaterial.clone()
           ghostMat.side = THREE.DoubleSide
+          ghostMat.opacity = 0.42
+          ghostMat.depthTest = false
+          mirrorGhostMaterials.push(ghostMat)
           for (const id of currentSelectedIds) {
             const srcObj = objectMap.get(id) || meshMap.get(id)
             if (!srcObj) continue
+            srcObj.traverse((ch) => {
+              if ((ch as THREE.Mesh).isMesh) {
+                const m = ch as THREE.Mesh
+                const mat = m.material as THREE.Material & {
+                  transparent: boolean
+                  opacity: number
+                  depthWrite: boolean
+                }
+                if (
+                  mat &&
+                  !Array.isArray(m.material) &&
+                  typeof mat.opacity === "number" &&
+                  !mirrorDimmedMeshes.has(m)
+                ) {
+                  mirrorDimmedMeshes.set(m, {
+                    transparent: mat.transparent,
+                    opacity: mat.opacity,
+                    depthWrite: mat.depthWrite,
+                  })
+                  mat.transparent = true
+                  mat.opacity = Math.min(mat.opacity, 0.3)
+                  mat.depthWrite = false
+                  mat.needsUpdate = true
+                }
+              }
+            })
             srcObj.updateMatrixWorld(true)
+
+            if (mirrorPrev.space === "global") {
+              const worldBox = new THREE.Box3().setFromObject(srcObj)
+              const crossesZero =
+                mirrorPrev.mode === "mirror" &&
+                !worldBox.isEmpty() &&
+                worldBox.min[ax] < -1e-4 &&
+                worldBox.max[ax] > 1e-4
+              const mirrorRoot = new THREE.Group()
+              mirrorRoot.scale.set(
+                ax === "x" ? -1 : 1,
+                ax === "y" ? -1 : 1,
+                ax === "z" ? -1 : 1
+              )
+              const mirrorMat = ghostMat.clone()
+              mirrorGhostMaterials.push(mirrorMat)
+              if (crossesZero) {
+                const planeNormal = new THREE.Vector3(
+                  ax === "x" ? -1 : 0,
+                  ax === "y" ? -1 : 0,
+                  ax === "z" ? -1 : 0
+                )
+                mirrorMat.clippingPlanes = [new THREE.Plane(planeNormal, 0)]
+              }
+              srcObj.traverse((ch) => {
+                if ((ch as THREE.Mesh).isMesh) {
+                  const m = ch as THREE.Mesh
+                  const gMesh = new THREE.Mesh(m.geometry, mirrorMat)
+                  gMesh.renderOrder = 25
+                  gMesh.matrixAutoUpdate = false
+                  gMesh.matrix.copy(m.matrixWorld)
+                  mirrorRoot.add(gMesh)
+                }
+              })
+              mirrorGhostGroup.add(mirrorRoot)
+              if (mirrorPrev.mode === "mirror") {
+                const origMat = ghostMat.clone()
+                mirrorGhostMaterials.push(origMat)
+                if (crossesZero) {
+                  const keepNormal = new THREE.Vector3(
+                    ax === "x" ? 1 : 0,
+                    ax === "y" ? 1 : 0,
+                    ax === "z" ? 1 : 0
+                  )
+                  origMat.clippingPlanes = [new THREE.Plane(keepNormal, 0)]
+                }
+                const origRoot = new THREE.Group()
+                srcObj.traverse((ch) => {
+                  if ((ch as THREE.Mesh).isMesh) {
+                    const m = ch as THREE.Mesh
+                    const gMesh = new THREE.Mesh(m.geometry, origMat)
+                    gMesh.renderOrder = 25
+                    gMesh.matrixAutoUpdate = false
+                    gMesh.matrix.copy(m.matrixWorld)
+                    origRoot.add(gMesh)
+                  }
+                })
+                mirrorGhostGroup.add(origRoot)
+              }
+              continue
+            }
+
             const localBox = new THREE.Box3()
             srcObj.traverse((ch) => {
               if ((ch as THREE.Mesh).isMesh) {
@@ -4727,6 +4863,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             const invSrcWorld = srcObj.matrixWorld.clone().invert()
             const meshMat =
               mirrorPrev.mode === "mirror" ? ghostMat.clone() : ghostMat
+            if (meshMat !== ghostMat) mirrorGhostMaterials.push(meshMat)
             if (mirrorPrev.mode === "mirror") {
               const planeNormal = new THREE.Vector3(
                 ax === "x" ? -1 : 0,
@@ -4743,6 +4880,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               if ((ch as THREE.Mesh).isMesh) {
                 const m = ch as THREE.Mesh
                 const gMesh = new THREE.Mesh(m.geometry, meshMat)
+                gMesh.renderOrder = 25
                 const relMat = invSrcWorld.clone().multiply(m.matrixWorld)
                 gMesh.position.setFromMatrixPosition(relMat)
                 gMesh.quaternion.setFromRotationMatrix(relMat)
@@ -4752,8 +4890,44 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             })
 
             mirrorGhostGroup.add(wrapper)
+
+            if (mirrorPrev.mode === "mirror") {
+              const keepMat = ghostMat.clone()
+              mirrorGhostMaterials.push(keepMat)
+              const keepNormal = new THREE.Vector3(
+                ax === "x" ? 1 : 0,
+                ax === "y" ? 1 : 0,
+                ax === "z" ? 1 : 0
+              )
+              const keepPlane = new THREE.Plane(
+                keepNormal,
+                -localCenter[ax]
+              ).applyMatrix4(srcObj.matrixWorld)
+              keepMat.clippingPlanes = [keepPlane]
+              const keepWrapper = new THREE.Group()
+              keepWrapper.applyMatrix4(srcObj.matrixWorld)
+              srcObj.traverse((ch) => {
+                if ((ch as THREE.Mesh).isMesh) {
+                  const m = ch as THREE.Mesh
+                  const gMesh = new THREE.Mesh(m.geometry, keepMat)
+                  gMesh.renderOrder = 25
+                  const relMat = invSrcWorld.clone().multiply(m.matrixWorld)
+                  gMesh.position.setFromMatrixPosition(relMat)
+                  gMesh.quaternion.setFromRotationMatrix(relMat)
+                  gMesh.scale.setFromMatrixScale(relMat)
+                  keepWrapper.add(gMesh)
+                }
+              })
+              mirrorGhostGroup.add(keepWrapper)
+            }
           }
+        } else if (prevGizmoVisibleForMirror !== null) {
+          gizmoCtrl.root.visible = prevGizmoVisibleForMirror
+          prevGizmoVisibleForMirror = null
         }
+      }
+      if (mirrorPrev && currentSelectedIds.length >= 1) {
+        gizmoCtrl.root.visible = false
       }
       const alignPrev = alignPreviewRef.current
       const alignGhostKey =
@@ -6345,7 +6519,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           st.gizmoCtrl.root.quaternion.copy(frame.quaternion)
         }
         st.gizmoCtrl.root.visible =
-          !showTransform && !isCutInvalidTarget && st.toolMode !== "bevel"
+          !showTransform &&
+          !isCutInvalidTarget &&
+          st.toolMode !== "bevel" &&
+          !mirrorPreviewRef.current
         st.transformRig.setVisible(showTransform)
       } else {
         st.gizmoCtrl.root.visible = false
@@ -7658,6 +7835,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                     visible: true,
                     x: bevelDragOverlay.x,
                     y: bevelDragOverlay.y,
+                    tipX: bevelDragOverlay.tipX ?? bevelHandleLabel.tipX,
+                    tipY: bevelDragOverlay.tipY ?? bevelHandleLabel.tipY,
                     profile: bevelDragOverlay.profile ?? bevelHandleLabel.profile,
                   }
                 : bevelHandleLabel

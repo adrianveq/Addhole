@@ -26,10 +26,15 @@ export function TransformBar({
   onInvertCut,
   bevelProfile,
   onBevelProfileChange,
+  onBevelAddEntry,
+  canBevelAddEntry = true,
+  onBevelResetActiveEntry,
+  canBevelResetActiveEntry,
   handleResetScale,
   handleMirrorAxis,
   handleSymmetrizeAxis,
   onMirrorHoverChange,
+  mirrorSpace = "local",
   layOnFaceMode,
   setLayOnFaceMode,
   contextualBtnStyle,
@@ -58,12 +63,17 @@ export function TransformBar({
   onInvertCut?: () => void
   bevelProfile?: "chamfer" | "fillet"
   onBevelProfileChange?: (profile: "chamfer" | "fillet") => void
+  onBevelAddEntry?: () => void
+  canBevelAddEntry?: boolean
+  onBevelResetActiveEntry?: () => void
+  canBevelResetActiveEntry?: boolean
   handleResetScale?: () => void
-  handleMirrorAxis: (axis: "x" | "y" | "z") => void
-  handleSymmetrizeAxis: (axis: "x" | "y" | "z") => void
+  handleMirrorAxis: (axis: "x" | "y" | "z", space?: "local" | "global") => void
+  handleSymmetrizeAxis: (axis: "x" | "y" | "z", space?: "local" | "global") => void
   onMirrorHoverChange?: (
-    preview: { mode: "mirror" | "flip"; axis: "x" | "y" | "z" } | null
+    preview: { mode: "mirror" | "flip"; axis: "x" | "y" | "z"; space?: "local" | "global" } | null
   ) => void
+  mirrorSpace?: "local" | "global"
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
   contextualBtnStyle: (active?: boolean) => React.CSSProperties
@@ -442,6 +452,47 @@ export function TransformBar({
           </div>
         )}
 
+      {toolMode === "bevel" &&
+        !textToolActive &&
+        (onBevelResetActiveEntry || onBevelAddEntry) && (
+          <div style={{ display: "flex", gap: 5 }}>
+            {onBevelResetActiveEntry && (
+              <button
+                type="button"
+                title={t("inspector.bevel.resetSet")}
+                aria-label={t("inspector.bevel.resetSet")}
+                disabled={!canBevelResetActiveEntry}
+                onClick={onBevelResetActiveEntry}
+                style={{
+                  ...contextualBtnStyle(false),
+                  opacity: canBevelResetActiveEntry ? 1 : 0.45,
+                  cursor: canBevelResetActiveEntry ? "pointer" : "default",
+                }}
+              >
+                <Icon name="reset" size={14} />
+                <span>{t("menu.reset")}</span>
+              </button>
+            )}
+            {onBevelAddEntry && (
+              <button
+                type="button"
+                title={t("inspector.bevel.add")}
+                aria-label={t("inspector.bevel.add")}
+                disabled={!canBevelAddEntry}
+                onClick={onBevelAddEntry}
+                style={{
+                  ...contextualBtnStyle(false),
+                  opacity: canBevelAddEntry ? 1 : 0.45,
+                  cursor: canBevelAddEntry ? "pointer" : "default",
+                }}
+              >
+                <Icon name="plus" size={14} />
+                <span>{t("inspector.bevel.addShort")}</span>
+              </button>
+            )}
+          </div>
+        )}
+
       {toolMode === "scale" && showResetScaleButton && handleResetScale && (
         <div style={{ display: "flex", gap: 5 }}>
           <button
@@ -505,9 +556,12 @@ export function TransformBar({
                   key={ax}
                   type="button"
                   title={t(group.titleKey, { axis: ax.toUpperCase() })}
-                  onClick={() => group.onClick(ax)}
+                  onClick={() => {
+                    onMirrorHoverChange?.(null)
+                    group.onClick(ax, mirrorSpace)
+                  }}
                   onPointerEnter={() =>
-                    onMirrorHoverChange?.({ mode: group.mode, axis: ax })
+                    onMirrorHoverChange?.({ mode: group.mode, axis: ax, space: mirrorSpace })
                   }
                   onPointerLeave={() => onMirrorHoverChange?.(null)}
                   style={{

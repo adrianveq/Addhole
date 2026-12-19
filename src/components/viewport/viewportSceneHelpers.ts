@@ -1014,3 +1014,186 @@ export function scaleObjectAboutAnchor(
     },
   }
 }
+
+export interface ProjectHandleCalloutLabelOptions {
+  originX?: number
+  originY?: number
+  tailWorld?: THREE.Vector3
+  alongPx?: number
+  perpPx?: number
+  ndc?: THREE.Vector3
+  avoidObject?: {
+    localBox: THREE.Box3
+    matrixWorld: THREE.Matrix4
+    padPx?: number
+    halfWidthPx?: number
+    halfHeightPx?: number
+  }
+  clamp?: {
+    padX?: number
+    padTop?: number
+    padBottom?: number
+    halfWidthPx?: number
+    halfHeightPx?: number
+  }
+}
+
+export interface ProjectedHandleCalloutLabel {
+  labelX: number
+  labelY: number
+  tipX: number
+  tipY: number
+}
+
+const _calloutCorner = new THREE.Vector3()
+const _calloutNdc = new THREE.Vector3()
+
+/**
+ * Projects a handle tip and places its callout label past the tip along the handle's
+ * screen-space axis with a perpendicular nudge (shared by XYZ axis labels and bevel label).
+ * Optionally pushes the label outside an object's projected 2D bounding box and clamps to viewport.
+ */
+export function projectHandleCalloutLabel(
+  tipWorld: THREE.Vector3,
+  axisDir: THREE.Vector3,
+  camera: THREE.Camera,
+  canvasWidth: number,
+  canvasHeight: number,
+  options: ProjectHandleCalloutLabelOptions = {}
+): ProjectedHandleCalloutLabel | null {
+  if (canvasWidth <= 0 || canvasHeight <= 0) return null
+  const dir = axisDir.clone()
+  if (dir.lengthSq() < 1e-8) dir.set(0, 0, 1)
+  else dir.normalize()
+
+  const originX = options.originX ?? 0
+  const originY = options.originY ?? 0
+  const alongPx = options.alongPx ?? 58
+  const perpPx = options.perpPx ?? 16
+  const ndc = options.ndc ?? _calloutNdc
+  const tailWorld =
+    options.tailWorld ?? tipWorld.clone().add(dir.clone().multiplyScalar(-22))
+
+  camera.updateMatrixWorld()
+
+  const project = (point: THREE.Vector3) => {
+    ndc.copy(point).project(camera)
+    return {
+      x: originX + (ndc.x + 1) * 0.5 * canvasWidth,
+      y: originY + (-ndc.y + 1) * 0.5 * canvasHeight,
+      behind:
+        ndc.z > 1 || !Number.isFinite(ndc.x) || !Number.isFinite(ndc.y),
+    }
+  }
+
+  const tipPt = project(tipWorld)
+  const tailPt = project(tailWorld)
+  if (tailPt.behind && tipPt.behind) return null
+
+  const dx = tipPt.x - tailPt.x
+  const dy = tipPt.y - tailPt.y
+  const dLen = Math.hypot(dx, dy) || 1
+  const along = dx / dLen
+  const across = dy / dLen
+
+  let labelX = tipPt.x + along * alongPx - across * perpPx
+  let labelY = tipPt.y + across * alongPx + along * perpPx
+
+  if (options.avoidObject) {
+    const { localBox, matrixWorld } = options.avoidObject
+    const padPx = options.avoidObject.padPx ?? 16
+    const halfW = options.avoidObject.halfWidthPx ?? 56
+    const halfH = options.avoidObject.halfHeightPx ?? 14
+
+    if (!localBox.isEmpty()) {
+      let minX = Infinity
+      let maxX = -Infinity
+      let minY = Infinity
+      let maxY = -Infinity
+      let validCorners = 0
+      const xs = [localBox.min.x, localBox.max.x]
+      const ys = [localBox.min.y, localBox.max.y]
+      const zs = [localBox.min.z, localBox.max.z]
+      for (const x of xs) {
+        for (const y of ys) {
+          for (const z of zs) {
+            _calloutCorner.set(x, y, z).applyMatrix4(matrixWorld)
+            const p = project(_calloutCorner)
+            if (p.behind) continue
+            validCorners++
+            if (p.x < minX) minX = p.x
+            if (p.x > maxX) maxX = p.x
+            if (p.y < minY) minY = p.y
+            if (p.y > maxY) maxY = p.y
+          }
+        }
+      }
+
+      if (validCorners > 0) {
+        const exMinX = minX - padPx - halfW
+        const exMaxX = maxX + padPx + halfW
+        const exMinY = minY - padPx - halfH
+        const exMaxY = maxY + padPx + halfH
+
+        const inside =
+          labelX > exMinX &&
+          labelX < exMaxX &&
+          labelY > exMinY &&
+          labelY < exMaxY
+
+        if (inside) {
+          const cx = (minX + maxX) * 0.5
+          const cy = (minY + maxY) * 0.5
+          let rx = tipPt.x - cx
+          let ry = tipPt.y - cy
+          const rLen = Math.hypot(rx, ry)
+          if (rLen > 8) {
+            rx /= rLen
+            ry /= rLen
+          } else {
+            rx = along
+            ry = across
+            if (Math.hypot(rx, ry) < 0.01) {
+              rx = 1
+              ry = -0.5
+              const fLen = Math.hypot(rx, ry)
+              rx /= fLen
+              ry /= fLen
+            }
+          }
+
+          let tX = Infinity
+          if (rx > 1e-4) tX = (exMaxX - tipPt.x) / rx
+          else if (rx < -1e-4) tX = (exMinX - tipPt.x) / rx
+
+          let tY = Infinity
+          if (ry > 1e-4) tY = (exMaxY - tipPt.y) / ry
+          else if (ry < -1e-4) tY = (exMinY - tipPt.y) / ry
+
+          const tExit = Math.min(tX, tY)
+          if (Number.isFinite(tExit)) {
+            const t = Math.max(alongPx, tExit)
+            labelX = tipPt.x + rx * t
+            labelY = tipPt.y + ry * t
+          }
+        }
+      }
+    }
+  }
+
+  if (options.clamp) {
+    const padX = options.clamp.padX ?? 12
+    const padTop = options.clamp.padTop ?? 64
+    const padBottom = options.clamp.padBottom ?? 16
+    const halfW = options.clamp.halfWidthPx ?? 56
+    const halfH = options.clamp.halfHeightPx ?? 14
+    const minLx = originX + padX + halfW
+    const maxLx = originX + canvasWidth - padX - halfW
+    const minLy = originY + padTop + halfH
+    const maxLy = originY + canvasHeight - padBottom - halfH
+    if (minLx <= maxLx) labelX = Math.max(minLx, Math.min(maxLx, labelX))
+    if (minLy <= maxLy) labelY = Math.max(minLy, Math.min(maxLy, labelY))
+  }
+
+  return { labelX, labelY, tipX: tipPt.x, tipY: tipPt.y }
+}

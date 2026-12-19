@@ -82,6 +82,7 @@ import {
   TransformSectionActions,
 } from "./inspector/shared"
 import { AlignSection } from "./inspector/AlignSection"
+import { FlipMirrorSection } from "./inspector/FlipMirrorSection"
 import { ScaleSection } from "./inspector/ScaleSection"
 import { PositionSection } from "./inspector/PositionSection"
 import { RotationSection, rotateObjectAroundCenter } from "./inspector/RotationSection"
@@ -177,6 +178,11 @@ export function InspectorPanel({
   handleAlignSelected,
   handleDistributeSelected,
   onAlignHoverChange,
+  handleMirrorAxis,
+  handleSymmetrizeAxis,
+  onMirrorHoverChange,
+  mirrorSpace,
+  setMirrorSpace,
   isScaleModified,
   isPosModified,
   isRotModified,
@@ -252,6 +258,13 @@ export function InspectorPanel({
   onAlignHoverChange?: (
     preview: { axis: "x" | "y" | "z"; mode: "min" | "center" | "max" | "distribute" } | null
   ) => void
+  handleMirrorAxis?: (axis: "x" | "y" | "z", space?: "local" | "global") => void
+  handleSymmetrizeAxis?: (axis: "x" | "y" | "z", space?: "local" | "global") => void
+  onMirrorHoverChange?: (
+    preview: { mode: "mirror" | "flip"; axis: "x" | "y" | "z"; space?: "local" | "global" } | null
+  ) => void
+  mirrorSpace?: "local" | "global"
+  setMirrorSpace?: (space: "local" | "global") => void
   isScaleModified: boolean
   isPosModified: boolean
   isRotModified: boolean
@@ -1797,39 +1810,43 @@ export function InspectorPanel({
             />
           )}
 
-          <ScaleSection
-            selectedObj={selectedObj}
-            lockProp={lockProp}
-            setLockProp={setLockProp}
-            accentBorder={accentBorder}
-            isScaleModified={isScaleModified}
-            onAcceptScale={onAcceptScale}
-            scaleUnit={scaleUnit}
-            setScaleUnit={setScaleUnit}
-            setLengthUnit={setLengthUnit}
-            scaleBaseDim={scaleBaseDim}
-            dimInputs={dimInputs}
-            setDimInputs={setDimInputs}
-            getScaleEditStart={getScaleEditStart}
-            scaleEditStartRef={scaleEditStartRef}
-            fineScaleCommitRef={fineScaleCommitRef}
-            commitScaleAxis={commitScaleAxis}
-            patchObject={patchObject}
-          />
+          {toolMode !== "rotate" && (
+            <ScaleSection
+              selectedObj={selectedObj}
+              lockProp={lockProp}
+              setLockProp={setLockProp}
+              accentBorder={accentBorder}
+              isScaleModified={isScaleModified}
+              onAcceptScale={onAcceptScale}
+              scaleUnit={scaleUnit}
+              setScaleUnit={setScaleUnit}
+              setLengthUnit={setLengthUnit}
+              scaleBaseDim={scaleBaseDim}
+              dimInputs={dimInputs}
+              setDimInputs={setDimInputs}
+              getScaleEditStart={getScaleEditStart}
+              scaleEditStartRef={scaleEditStartRef}
+              fineScaleCommitRef={fineScaleCommitRef}
+              commitScaleAxis={commitScaleAxis}
+              patchObject={patchObject}
+            />
+          )}
 
           {!selectedObj.vectorData && (
             <>
-              <PositionSection
-                selectedObj={selectedObj}
-                lengthUnit={lengthUnit}
-                posInputs={posInputs}
-                setPosInputs={setPosInputs}
-                isPosModified={isPosModified}
-                onAcceptPos={onAcceptPos}
-                commitPosAxis={commitPosAxis}
-                finePosCommitRef={finePosCommitRef}
-                patchObject={patchObject}
-              />
+              {toolMode !== "rotate" && (
+                <PositionSection
+                  selectedObj={selectedObj}
+                  lengthUnit={lengthUnit}
+                  posInputs={posInputs}
+                  setPosInputs={setPosInputs}
+                  isPosModified={isPosModified}
+                  onAcceptPos={onAcceptPos}
+                  commitPosAxis={commitPosAxis}
+                  finePosCommitRef={finePosCommitRef}
+                  patchObject={patchObject}
+                />
+              )}
               <RotationSection
                 selectedObj={selectedObj}
                 rotInputs={rotInputs}
@@ -1838,8 +1855,20 @@ export function InspectorPanel({
                 onAcceptRot={onAcceptRot}
                 commitRotAxis={commitRotAxis}
                 patchObject={patchObject}
+                hideTopBorder={toolMode === "rotate"}
               />
             </>
+          )}
+
+          {toolMode === "rotate" && handleMirrorAxis && handleSymmetrizeAxis && (
+            <FlipMirrorSection
+              rSm={rSm}
+              handleMirrorAxis={handleMirrorAxis}
+              handleSymmetrizeAxis={handleSymmetrizeAxis}
+              onMirrorHoverChange={onMirrorHoverChange}
+              mirrorSpace={mirrorSpace}
+              setMirrorSpace={setMirrorSpace}
+            />
           )}
 
           {edgeKind && (
