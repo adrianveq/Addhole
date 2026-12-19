@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { BevelModifierEntry, GroupChild, SceneObject } from "../types/editor"
+import { recordDiagnosticEvent } from "../utils/diagnostics"
 
 export type GeometryData = {
   position: Float32Array
@@ -255,6 +256,7 @@ function rejectCancelledTask(id: number): void {
 }
 
 function cancelGroupCsgTask(id: number): void {
+  recordDiagnosticEvent("worker_cancel")
   const queuedIndex = taskQueue.findIndex((job) => job.id === id)
   if (queuedIndex >= 0) {
     taskQueue.splice(queuedIndex, 1)

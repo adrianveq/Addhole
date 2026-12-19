@@ -3,7 +3,10 @@ import { createRoot } from "react-dom/client"
 import { Adivi3DModelViewer } from "./App"
 import { ErrorBoundary } from "./components/ErrorBoundary"
 import { LanguageProvider } from "./i18n/LanguageContext"
+import { installGlobalErrorListeners } from "./utils/diagnostics"
 import "./styles.css"
+
+installGlobalErrorListeners()
 
 if ("serviceWorker" in navigator) {
   if (import.meta.env.PROD) {

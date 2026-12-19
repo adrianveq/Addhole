@@ -239,6 +239,15 @@ export function BevelSection({
     !selectedObj.isAssembly &&
     (hasAppliedBevels || hasAnyEdges) &&
     !showComputing
+  const canResetActiveEntry = Boolean(
+    isSingleMeshSelected &&
+      !selectedObj.isAssembly &&
+      !showComputing &&
+      activeEntry &&
+      (activeEntry.profile !== "chamfer" ||
+        activeEntry.sizeMm !== 1 ||
+        !activeEntry.enabled)
+  )
 
   const maxWarning = warnings.reduce<BevelClampingWarning | null>(
     (acc, w) => (!acc || w.appliedMm < acc.appliedMm ? w : acc),
@@ -340,15 +349,22 @@ export function BevelSection({
               </span>
               <button
                 type="button"
-                title={t("inspector.bevel.reset")}
-                aria-label={t("inspector.bevel.reset")}
-                disabled={!canReset}
-                onClick={onReset}
+                title={t("inspector.bevel.resetSet")}
+                aria-label={t("inspector.bevel.resetSet")}
+                disabled={!canResetActiveEntry}
+                onClick={() => {
+                  if (!activeEntry) return
+                  onUpdateEntry(
+                    activeEntry.id,
+                    { profile: "chamfer", sizeMm: 1, enabled: true },
+                    true
+                  )
+                }}
                 style={{
                   ...miniChip(false),
                   color: RESET_ORANGE,
-                  opacity: canReset ? 1 : 0.35,
-                  cursor: canReset ? "pointer" : "default",
+                  opacity: canResetActiveEntry ? 1 : 0.35,
+                  cursor: canResetActiveEntry ? "pointer" : "default",
                 }}
               >
                 <Icon name="reset" size={10} />
@@ -735,6 +751,9 @@ export function BevelSection({
             style={{
               paddingTop: 8,
               borderTop: "1px solid rgba(255,255,255,0.12)",
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
             }}
           >
             <button
@@ -743,7 +762,7 @@ export function BevelSection({
               onClick={onBake}
               style={{
                 height: 32,
-                width: "100%",
+                flex: 1,
                 borderRadius: rSm,
                 backgroundColor: canBake ? accent : "rgba(255,255,255,0.06)",
                 backgroundImage: canBake ? ACCENT_GRADIENT : undefined,
@@ -758,6 +777,26 @@ export function BevelSection({
               }}
             >
               {t("inspector.bevel.bakeBtn")}
+            </button>
+            <button
+              type="button"
+              title={t("inspector.bevel.removeAll")}
+              aria-label={t("inspector.bevel.removeAll")}
+              disabled={!canReset}
+              onClick={onReset}
+              style={{
+                ...neutralChipBtn(false),
+                width: 32,
+                height: 32,
+                flexShrink: 0,
+                borderRadius: rSm,
+                color: canReset ? "#FCA5A5" : "#94A3B8",
+                cursor: canReset ? "pointer" : "default",
+                opacity: canReset ? 1 : 0.45,
+                padding: 0,
+              }}
+            >
+              <Icon name="trash" size={16} />
             </button>
           </div>
         </>

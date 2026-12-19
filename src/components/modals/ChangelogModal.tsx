@@ -198,20 +198,16 @@ function ChangelogEntryBody({
   )
 }
 
-export function ChangelogModal({
-  glass,
-  radius,
+export function ChangelogContent({
   rSm,
   accent,
   accentBorder,
-  onClose,
+  paddingRight = 8,
 }: {
-  glass: React.CSSProperties
-  radius: number
   rSm: number
   accent: string
   accentBorder: string
-  onClose: () => void
+  paddingRight?: number
 }) {
   const { lang, t } = useLanguage()
   const entries = React.useMemo(() => {
@@ -236,83 +232,22 @@ export function ChangelogModal({
   }
 
   return (
-    <div onClick={onClose} style={modalBackdrop}>
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          ...glass,
-          width: "100%",
-          maxWidth: 540,
-          maxHeight: "min(82vh, 680px)",
-          borderRadius: radius,
-          padding: "20px 8px 20px 20px",
-          display: "flex",
-          flexDirection: "column",
-          gap: 14,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 12,
-            paddingRight: 12,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <img
-              src="/addhole-logo-128.png"
-              alt=""
-              width={32}
-              height={32}
-              style={{
-                display: "block",
-                borderRadius: 6,
-                objectFit: "cover",
-              }}
-            />
-            <div>
-              <div style={{ fontSize: 15.5, fontWeight: 800, color: "#F8FAFC" }}>
-                {t("modal.changelog.title")}
-              </div>
-              <div
-                style={{
-                  fontSize: 11.5,
-                  color: accentBorder,
-                  fontWeight: 700,
-                  fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
-                }}
-              >
-                Addhole {APP_VERSION}
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={iconBtn("#94A3B8")}
-          >
-            <Icon name="x" size={16} />
-          </button>
+    <div
+      className="adivi-changelog-scroll"
+      style={{
+        flex: 1,
+        minHeight: 0,
+        overflowY: "auto",
+        paddingRight,
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+      }}
+    >
+      {!latest ? (
+        <div style={{ fontSize: 13, color: "#94A3B8", padding: "12px 0" }}>
+          {t("modal.changelog.empty")}
         </div>
-
-        <div
-          className="adivi-changelog-scroll"
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: "auto",
-            paddingRight: 8,
-            display: "flex",
-            flexDirection: "column",
-            gap: 12,
-          }}
-        >
-          {!latest ? (
-            <div style={{ fontSize: 13, color: "#94A3B8", padding: "12px 0" }}>
-              {t("modal.changelog.empty")}
-            </div>
           ) : (
             <>
               <div
@@ -505,8 +440,96 @@ export function ChangelogModal({
             </>
           )}
         </div>
+  )
+}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", paddingRight: 12 }}>
+export function ChangelogModal({
+  glass,
+  radius,
+  rSm,
+  accent,
+  accentBorder,
+  onClose,
+}: {
+  glass: React.CSSProperties
+  radius: number
+  rSm: number
+  accent: string
+  accentBorder: string
+  onClose: () => void
+}) {
+  const { t } = useLanguage()
+
+  return (
+    <div onClick={onClose} style={modalBackdrop}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          ...glass,
+          width: "100%",
+          maxWidth: 500,
+          height: 500,
+          maxHeight: "88vh",
+          boxSizing: "border-box",
+          borderRadius: radius,
+          padding: "20px 8px 20px 20px",
+          display: "flex",
+          flexDirection: "column",
+          gap: 14,
+          userSelect: "text",
+          WebkitUserSelect: "text",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            paddingRight: 12,
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <img
+              src="/addhole-logo-128.png"
+              alt=""
+              width={32}
+              height={32}
+              style={{
+                display: "block",
+                borderRadius: 6,
+                objectFit: "cover",
+              }}
+            />
+            <div>
+              <div style={{ fontSize: 15.5, fontWeight: 800, color: "#F8FAFC" }}>
+                {t("modal.changelog.title")}
+              </div>
+              <div
+                style={{
+                  fontSize: 11.5,
+                  color: accentBorder,
+                  fontWeight: 700,
+                  fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
+                }}
+              >
+                Addhole {APP_VERSION}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            style={iconBtn("#94A3B8")}
+          >
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+
+        <ChangelogContent rSm={rSm} accent={accent} accentBorder={accentBorder} />
+
+        <div style={{ display: "flex", justifyContent: "flex-end", paddingRight: 12, flexShrink: 0 }}>
           <button
             type="button"
             onClick={onClose}

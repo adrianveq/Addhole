@@ -7,6 +7,12 @@ import {
 
 const _marqueeBox3 = new THREE.Box3()
 const _marqueeCorners = Array.from({ length: 8 }, () => new THREE.Vector3())
+import { useT } from "../i18n/LanguageContext"
+import {
+  captureWebGLInfo,
+  recordDiagnosticError,
+  recordDiagnosticEvent,
+} from "../utils/diagnostics"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
@@ -324,6 +330,7 @@ export interface ViewportCanvasProps {
 }
 
 export function ViewportCanvas(props: ViewportCanvasProps) {
+  const t = useT()
   const {
     sceneRef,
     bgHex,
@@ -507,6 +514,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, [duplicatePulseNonce, sceneRef])
 
   const mountRef = React.useRef<HTMLDivElement>(null)
+  const [webglLost, setWebglLost] = React.useState(false)
   const syncSceneTransformsRef = React.useRef<(objects: SceneObject[]) => void>(
     () => {}
   )
@@ -994,6 +1002,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     renderer.setSize(w, h)
     renderer.domElement.style.touchAction = "none"
     renderer.localClippingEnabled = true
+    captureWebGLInfo(renderer.getContext())
+    const onWebglContextLost = (event: Event) => {
+      event.preventDefault()
+      setWebglLost(true)
+      recordDiagnosticError("webgl.contextlost", "WebGL rendering context was lost")
+    }
+    const onWebglContextRestored = () => {
+      setWebglLost(false)
+      recordDiagnosticEvent("webgl.contextrestored")
+      requestViewportRender()
+    }
+    renderer.domElement.addEventListener("webglcontextlost", onWebglContextLost)
+    renderer.domElement.addEventListener("webglcontextrestored", onWebglContextRestored)
     container.innerHTML = ""
     container.appendChild(renderer.domElement)
 
@@ -5630,6 +5651,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       window.removeEventListener("pointerup", onPointerUp)
       window.removeEventListener("pointerup", onTouchPinchGuardEnd, { capture: true })
       window.removeEventListener("pointercancel", onTouchPinchGuardEnd, { capture: true })
+      dom.removeEventListener("webglcontextlost", onWebglContextLost)
+      dom.removeEventListener("webglcontextrestored", onWebglContextRestored)
       renderer.dispose()
     }
   }, [bananaCm, flushDragCommit])
@@ -7212,6 +7235,48 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <div ref={mountRef} style={{ width: "100%", height: "100%" }} />
+      {webglLost && (
+        <div
+          role="alert"
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 40,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 12,
+            background: "rgba(26, 32, 40, 0.92)",
+            backdropFilter: "blur(6px)",
+            color: "#F8FAFC",
+            padding: 24,
+            textAlign: "center",
+          }}
+        >
+          <div style={{ fontSize: 17, fontWeight: 700 }}>
+            {t("viewport.webglLostTitle")}
+          </div>
+          <div style={{ fontSize: 13, color: "#94A3B8", maxWidth: 420 }}>
+            {t("viewport.webglLostBody")}
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            style={{
+              padding: "8px 16px",
+              borderRadius: 6,
+              border: "1px solid rgba(255,255,255,0.2)",
+              background: "#10727F",
+              color: "#FFFFFF",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            {t("viewport.webglLostReload")}
+          </button>
+        </div>
+      )}
       {editingVectorId && vectorCanvasRect && (
         <svg
           aria-label="Vector drawing plane"

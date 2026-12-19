@@ -14,9 +14,6 @@ import { ConfirmModal } from "./modals/ConfirmModal"
 const AboutModal = React.lazy(() =>
   import("./modals/AboutModal").then((m) => ({ default: m.AboutModal }))
 )
-const ChangelogModal = React.lazy(() =>
-  import("./modals/ChangelogModal").then((m) => ({ default: m.ChangelogModal }))
-)
 const RoundedBoxModal = React.lazy(() =>
   import("./modals/RoundedBoxModal").then((m) => ({ default: m.RoundedBoxModal }))
 )
@@ -159,7 +156,7 @@ export function EditorModals({
 }) {
   return (
     <>
-      {aboutModalOpen && (
+      {(aboutModalOpen || changelogModalOpen) && (
         <React.Suspense fallback={null}>
           <AboutModal
             glass={glass}
@@ -167,24 +164,11 @@ export function EditorModals({
             rSm={rSm}
             accent={accent}
             accentBorder={accentBorder}
-            onClose={() => setAboutModalOpen(false)}
-            onOpenChangelog={() => {
+            initialTab={changelogModalOpen ? "changelog" : "info"}
+            onClose={() => {
               setAboutModalOpen(false)
-              setChangelogModalOpen(true)
+              setChangelogModalOpen(false)
             }}
-          />
-        </React.Suspense>
-      )}
-
-      {changelogModalOpen && (
-        <React.Suspense fallback={null}>
-          <ChangelogModal
-            glass={glass}
-            radius={radius}
-            rSm={rSm}
-            accent={accent}
-            accentBorder={accentBorder}
-            onClose={() => setChangelogModalOpen(false)}
           />
         </React.Suspense>
       )}

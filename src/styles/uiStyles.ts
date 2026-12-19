@@ -29,10 +29,12 @@ export const neutralChipBtn = (active: boolean): React.CSSProperties => ({
   padding: "0 6px",
   borderRadius: 5,
   border: active
-    ? "1px solid rgba(255,255,255,0.38)"
+    ? "1px solid var(--adivi-accent-border, #5399A2)"
     : "1px solid rgba(255,255,255,0.16)",
-  backgroundColor: active ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.06)",
-  color: active ? "#FFFFFF" : "#CBD5E1",
+  backgroundColor: active
+    ? "var(--adivi-accent-soft, rgba(13,148,136,0.22))"
+    : "rgba(255,255,255,0.06)",
+  color: active ? "#F8FAFC" : "#CBD5E1",
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",

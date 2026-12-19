@@ -8,6 +8,10 @@ import type { BevelClampingWarning } from "./three/bevelGeometry"
 import type { BevelTopologyStatus } from "./components/viewport/useViewportBevel"
 import * as THREE from "three"
 import { getTransformHome } from "./utils/transformHome"
+import {
+  recordDiagnosticEvent,
+  setDiagnosticSceneStatsProvider,
+} from "./utils/diagnostics"
 import { safeRemoveItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
@@ -247,6 +251,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   React.useEffect(() => {
     document.documentElement.style.setProperty("--adivi-accent", accent)
     document.documentElement.style.setProperty("--adivi-accent-border", accentBorder)
+    document.documentElement.style.setProperty(
+      "--adivi-accent-soft",
+      hexToRgba(accent, 0.22)
+    )
   }, [accent, accentBorder])
   const bgHex = uiTheme.background
   const surfaceHex = uiTheme.surface
@@ -1135,6 +1143,28 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   const objectsRef = React.useRef(objects)
   const selectedIdsRef = React.useRef(selectedIds)
+  React.useEffect(() => {
+    setDiagnosticSceneStatsProvider(() => {
+      const list = objectsRef.current
+      let triangleCount = 0
+      for (const obj of list) {
+        const g = obj.geometry
+        if (!g) continue
+        if (g.index) {
+          triangleCount += Math.floor(g.index.count / 3)
+        } else {
+          const pos = g.getAttribute("position")
+          if (pos) triangleCount += Math.floor(pos.count / 3)
+        }
+      }
+      return {
+        objectCount: list.length,
+        triangleCount,
+        selectedCount: selectedIdsRef.current.length,
+      }
+    })
+    return () => setDiagnosticSceneStatsProvider(null)
+  }, [])
   const editingGroupStateRef = React.useRef<EditingGroupState | null>(null)
   const currentFolderIdRef = React.useRef<string | null>(null)
   const liveHeldGeometriesRef = React.useRef<Set<THREE.BufferGeometry>>(
@@ -4146,7 +4176,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setActiveBevelEntryId(fresh.id)
   }, [patchObject, selectedObj])
 
-  const handleResetBevel = React.useCallback(() => {
+  const executeResetBevel = React.useCallback(() => {
     if (!selectedObj) return
     setBevelError(null)
     if (bevelDebounceRef.current !== null) {
@@ -4191,6 +4221,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setBevelEntries([fresh])
     setActiveBevelEntryId(fresh.id)
   }, [patchObject, selectedObj])
+
+  const handleResetBevel = React.useCallback(() => {
+    if (!selectedObj) return
+    const count = bevelEntriesRef.current.length
+    if (count > 1) {
+      setConfirmDialog({
+        title: t("app.confirm.deleteBevelsTitle"),
+        message: t("app.confirm.deleteBevelsMsg", { count }),
+        confirmLabel: t("app.confirm.deleteAll"),
+        onConfirm: () => {
+          executeResetBevel()
+          setConfirmDialog(null)
+        },
+      })
+      return
+    }
+    executeResetBevel()
+  }, [executeResetBevel, selectedObj, t])
 
   const handleSplitSelected = async () => {
     if (!selectedObj || !sceneRef.current) return
@@ -4726,6 +4774,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     position = getPlacementPosition(),
     isHole = false
   ) => {
+    recordDiagnosticEvent("add_primitive", `${kind}${isHole ? " (hole)" : ""}`)
     if (kind === "roundedBox") {
       setAddMenuOpen(false)
       setRoundedBoxModalOpen(true)
@@ -4803,6 +4852,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }
 
   const handleSaveProjectFile = () => {
+    recordDiagnosticEvent("save_project", `${objects.length} objects`)
     saveProjectToFile({
       objects,
       gridSizeCm,
@@ -4989,6 +5039,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   ) => {
     for (const file of Array.from(fileList || [])) {
       const ext = file.name.split(".").pop()?.toLowerCase() || ""
+      recordDiagnosticEvent(
+        "import_file",
+        `${ext || "unknown"} (${Math.max(1, Math.round(file.size / 1024))} KB)`
+      )
       if (
         ![
           "stl",
@@ -5274,6 +5328,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     const hasSel = selectedIds.length > 0
     const roots = getExportRoots(hasSel)
     if (!roots.length) return
+    recordDiagnosticEvent("export_stl", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
 
     try {
       const parts = await prepareExportParts(roots)
@@ -5299,6 +5354,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     const hasSel = selectedIds.length > 0
     const roots = getExportRoots(hasSel)
     if (!roots.length) return
+    recordDiagnosticEvent("export_3mf", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
     try {
       const parts = await prepareExportParts(roots)
       if (!parts.length) throw new Error(t("app.err.noExportGeom"))
