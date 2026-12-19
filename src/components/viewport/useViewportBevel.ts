@@ -36,6 +36,7 @@ type BevelSceneRef = {
   renderer?: THREE.WebGLRenderer
   meshMap?: Map<string, THREE.Object3D>
   objectMap?: Map<string, THREE.Object3D>
+  toolMode?: ToolMode
 } | null
 
 export interface BevelTopologyStatus {
@@ -1509,6 +1510,11 @@ export function useViewportBevel({
   )
 
   const clearHover = React.useCallback(() => {
+    if (hoverRafRef.current !== null) {
+      window.cancelAnimationFrame(hoverRafRef.current)
+      hoverRafRef.current = null
+    }
+    pendingHoverRef.current = null
     lastHoverClientPosRef.current = null
     hoverForceLoopRef.current = false
     hoverSideKeyRef.current = ""
@@ -1646,6 +1652,15 @@ export function useViewportBevel({
           pendingHoverRef.current = null
           if (!p) return
           updateHoverPreview(p.x, p.y, p.altKey, p.shiftKey)
+          const st = sceneRef.current as BevelSceneRef
+          if (
+            st?.renderer &&
+            st.toolMode === "bevel" &&
+            !activeHandleDragRef.current
+          ) {
+            st.renderer.domElement.style.cursor =
+              hoverSegIdxRef.current !== -1 ? "crosshair" : "default"
+          }
         })
       }
       return hoverSegIdxRef.current !== -1 ? "edge" : "none"

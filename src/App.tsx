@@ -4714,6 +4714,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     if (!selectedIds.length) return
     const snapshot = objectsRef.current
     const targetIds = [...selectedIds]
+    const targets = snapshot.filter((o) => targetIds.includes(o.id))
+    if (!(await confirmBakeModifiersIfNeeded(targets))) return
     setLoadingText("Mirroring...")
     await new Promise((r) => setTimeout(r, 20))
     try {
@@ -4771,13 +4773,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             )
           }
           return {
-            ...orig,
-            geometry: gNonIdx,
-            baseDim: {
-              x: size.x / 10,
-              y: size.y / 10,
-              z: size.z / 10,
-            },
+            ...applyBakedMeshResult(orig, gNonIdx, orig.partCount ?? 1),
             pos: { ...orig.pos, [axis]: center[axis] / 10 },
             rot: { x: 0, y: 0, z: 0 },
             scale: { sx: 1, sy: 1, sz: 1 },
@@ -4818,6 +4814,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     if (!selectedIds.length) return
     const snapshot = objectsRef.current
     const targetIds = [...selectedIds]
+    const targets = snapshot.filter((o) => targetIds.includes(o.id))
+    if (!(await confirmBakeModifiersIfNeeded(targets))) return
     setLoadingText("Symmetrizing...")
     await new Promise((r) => setTimeout(r, 20))
     try {
@@ -4932,13 +4930,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           unified.boundingBox?.getSize(mergedSize)
           changed = true
           nextObjects.push({
-            ...orig,
-            geometry: unified,
-            baseDim: {
-              x: mergedSize.x / 10,
-              y: mergedSize.y / 10,
-              z: mergedSize.z / 10,
-            },
+            ...applyBakedMeshResult(orig, unified, orig.partCount ?? 1),
             pos: { ...orig.pos, [axis]: 0 },
             rot: { x: 0, y: 0, z: 0 },
             scale: { sx: 1, sy: 1, sz: 1 },

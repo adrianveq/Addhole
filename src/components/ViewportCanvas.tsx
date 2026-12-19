@@ -3174,7 +3174,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               e.shiftKey
             )
             renderer.domElement.style.cursor =
-              hitKind === "handle" ? "grab" : "crosshair"
+              hitKind === "handle"
+                ? "grab"
+                : hitKind === "edge"
+                  ? "crosshair"
+                  : "default"
           } else if (!overCanvas) {
             bevelHandlersRef.current.clearBevelHover()
           }
