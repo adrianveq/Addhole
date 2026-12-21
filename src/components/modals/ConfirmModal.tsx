@@ -40,11 +40,29 @@ export function ConfirmModal({
             margin: 0,
             fontSize: 13,
             color: "#CBD5E1",
-            lineHeight: 1.5,
+            lineHeight: 1.7,
             overflowWrap: "anywhere",
           }}
         >
           {confirmDialog.message}
+          {confirmDialog.badges && confirmDialog.badges.length > 0 && (
+            <>
+              {" "}
+              {confirmDialog.badges.map((badge, idx) => (
+                <React.Fragment key={badge}>
+                  {idx > 0 && ", "}
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      color: "#FDBA74",
+                    }}
+                  >
+                    {badge}
+                  </span>
+                </React.Fragment>
+              ))}
+            </>
+          )}
         </p>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button

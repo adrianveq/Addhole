@@ -87,6 +87,10 @@ export interface DeformParams {
   taper: number
   /** Twist angle in degrees across the active zone. */
   twistDeg: number
+  /** Bend angle in degrees across the active zone (-360..360). */
+  bendDeg?: number
+  /** Perpendicular axis selector for bend direction (0 = first perp axis, 1 = second). */
+  bendDir?: 0 | 1
   /** Normalized start of deformation zone along local axis (0..1). */
   rangeMin: number
   /** Normalized end of deformation zone along local axis (0..1). */
@@ -97,6 +101,8 @@ export const DEFAULT_DEFORM_PARAMS: DeformParams = {
   axis: "z",
   taper: 0,
   twistDeg: 0,
+  bendDeg: 0,
+  bendDir: 0,
   rangeMin: 0,
   rangeMax: 1,
 }
@@ -944,6 +950,7 @@ export interface SvgModalState {
 export interface ConfirmDialogState {
   title: string
   message: string
+  badges?: string[]
   confirmLabel: string
   confirmColor?: string
   onConfirm: () => void

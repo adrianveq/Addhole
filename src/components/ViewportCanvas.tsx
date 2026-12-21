@@ -805,6 +805,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     },
     cutDeleteHover,
     onLineCutChange,
+    onSelectObject: (id) => setSelectedIds([id]),
     sceneRef,
     cameraRef: measureCameraRef,
     requestViewportRender,
@@ -6776,16 +6777,34 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         m.visible = m.userData.__hiddenByOrganicCut ? false : obj.visible !== false
         applyLiveClipPreview(m, null)
         const mat = m.material
+        const isCutDimmed =
+          toolMode === "cut" &&
+          selectedIds.length === 1 &&
+          !selectedIds.includes(obj.id)
         if (mat instanceof THREE.MeshStandardMaterial) {
-          applySceneObjectMeshAppearance(mat, m.geometry, obj, objects, selectedIds)
+          if (obj.isGhostContext || isCutDimmed) {
+            mat.color.set("#64748B")
+            mat.vertexColors = false
+            mat.transparent = true
+            mat.opacity = 0.22
+            mat.depthWrite = false
+            m.renderOrder = 1
+          } else {
+            applySceneObjectMeshAppearance(mat, m.geometry, obj, objects, selectedIds)
+          }
           mat.emissive.set(
-            obj.isHole ? (selectedIds.includes(obj.id) ? "#EF4444" : "#7F1D1D") : "#000000"
+            obj.isHole && !isCutDimmed
+              ? selectedIds.includes(obj.id)
+                ? "#EF4444"
+                : "#7F1D1D"
+              : "#000000"
           )
-          mat.emissiveIntensity = obj.isHole
-            ? selectedIds.includes(obj.id)
-              ? 0.16
-              : 0.12
-            : 0
+          mat.emissiveIntensity =
+            obj.isHole && !isCutDimmed
+              ? selectedIds.includes(obj.id)
+                ? 0.16
+                : 0.12
+              : 0
           mat.needsUpdate = true
         }
       }

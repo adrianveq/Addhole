@@ -27,6 +27,7 @@ export interface UseViewportLineCutOptions {
   onLineCutChange?: (
     updater: LineCutState | ((prev: LineCutState) => LineCutState)
   ) => void
+  onSelectObject?: (id: string) => void
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   cameraRef: React.MutableRefObject<{
     getCamera: () => THREE.Camera
@@ -101,6 +102,7 @@ export function useViewportLineCut({
   lineCutState,
   cutDeleteHover = false,
   onLineCutChange,
+  onSelectObject,
   sceneRef,
   cameraRef,
   requestViewportRender,
@@ -116,6 +118,8 @@ export function useViewportLineCut({
   deleteHoverRef.current = cutDeleteHover
   const onChangeRef = React.useRef(onLineCutChange)
   onChangeRef.current = onLineCutChange
+  const onSelectObjectRef = React.useRef(onSelectObject)
+  onSelectObjectRef.current = onSelectObject
   const accentRef = React.useRef(accent)
   accentRef.current = accent
 
@@ -555,6 +559,31 @@ export function useViewportLineCut({
             ...prev,
             ...blade,
           }))
+        }
+      } else if (cam && Math.hypot(end.x - start.x, end.y - start.y) < 3) {
+        // Simple click (not a drag): allow switching selection to another object
+        const st = sceneRef.current
+        if (st && onSelectObjectRef.current) {
+          const rect = dom.getBoundingClientRect()
+          const ndc = new THREE.Vector2(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1
+          )
+          const rc = new THREE.Raycaster()
+          rc.setFromCamera(ndc, cam)
+          const candidates: THREE.Object3D[] = []
+          const meshToId = new Map<THREE.Object3D, string>()
+          for (const [id, m] of st.meshMap) {
+            if (m.visible) {
+              candidates.push(m)
+              meshToId.set(m, id)
+            }
+          }
+          const hits = rc.intersectObjects(candidates, false)
+          const hitId = hits[0] ? meshToId.get(hits[0].object) : undefined
+          if (hitId && hitId !== selectedId) {
+            onSelectObjectRef.current(hitId)
+          }
         }
       }
       rebuildVisuals()

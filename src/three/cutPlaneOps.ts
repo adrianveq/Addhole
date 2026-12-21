@@ -139,7 +139,7 @@ export function splitObjectByPlane(
     const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objWorldMatrixInv)
     try {
       const geomA = subtractKeepingVoids(obj.geometry, [{ geometry: cutterB }])
-      const itemA = buildCutSceneObject(geomA, objLocalMatrix, obj, "(A)", uidFn)
+      const itemA = buildCutSceneObject(geomA, objLocalMatrix, obj, "", uidFn)
       if (itemA) results.push(itemA)
     } catch {
       // Ignore empty/failed side
@@ -155,7 +155,7 @@ export function splitObjectByPlane(
       geomB,
       objLocalMatrix,
       obj,
-      keepSide === "B" ? "" : "(B)",
+      keepSide === "B" ? "" : "2",
       uidFn
     )
     if (itemB) results.push(itemB)
@@ -213,7 +213,7 @@ export async function splitObjectByPlaneAsync(
     const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objWorldMatrixInv)
     try {
       const geomA = await subtractFn(obj.geometry, cutterB)
-      const itemA = buildCutSceneObject(geomA, objLocalMatrix, obj, "(A)", uidFn)
+      const itemA = buildCutSceneObject(geomA, objLocalMatrix, obj, "", uidFn)
       if (itemA) results.push(itemA)
     } catch (err) {
       if (isCancelledError(err)) throw err
@@ -230,7 +230,7 @@ export async function splitObjectByPlaneAsync(
       geomB,
       objLocalMatrix,
       obj,
-      keepSide === "B" ? "" : "(B)",
+      keepSide === "B" ? "" : "2",
       uidFn
     )
     if (itemB) results.push(itemB)
@@ -321,7 +321,7 @@ export async function splitObjectByPlanePiecesAsync(
     const cutterB = makeHalfSpaceCutter(span, -1, planeMatrix, objWorldMatrixInv)
     try {
       const geomA = await subtractFn(obj.geometry, cutterB)
-      const pieceA = buildLocalCutPiece(geomA, "(A)")
+      const pieceA = buildLocalCutPiece(geomA, "")
       if (pieceA) pieces.push(pieceA)
     } catch (err) {
       if (isCancelledError(err)) throw err
@@ -333,7 +333,7 @@ export async function splitObjectByPlanePiecesAsync(
   const cutterA = makeHalfSpaceCutter(span, 1, planeMatrix, objWorldMatrixInv)
   try {
     const geomB = await subtractFn(obj.geometry, cutterA)
-    const pieceB = buildLocalCutPiece(geomB, keepSide === "B" ? "" : "(B)")
+    const pieceB = buildLocalCutPiece(geomB, keepSide === "B" ? "" : "2")
     if (pieceB) pieces.push(pieceB)
   } catch (err) {
     if (isCancelledError(err)) throw err
@@ -342,6 +342,17 @@ export async function splitObjectByPlanePiecesAsync(
   }
 
   return pieces.length > 0 ? pieces : null
+}
+
+function nextNumberedCutName(baseName: string, usedNames: Set<string>): string {
+  const root = baseName.replace(/\s+\d+$/, "").trim() || baseName
+  let n = 2
+  while (usedNames.has(`${root} ${n}`)) {
+    n++
+  }
+  const name = `${root} ${n}`
+  usedNames.add(name)
+  return name
 }
 
 /**
@@ -359,6 +370,7 @@ export function applyCutPiecesToInstances(
   )
   const selectedResultIds: string[] = []
   const deg2rad = Math.PI / 180
+  const usedNames = new Set(objects.map((o) => o.name))
 
   const nextObjects = objects.flatMap((o) => {
     const isMatch =
@@ -383,10 +395,13 @@ export function applyCutPiecesToInstances(
       const id = pieces.length === 1 ? o.id : uidFn("cut")
       if (o.id === source.id) selectedResultIds.push(id)
 
+      const pieceName =
+        idx === 0 ? baseName : nextNumberedCutName(baseName, usedNames)
+
       return {
         ...o,
         id,
-        name: piece.suffix ? `${baseName} ${piece.suffix}` : baseName,
+        name: pieceName,
         geometry: piece.geometry,
         baseDim: baseDimCmFromGeometry(piece.geometry),
         partCount: Math.max(1, findConnectedComponents(piece.geometry).length),

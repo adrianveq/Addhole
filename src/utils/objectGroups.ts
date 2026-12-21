@@ -187,7 +187,7 @@ export function sceneObjectStructuralKey(object: SceneObject): string {
     object.primitiveKind ?? "",
     object.inflateMm ?? "",
     object.deform
-      ? `${object.deform.axis}:${object.deform.taper}:${object.deform.twistDeg}:${object.deform.rangeMin}:${object.deform.rangeMax}`
+      ? `${object.deform.axis}:${object.deform.taper}:${object.deform.twistDeg}:${object.deform.bendDeg ?? 0}:${object.deform.bendDir ?? 0}:${object.deform.rangeMin}:${object.deform.rangeMax}`
       : "",
     object.hollowMm ?? "",
     object.bevelModifiers

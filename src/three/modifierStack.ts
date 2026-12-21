@@ -67,7 +67,8 @@ export function getStageInputGeometry(
 function runDeformOnGeometry(
   base: THREE.BufferGeometry,
   scale: SceneObject["scale"],
-  params: DeformParams
+  params: DeformParams,
+  preview = false
 ): THREE.BufferGeometry {
   const { sx, sy, sz } = scale
   const hasScale =
@@ -80,22 +81,21 @@ function runDeformOnGeometry(
     Math.abs(sy) > 1e-6 &&
     Math.abs(sz) > 1e-6
   ) {
-    const scaledBase = base.clone()
-    scaledBase.scale(sx, sy, sz)
-    const deformed = deformGeometry(scaledBase, params, {
-      x: 1 / sx,
-      y: 1 / sy,
-      z: 1 / sz,
-    })
-    scaledBase.dispose()
-    return deformed
+    return deformGeometry(
+      base,
+      params,
+      { x: 1 / sx, y: 1 / sy, z: 1 / sz },
+      { preScale: { x: sx, y: sy, z: sz }, preview }
+    )
   }
-  return deformGeometry(base, params)
+  return deformGeometry(base, params, undefined, { preview })
 }
 
 export interface DownstreamStackOptions {
   /** If true, skips executing Hollow synchronously (caller will run it in a worker). */
   skipHollow?: boolean
+  /** When true, uses fast preview normals during live slider dragging. */
+  preview?: boolean
 }
 
 export interface StackApplyResult {
@@ -244,7 +244,7 @@ export function applyDeformWithStack(
     return evaluateDownstreamFromStage(next, "deform", restored, options)
   }
 
-  const deformed = runDeformOnGeometry(base, obj.scale, params)
+  const deformed = runDeformOnGeometry(base, obj.scale, params, Boolean(options?.preview))
   const next: SceneObject = {
     ...obj,
     geometry: deformed,

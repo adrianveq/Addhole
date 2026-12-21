@@ -7,6 +7,7 @@ import {
   evaluateCsgUnion,
   findConnectedComponents,
   getManifoldApi,
+  hasCurvedDeform,
   inflateGeometry,
   signedVolumeAndCentroid,
 } from "./geometryOps"
@@ -429,10 +430,9 @@ function hollowScaledBase(
   const scaled = base.clone()
   if (hasScale && scalable) scaled.scale(sx, sy, sz)
 
-  const hasTwist = Math.abs(obj.deform?.twistDeg ?? 0) > 1e-3
   const triCount = getGeometryTriCount(scaled)
   const tryFastCore =
-    !hasTwist &&
+    !hasCurvedDeform(obj.deform) &&
     (Boolean(obj.primitiveKind) ||
       (obj.bevelModifiers?.length ?? 0) > 0 ||
       triCount <= HOLLOW_FAST_PATH_MAX_TRIS)

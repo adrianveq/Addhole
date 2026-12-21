@@ -270,6 +270,7 @@ function PrinterPresetPicker({
         style={{
           ...inp,
           width: "100%",
+          height: 34,
           textAlign: "left",
           padding: "0 10px",
           display: "flex",
@@ -349,9 +350,11 @@ function PrinterPresetPicker({
             {renderSpecialOption("default")}
             {renderSpecialOption("large")}
             {renderSpecialOption("xlarge")}
-            {renderGroupHeading("FDM")}
+            {renderGroupHeading(isPl ? "Drukarki 3D – FDM" : "3D Printers – FDM")}
             {fdmPresets.map(renderPresetOption)}
-            {renderGroupHeading(isPl ? "Żywiczne (SLA)" : "Resin (SLA)")}
+            {renderGroupHeading(
+              isPl ? "Drukarki 3D – Żywiczne (SLA)" : "3D Printers – Resin (SLA)"
+            )}
             {resinPresets.map(renderPresetOption)}
           </div>,
           document.body
@@ -516,7 +519,7 @@ export function PlateSettingsModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 340,
+          maxWidth: 390,
           borderRadius: radius,
           padding: 18,
           display: "flex",
@@ -540,7 +543,6 @@ export function PlateSettingsModal({
         </div>
 
         <div style={lbl}>
-          <span>{isPl ? "Drukarka 3D (preset)" : "3D Printer Preset"}</span>
           <PrinterPresetPicker
             matchedPreset={matchedPreset}
             isCustomMode={isCustomMode}
@@ -552,31 +554,6 @@ export function PlateSettingsModal({
           />
         </div>
 
-        <label style={lbl}>
-          <span>
-            {isPl ? "Etykieta drukarki na stole" : "Printer label on plate"}
-          </span>
-          <input
-            type="text"
-            value={platePrinterLabel}
-            maxLength={40}
-            placeholder={isPl ? "Brak etykiety" : "No label"}
-            onChange={(e) => setPlatePrinterLabel(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleApply()
-            }}
-            style={{
-              ...inp,
-              backgroundColor: "#121923",
-              border: "1px solid rgba(255,255,255,0.14)",
-              color: "#F8FAFC",
-              padding: "0 10px",
-              fontWeight: 400,
-              textAlign: "left",
-            }}
-          />
-        </label>
-
         <div
           style={{
             display: "grid",
@@ -585,65 +562,108 @@ export function PlateSettingsModal({
             alignItems: "end",
           }}
         >
-          <label style={lbl}>
-            <span>X (cm)</span>
-            <StepperNumberInput
-              className="adivi-num-input"
-              type="number"
-              min={5}
-              max={1000}
-              step={0.5}
-              stepBy={1}
-              value={plateSizeText}
-              onChange={(e) => {
-                setPlateSizeText(e.target.value)
-                setIsCustomMode(true)
-                setPlatePrinterLabel("")
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleApply()
-              }}
-              style={inp}
-            />
-          </label>
-          <label style={lbl}>
-            <span>Y (cm)</span>
-            <StepperNumberInput
-              className="adivi-num-input"
-              type="number"
-              min={5}
-              max={1000}
-              step={0.5}
-              stepBy={1}
-              value={plateDepthText}
-              onChange={(e) => {
-                setPlateDepthText(e.target.value)
-                setIsCustomMode(true)
-                setPlatePrinterLabel("")
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleApply()
-              }}
-              style={inp}
-            />
-          </label>
-          <label style={lbl}>
-            <span>{isPl ? "Siatka (cm)" : "Grid (cm)"}</span>
-            <StepperNumberInput
-              className="adivi-num-input"
-              type="number"
-              min={1}
-              max={100}
-              step={1}
-              stepBy={1}
-              value={plateStepText}
-              onChange={(e) => setPlateStepText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleApply()
-              }}
-              style={inp}
-            />
-          </label>
+          {(() => {
+            const unitLabel = draftUnit
+            const toDisp = (cmText: string) => {
+              const n = parseFloat(cmText.replace(",", "."))
+              if (!Number.isFinite(n)) return cmText
+              return String(Math.round(lengthToDisplay(n, draftUnit) * 100) / 100)
+            }
+            const fromDisp = (dispText: string) => {
+              const n = parseFloat(dispText.replace(",", "."))
+              if (!Number.isFinite(n)) return dispText
+              return String(Math.round(lengthFromDisplay(n, draftUnit) * 100) / 100)
+            }
+            const mult = draftUnit === "mm" ? 10 : 1
+            const toggleUnit = () =>
+              handleDraftUnitChange(draftUnit === "mm" ? "cm" : "mm")
+            const unitToggleSpan = (
+              <span
+                role="button"
+                tabIndex={0}
+                title={isPl ? "Kliknij, aby przełączyć mm / cm" : "Click to toggle mm / cm"}
+                onClick={(e) => {
+                  e.preventDefault()
+                  toggleUnit()
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    toggleUnit()
+                  }
+                }}
+                style={{ cursor: "pointer" }}
+              >
+                ({unitLabel})
+              </span>
+            )
+            return (
+              <>
+                <label style={lbl}>
+                  <span>X {unitToggleSpan}</span>
+                  <StepperNumberInput
+                    className="adivi-num-input"
+                    type="number"
+                    min={5 * mult}
+                    max={1000 * mult}
+                    step={0.5 * mult}
+                    stepBy={1 * mult}
+                    value={toDisp(plateSizeText)}
+                    onChange={(e) => {
+                      setPlateSizeText(fromDisp(e.target.value))
+                      setIsCustomMode(true)
+                      setPlatePrinterLabel("")
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleApply()
+                    }}
+                    style={inp}
+                  />
+                </label>
+                <label style={lbl}>
+                  <span>Y {unitToggleSpan}</span>
+                  <StepperNumberInput
+                    className="adivi-num-input"
+                    type="number"
+                    min={5 * mult}
+                    max={1000 * mult}
+                    step={0.5 * mult}
+                    stepBy={1 * mult}
+                    value={toDisp(plateDepthText)}
+                    onChange={(e) => {
+                      setPlateDepthText(fromDisp(e.target.value))
+                      setIsCustomMode(true)
+                      setPlatePrinterLabel("")
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleApply()
+                    }}
+                    style={inp}
+                  />
+                </label>
+                <label style={lbl}>
+                  <span>
+                    {isPl ? "Siatka " : "Grid "}
+                    {unitToggleSpan}
+                  </span>
+                  <StepperNumberInput
+                    className="adivi-num-input"
+                    type="number"
+                    min={1 * mult}
+                    max={100 * mult}
+                    step={1 * mult}
+                    stepBy={1 * mult}
+                    value={toDisp(plateStepText)}
+                    onChange={(e) => setPlateStepText(fromDisp(e.target.value))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleApply()
+                    }}
+                    style={inp}
+                  />
+                </label>
+              </>
+            )
+          })()}
         </div>
 
         <div
@@ -684,7 +704,7 @@ export function PlateSettingsModal({
                       ...neutralChipBtn(active),
                       height: 28,
                       fontSize: 12,
-                      fontWeight: active ? 700 : 500,
+                      fontWeight: 700,
                     }}
                   >
                     {unit}
@@ -735,11 +755,24 @@ export function PlateSettingsModal({
               }}
             />
             <span
+              role="button"
+              tabIndex={0}
+              title={isPl ? "Kliknij, aby przełączyć mm / cm" : "Click to toggle mm / cm"}
+              onClick={() =>
+                handleDraftUnitChange(draftUnit === "mm" ? "cm" : "mm")
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault()
+                  handleDraftUnitChange(draftUnit === "mm" ? "cm" : "mm")
+                }
+              }}
               style={{
                 color: "#CBD5E1",
                 fontSize: 12,
                 fontWeight: 400,
                 whiteSpace: "nowrap",
+                cursor: "pointer",
               }}
             >
               {draftUnit}

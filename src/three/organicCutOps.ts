@@ -883,10 +883,7 @@ export function toLocalCutPieces(
     geom.computeBoundingBox()
     geom.computeBoundingSphere()
 
-    const suffix =
-      keep.length === 1
-        ? ""
-        : `(${String.fromCharCode(65 + (i % 26))})`
+    const suffix = i === 0 ? "" : String(i + 1)
     pieces.push({
       geometry: geom,
       localOffsetMm: new THREE.Vector3(cx, cy, minZ),

@@ -1305,6 +1305,7 @@ export {
   bakeDeformModifier,
   deformGeometry,
   hasActiveDeform,
+  hasCurvedDeform,
   sanitizeDeformParams,
 } from "./deformOps"
 export { clearedPrimitiveEdgeFields } from "../types/editor"

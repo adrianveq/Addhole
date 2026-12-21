@@ -12,6 +12,7 @@ import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import {
   applyDeformModifier,
   bakeDeformModifier,
+  baseDimCmFromGeometry,
   hasActiveDeform,
   sanitizeDeformParams,
 } from "../../three/geometryOps"
@@ -35,6 +36,7 @@ import {
 } from "../AppearancePopover"
 import {
   RESET_ORANGE,
+  axisInk,
   miniChip,
   sectionHead,
   sectionTitle,
@@ -122,6 +124,9 @@ export function DeformSection({
   const [twistInput, setTwistInput] = React.useState(() =>
     Math.round(current.twistDeg).toString()
   )
+  const [bendInput, setBendInput] = React.useState(() =>
+    Math.round(current.bendDeg ?? 0).toString()
+  )
   const baseHeightMm = Math.max(0.1, selectedObj.baseDim.z * 10)
   const currentHeightMm = Math.max(
     0.1,
@@ -159,6 +164,7 @@ export function DeformSection({
     const p = sanitizeDeformParams(selectedObj.deform ?? DEFAULT_DEFORM_PARAMS)
     setTaperInput(Math.round(p.taper * 100).toString())
     setTwistInput(Math.round(p.twistDeg).toString())
+    setBendInput(Math.round(p.bendDeg ?? 0).toString())
     setMinInput(Math.round(p.rangeMin * 100).toString())
     setMaxInput(Math.round(p.rangeMax * 100).toString())
     editSessionRef.current = null
@@ -167,6 +173,7 @@ export function DeformSection({
     selectedObj.deform?.axis,
     selectedObj.deform?.taper,
     selectedObj.deform?.twistDeg,
+    selectedObj.deform?.bendDeg,
     selectedObj.deform?.rangeMin,
     selectedObj.deform?.rangeMax,
   ])
@@ -183,6 +190,10 @@ export function DeformSection({
     !isSingleMeshSelected ||
     Boolean(selectedObj.isAssembly) ||
     Math.abs(current.twistDeg) <= 1e-3
+  const bendApplyDisabled =
+    !isSingleMeshSelected ||
+    Boolean(selectedObj.isAssembly) ||
+    Math.abs(current.bendDeg ?? 0) <= 1e-3
   const heightResetDisabled =
     !isSingleMeshSelected ||
     Boolean(selectedObj.isAssembly) ||
@@ -289,7 +300,7 @@ export function DeformSection({
       const res = applyDeformWithStack(
         selectedObj,
         { ...baseParams, ...partial },
-        { skipHollow: true }
+        { skipHollow: true, preview: deferHollow }
       )
       patchObject(selectedObj.id, () => res.object, recordHistory)
       setStackNotice(
@@ -414,6 +425,7 @@ export function DeformSection({
               <div style={{ display: "flex", gap: 5 }}>
                 {(["x", "y", "z"] as DeformAxis[]).map((axis) => {
                   const active = current.axis === axis
+                  const color = axisInk(axis)
                   return (
                     <button
                       key={axis}
@@ -425,10 +437,11 @@ export function DeformSection({
                       }}
                       style={{
                         ...neutralChipBtn(active),
-                        height: 25,
+                        height: 28,
                         flex: 1,
-                        fontSize: 11.5,
+                        fontSize: 12,
                         fontWeight: 700,
+                        color,
                       }}
                     >
                       {axis.toUpperCase()}
@@ -636,9 +649,13 @@ export function DeformSection({
                           ...baseParams,
                           taper: pct / 100,
                           twistDeg: 0,
+                          bendDeg: 0,
                         })
                         const baked = bakeDeformModifier(taperOnly)
-                        if (Math.abs(baseParams.twistDeg) > 1e-3) {
+                        if (
+                          Math.abs(baseParams.twistDeg) > 1e-3 ||
+                          Math.abs(baseParams.bendDeg ?? 0) > 1e-3
+                        ) {
                           return applyDeformModifier(baked, {
                             ...baseParams,
                             taper: 0,
@@ -689,9 +706,7 @@ export function DeformSection({
                 onPointerUp={(event) => {
                   flushPendingDeformRaf()
                   const pct = Number(event.currentTarget.value)
-                  if (isHeavyModel || hasActiveHollow(selectedObj)) {
-                    applyDeformPatch({ taper: pct / 100 }, isHeavyModel)
-                  }
+                  applyDeformPatch({ taper: pct / 100 }, isHeavyModel)
                   editSessionRef.current = null
                 }}
                 onBlur={() => {
@@ -809,10 +824,14 @@ export function DeformSection({
                         const twistOnly = applyDeformModifier(o, {
                           ...baseParams,
                           taper: 0,
+                          bendDeg: 0,
                           twistDeg: deg,
                         })
                         const baked = bakeDeformModifier(twistOnly)
-                        if (Math.abs(baseParams.taper) > 1e-4) {
+                        if (
+                          Math.abs(baseParams.taper) > 1e-4 ||
+                          Math.abs(baseParams.bendDeg ?? 0) > 1e-3
+                        ) {
                           return applyDeformModifier(baked, {
                             ...baseParams,
                             twistDeg: 0,
@@ -863,9 +882,7 @@ export function DeformSection({
                 onPointerUp={(event) => {
                   flushPendingDeformRaf()
                   const deg = Number(event.currentTarget.value)
-                  if (isHeavyModel || hasActiveHollow(selectedObj)) {
-                    applyDeformPatch({ twistDeg: deg }, isHeavyModel)
-                  }
+                  applyDeformPatch({ twistDeg: deg }, isHeavyModel)
                   editSessionRef.current = null
                 }}
                 onBlur={() => {
@@ -901,6 +918,182 @@ export function DeformSection({
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div style={subLabelStyle}>
+                <span>{t("inspector.deform.bend")} (°)</span>
+                <button
+                  type="button"
+                  title={t("inspector.deform.bend")}
+                  disabled={bendApplyDisabled}
+                  onClick={() => {
+                    clearPendingDebounce()
+                    editSessionRef.current = null
+                    setBendInput("0")
+                    applyDeformPatch({ bendDeg: 0 }, true)
+                  }}
+                  style={{
+                    ...miniChip(false),
+                    color: RESET_ORANGE,
+                    opacity: bendApplyDisabled ? 0.4 : 1,
+                    cursor: bendApplyDisabled ? "default" : "pointer",
+                  }}
+                >
+                  <Icon name="reset" size={10} />
+                </button>
+              </div>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <StepperNumberInput
+                  segmented
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label={`${t("inspector.deform.bend")} (°)`}
+                  step={5}
+                  stepBy={5}
+                  min={-360}
+                  max={360}
+                  value={bendInput}
+                  onFocus={() => {
+                    editSessionRef.current = selectedObj.id
+                  }}
+                  onChange={(event) => {
+                    const raw = event.currentTarget.value
+                    setBendInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed)) return
+                    commitStepped({ bendDeg: parsed })
+                  }}
+                  onBlur={(event) => {
+                    clearPendingDebounce()
+                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                    const deg = Number.isFinite(parsed)
+                      ? Math.max(-360, Math.min(360, Math.round(parsed)))
+                      : Math.round(current.bendDeg ?? 0)
+                    const firstInSession =
+                      editSessionRef.current !== `${selectedObj.id}:active`
+                    editSessionRef.current = null
+                    setBendInput(String(deg))
+                    if (Math.abs(deg - (current.bendDeg ?? 0)) > 1e-3) {
+                      applyDeformPatch({ bendDeg: deg }, firstInSession)
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={{ ...inp, flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  disabled={bendApplyDisabled}
+                  onClick={() => {
+                    const parsed = parseFloat(bendInput.replace(",", "."))
+                    const deg = Number.isFinite(parsed)
+                      ? Math.max(-360, Math.min(360, Math.round(parsed)))
+                      : Math.round(current.bendDeg ?? 0)
+                    editSessionRef.current = null
+                    patchObject(
+                      selectedObj.id,
+                      (o) => {
+                        const baseParams = sanitizeDeformParams(
+                          o.deform ?? DEFAULT_DEFORM_PARAMS
+                        )
+                        const bendOnly = applyDeformModifier(o, {
+                          ...baseParams,
+                          taper: 0,
+                          twistDeg: 0,
+                          bendDeg: deg,
+                        })
+                        const baked = bakeDeformModifier(bendOnly)
+                        if (
+                          Math.abs(baseParams.taper) > 1e-4 ||
+                          Math.abs(baseParams.twistDeg) > 1e-3
+                        ) {
+                          return applyDeformModifier(baked, {
+                            ...baseParams,
+                            bendDeg: 0,
+                          })
+                        }
+                        return baked
+                      },
+                      true
+                    )
+                  }}
+                  style={{
+                    height: 32,
+                    width: 74,
+                    padding: 0,
+                    borderRadius: rSm,
+                    backgroundColor: bendApplyDisabled
+                      ? "rgba(255,255,255,0.06)"
+                      : accent,
+                    border: bendApplyDisabled
+                      ? "1px solid rgba(255,255,255,0.12)"
+                      : `1px solid ${accentBorder}`,
+                    color: bendApplyDisabled ? "#94A3B8" : "#FFFFFF",
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: bendApplyDisabled ? "default" : "pointer",
+                    opacity: bendApplyDisabled ? 0.55 : 1,
+                    flexShrink: 0,
+                  }}
+                >
+                  {t("inspector.deform.applyBtn")}
+                </button>
+              </div>
+              <input
+                type="range"
+                aria-label={t("inspector.deform.bend")}
+                min={-180}
+                max={180}
+                step={5}
+                value={(() => {
+                  const p = parseFloat(bendInput.replace(",", "."))
+                  return Number.isFinite(p)
+                    ? Math.max(-180, Math.min(180, Math.round(p)))
+                    : Math.max(-180, Math.min(180, Math.round(current.bendDeg ?? 0)))
+                })()}
+                onPointerDown={() => {
+                  editSessionRef.current = selectedObj.id
+                }}
+                onPointerUp={(event) => {
+                  flushPendingDeformRaf()
+                  const deg = Number(event.currentTarget.value)
+                  applyDeformPatch({ bendDeg: deg }, isHeavyModel)
+                  editSessionRef.current = null
+                }}
+                onBlur={() => {
+                  flushPendingDeformRaf()
+                  editSessionRef.current = null
+                }}
+                onInput={(event: React.FormEvent<HTMLInputElement>) => {
+                  const deg = Number(event.currentTarget.value)
+                  setBendInput(String(deg))
+                  if (!isHeavyModel) {
+                    commitContinuous({ bendDeg: deg }, true)
+                  }
+                }}
+                onChange={() => {}}
+                style={{
+                  width: "100%",
+                  accentColor: accent,
+                  cursor: "pointer",
+                  margin: 0,
+                  ...rangePctStyle(
+                    (() => {
+                      const p = parseFloat(bendInput.replace(",", "."))
+                      return Number.isFinite(p)
+                        ? Math.max(-180, Math.min(180, Math.round(p)))
+                        : Math.max(-180, Math.min(180, Math.round(current.bendDeg ?? 0)))
+                    })(),
+                    -180,
+                    180
+                  ),
+                }}
+              />
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={subLabelStyle}>
                 <span>{t("inspector.deform.height", { unit: lengthUnit })}</span>
                 <button
                   type="button"
@@ -921,48 +1114,131 @@ export function DeformSection({
                   <Icon name="reset" size={10} />
                 </button>
               </div>
-              <StepperNumberInput
-                segmented
-                className="adivi-num-input"
-                type="number"
-                aria-label={t("inspector.deform.height", { unit: lengthUnit })}
-                step={lengthToDisplay(heightStepMm / 10, lengthUnit)}
-                stepBy={lengthToDisplay(heightStepMm / 10, lengthUnit)}
-                min={lengthToDisplay(heightMinMm / 10, lengthUnit)}
-                value={heightInput}
-                onFocus={() => {
-                  editSessionRef.current = `${selectedObj.id}:height`
-                }}
-                onChange={(event) => {
-                  const raw = event.currentTarget.value
-                  setHeightInput(raw)
-                  const parsed = parseFloat(raw.replace(",", "."))
-                  if (!Number.isFinite(parsed) || parsed <= 0) return
-                  const mm = lengthFromDisplay(parsed, lengthUnit) * 10
-                  if (mm >= 0.1) commitHeightContinuous(mm)
-                }}
-                onBlur={(event) => {
-                  const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
-                  const mm =
-                    Number.isFinite(parsed) && parsed > 0
-                      ? Math.max(0.1, lengthFromDisplay(parsed, lengthUnit) * 10)
-                      : currentHeightMm
-                  const firstInSession =
-                    editSessionRef.current !== `${selectedObj.id}:height-active`
-                  editSessionRef.current = null
-                  setHeightInput(fmt(lengthToDisplay(mm / 10, lengthUnit)))
-                  if (Math.abs(mm - currentHeightMm) > 1e-3) {
-                    applyHeightMm(mm, firstInSession)
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault()
-                    event.currentTarget.blur()
-                  }
-                }}
-                style={{ ...inp, width: "100%", minWidth: 0 }}
-              />
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <StepperNumberInput
+                  segmented
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label={t("inspector.deform.height", { unit: lengthUnit })}
+                  step={lengthToDisplay(heightStepMm / 10, lengthUnit)}
+                  stepBy={lengthToDisplay(heightStepMm / 10, lengthUnit)}
+                  min={lengthToDisplay(heightMinMm / 10, lengthUnit)}
+                  value={heightInput}
+                  onFocus={() => {
+                    editSessionRef.current = `${selectedObj.id}:height`
+                  }}
+                  onChange={(event) => {
+                    const raw = event.currentTarget.value
+                    setHeightInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed) || parsed <= 0) return
+                    const mm = lengthFromDisplay(parsed, lengthUnit) * 10
+                    if (mm >= 0.1) commitHeightContinuous(mm)
+                  }}
+                  onBlur={(event) => {
+                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                    const mm =
+                      Number.isFinite(parsed) && parsed > 0
+                        ? Math.max(0.1, lengthFromDisplay(parsed, lengthUnit) * 10)
+                        : currentHeightMm
+                    const firstInSession =
+                      editSessionRef.current !== `${selectedObj.id}:height-active`
+                    editSessionRef.current = null
+                    setHeightInput(fmt(lengthToDisplay(mm / 10, lengthUnit)))
+                    if (Math.abs(mm - currentHeightMm) > 1e-3) {
+                      applyHeightMm(mm, firstInSession)
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={{ ...inp, flex: 1, minWidth: 0 }}
+                />
+                <button
+                  type="button"
+                  disabled={heightResetDisabled}
+                  onClick={() => {
+                    flushPendingHeightRaf()
+                    const parsed = parseFloat(heightInput.replace(",", "."))
+                    const targetMm =
+                      Number.isFinite(parsed) && parsed > 0
+                        ? Math.max(0.1, lengthFromDisplay(parsed, lengthUnit) * 10)
+                        : currentHeightMm
+                    editSessionRef.current = null
+                    patchObject(
+                      selectedObj.id,
+                      (o) => {
+                        const baseCm = Math.max(1e-4, o.baseDim.z)
+                        const oldSz = o.scale.sz
+                        const sign = oldSz < 0 ? -1 : 1
+                        const nextSz = sign * (targetMm / 10 / baseCm)
+                        const absScale = Math.abs(nextSz)
+                        if (Math.abs(absScale - 1) <= 1e-6) return o
+
+                        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox()
+                        const minZMm = o.geometry.boundingBox?.min.z ?? -o.baseDim.z * 5
+                        const deltaCm = -(nextSz - oldSz) * (minZMm / 10)
+                        const quat = new THREE.Quaternion().setFromEuler(
+                          new THREE.Euler(
+                            THREE.MathUtils.degToRad(o.rot.x),
+                            THREE.MathUtils.degToRad(o.rot.y),
+                            THREE.MathUtils.degToRad(o.rot.z),
+                            "XYZ"
+                          )
+                        )
+                        const axisZ = new THREE.Vector3(0, 0, 1).applyQuaternion(quat)
+                        const scaleGeo = (g?: THREE.BufferGeometry) => {
+                          if (!g) return undefined
+                          const cloned = g.clone()
+                          cloned.scale(1, 1, absScale)
+                          cloned.computeBoundingBox()
+                          cloned.computeBoundingSphere()
+                          return cloned
+                        }
+                        const nextGeo = scaleGeo(o.geometry)!
+                        return {
+                          ...o,
+                          geometry: nextGeo,
+                          deformBaseGeometry: scaleGeo(o.deformBaseGeometry),
+                          bevelBaseGeometry: scaleGeo(o.bevelBaseGeometry),
+                          hollowBaseGeometry: scaleGeo(o.hollowBaseGeometry),
+                          baseDim: baseDimCmFromGeometry(nextGeo),
+                          pos: {
+                            x: o.pos.x + axisZ.x * deltaCm,
+                            y: o.pos.y + axisZ.y * deltaCm,
+                            z: o.pos.z + axisZ.z * deltaCm,
+                          },
+                          scale: { ...o.scale, sz: sign },
+                        }
+                      },
+                      true
+                    )
+                  }}
+                  style={{
+                    height: 32,
+                    width: 74,
+                    padding: 0,
+                    borderRadius: rSm,
+                    backgroundColor: heightResetDisabled
+                      ? "rgba(255,255,255,0.06)"
+                      : accent,
+                    border: heightResetDisabled
+                      ? "1px solid rgba(255,255,255,0.12)"
+                      : `1px solid ${accentBorder}`,
+                    color: heightResetDisabled ? "#94A3B8" : "#FFFFFF",
+                    fontWeight: 700,
+                    fontSize: 12.5,
+                    cursor: heightResetDisabled ? "default" : "pointer",
+                    opacity: heightResetDisabled ? 0.55 : 1,
+                    flexShrink: 0,
+                  }}
+                >
+                  {t("inspector.deform.applyBtn")}
+                </button>
+              </div>
               <input
                 type="range"
                 aria-label={t("inspector.deform.height", { unit: lengthUnit })}

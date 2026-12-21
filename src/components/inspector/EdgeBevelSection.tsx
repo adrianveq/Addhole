@@ -97,10 +97,10 @@ export function EdgeBevelSection({
             onClick={() => updateEdgeTreatment(value)}
             style={{
               ...neutralChipBtn(edgeTreatment === value),
-              height: 25,
+              height: 28,
               flex: 1,
               gap: 5,
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: 700,
             }}
           >

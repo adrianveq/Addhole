@@ -143,9 +143,9 @@ export function CurveCutSection({
                 }
                 style={{
                   ...neutralChipBtn(active),
-                  height: 25,
+                  height: 28,
                   flex: 1,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: 700,
                 }}
               >

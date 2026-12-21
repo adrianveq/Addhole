@@ -2,6 +2,7 @@ import * as React from "react"
 import type * as THREE from "three"
 import type { SceneObject } from "../types/editor"
 import { baseDimCmFromGeometry } from "../three/geometryUtils"
+import { hasCurvedDeform } from "../three/deformOps"
 import { createGroupCsgTask, packGeometry } from "../three/groupCsgWorker"
 import { hasActiveHollow } from "../three/modifierStack"
 import { useT } from "../i18n/LanguageContext"
@@ -59,7 +60,7 @@ export function useAsyncHollowRecalc({
         taskRef.current = null
       }
       const tryFastCore =
-        Math.abs(obj.deform?.twistDeg ?? 0) <= 1e-3 &&
+        !hasCurvedDeform(obj.deform) &&
         Boolean(obj.primitiveKind || (obj.bevelModifiers?.length ?? 0) > 0)
 
       const task = createGroupCsgTask({

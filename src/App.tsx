@@ -160,6 +160,7 @@ import {
   getTriangleCount,
   applyDeformModifier,
   hasActiveDeform,
+  hasCurvedDeform,
   applyHollowModifier,
   inflateGeometry,
   mergeBakedGeometries,
@@ -2383,11 +2384,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       return new Promise((resolve) => {
         setConfirmDialog({
           title: t("app.confirm.bakeModifiersTitle"),
-          message: t("app.confirm.bakeModifiersMsg", {
-            modifiers: modifiers.join(", "),
-          }),
+          message: t("app.confirm.bakeModifiersMsg"),
+          badges: modifiers,
           confirmLabel: t("app.confirm.bakeModifiersBtn"),
-          confirmColor: "#F97316",
+          confirmColor: "#C2410C",
           onConfirm: () => {
             setConfirmDialog(null)
             resolve(true)
@@ -3517,6 +3517,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       if (!selectedObj || selectedObj.isAssembly) return null
       if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return null
       setCutError(null)
+      setLoadingText("Cutting...")
       const subtractFn = async (
         solid: THREE.BufferGeometry,
         hole: THREE.BufferGeometry
@@ -3577,6 +3578,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         if (err instanceof Error && /cancel/i.test(err.message)) return null
         setCutError(t("inspector.cut.errEmpty"))
         return null
+      } finally {
+        setLoadingText("")
       }
     },
     [commitObjects, confirmBakeModifiersIfNeeded, cutPlaneState, objects, runCsgTask, selectedObj, t]
@@ -3647,6 +3650,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return
       setCutError(null)
+      setLoadingText("Cutting...")
 
       const subtractFn = async (
         solid: THREE.BufferGeometry,
@@ -3702,6 +3706,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       } catch (err) {
         if (err instanceof Error && /cancel/i.test(err.message)) return
         setCutError(t("inspector.cut.errEmpty"))
+      } finally {
+        setLoadingText("")
       }
     },
     [
@@ -3749,6 +3755,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setCutDeleteHover(false)
       const ok = await confirmBakeModifiersIfNeeded([selectedObj])
       if (!ok) return
+      setLoadingText("Cutting...")
       const effectiveMode: "both" | "deleteSmallest" | "deleteLargest" =
         mode === "deleteSmallest" && lineCutState.invertDeleteSide
           ? "deleteLargest"
@@ -3802,6 +3809,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       } catch (err) {
         if (err instanceof Error && /cancel/i.test(err.message)) return
         setCutError(t("inspector.cut.errEmpty"))
+      } finally {
+        setLoadingText("")
       }
     },
     [
@@ -3964,7 +3973,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               openBottom: Boolean(currentObj.hollowOpenBottom),
               openTopMm: currentObj.hollowOpenTopMm ?? 1,
               openBottomMm: currentObj.hollowOpenBottomMm ?? 1,
-              tryFastCore: Math.abs(currentObj.deform?.twistDeg ?? 0) <= 1e-3,
+              tryFastCore: !hasCurvedDeform(currentObj.deform),
             })
             bevelTaskRef.current = hollowTask
             setBevelBusy(true)
@@ -4095,7 +4104,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             openBottom: Boolean(latestObj.hollowOpenBottom),
             openTopMm: latestObj.hollowOpenTopMm ?? 1,
             openBottomMm: latestObj.hollowOpenBottomMm ?? 1,
-            tryFastCore: Math.abs(latestObj.deform?.twistDeg ?? 0) <= 1e-3,
+            tryFastCore: !hasCurvedDeform(latestObj.deform),
           })
           bevelTaskRef.current = hollowTask
           const { geometry: hollowed, partCount: hollowPartCount } = await hollowTask.promise

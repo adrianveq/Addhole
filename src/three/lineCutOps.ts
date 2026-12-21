@@ -99,29 +99,9 @@ export function computeCameraBladeEndpoints(
   for (let i = 0; i < mats.length; i++) mats[i].side = prevSides[i]
   mesh.visible = wasVis
 
-  // Fallback to bounding box depth only when no ray along A→B hit the mesh
+  // Do not create a cut plane when no ray along A→B hit the mesh
   if (hitCount === 0 || !Number.isFinite(minDepth) || !Number.isFinite(maxDepth)) {
-    minDepth = Infinity
-    maxDepth = -Infinity
-    minT = 0
-    maxT = 1
-    const corner = new THREE.Vector3()
-    for (let ix = 0; ix < 2; ix++) {
-      for (let iy = 0; iy < 2; iy++) {
-        for (let iz = 0; iz < 2; iz++) {
-          corner
-            .set(
-              ix ? bb.max.x : bb.min.x,
-              iy ? bb.max.y : bb.min.y,
-              iz ? bb.max.z : bb.min.z
-            )
-            .applyMatrix4(mesh.matrixWorld)
-          const d = corner.clone().sub(camPos).dot(viewDir)
-          if (d < minDepth) minDepth = d
-          if (d > maxDepth) maxDepth = d
-        }
-      }
-    }
+    return null
   }
 
   // Trim endpoints tightly to the actual geometry crossed along A→B

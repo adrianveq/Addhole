@@ -146,6 +146,10 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         handleRedo()
         return
       }
+      if (!ctrl && key === "a" && selectedIds.length > 0) {
+        selectToolMode("transform")
+        return
+      }
       if (!ctrl && key === "m" && selectedIds.length > 0) {
         selectToolMode("move")
         return
@@ -168,6 +172,10 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
       }
       if (!ctrl && key === "b" && selectedIds.length > 0) {
         selectToolMode("bevel")
+        return
+      }
+      if (!ctrl && key === "c" && selectedIds.length > 0) {
+        selectToolMode("cut")
         return
       }
       if (ctrl && key === "d" && selectedIds.length > 0) {

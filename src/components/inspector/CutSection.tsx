@@ -188,9 +188,9 @@ export function CutSection({
                 onClick={() => setCutToolMode(mode)}
                 style={{
                   ...neutralChipBtn(active),
-                  height: 26,
+                  height: 28,
                   flex: 1,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 700,
                   display: "inline-flex",
                   alignItems: "center",

@@ -142,4 +142,43 @@ describe("deformOps", () => {
     deformedObj.geometry.dispose()
     resetObj.geometry.dispose()
   })
+
+  it("bends a mesh watertightly along a full or partial zone", () => {
+    const box = new THREE.BoxGeometry(6, 6, 40)
+    const bent = deformGeometry(box, {
+      axis: "y",
+      taper: 0,
+      twistDeg: 0,
+      bendDeg: 90,
+      rangeMin: 0.4,
+      rangeMax: 0.6,
+    })
+
+    const pos = bent.getAttribute("position")
+    expect(pos.count).toBeGreaterThan(24)
+    for (let i = 0; i < pos.count * 3; i++) {
+      expect(Number.isFinite(pos.array[i])).toBe(true)
+    }
+    expect(countBoundaryEdges(bent)).toBe(0)
+
+    // Bending around Y curves Z-height symmetrically toward +X
+    bent.computeBoundingBox()
+    expect(bent.boundingBox!.max.x).toBeGreaterThan(5)
+    expect(bent.boundingBox!.min.z).toBeCloseTo(-bent.boundingBox!.max.z, 3)
+
+    box.dispose()
+    bent.dispose()
+  })
+
+  it("defaults bendDeg and bendDir for legacy params without bend fields", () => {
+    const legacy = sanitizeDeformParams({
+      axis: "z",
+      taper: 0.1,
+      twistDeg: 0,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    expect(legacy.bendDeg).toBe(0)
+    expect(legacy.bendDir).toBe(0)
+  })
 })

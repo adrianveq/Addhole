@@ -30,6 +30,7 @@ import {
   applyDeformModifier,
   applyInflateModifier,
   applyHollowModifier,
+  hasCurvedDeform,
   baseDimCmFromGeometry,
   remeshObject,
   clayPolishObject,
@@ -689,7 +690,7 @@ export function InspectorPanel({
           openTopMm: roundedTopMm,
           openBottomMm: roundedBottomMm,
           tryFastCore:
-            Math.abs(selectedObj.deform?.twistDeg ?? 0) <= 1e-3 &&
+            !hasCurvedDeform(selectedObj.deform) &&
             Boolean(
               selectedObj.primitiveKind || (selectedObj.bevelModifiers?.length ?? 0) > 0
             ),
