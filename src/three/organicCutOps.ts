@@ -894,6 +894,38 @@ export function toLocalCutPieces(
   return pieces.length > 0 ? { pieces } : { status: "not_split" }
 }
 
+export function toSingleLocalCutPiece(
+  subtracted: THREE.BufferGeometry
+): { pieces: LocalCutPiece[] } | { status: "not_split" } {
+  const posAttr = subtracted.getAttribute("position")
+  if (!posAttr || posAttr.count < 3) {
+    return { status: "not_split" }
+  }
+  const geom = subtracted.clone()
+  geom.computeBoundingBox()
+  const bb = geom.boundingBox
+  if (!bb || bb.isEmpty()) {
+    geom.dispose()
+    return { status: "not_split" }
+  }
+  const cx = (bb.min.x + bb.max.x) / 2
+  const cy = (bb.min.y + bb.max.y) / 2
+  const minZ = bb.min.z
+  geom.translate(-cx, -cy, -minZ)
+  geom.computeVertexNormals()
+  geom.computeBoundingBox()
+  geom.computeBoundingSphere()
+  return {
+    pieces: [
+      {
+        geometry: geom,
+        localOffsetMm: new THREE.Vector3(cx, cy, minZ),
+        suffix: "",
+      },
+    ],
+  }
+}
+
 /**
  * Synchronous helper (used by unit tests) to split a single geometry by an organic curve loop.
  */
@@ -922,12 +954,19 @@ export function splitGeometryByOrganicCurve(
   }
 
   const out = toLocalCutPieces(subtracted, beforeParts, mode)
+  if ("status" in out && mode === "both") {
+    const single = toSingleLocalCutPiece(subtracted)
+    subtracted.dispose()
+    return single
+  }
   subtracted.dispose()
   return out
 }
 
 /**
  * Async worker-backed organic curve split for a SceneObject.
+ * In `"both"` mode, keeps the resulting mesh even when a single cut does not
+ * separate the object into multiple parts (so a second cut can finish detaching it).
  * Returns LocalCutPiece[] compatible with `applyCutPiecesToInstances()`.
  */
 export async function splitObjectByOrganicCurveAsync(
@@ -960,6 +999,11 @@ export async function splitObjectByOrganicCurveAsync(
   }
 
   const out = toLocalCutPieces(subtracted, beforeParts, mode)
+  if ("status" in out && mode === "both") {
+    const single = toSingleLocalCutPiece(subtracted)
+    subtracted.dispose()
+    return single
+  }
   subtracted.dispose()
   return out
 }

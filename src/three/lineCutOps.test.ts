@@ -4,8 +4,10 @@ import {
   buildLineCutterGeometry,
   classifyLineCutPieces,
   computeCameraBladeEndpoints,
+  splitObjectByLineAsync,
 } from "./lineCutOps"
 import { signedMeshVolume } from "./organicCutOps"
+import type { SceneObject } from "../types/editor"
 
 describe("lineCutOps", () => {
   it("builds a closed 8-vertex watertight positive-volume blade for PerspectiveCamera", () => {
@@ -113,5 +115,40 @@ describe("lineCutOps", () => {
     torso.dispose()
     leftLeg.dispose()
     rightLeg.dispose()
+  })
+
+  it("allows mode 'both' when a single cut does not separate parts, while deleteSmallest returns not_split", async () => {
+    const geom = new THREE.BoxGeometry(20, 20, 20)
+    const obj = {
+      id: "obj-1",
+      name: "box",
+      geometry: geom,
+      partCount: 1,
+      isAssembly: false,
+    } as SceneObject
+    const bladeState = {
+      frontA: { x: -12, y: 0, z: 12 },
+      frontB: { x: 0, y: 0, z: 12 },
+      backA: { x: -12, y: 0, z: -12 },
+      backB: { x: 0, y: 0, z: -12 },
+      marginMm: 0,
+      kerfMm: 0.04,
+      invertDeleteSide: false,
+    }
+
+    const fakeSubtract = async (solid: THREE.BufferGeometry) => solid.clone()
+
+    const kept = await splitObjectByLineAsync(obj, bladeState, fakeSubtract, "both")
+    expect("pieces" in kept).toBe(true)
+    if ("pieces" in kept) {
+      expect(kept.pieces).toHaveLength(1)
+      expect(kept.pieces[0].suffix).toBe("")
+      kept.pieces[0].geometry.dispose()
+    }
+
+    const del = await splitObjectByLineAsync(obj, bladeState, fakeSubtract, "deleteSmallest")
+    expect(del).toEqual({ status: "not_split" })
+
+    geom.dispose()
   })
 })

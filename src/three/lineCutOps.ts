@@ -1,7 +1,11 @@
 import * as THREE from "three"
 import type { LineCutState, SceneObject, Vec3 } from "../types/editor"
 import type { LocalCutPiece } from "./cutPlaneOps"
-import { signedMeshVolume, toLocalCutPieces } from "./organicCutOps"
+import {
+  signedMeshVolume,
+  toLocalCutPieces,
+  toSingleLocalCutPiece,
+} from "./organicCutOps"
 
 function toVec3(v: Vec3): THREE.Vector3 {
   return new THREE.Vector3(v.x, v.y, v.z)
@@ -356,6 +360,8 @@ export function classifyLineCutPieces(
 
 /**
  * Async worker-backed camera-bounded line split for a SceneObject.
+ * In `"both"` mode, keeps the resulting mesh even when a single cut does not
+ * separate the object into multiple parts (so a second cut can finish detaching it).
  */
 export async function splitObjectByLineAsync(
   obj: SceneObject,
@@ -381,8 +387,17 @@ export async function splitObjectByLineAsync(
   }
 
   const allRes = toLocalCutPieces(subtracted, beforeParts, "both")
+  if ("status" in allRes) {
+    if (mode !== "both") {
+      subtracted.dispose()
+      return allRes
+    }
+    const single = toSingleLocalCutPiece(subtracted)
+    subtracted.dispose()
+    return single
+  }
   subtracted.dispose()
-  if ("status" in allRes || mode === "both" || allRes.pieces.length < 2) {
+  if (mode === "both" || allRes.pieces.length < 2) {
     return allRes
   }
 

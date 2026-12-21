@@ -366,7 +366,7 @@ export function applyCutPiecesToInstances(
 ): { nextObjects: SceneObject[]; selectedResultIds: string[] } {
   const groupId = source.instanceGroupId
   const pieceGroupIds = pieces.map((_, idx) =>
-    idx === 0 ? groupId : uidFn("inst")
+    !groupId ? undefined : idx === 0 ? groupId : uidFn("inst")
   )
   const selectedResultIds: string[] = []
   const deg2rad = Math.PI / 180

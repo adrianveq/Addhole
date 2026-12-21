@@ -3701,8 +3701,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         })
         setOrganicCutState((prev) => ({ ...prev, points: [], closed: false }))
         setOrganicCutSelfIntersection(false)
-        if (nextSelectedIds.length > 0) setSelectedIds(nextSelectedIds)
-        if (mode === "both") setToolMode("transform")
+        if (nextSelectedIds.length > 0) setSelectedIds([nextSelectedIds[0]])
       } catch (err) {
         if (err instanceof Error && /cancel/i.test(err.message)) return
         setCutError(t("inspector.cut.errEmpty"))
@@ -3798,7 +3797,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           nextSelectedIds = selectedResultIds
           return nextObjects
         })
-        if (nextSelectedIds.length > 0) setSelectedIds(nextSelectedIds)
+        if (nextSelectedIds.length > 0) setSelectedIds([nextSelectedIds[0]])
         setLineCutState((prev) => ({
           ...prev,
           frontA: null,

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest"
 import * as THREE from "three"
-import type { OrganicCutPoint } from "../types/editor"
+import type { OrganicCutPoint, SceneObject } from "../types/editor"
 import {
   buildOrganicCutterGeometry,
   computeBestFitFrame,
   hasSelfIntersection2D,
   offsetContour2D,
   signedMeshVolume,
+  splitObjectByOrganicCurveAsync,
 } from "./organicCutOps"
 
 function makeCirclePoints(
@@ -168,5 +169,40 @@ describe("organicCutOps", () => {
     }
     expect(unpaired).toBe(0)
     res!.geometry.dispose()
+  })
+
+  it("allows mode 'both' when a single curve cut does not separate parts, while deleteSmallest returns not_split", async () => {
+    const geom = new THREE.BoxGeometry(20, 20, 20)
+    const obj = {
+      id: "obj-1",
+      name: "box",
+      geometry: geom,
+      partCount: 1,
+      isAssembly: false,
+    } as SceneObject
+    const state = {
+      points: makeCirclePoints(8, 12, 0, 0),
+      closed: true,
+      marginMm: 2,
+      flatnessPct: 0,
+      kerfMm: 0.2,
+      edgeBendMm: 0,
+      autoLoopPoints: 12,
+      invertDeleteSide: false,
+    }
+    const fakeSubtract = async (solid: THREE.BufferGeometry) => solid.clone()
+
+    const kept = await splitObjectByOrganicCurveAsync(obj, state, fakeSubtract, "both")
+    expect("pieces" in kept).toBe(true)
+    if ("pieces" in kept) {
+      expect(kept.pieces).toHaveLength(1)
+      expect(kept.pieces[0].suffix).toBe("")
+      kept.pieces[0].geometry.dispose()
+    }
+
+    const del = await splitObjectByOrganicCurveAsync(obj, state, fakeSubtract, "deleteSmallest")
+    expect(del).toEqual({ status: "not_split" })
+
+    geom.dispose()
   })
 })

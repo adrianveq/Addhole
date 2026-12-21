@@ -34,36 +34,41 @@ export function LineCutSection({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-        <div style={sectionHead}>
-          <span style={sectionTitle}>{t("inspector.cut.lineBlade")}</span>
-          <button
-            type="button"
-            disabled={!canCut}
-            title={t("inspector.cut.lineClear")}
-            aria-label={t("inspector.cut.lineClear")}
-            onClick={() =>
-              setLineCutState((prev) => ({
-                ...prev,
-                frontA: null,
-                frontB: null,
-                backA: null,
-                backB: null,
-              }))
-            }
-            style={{
-              ...miniChip(),
-              color: RESET_ORANGE,
-              opacity: canCut ? 1 : 0.35,
-              cursor: canCut ? "pointer" : "default",
-            }}
-          >
-            <Icon name="reset" size={10} />
-          </button>
-        </div>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+        }}
+      >
         <div style={{ fontSize: 11, color: "#94A3B8", lineHeight: 1.4 }}>
           {t("inspector.cut.lineHint")}
         </div>
+        <button
+          type="button"
+          disabled={!canCut}
+          title={t("inspector.cut.lineClear")}
+          aria-label={t("inspector.cut.lineClear")}
+          onClick={() =>
+            setLineCutState((prev) => ({
+              ...prev,
+              frontA: null,
+              frontB: null,
+              backA: null,
+              backB: null,
+            }))
+          }
+          style={{
+            ...miniChip(),
+            color: RESET_ORANGE,
+            opacity: canCut ? 1 : 0.35,
+            cursor: canCut ? "pointer" : "default",
+            flexShrink: 0,
+          }}
+        >
+          <Icon name="reset" size={10} />
+        </button>
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>

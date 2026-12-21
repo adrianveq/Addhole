@@ -207,5 +207,20 @@ describe("instanceSync", () => {
     expect(both.nextObjects[1].instanceGroupId).toBe(both.nextObjects[3].instanceGroupId)
     expect(both.nextObjects[1].instanceGroupId).toBeTruthy()
     expect(both.nextObjects[1].instanceGroupId).not.toBe("inst-cut")
+
+    // Unlinked single object cut must NOT assign instanceGroupId to resulting pieces
+    const solo = makeMesh("solo", { instanceGroupId: undefined })
+    const soloCut = applyCutPiecesToInstances(
+      [solo],
+      solo,
+      [
+        { geometry: new THREE.BoxGeometry(5, 5, 5), localOffsetMm: new THREE.Vector3(-5, 0, 0), suffix: "" },
+        { geometry: new THREE.BoxGeometry(5, 5, 5), localOffsetMm: new THREE.Vector3(5, 0, 0), suffix: "2" },
+      ],
+      makeId
+    )
+    expect(soloCut.nextObjects).toHaveLength(2)
+    expect(soloCut.nextObjects[0].instanceGroupId).toBeUndefined()
+    expect(soloCut.nextObjects[1].instanceGroupId).toBeUndefined()
   })
 })
