@@ -1,0 +1,592 @@
+import * as React from "react"
+import * as THREE from "three"
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
+import type {
+  CutToolMode,
+  LineCutState,
+  SceneControllerHandle,
+  ToolMode,
+} from "../../types/editor"
+import { applyLiveClipPreview } from "../../three/clippingPreview"
+import { createGroupCsgTask, packGeometry } from "../../three/groupCsgWorker"
+import { splitGeometryIntoParts } from "../../three/geometryOps"
+import {
+  buildLineCutterGeometry,
+  buildLinePreviewQuadGeometry,
+  classifyLineCutPieces,
+  computeCameraBladeEndpoints,
+  hasLineBlade,
+} from "../../three/lineCutOps"
+
+export interface UseViewportLineCutOptions {
+  toolMode: ToolMode
+  cutToolMode: CutToolMode
+  selectedIds: string[]
+  lineCutState: LineCutState
+  cutDeleteHover?: boolean
+  onLineCutChange?: (
+    updater: LineCutState | ((prev: LineCutState) => LineCutState)
+  ) => void
+  sceneRef: React.MutableRefObject<SceneControllerHandle | null>
+  cameraRef: React.MutableRefObject<{
+    getCamera: () => THREE.Camera
+    controls: OrbitControls
+  } | null>
+  requestViewportRender: () => void
+  accent: string
+}
+
+const PREVIEW_DEBOUNCE_MS = 100
+
+function disposeGroupChildren(group: THREE.Group): void {
+  while (group.children.length > 0) {
+    const child = group.children.pop()!
+    if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
+      if (!child.userData?.sharedGeometry) {
+        child.geometry.dispose()
+      }
+      if (Array.isArray(child.material)) {
+        child.material.forEach((m) => m.dispose())
+      } else {
+        child.material.dispose()
+      }
+    }
+  }
+}
+
+function disposeGeometries(geoms: THREE.BufferGeometry[]): void {
+  for (const g of geoms) g.dispose()
+}
+
+function bboxVolume(geom: THREE.BufferGeometry): number {
+  geom.computeBoundingBox()
+  const bb = geom.boundingBox
+  if (!bb || bb.isEmpty()) return 0
+  const s = new THREE.Vector3()
+  bb.getSize(s)
+  return s.x * s.y * s.z
+}
+
+function bladeSignature(state: LineCutState, meshUuid: string | null): string {
+  if (!meshUuid || !hasLineBlade(state)) return ""
+  const f = (v: { x: number; y: number; z: number }) =>
+    `${v.x.toFixed(2)},${v.y.toFixed(2)},${v.z.toFixed(2)}`
+  return `${meshUuid}|${state.marginMm.toFixed(2)}|${state.kerfMm.toFixed(3)}|${f(state.frontA!)}|${f(state.frontB!)}|${f(state.backA!)}|${f(state.backB!)}`
+}
+
+export function useViewportLineCut({
+  toolMode,
+  cutToolMode,
+  selectedIds,
+  lineCutState,
+  cutDeleteHover = false,
+  onLineCutChange,
+  sceneRef,
+  cameraRef,
+  requestViewportRender,
+  accent,
+}: UseViewportLineCutOptions) {
+  const active =
+    toolMode === "cut" && cutToolMode === "line" && selectedIds.length === 1
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null
+
+  const stateRef = React.useRef(lineCutState)
+  stateRef.current = lineCutState
+  const deleteHoverRef = React.useRef(cutDeleteHover)
+  deleteHoverRef.current = cutDeleteHover
+  const onChangeRef = React.useRef(onLineCutChange)
+  onChangeRef.current = onLineCutChange
+  const accentRef = React.useRef(accent)
+  accentRef.current = accent
+
+  const groupRef = React.useRef<THREE.Group | null>(null)
+  const hiddenMeshRef = React.useRef<THREE.Mesh | null>(null)
+  const dragLineElRef = React.useRef<SVGLineElement | null>(null)
+  const dragDotARef = React.useRef<SVGCircleElement | null>(null)
+  const dragDotBRef = React.useRef<SVGCircleElement | null>(null)
+  const dragSvgRef = React.useRef<SVGSVGElement | null>(null)
+  const exactPreviewRef = React.useRef<{
+    sig: string
+    parts: THREE.BufferGeometry[]
+  } | null>(null)
+  const previewTaskRef = React.useRef<{ cancel: () => void } | null>(null)
+  const previewTimerRef = React.useRef<number | null>(null)
+  const drawingRef = React.useRef<{
+    startX: number
+    startY: number
+    wasControlsEnabled: boolean
+  } | null>(null)
+
+  const getTargetMesh = React.useCallback((): THREE.Mesh | null => {
+    if (!selectedId) return null
+    const st = sceneRef.current
+    if (!st) return null
+    const mesh = st.meshMap.get(selectedId)
+    if (!mesh || !(mesh instanceof THREE.Mesh) || !mesh.geometry) return null
+    mesh.updateMatrixWorld(true)
+    return mesh
+  }, [sceneRef, selectedId])
+
+  const restoreHiddenMesh = React.useCallback(() => {
+    if (hiddenMeshRef.current) {
+      hiddenMeshRef.current.userData.__hiddenByOrganicCut = false
+      applyLiveClipPreview(hiddenMeshRef.current, null)
+      hiddenMeshRef.current.visible = true
+      hiddenMeshRef.current = null
+    }
+  }, [])
+
+  const rebuildVisuals = React.useCallback(() => {
+    const st = sceneRef.current
+    if (!st?.scene) return
+
+    let group = groupRef.current
+    if (!group) {
+      group = new THREE.Group()
+      group.name = "__lineCutOverlay"
+      group.renderOrder = 50
+      st.scene.add(group)
+      groupRef.current = group
+    } else if (group.parent !== st.scene) {
+      st.scene.add(group)
+    }
+
+    disposeGroupChildren(group)
+
+    if (!active) {
+      restoreHiddenMesh()
+      group.visible = false
+      requestViewportRender()
+      return
+    }
+
+    const mesh = getTargetMesh()
+    if (!mesh) {
+      restoreHiddenMesh()
+      group.visible = false
+      requestViewportRender()
+      return
+    }
+
+    group.visible = true
+    const matW = mesh.matrixWorld
+    const cur = stateRef.current
+    const hasBlade = hasLineBlade(cur)
+    const isDeleteHover = deleteHoverRef.current && hasBlade
+
+    const curSig = bladeSignature(cur, mesh.geometry.uuid)
+    const exact =
+      !drawingRef.current &&
+      curSig !== "" &&
+      exactPreviewRef.current?.sig === curSig &&
+      exactPreviewRef.current.parts.length >= 2
+        ? exactPreviewRef.current
+        : null
+
+    if (exact) {
+      if (hiddenMeshRef.current && hiddenMeshRef.current !== mesh) {
+        hiddenMeshRef.current.userData.__hiddenByOrganicCut = false
+        hiddenMeshRef.current.visible = true
+      }
+      applyLiveClipPreview(mesh, null)
+      mesh.userData.__hiddenByOrganicCut = true
+      mesh.visible = false
+      hiddenMeshRef.current = mesh
+
+      const matA = mesh.material as THREE.MeshStandardMaterial
+      const discardMask = classifyLineCutPieces(exact.parts, cur)
+      const count = exact.parts.length
+      for (let i = 0; i < count; i++) {
+        const isDiscardSide = Boolean(discardMask[i])
+        const partMat = matA.clone()
+        partMat.clippingPlanes = null
+        partMat.side = THREE.DoubleSide
+        if (isDiscardSide) {
+          if (isDeleteHover) {
+            partMat.color.set("#F87171")
+            partMat.transparent = true
+            partMat.opacity = 0.44
+            partMat.depthWrite = false
+            partMat.emissive.set("#7F1D1D")
+            partMat.emissiveIntensity = 0.12
+          } else {
+            partMat.transparent = matA.opacity < 1
+            partMat.opacity = matA.opacity
+            partMat.depthWrite = matA.opacity >= 1
+          }
+        } else {
+          partMat.color.set("#38BDF8")
+          partMat.transparent = matA.opacity < 1
+          partMat.opacity = matA.opacity
+          partMat.depthWrite = matA.opacity >= 1
+          partMat.emissive.set("#000000")
+          partMat.emissiveIntensity = 0
+        }
+        partMat.needsUpdate = true
+
+        const partMesh = new THREE.Mesh(exact.parts[i], partMat)
+        partMesh.userData = { sharedGeometry: true }
+        partMesh.matrixAutoUpdate = false
+        partMesh.matrix.copy(matW)
+        partMesh.updateMatrixWorld(true)
+        partMesh.renderOrder = isDiscardSide ? 0 : 1
+        partMesh.raycast = () => {}
+        group.add(partMesh)
+      }
+    } else {
+      restoreHiddenMesh()
+    }
+
+    if (hasBlade) {
+      const quad = buildLinePreviewQuadGeometry(cur)
+      if (quad) {
+        quad.applyMatrix4(matW)
+        const quadMat = new THREE.MeshBasicMaterial({
+          color: isDeleteHover ? 0xef4444 : 0x38bdf8,
+          transparent: true,
+          opacity: exact ? 0.14 : 0.18,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        })
+        const quadMesh = new THREE.Mesh(quad, quadMat)
+        quadMesh.renderOrder = 52
+        quadMesh.raycast = () => {}
+        group.add(quadMesh)
+
+        const qPos = quad.getAttribute("position")
+        const corners = [
+          new THREE.Vector3().fromBufferAttribute(qPos, 0),
+          new THREE.Vector3().fromBufferAttribute(qPos, 1),
+          new THREE.Vector3().fromBufferAttribute(qPos, 2),
+          new THREE.Vector3().fromBufferAttribute(qPos, 3),
+        ]
+        const edgeColor = isDeleteHover ? 0xfca5a5 : 0x38bdf8
+        // Crisp thick blue border bars (WebGL LineBasicMaterial ignores linewidth > 1 on Windows/ANGLE)
+        const cam = cameraRef.current?.getCamera() ?? null
+        const vh = st.renderer?.domElement?.clientHeight || 800
+        const mid = corners[0]
+          .clone()
+          .add(corners[1])
+          .add(corners[2])
+          .add(corners[3])
+          .multiplyScalar(0.25)
+        let edgeRadius = 0.28
+        if (cam instanceof THREE.PerspectiveCamera) {
+          const dist = cam.position.distanceTo(mid)
+          const worldPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5)) / Math.max(200, vh)
+          edgeRadius = Math.max(0.08, worldPerPx * 1.15)
+        } else if (cam instanceof THREE.OrthographicCamera) {
+          const worldPerPx = (cam.top - cam.bottom) / (cam.zoom * Math.max(200, vh))
+          edgeRadius = Math.max(0.08, worldPerPx * 1.15)
+        }
+        const borderMat = new THREE.MeshBasicMaterial({
+          color: edgeColor,
+          transparent: true,
+          opacity: 0.9,
+          depthTest: false,
+        })
+        const upAxis = new THREE.Vector3(0, 1, 0)
+        for (let i = 0; i < 4; i++) {
+          const a = corners[i]
+          const b = corners[(i + 1) % 4]
+          const dir = b.clone().sub(a)
+          const len = dir.length()
+          if (len < 1e-4) continue
+          const cylGeo = new THREE.CylinderGeometry(edgeRadius, edgeRadius, len, 6)
+          const cyl = new THREE.Mesh(cylGeo, borderMat)
+          cyl.position.copy(a).addScaledVector(dir, 0.5)
+          cyl.quaternion.setFromUnitVectors(upAxis, dir.normalize())
+          cyl.renderOrder = 58
+          cyl.raycast = () => {}
+          group.add(cyl)
+        }
+      }
+    }
+
+    requestViewportRender()
+  }, [active, cameraRef, getTargetMesh, requestViewportRender, restoreHiddenMesh, sceneRef])
+
+  const currentMeshUuid = active ? getTargetMesh()?.geometry.uuid ?? null : null
+  const currentSig = active ? bladeSignature(lineCutState, currentMeshUuid) : ""
+
+  React.useEffect(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current)
+      previewTimerRef.current = null
+    }
+    if (previewTaskRef.current) {
+      previewTaskRef.current.cancel()
+      previewTaskRef.current = null
+    }
+
+    if (!active || !currentSig) {
+      if (exactPreviewRef.current) {
+        disposeGeometries(exactPreviewRef.current.parts)
+        exactPreviewRef.current = null
+      }
+      restoreHiddenMesh()
+      rebuildVisuals()
+      return
+    }
+
+    if (exactPreviewRef.current?.sig === currentSig) {
+      rebuildVisuals()
+      return
+    }
+
+    rebuildVisuals()
+
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null
+      if (drawingRef.current) return
+      const mesh = getTargetMesh()
+      const cur = stateRef.current
+      if (!mesh || !hasLineBlade(cur)) return
+
+      const blade = buildLineCutterGeometry(cur)
+      if (!blade) return
+
+      const task = createGroupCsgTask({
+        type: "subtract",
+        solid: packGeometry(mesh.geometry),
+        hole: packGeometry(blade),
+      })
+      blade.dispose()
+      previewTaskRef.current = task
+
+      task.promise
+        .then((res) => {
+          if (previewTaskRef.current !== task) {
+            res.geometry.dispose()
+            return
+          }
+          previewTaskRef.current = null
+          const parts = splitGeometryIntoParts(res.geometry)
+          res.geometry.dispose()
+          parts.sort((a, b) => bboxVolume(b) - bboxVolume(a))
+
+          if (exactPreviewRef.current) {
+            disposeGeometries(exactPreviewRef.current.parts)
+          }
+          exactPreviewRef.current = { sig: currentSig, parts }
+          rebuildVisuals()
+        })
+        .catch(() => {
+          if (previewTaskRef.current === task) {
+            previewTaskRef.current = null
+          }
+        })
+    }, PREVIEW_DEBOUNCE_MS)
+
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current)
+        previewTimerRef.current = null
+      }
+    }
+  }, [active, currentSig, getTargetMesh, rebuildVisuals, restoreHiddenMesh])
+
+  React.useEffect(() => {
+    rebuildVisuals()
+  }, [rebuildVisuals, lineCutState, cutDeleteHover, accent])
+
+  React.useEffect(() => {
+    if (!active) return
+    const st = sceneRef.current
+    const dom = st?.renderer?.domElement
+    if (!dom) return
+
+    const ensureDragOverlay = () => {
+      if (!dragSvgRef.current) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+        svg.setAttribute("width", String(window.innerWidth))
+        svg.setAttribute("height", String(window.innerHeight))
+        svg.style.position = "fixed"
+        svg.style.top = "0"
+        svg.style.left = "0"
+        svg.style.width = "100vw"
+        svg.style.height = "100vh"
+        svg.style.overflow = "visible"
+        svg.style.pointerEvents = "none"
+        svg.style.zIndex = "9999"
+
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line")
+        line.setAttribute("stroke", "#38BDF8")
+        line.setAttribute("stroke-width", "2.5")
+        line.setAttribute("stroke-linecap", "round")
+        line.setAttribute("stroke-dasharray", "7 5")
+
+        const dotA = document.createElementNS("http://www.w3.org/2000/svg", "circle")
+        dotA.setAttribute("r", "4.5")
+        dotA.setAttribute("fill", "#38BDF8")
+        dotA.setAttribute("stroke", "#0F172A")
+        dotA.setAttribute("stroke-width", "1.5")
+
+        const dotB = document.createElementNS("http://www.w3.org/2000/svg", "circle")
+        dotB.setAttribute("r", "4.5")
+        dotB.setAttribute("fill", "#38BDF8")
+        dotB.setAttribute("stroke", "#0F172A")
+        dotB.setAttribute("stroke-width", "1.5")
+
+        svg.appendChild(line)
+        svg.appendChild(dotA)
+        svg.appendChild(dotB)
+        document.body.appendChild(svg)
+        dragSvgRef.current = svg
+        dragLineElRef.current = line
+        dragDotARef.current = dotA
+        dragDotBRef.current = dotB
+      }
+    }
+
+    const hideDragOverlay = () => {
+      if (dragSvgRef.current) {
+        dragSvgRef.current.remove()
+        dragSvgRef.current = null
+        dragLineElRef.current = null
+        dragDotARef.current = null
+        dragDotBRef.current = null
+      }
+    }
+
+    const releaseControls = () => {
+      const controls = cameraRef.current?.controls
+      if (drawingRef.current) {
+        if (controls) controls.enabled = drawingRef.current.wasControlsEnabled
+        drawingRef.current = null
+      }
+      hideDragOverlay()
+      dom.style.cursor = "crosshair"
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button !== 0 || e.altKey) return
+      const controls = cameraRef.current?.controls
+      drawingRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        wasControlsEnabled: controls ? controls.enabled : true,
+      }
+      ensureDragOverlay()
+      if (dragLineElRef.current) {
+        dragLineElRef.current.setAttribute("x1", String(e.clientX))
+        dragLineElRef.current.setAttribute("y1", String(e.clientY))
+        dragLineElRef.current.setAttribute("x2", String(e.clientX))
+        dragLineElRef.current.setAttribute("y2", String(e.clientY))
+      }
+      if (dragDotARef.current) {
+        dragDotARef.current.setAttribute("cx", String(e.clientX))
+        dragDotARef.current.setAttribute("cy", String(e.clientY))
+      }
+      if (dragDotBRef.current) {
+        dragDotBRef.current.setAttribute("cx", String(e.clientX))
+        dragDotBRef.current.setAttribute("cy", String(e.clientY))
+      }
+      if (controls) controls.enabled = false
+      e.stopPropagation()
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!drawingRef.current) return
+      if (e.buttons === 0) {
+        releaseControls()
+        return
+      }
+      // Show the full arbitrarily long drawn line freely on screen (compute blade on pointerup)
+      if (dragLineElRef.current) {
+        dragLineElRef.current.setAttribute("x2", String(e.clientX))
+        dragLineElRef.current.setAttribute("y2", String(e.clientY))
+      }
+      if (dragDotBRef.current) {
+        dragDotBRef.current.setAttribute("cx", String(e.clientX))
+        dragDotBRef.current.setAttribute("cy", String(e.clientY))
+      }
+      e.stopPropagation()
+    }
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (!drawingRef.current) return
+      const start = { x: drawingRef.current.startX, y: drawingRef.current.startY }
+      releaseControls()
+      const mesh = getTargetMesh()
+      const cam = cameraRef.current?.getCamera()
+      if (mesh && cam && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 3) {
+        const rect = dom.getBoundingClientRect()
+        const blade = computeCameraBladeEndpoints(
+          start,
+          { x: e.clientX, y: e.clientY },
+          rect,
+          cam,
+          mesh
+        )
+        if (blade) {
+          onChangeRef.current?.((prev) => ({
+            ...prev,
+            ...blade,
+          }))
+        }
+      }
+      rebuildVisuals()
+      e.stopPropagation()
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        releaseControls()
+        onChangeRef.current?.((prev) => ({
+          ...prev,
+          frontA: null,
+          frontB: null,
+          backA: null,
+          backB: null,
+        }))
+      }
+    }
+
+    dom.style.cursor = "crosshair"
+    dom.addEventListener("pointerdown", onPointerDown, true)
+    window.addEventListener("pointermove", onPointerMove)
+    window.addEventListener("pointerup", onPointerUp)
+    window.addEventListener("pointercancel", releaseControls)
+    window.addEventListener("blur", releaseControls)
+    window.addEventListener("keydown", onKeyDown, true)
+
+    return () => {
+      releaseControls()
+      dom.style.cursor = ""
+      dom.removeEventListener("pointerdown", onPointerDown, true)
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
+      window.removeEventListener("pointercancel", releaseControls)
+      window.removeEventListener("blur", releaseControls)
+      window.removeEventListener("keydown", onKeyDown, true)
+    }
+  }, [active, cameraRef, getTargetMesh, rebuildVisuals, sceneRef])
+
+  React.useEffect(() => {
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current)
+        previewTimerRef.current = null
+      }
+      if (previewTaskRef.current) {
+        previewTaskRef.current.cancel()
+        previewTaskRef.current = null
+      }
+      if (exactPreviewRef.current) {
+        disposeGeometries(exactPreviewRef.current.parts)
+        exactPreviewRef.current = null
+      }
+      restoreHiddenMesh()
+      const st = sceneRef.current
+      if (groupRef.current) {
+        disposeGroupChildren(groupRef.current)
+        st?.scene?.remove(groupRef.current)
+        groupRef.current = null
+      }
+    }
+  }, [restoreHiddenMesh, sceneRef])
+}

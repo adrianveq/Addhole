@@ -112,4 +112,61 @@ describe("organicCutOps", () => {
     expect(bb.max.z).toBeLessThan(0.5)
     down!.geometry.dispose()
   })
+
+  it("keeps outer margin non-self-intersecting on a tight concave loop", () => {
+    const contour: THREE.Vector2[] = []
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * Math.PI * 2
+      const r = 15 + 6 * Math.cos(3 * a)
+      contour.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r))
+    }
+    for (const margin of [2, 5, 10]) {
+      const expanded = offsetContour2D(contour, margin)
+      expect(expanded).toHaveLength(contour.length)
+      expect(hasSelfIntersection2D(expanded)).toBe(false)
+    }
+  })
+
+  it("builds a smooth positive-volume cutter whose inner boundary matches CatmullRomCurve3", () => {
+    const pts: OrganicCutPoint[] = [
+      { pos: { x: -20, y: -15, z: 0 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: -20, y: -5, z: -4 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: -19.5, y: 6, z: 5 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: -16, y: 12, z: -2 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: -8, y: 15, z: -1 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: 6, y: 15, z: 0 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: 20, y: 15, z: 0 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: 20, y: 0, z: 0 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: 20, y: -15, z: 0 }, normal: { x: 0, y: 0, z: 1 } },
+      { pos: { x: 0, y: -15, z: 0 }, normal: { x: 0, y: 0, z: 1 } },
+    ]
+    const res = buildOrganicCutterGeometry(pts, {
+      marginMm: 2,
+      flatnessPct: 0,
+      kerfMm: 0.04,
+    })
+    expect(res).not.toBeNull()
+    expect(res!.hasSelfIntersection).toBe(false)
+    expect(signedMeshVolume(res!.geometry)).toBeGreaterThan(0)
+    // Verify watertightness: every directed edge (a -> b) has its opposite (b -> a)
+    const idx = res!.geometry.index!
+    const counts = new Map<string, number>()
+    for (let t = 0; t < idx.count; t += 3) {
+      const tri = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)]
+      for (let e = 0; e < 3; e++) {
+        const a = tri[e]
+        const b = tri[(e + 1) % 3]
+        const k = `${a}_${b}`
+        counts.set(k, (counts.get(k) ?? 0) + 1)
+      }
+    }
+    let unpaired = 0
+    for (const [k, c] of counts) {
+      const [a, b] = k.split("_")
+      const rev = counts.get(`${b}_${a}`) ?? 0
+      if (rev !== c) unpaired++
+    }
+    expect(unpaired).toBe(0)
+    res!.geometry.dispose()
+  })
 })

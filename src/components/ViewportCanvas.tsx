@@ -34,6 +34,7 @@ import {
   ClippingPreviewState,
   CutPlaneState,
   CutToolMode,
+  LineCutState,
   OrganicCutState,
   SavedMeasurement,
   primitiveHasActiveEdgeBevel,
@@ -115,6 +116,7 @@ installMeshBvhRaycast()
 import { computeMeasureMeshBox } from "../three/measureTool"
 import { useViewportMeasure } from "./viewport/useViewportMeasure"
 import { useViewportOrganicCut } from "./viewport/useViewportOrganicCut"
+import { useViewportLineCut } from "./viewport/useViewportLineCut"
 import {
   type BevelDragOverlayState,
   type BevelHandleLabelState,
@@ -304,6 +306,10 @@ export interface ViewportCanvasProps {
     updater: OrganicCutState | ((prev: OrganicCutState) => OrganicCutState)
   ) => void
   onOrganicCutSelfIntersectionChange?: (hasSelf: boolean) => void
+  lineCutState?: LineCutState
+  onLineCutChange?: (
+    updater: LineCutState | ((prev: LineCutState) => LineCutState)
+  ) => void
   cutDeleteHover?: boolean
   onMeasureScale?: (objectId: string | null, factor: number) => void
   measurements?: SavedMeasurement[]
@@ -422,6 +428,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     organicCutState,
     onOrganicCutChange,
     onOrganicCutSelfIntersectionChange,
+    lineCutState,
+    onLineCutChange,
     cutDeleteHover = false,
     measurements = [],
     onSaveMeasurement,
@@ -777,6 +785,26 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     cutDeleteHover,
     onOrganicCutChange,
     onSelfIntersectionChange: onOrganicCutSelfIntersectionChange,
+    sceneRef,
+    cameraRef: measureCameraRef,
+    requestViewportRender,
+    accent: accentBorder,
+  })
+
+  useViewportLineCut({
+    toolMode,
+    cutToolMode,
+    selectedIds,
+    lineCutState: lineCutState ?? {
+      frontA: null,
+      frontB: null,
+      backA: null,
+      backB: null,
+      marginMm: 2,
+      kerfMm: 0.04,
+    },
+    cutDeleteHover,
+    onLineCutChange,
     sceneRef,
     cameraRef: measureCameraRef,
     requestViewportRender,
@@ -2663,7 +2691,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       if (
         sceneRef.current?.toolMode === "cut" &&
-        cutToolModeRef.current !== "curve" &&
+        cutToolModeRef.current === "plane" &&
         primaryId
       ) {
         const planeGroup = scene.getObjectByName("cut_plane_preview_group")
@@ -6033,7 +6061,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (toolMode === "transform") {
       st.gizmoCtrl.root.visible = false
       st.transformRig.setVisible(st.transformRig.hasTargets())
-    } else if (toolMode === "cut" && cutToolMode === "curve") {
+    } else if (toolMode === "cut" && (cutToolMode === "curve" || cutToolMode === "line")) {
       st.transformRig.setHovered(null)
       st.transformRig.setVisible(false)
       st.gizmoCtrl.root.visible = false
@@ -6242,7 +6270,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       }
 
-      mesh.visible = obj.visible
+      mesh.visible = mesh.userData.__hiddenByOrganicCut ? false : obj.visible
       mesh.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
       mesh.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
       mesh.rotation.set(
@@ -6590,6 +6618,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const isCutInvalidTarget =
           st.toolMode === "cut" &&
           (cutToolMode === "curve" ||
+            cutToolMode === "line" ||
             activeSelected.length !== 1 ||
             Boolean(activeSelected[0]?.isAssembly))
         if (st.toolMode === "cut" && st.cutPlaneState && !isCutInvalidTarget) {
@@ -6737,13 +6766,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (
       toolMode !== "cut" ||
       cutToolMode === "curve" ||
+      cutToolMode === "line" ||
       !cutPlaneState ||
       selectedIds.length !== 1
     ) {
       for (const obj of objects) {
         const m = st.meshMap.get(obj.id)
         if (!m) continue
-        m.visible = obj.visible !== false
+        m.visible = m.userData.__hiddenByOrganicCut ? false : obj.visible !== false
         applyLiveClipPreview(m, null)
         const mat = m.material
         if (mat instanceof THREE.MeshStandardMaterial) {
@@ -6759,7 +6789,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           mat.needsUpdate = true
         }
       }
-      if (toolMode === "cut" && cutToolMode === "curve") {
+      if (toolMode === "cut" && (cutToolMode === "curve" || cutToolMode === "line")) {
         st.gizmoCtrl.root.visible = false
       }
       reconcileNestedAssemblyPreviews(objects, st.meshMap, st.csgPreviewMap)

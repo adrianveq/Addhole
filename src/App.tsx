@@ -5,6 +5,7 @@ import {
   splitObjectByPlanePiecesAsync,
 } from "./three/cutPlaneOps"
 import { splitObjectByOrganicCurveAsync } from "./three/organicCutOps"
+import { splitObjectByLineAsync, hasLineBlade } from "./three/lineCutOps"
 import { resampleAndSnapClosedLoop } from "./three/curveSurfaceSnap"
 import type { BevelClampingWarning } from "./three/bevelGeometry"
 import type { BevelTopologyStatus } from "./components/viewport/useViewportBevel"
@@ -62,6 +63,8 @@ import {
   CutPlaneState,
   CutToolMode,
   DEFAULT_ORGANIC_CUT_STATE,
+  DEFAULT_LINE_CUT_STATE,
+  type LineCutState,
   OrganicCutState,
 } from "./types/editor"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
@@ -845,6 +848,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
   const [organicCutState, setOrganicCutState] = React.useState<OrganicCutState>(
     DEFAULT_ORGANIC_CUT_STATE
+  )
+  const [lineCutState, setLineCutState] = React.useState<LineCutState>(
+    DEFAULT_LINE_CUT_STATE
   )
   const [organicCutSelfIntersection, setOrganicCutSelfIntersection] =
     React.useState(false)
@@ -3732,7 +3738,90 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [selectedObj]
   )
 
+  const handleApplyLineCut = React.useCallback(
+    async (mode: "both" | "deleteSmallest") => {
+      if (!selectedObj || selectedObj.isAssembly) return
+      if (!hasLineBlade(lineCutState)) {
+        setCutError(t("inspector.cut.lineNeedPoints"))
+        return
+      }
+      setCutError(null)
+      setCutDeleteHover(false)
+      const ok = await confirmBakeModifiersIfNeeded([selectedObj])
+      if (!ok) return
+      const effectiveMode: "both" | "deleteSmallest" | "deleteLargest" =
+        mode === "deleteSmallest" && lineCutState.invertDeleteSide
+          ? "deleteLargest"
+          : mode
+      const subtractFn = async (
+        solid: THREE.BufferGeometry,
+        hole: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "subtract",
+          solid: packGeometry(solid),
+          hole: packGeometry(hole),
+        })
+        return res.geometry
+      }
+
+      try {
+        const result = await splitObjectByLineAsync(
+          selectedObj,
+          lineCutState,
+          subtractFn,
+          effectiveMode
+        )
+        if ("status" in result) {
+          setCutError(
+            result.status === "invalid"
+              ? t("inspector.cut.lineNeedPoints")
+              : t("inspector.cut.lineNotSplit")
+          )
+          return
+        }
+        let nextSelectedIds: string[] = []
+        commitObjects((prev) => {
+          const { nextObjects, selectedResultIds } = applyCutPiecesToInstances(
+            prev,
+            selectedObj,
+            result.pieces,
+            uid
+          )
+          nextSelectedIds = selectedResultIds
+          return nextObjects
+        })
+        if (nextSelectedIds.length > 0) setSelectedIds(nextSelectedIds)
+        setLineCutState((prev) => ({
+          ...prev,
+          frontA: null,
+          frontB: null,
+          backA: null,
+          backB: null,
+        }))
+      } catch (err) {
+        if (err instanceof Error && /cancel/i.test(err.message)) return
+        setCutError(t("inspector.cut.errEmpty"))
+      }
+    },
+    [
+      commitObjects,
+      confirmBakeModifiersIfNeeded,
+      lineCutState,
+      runCsgTask,
+      selectedObj,
+      t,
+    ]
+  )
+
   const handleInvertCut = React.useCallback(() => {
+    if (cutToolMode === "line") {
+      setLineCutState((prev) => ({
+        ...prev,
+        invertDeleteSide: !prev.invertDeleteSide,
+      }))
+      return
+    }
     if (cutToolMode === "curve") {
       setOrganicCutState((prev) => ({
         ...prev,
@@ -6295,6 +6384,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onCutPlaneChange={setCutPlaneState}
         organicCutState={organicCutState}
         onOrganicCutChange={setOrganicCutState}
+        lineCutState={lineCutState}
+        onLineCutChange={setLineCutState}
         onOrganicCutSelfIntersectionChange={setOrganicCutSelfIntersection}
         bevelEntries={bevelEntries}
         activeBevelEntryId={activeBevelEntryId}
@@ -7712,6 +7803,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           organicCutSelfIntersection={organicCutSelfIntersection}
           onApplyCurveCut={handleApplyCurveCut}
           onResampleCurvePoints={handleResampleCurvePoints}
+          lineCutState={lineCutState}
+          setLineCutState={setLineCutState}
+          onApplyLineCut={handleApplyLineCut}
           cutBoundsCm={cutBoundsCm}
           onResetCutPlane={resetCutPlaneToSelected}
           onApplyCut={handleApplyCut}

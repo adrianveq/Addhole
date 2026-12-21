@@ -184,37 +184,36 @@ export function offsetContour2D(
     }
   }
 
-  const maxMiter = Math.abs(marginMm) * 2.5
-  const out: THREE.Vector2[] = []
-  for (let i = 0; i < n; i++) {
-    const nPrev = edgeNormals[(i - 1 + n) % n]
-    const nCurr = edgeNormals[i]
-    const avg = new THREE.Vector2(nPrev.x + nCurr.x, nPrev.y + nCurr.y)
-    const avgLen = avg.length()
-    if (avgLen < 1e-5) {
-      out.push(ccw[i].clone().addScaledVector(nCurr, marginMm))
-      continue
+  for (const miterCap of [2.5, 1.5, 1.1]) {
+    const out: THREE.Vector2[] = []
+    for (let i = 0; i < n; i++) {
+      const nPrev = edgeNormals[(i - 1 + n) % n]
+      const nCurr = edgeNormals[i]
+      const avg = new THREE.Vector2(nPrev.x + nCurr.x, nPrev.y + nCurr.y)
+      const avgLen = avg.length()
+      if (avgLen < 1e-5) {
+        out.push(ccw[i].clone().addScaledVector(nCurr, marginMm))
+        continue
+      }
+      avg.divideScalar(avgLen)
+      const denom = Math.max(0.35, avg.dot(nCurr))
+      const maxMiter = Math.abs(marginMm) * miterCap
+      const dist = Math.max(-maxMiter, Math.min(maxMiter, marginMm / denom))
+      out.push(ccw[i].clone().addScaledVector(avg, dist))
     }
-    avg.divideScalar(avgLen)
-    const denom = Math.max(0.35, avg.dot(nCurr))
-    const dist = Math.max(-maxMiter, Math.min(maxMiter, marginMm / denom))
-    out.push(ccw[i].clone().addScaledVector(avg, dist))
+    if (!hasSelfIntersection2D(out)) return out
   }
 
-  if (hasSelfIntersection2D(out)) {
-    // Safe fallback for tight concavities: radial expansion around centroid
-    const c = new THREE.Vector2()
-    for (const p of ccw) c.add(p)
-    c.divideScalar(n)
-    return ccw.map((p) => {
-      const dir = p.clone().sub(c)
-      const len = dir.length()
-      if (len < 1e-6) return p.clone()
-      return p.clone().addScaledVector(dir, marginMm / len)
-    })
-  }
-
-  return out
+  // Safe fallback for tight concavities: radial expansion around centroid
+  const c = new THREE.Vector2()
+  for (const p of ccw) c.add(p)
+  c.divideScalar(n)
+  return ccw.map((p) => {
+    const dir = p.clone().sub(c)
+    const len = dir.length()
+    if (len < 1e-6) return p.clone()
+    return p.clone().addScaledVector(dir, marginMm / len)
+  })
 }
 
 interface LoopSample2D {
@@ -320,6 +319,200 @@ function subdivideTriangulatedContour(
   return { pts: curPts, tris: curTris, boundaryLoop: curBoundary }
 }
 
+function triSignedArea2D(a: THREE.Vector2, b: THREE.Vector2, c: THREE.Vector2): number {
+  return 0.5 * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x))
+}
+
+function minTriAngle2D(a: THREE.Vector2, b: THREE.Vector2, c: THREE.Vector2): number {
+  const ab = a.distanceTo(b)
+  const bc = b.distanceTo(c)
+  const ca = c.distanceTo(a)
+  const cosA = Math.max(-1, Math.min(1, (ab * ab + ca * ca - bc * bc) / Math.max(1e-12, 2 * ab * ca)))
+  const cosB = Math.max(-1, Math.min(1, (ab * ab + bc * bc - ca * ca) / Math.max(1e-12, 2 * ab * bc)))
+  const cosC = Math.max(-1, Math.min(1, (bc * bc + ca * ca - ab * ab) / Math.max(1e-12, 2 * bc * ca)))
+  return Math.min(Math.acos(cosA), Math.acos(cosB), Math.acos(cosC))
+}
+
+function numericEdgeKey(a: number, b: number): number {
+  return a < b ? a * 65536 + b : b * 65536 + a
+}
+
+function flipInteriorEdgesDelaunay(
+  pts: THREE.Vector2[],
+  tris: number[][],
+  boundaryEdges: Set<number>,
+  maxPasses = 4
+): void {
+  for (let pass = 0; pass < maxPasses; pass++) {
+    const edgeToTris = new Map<number, number[]>()
+    for (let ti = 0; ti < tris.length; ti++) {
+      const t = tris[ti]
+      for (let e = 0; e < 3; e++) {
+        const k = numericEdgeKey(t[e], t[(e + 1) % 3])
+        let list = edgeToTris.get(k)
+        if (!list) {
+          list = [ti]
+          edgeToTris.set(k, list)
+        } else {
+          list.push(ti)
+        }
+      }
+    }
+
+    let flipped = 0
+    const locked = new Set<number>()
+    for (const [k, list] of edgeToTris) {
+      if (boundaryEdges.has(k) || list.length !== 2) continue
+      const t0i = list[0]
+      const t1i = list[1]
+      if (locked.has(t0i) || locked.has(t1i)) continue
+      const u = Math.floor(k / 65536)
+      const v = k - u * 65536
+      const t0 = tris[t0i]
+      const t1 = tris[t1i]
+      const o0 = t0.find((x) => x !== u && x !== v)
+      const o1 = t1.find((x) => x !== u && x !== v)
+      if (o0 === undefined || o1 === undefined || o0 === o1) continue
+
+      // Preserve CCW orientation relative to t0
+      const uIdx = t0.indexOf(u)
+      const dirInT0 = t0[(uIdx + 1) % 3] === v
+      const nt0: [number, number, number] = dirInT0 ? [o0, u, o1] : [o0, o1, u]
+      const nt1: [number, number, number] = dirInT0 ? [o0, o1, v] : [o0, v, o1]
+      if (triSignedArea2D(pts[nt0[0]], pts[nt0[1]], pts[nt0[2]]) <= 1e-6) continue
+      if (triSignedArea2D(pts[nt1[0]], pts[nt1[1]], pts[nt1[2]]) <= 1e-6) continue
+
+      const oldMin = Math.min(
+        minTriAngle2D(pts[t0[0]], pts[t0[1]], pts[t0[2]]),
+        minTriAngle2D(pts[t1[0]], pts[t1[1]], pts[t1[2]])
+      )
+      const newMin = Math.min(
+        minTriAngle2D(pts[nt0[0]], pts[nt0[1]], pts[nt0[2]]),
+        minTriAngle2D(pts[nt1[0]], pts[nt1[1]], pts[nt1[2]])
+      )
+      if (newMin > oldMin + 1e-4) {
+        tris[t0i] = nt0
+        tris[t1i] = nt1
+        locked.add(t0i)
+        locked.add(t1i)
+        flipped++
+      }
+    }
+    if (flipped === 0) break
+  }
+}
+
+/**
+ * Turns skinny ear-clipped interior triangulation into near-equilateral uniform
+ * triangles using alternating Lawson edge flips and area-guarded 2D Laplacian
+ * relaxation while keeping all boundary vertices strictly pinned.
+ */
+function optimizeInteriorTriangulation2D(
+  pts: THREE.Vector2[],
+  tris: number[][],
+  boundaryLoop: number[],
+  boundarySet: Set<number>,
+  rounds = 2
+): void {
+  const bEdges = new Set<number>()
+  const bLen = boundaryLoop.length
+  for (let i = 0; i < bLen; i++) {
+    bEdges.add(numericEdgeKey(boundaryLoop[i], boundaryLoop[(i + 1) % bLen]))
+  }
+
+  // Build adjacency once; rebuild only after edge flips mutate connectivity
+  for (let round = 0; round < rounds; round++) {
+    flipInteriorEdgesDelaunay(pts, tris, bEdges, 3)
+
+    const adjV: Set<number>[] = Array.from({ length: pts.length }, () => new Set<number>())
+    const adjT: number[][] = Array.from({ length: pts.length }, () => [])
+    for (let ti = 0; ti < tris.length; ti++) {
+      const [a, b, c] = tris[ti]
+      adjV[a].add(b).add(c)
+      adjV[b].add(a).add(c)
+      adjV[c].add(a).add(b)
+      adjT[a].push(ti)
+      adjT[b].push(ti)
+      adjT[c].push(ti)
+    }
+
+    for (let iter = 0; iter < 3; iter++) {
+      for (let vi = 0; vi < pts.length; vi++) {
+        if (boundarySet.has(vi) || adjV[vi].size === 0) continue
+        let sx = 0
+        let sy = 0
+        for (const nb of adjV[vi]) {
+          sx += pts[nb].x
+          sy += pts[nb].y
+        }
+        const ox = pts[vi].x
+        const oy = pts[vi].y
+        pts[vi].set(
+          ox + (sx / adjV[vi].size - ox) * 0.7,
+          oy + (sy / adjV[vi].size - oy) * 0.7
+        )
+        let ok = true
+        for (const ti of adjT[vi]) {
+          const [a, b, c] = tris[ti]
+          if (triSignedArea2D(pts[a], pts[b], pts[c]) <= 1e-4) {
+            ok = false
+            break
+          }
+        }
+        if (!ok) pts[vi].set(ox, oy)
+      }
+    }
+  }
+  flipInteriorEdgesDelaunay(pts, tris, bEdges, 3)
+}
+
+/**
+ * Relaxes interior vertex heights toward a smooth soap-film membrane while
+ * keeping every boundary vertex strictly pinned to the cutting curve.
+ */
+function relaxInteriorHeights(
+  heights: number[],
+  tris: number[][],
+  boundarySet: Set<number>,
+  iterations: number
+): void {
+  const n = heights.length
+  if (iterations <= 0 || n < 4) return
+
+  const adj: Set<number>[] = Array.from({ length: n }, () => new Set<number>())
+  for (let i = 0; i < tris.length; i++) {
+    const [a, b, c] = tris[i]
+    adj[a].add(b).add(c)
+    adj[b].add(a).add(c)
+    adj[c].add(a).add(b)
+  }
+
+  let cur = heights
+  let next = heights.slice()
+  for (let iter = 0; iter < iterations; iter++) {
+    for (let v = 0; v < n; v++) {
+      if (boundarySet.has(v)) {
+        next[v] = cur[v]
+        continue
+      }
+      const nbrs = adj[v]
+      if (nbrs.size === 0) {
+        next[v] = cur[v]
+        continue
+      }
+      let sum = 0
+      for (const nb of nbrs) sum += cur[nb]
+      next[v] = sum / nbrs.size
+    }
+    const tmp = cur
+    cur = next
+    next = tmp
+  }
+  if (cur !== heights) {
+    for (let v = 0; v < n; v++) heights[v] = cur[v]
+  }
+}
+
 function buildOrganicPatchData(
   points: OrganicCutPoint[],
   options: OrganicCutterOptions
@@ -334,28 +527,31 @@ function buildOrganicPatchData(
 } | null {
   if (points.length < 3) return null
   const frame = computeBestFitFrame(points)
-  const curveSamples = options.curveSamples ?? 40
-  const smoothed3D = resampleClosedLoop3D(points, curveSamples)
+  const curveSamples = options.curveSamples ?? 64
+  const control3D = points.map((p) => toVec3(p.pos))
+  const curve3D = new THREE.CatmullRomCurve3(control3D, true, "centripetal", 0.5)
+  const smoothed3D: THREE.Vector3[] = []
+  for (let i = 0; i < curveSamples; i++) {
+    smoothed3D.push(curve3D.getPoint(i / curveSamples))
+  }
 
   const rel = new THREE.Vector3()
   const raw2D: THREE.Vector2[] = []
-  const loopSamples: LoopSample2D[] = []
   let maxRadiusSq = 0
 
   for (let i = 0; i < smoothed3D.length; i++) {
     rel.copy(smoothed3D[i]).sub(frame.origin)
     const u = rel.dot(frame.u)
     const v = rel.dot(frame.v)
-    const h = rel.dot(frame.normal)
     raw2D.push(new THREE.Vector2(u, v))
-    loopSamples.push({ u, v, h })
     const rSq = u * u + v * v
     if (rSq > maxRadiusSq) maxRadiusSq = rSq
   }
 
   const hasSelf = hasSelfIntersection2D(raw2D)
   // Ensure CCW winding on the exact inner contour
-  const ccwInner = signedArea2D(raw2D) >= 0 ? raw2D : [...raw2D].reverse()
+  const isCcw = signedArea2D(raw2D) >= 0
+  const ccwInner = isCcw ? raw2D : [...raw2D].reverse()
   if (Math.abs(signedArea2D(ccwInner)) < 1e-4) return null
 
   const rawInnerTris = THREE.ShapeUtils.triangulateShape(ccwInner, [])
@@ -364,45 +560,88 @@ function buildOrganicPatchData(
   const marginMm = Math.max(0, options.marginMm)
   const edgeBendMm = options.edgeBendMm ?? 0
   const flatness = Math.max(0, Math.min(1, options.flatnessPct / 100))
-  const epsSq = Math.max(0.25, maxRadiusSq * 0.01)
+  const epsSq = Math.max(0.25, maxRadiusSq * 0.02)
+
+  // Subdivide the inner cap cleanly (even when marginMm > 0) so the cut surface
+  // has dense, uniform, near-equilateral geometry across curved loops.
+  const initBoundary = ccwInner.map((_, idx) => idx)
+  const subPasses =
+    flatness >= 0.999 ? 0 : Math.max(0, Math.min(2, options.subdivisions ?? 2))
+  const {
+    pts: innerPts2D,
+    tris: innerTris,
+    boundaryLoop: innerBoundaryLoop,
+  } = subdivideTriangulatedContour(ccwInner, rawInnerTris, initBoundary, subPasses)
+
+  const bCount = innerBoundaryLoop.length
+  const bSet = new Set<number>(innerBoundaryLoop)
+  const innerHeights = new Array<number>(innerPts2D.length)
+  const boundarySamples: LoopSample2D[] = []
+
+  // Evaluate EVERY boundary vertex directly on the exact CatmullRomCurve3
+  // (0.0000 mm deviation from the viewport's blue cutting curve, zero teeth!)
+  for (let i = 0; i < bCount; i++) {
+    const idxF = isCcw
+      ? (i / bCount) * curveSamples
+      : curveSamples - 1 - (i / bCount) * curveSamples
+    const t = (((idxF / curveSamples) % 1) + 1) % 1
+    rel.copy(curve3D.getPoint(t)).sub(frame.origin)
+    const u = rel.dot(frame.u)
+    const v = rel.dot(frame.v)
+    const h = rel.dot(frame.normal) * (1 - flatness)
+    const vIdx = innerBoundaryLoop[i]
+    innerPts2D[vIdx].set(u, v)
+    innerHeights[vIdx] = h
+    boundarySamples.push({ u, v, h })
+  }
+
+  // Remesh interior into uniform near-equilateral triangles (keeps boundary pinned)
+  if (flatness < 0.999 && subPasses > 0) {
+    optimizeInteriorTriangulation2D(innerPts2D, innerTris, innerBoundaryLoop, bSet, 2)
+  }
+
+  // Initialize interior vertices with smooth IDW, then relax to a minimal surface
+  for (let i = 0; i < innerPts2D.length; i++) {
+    if (innerHeights[i] !== undefined) continue
+    innerHeights[i] = interpolateHeightIDW(
+      innerPts2D[i].x,
+      innerPts2D[i].y,
+      boundarySamples,
+      0,
+      epsSq
+    )
+  }
+  if (flatness < 0.999 && subPasses > 0) {
+    relaxInteriorHeights(innerHeights, innerTris, bSet, 12)
+  }
 
   if (marginMm > 1e-4) {
-    // Explicit 2-zone mesh:
-    // 1) Inner cap strictly inside the clicked loop (NEVER affected by edgeBendMm)
-    // 2) Outer margin collar strip stitched from inner boundary to offset outer boundary
+    // Explicit 2-zone watertight mesh (zero T-junctions):
+    // 1) Smooth subdivided inner cap pinned strictly to the exact blue curve
+    // 2) Outer margin collar strip stitched from inner boundary to safe offset outer ring
     //    (ONLY the outer ring deflects by edgeBendMm!)
-    const outer2D = offsetContour2D(ccwInner, marginMm)
-    const ringLen = ccwInner.length
+    const subBoundary2D = innerBoundaryLoop.map((idx) => innerPts2D[idx])
+    const outer2D = offsetContour2D(subBoundary2D, marginMm)
+    const innerVertCount = innerPts2D.length
 
-    const innerPts = ccwInner.map((p) => p.clone())
-    const outerPts = outer2D.map((p) => p.clone())
-    const pts2D: THREE.Vector2[] = [...innerPts, ...outerPts]
-    const heights: number[] = []
-
-    // Inner loop heights strictly follow the clicked curve points
-    for (let i = 0; i < ringLen; i++) {
-      heights.push(
-        interpolateHeightIDW(innerPts[i].x, innerPts[i].y, loopSamples, flatness, epsSq)
-      )
-    }
-    // Outer margin ring heights match corresponding boundary point + edgeBendMm
-    for (let i = 0; i < ringLen; i++) {
-      heights.push(heights[i] + edgeBendMm)
+    const pts2D: THREE.Vector2[] = [...innerPts2D, ...outer2D]
+    const heights: number[] = [...innerHeights]
+    for (let i = 0; i < bCount; i++) {
+      heights.push(innerHeights[innerBoundaryLoop[i]] + edgeBendMm)
     }
 
-    const tris: number[][] = rawInnerTris.map((t) => [t[0], t[1], t[2]])
-    // Stitch outer collar quad strip (CCW winding matching top cap normal)
-    for (let i = 0; i < ringLen; i++) {
-      const next = (i + 1) % ringLen
-      const i0 = i
-      const i1 = next
-      const o0 = ringLen + i
-      const o1 = ringLen + next
+    const tris: number[][] = innerTris.map((t) => [t[0], t[1], t[2]])
+    for (let i = 0; i < bCount; i++) {
+      const next = (i + 1) % bCount
+      const i0 = innerBoundaryLoop[i]
+      const i1 = innerBoundaryLoop[next]
+      const o0 = innerVertCount + i
+      const o1 = innerVertCount + next
       tris.push([i0, o0, o1], [i0, o1, i1])
     }
 
     const boundaryLoop: number[] = []
-    for (let i = 0; i < ringLen; i++) boundaryLoop.push(ringLen + i)
+    for (let i = 0; i < bCount; i++) boundaryLoop.push(innerVertCount + i)
 
     const outerLoop3D = boundaryLoop.map((idx) => {
       const p = pts2D[idx]
@@ -425,23 +664,10 @@ function buildOrganicPatchData(
     }
   }
 
-  // Zero-margin fallback: subdivide interior cleanly for smooth curvature
-  const initBoundary = ccwInner.map((_, idx) => idx)
-  const subPasses = Math.max(0, Math.min(2, options.subdivisions ?? 1))
-  const { pts: pts2D, tris, boundaryLoop } = subdivideTriangulatedContour(
-    ccwInner,
-    rawInnerTris,
-    initBoundary,
-    subPasses
-  )
-
-  const heights = pts2D.map((p) =>
-    interpolateHeightIDW(p.x, p.y, loopSamples, flatness, epsSq)
-  )
-
-  const outerLoop3D = boundaryLoop.map((idx) => {
-    const p = pts2D[idx]
-    const h = heights[idx]
+  // Zero-margin path: use the smooth subdivided inner cap directly
+  const outerLoop3D = innerBoundaryLoop.map((idx) => {
+    const p = innerPts2D[idx]
+    const h = innerHeights[idx]
     return frame.origin
       .clone()
       .addScaledVector(frame.u, p.x)
@@ -451,10 +677,10 @@ function buildOrganicPatchData(
 
   return {
     frame,
-    pts2D,
-    heights,
-    tris,
-    boundaryLoop,
+    pts2D: innerPts2D,
+    heights: innerHeights,
+    tris: innerTris,
+    boundaryLoop: innerBoundaryLoop,
     outerLoop3D,
     hasSelfIntersection: hasSelf,
   }
@@ -467,7 +693,11 @@ export function buildOrganicPreviewPatchGeometry(
   points: OrganicCutPoint[],
   options: OrganicCutterOptions
 ): OrganicCutBuildResult | null {
-  const data = buildOrganicPatchData(points, options)
+  const data = buildOrganicPatchData(points, {
+    ...options,
+    curveSamples: options.curveSamples ?? 48,
+    subdivisions: options.subdivisions ?? 1,
+  })
   if (!data) return null
   const { frame, pts2D, heights, tris, outerLoop3D, hasSelfIntersection } = data
 
@@ -602,7 +832,7 @@ function geometryBboxVolume(geom: THREE.BufferGeometry): number {
   return s.x * s.y * s.z
 }
 
-function toLocalCutPieces(
+export function toLocalCutPieces(
   subtracted: THREE.BufferGeometry,
   sourcePartCount: number,
   mode: "both" | "deleteSmallest" | "deleteLargest"

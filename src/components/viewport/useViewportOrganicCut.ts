@@ -207,7 +207,11 @@ export function useViewportOrganicCut({
   } | null>(null)
   const tiltAngleRef = React.useRef(0)
   const hoveredPointIdxRef = React.useRef<number | null>(null)
-  const snapHoverRef = React.useRef<{ pos: THREE.Vector3; isVertex: boolean } | null>(null)
+  const snapHoverRef = React.useRef<{
+    pos: THREE.Vector3
+    isVertex: boolean
+    snapped: boolean
+  } | null>(null)
   const pointHistoryRef = React.useRef<
     Array<{ points: OrganicCutPoint[]; closed: boolean }>
   >([])
@@ -281,17 +285,28 @@ export function useViewportOrganicCut({
     const cam = cameraRef.current?.getCamera() ?? null
     const vh = st.renderer?.domElement?.clientHeight || 800
     const wp = snapHover.pos.clone().applyMatrix4(mesh.matrixWorld)
-    const r = computePixelWorldRadius(wp, cam, vh, snapHover.isVertex ? 3.8 : 3.0)
+    const r = computePixelWorldRadius(
+      wp,
+      cam,
+      vh,
+      snapHover.snapped ? (snapHover.isVertex ? 3.8 : 3.0) : 3.8
+    )
     dot.position.copy(wp)
     dot.scale.setScalar(r)
-    ;(dot.material as THREE.MeshBasicMaterial).color.set(
-      snapHover.isVertex ? "#FBBF24" : "#FDE68A"
-    )
+    const mat = dot.material as THREE.MeshBasicMaterial
+    if (snapHover.snapped) {
+      mat.color.set(snapHover.isVertex ? "#FBBF24" : "#FDE68A")
+      mat.opacity = 0.95
+    } else {
+      mat.color.set("#22D3EE")
+      mat.opacity = 0.55
+    }
     dot.visible = true
     requestViewportRender()
   }, [active, cameraRef, getTargetMesh, requestViewportRender, sceneRef])
   const restoreHiddenMesh = React.useCallback(() => {
     if (hiddenMeshRef.current) {
+      hiddenMeshRef.current.userData.__hiddenByOrganicCut = false
       applyLiveClipPreview(hiddenMeshRef.current, null)
       hiddenMeshRef.current.visible = true
       hiddenMeshRef.current = null
@@ -364,9 +379,11 @@ export function useViewportOrganicCut({
     if (exact) {
       // Hide original uncut mesh and display the 100% REAL Manifold split pieces!
       if (hiddenMeshRef.current && hiddenMeshRef.current !== mesh) {
+        hiddenMeshRef.current.userData.__hiddenByOrganicCut = false
         hiddenMeshRef.current.visible = true
       }
       applyLiveClipPreview(mesh, null)
+      mesh.userData.__hiddenByOrganicCut = true
       mesh.visible = false
       hiddenMeshRef.current = mesh
 
@@ -462,7 +479,7 @@ export function useViewportOrganicCut({
         const localCurvePts =
           cur.closed && pts.length >= 3
             ? (() => {
-                const s = resampleClosedLoop3D(pts, 48)
+                const s = resampleClosedLoop3D(pts, 128)
                 return [...s, s[0].clone()]
               })()
             : pts.map((p) => new THREE.Vector3(p.pos.x, p.pos.y, p.pos.z))
@@ -1249,8 +1266,18 @@ export function useViewportOrganicCut({
         (isOverCuttingPatch(e.clientX, e.clientY) ||
           isNearSmoothedLoop(e.clientX, e.clientY))
       let needsRebuild = false
+      const isFirstCloseable =
+        hIdx === 0 &&
+        !stateRef.current.closed &&
+        stateRef.current.points.length >= 3
       const desiredCursor =
-        hIdx !== null ? "grab" : overLoop ? "move" : "crosshair"
+        hIdx !== null
+          ? isFirstCloseable
+            ? "pointer"
+            : "move"
+          : overLoop
+            ? "move"
+            : "crosshair"
       if (dom.style.cursor !== desiredCursor) {
         dom.style.cursor = desiredCursor
       }
@@ -1264,15 +1291,17 @@ export function useViewportOrganicCut({
         if (now - lastSnapMoveRef.current >= 30) {
           lastSnapMoveRef.current = now
           const hit = raycastTarget(e.clientX, e.clientY, true)
-          const nextSnap = hit?.snapped
-            ? { pos: hit.localPos, isVertex: hit.isVertex }
+          const nextSnap = hit
+            ? { pos: hit.localPos, isVertex: hit.isVertex, snapped: hit.snapped }
             : null
           const prevSnap = snapHoverRef.current
           if (
             Boolean(nextSnap) !== Boolean(prevSnap) ||
             (nextSnap &&
               prevSnap &&
-              nextSnap.pos.distanceToSquared(prevSnap.pos) > 1e-4)
+              (nextSnap.snapped !== prevSnap.snapped ||
+                nextSnap.isVertex !== prevSnap.isVertex ||
+                nextSnap.pos.distanceToSquared(prevSnap.pos) > 1e-4))
           ) {
             snapHoverRef.current = nextSnap
             updateSnapDot()

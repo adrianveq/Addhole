@@ -4,6 +4,7 @@ import type {
   CutPlaneState,
   CutToolMode,
   LengthUnit,
+  LineCutState,
   OrganicCutState,
   Vec3,
 } from "../../types/editor"
@@ -20,6 +21,7 @@ import { StepperNumberInput } from "../StepperNumberInput"
 import { Icon } from "../Icon"
 import { useT } from "../../i18n/LanguageContext"
 import { CurveCutSection } from "./CurveCutSection"
+import { LineCutSection } from "./LineCutSection"
 import {
   RESET_ORANGE,
   axisInk,
@@ -43,6 +45,9 @@ export interface CutSectionProps {
   organicCutSelfIntersection?: boolean
   onApplyCurveCut?: (mode: "both" | "deleteSmallest") => void
   onResampleCurvePoints?: (targetCount: number) => void
+  lineCutState?: LineCutState
+  setLineCutState?: React.Dispatch<React.SetStateAction<LineCutState>>
+  onApplyLineCut?: (mode: "both" | "deleteSmallest") => void
   cutBoundsCm: { min: Vec3; max: Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
@@ -67,6 +72,9 @@ export function CutSection({
   organicCutSelfIntersection = false,
   onApplyCurveCut,
   onResampleCurvePoints,
+  lineCutState,
+  setLineCutState,
+  onApplyLineCut,
   cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
@@ -163,32 +171,90 @@ export function CutSection({
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {setCutToolMode && (
         <div style={{ display: "flex", gap: 5 }}>
-          {(["plane", "curve"] as const).map((mode) => {
+          {(["plane", "curve", "line"] as const).map((mode) => {
             const active = cutToolMode === mode
+            const label =
+              mode === "plane"
+                ? t("inspector.cut.modePlane")
+                : mode === "curve"
+                  ? t("inspector.cut.modeCurve")
+                  : t("inspector.cut.modeLine")
             return (
               <button
                 key={mode}
                 type="button"
                 aria-pressed={active}
+                title={label}
                 onClick={() => setCutToolMode(mode)}
                 style={{
                   ...neutralChipBtn(active),
-                  height: 25,
+                  height: 26,
                   flex: 1,
-                  fontSize: 11.5,
+                  fontSize: 11,
                   fontWeight: 700,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 4,
+                  padding: "0 4px",
+                  whiteSpace: "nowrap",
                 }}
               >
-                {mode === "plane"
-                  ? t("inspector.cut.modePlane")
-                  : t("inspector.cut.modeCurve")}
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  style={{ flexShrink: 0 }}
+                >
+                  {mode === "plane" ? (
+                    <>
+                      <rect x="5" y="4" width="14" height="16" rx="1.5" strokeWidth="2" opacity="0.65" />
+                      <line x1="2" y1="12" x2="22" y2="12" strokeWidth="2.6" />
+                    </>
+                  ) : mode === "curve" ? (
+                    <>
+                      <path d="M3 16C7 4 17 4 21 16" strokeWidth="2.5" />
+                      <circle cx="3" cy="16" r="2.6" fill="currentColor" stroke="none" />
+                      <circle cx="12" cy="7" r="2.6" fill="currentColor" stroke="none" />
+                      <circle cx="21" cy="16" r="2.6" fill="currentColor" stroke="none" />
+                    </>
+                  ) : (
+                    <>
+                      <line x1="4" y1="20" x2="20" y2="4" strokeWidth="2.6" />
+                      <circle cx="4" cy="20" r="2.6" fill="currentColor" stroke="none" />
+                      <circle cx="20" cy="4" r="2.6" fill="currentColor" stroke="none" />
+                    </>
+                  )}
+                </svg>
+                <span>{label}</span>
               </button>
             )
           })}
         </div>
       )}
 
-      {cutToolMode === "curve" &&
+      {cutToolMode === "line" &&
+      lineCutState &&
+      setLineCutState &&
+      onApplyLineCut ? (
+        <LineCutSection
+          rSm={rSm}
+          accent={accent}
+          accentBorder={accentBorder}
+          lineCutState={lineCutState}
+          setLineCutState={setLineCutState}
+          onApplyLineCut={onApplyLineCut}
+          onDeleteCutHoverChange={onDeleteCutHoverChange}
+          onInvertCut={onInvertCut}
+          cutError={cutError}
+        />
+      ) : cutToolMode === "curve" &&
       organicCutState &&
       setOrganicCutState &&
       onApplyCurveCut ? (

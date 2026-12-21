@@ -16,7 +16,31 @@ export const DEFAULT_CUT_PLANE_STATE: CutPlaneState = {
   rot: { x: 0, y: 0, z: 0 },
 }
 
-export type CutToolMode = "plane" | "curve"
+export type CutToolMode = "plane" | "curve" | "line"
+
+export interface LineCutState {
+  /** Local-space (mm) front/back endpoints of the camera-projected cut blade. */
+  frontA: Vec3 | null
+  frontB: Vec3 | null
+  backA: Vec3 | null
+  backB: Vec3 | null
+  /** Outward extension beyond endpoints A and B along the cut line (mm). */
+  marginMm: number
+  /** Thickness of the watertight cutting blade (mm). */
+  kerfMm: number
+  /** When true, Delete Cut removes the larger side instead of the smaller side. */
+  invertDeleteSide?: boolean
+}
+
+export const DEFAULT_LINE_CUT_STATE: LineCutState = {
+  frontA: null,
+  frontB: null,
+  backA: null,
+  backB: null,
+  marginMm: 2,
+  kerfMm: 0.04,
+  invertDeleteSide: false,
+}
 
 export interface OrganicCutPoint {
   /** Point position in the target object's local geometry space (mm). */
