@@ -22,6 +22,7 @@ export interface CurveCutSectionProps {
   setOrganicCutState: React.Dispatch<React.SetStateAction<OrganicCutState>>
   hasSelfIntersection: boolean
   onApplyCurveCut: (mode: "both" | "deleteSmallest") => void
+  onResampleCurvePoints?: (targetCount: number) => void
   onDeleteCutHoverChange?: (hovered: boolean) => void
   onInvertCut?: () => void
   cutError: string | null
@@ -35,6 +36,7 @@ export function CurveCutSection({
   setOrganicCutState,
   hasSelfIntersection,
   onApplyCurveCut,
+  onResampleCurvePoints,
   onDeleteCutHoverChange,
   onInvertCut,
   cutError,
@@ -43,11 +45,34 @@ export function CurveCutSection({
   const ptCount = organicCutState.points.length
   const canCut = ptCount >= 3
   const selectionMode = organicCutState.selectionMode ?? "point"
+  const [altHeld, setAltHeld] = React.useState(false)
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Alt") setAltHeld(true)
+    }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Alt") setAltHeld(false)
+    }
+    const onBlur = () => setAltHeld(false)
+    window.addEventListener("keydown", onKeyDown)
+    window.addEventListener("keyup", onKeyUp)
+    window.addEventListener("blur", onBlur)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("keyup", onKeyUp)
+      window.removeEventListener("blur", onBlur)
+    }
+  }, [])
+  const effectiveSelectionMode = altHeld ? "loop" : selectionMode
   const edgeBendMm = organicCutState.edgeBendMm ?? 0
   const displayedPtCount = ptCount >= 3 ? ptCount : organicCutState.autoLoopPoints
 
   const applyPointCount = (target: number) => {
     const clamped = Math.max(4, Math.min(24, Math.round(target)))
+    if (organicCutState.points.length >= 3 && onResampleCurvePoints) {
+      onResampleCurvePoints(clamped)
+      return
+    }
     setOrganicCutState((prev) => {
       if (prev.points.length < 3) {
         return { ...prev, autoLoopPoints: clamped }
@@ -99,12 +124,17 @@ export function CurveCutSection({
         </div>
         <div style={{ display: "flex", gap: 5 }}>
           {(["point", "loop"] as const).map((mode) => {
-            const active = selectionMode === mode
+            const active = effectiveSelectionMode === mode
+            const label =
+              mode === "point"
+                ? t("inspector.cut.curveSelPoint")
+                : t("inspector.cut.curveSelLoop")
             return (
               <button
                 key={mode}
                 type="button"
                 aria-pressed={active}
+                title={mode === "loop" ? `${label} (Alt)` : undefined}
                 onClick={() =>
                   setOrganicCutState((prev) => ({
                     ...prev,
@@ -119,9 +149,7 @@ export function CurveCutSection({
                   fontWeight: 700,
                 }}
               >
-                {mode === "point"
-                  ? t("inspector.cut.curveSelPoint")
-                  : t("inspector.cut.curveSelLoop")}
+                {label}
               </button>
             )
           })}

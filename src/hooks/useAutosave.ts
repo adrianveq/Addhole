@@ -17,14 +17,19 @@ interface UseAutosaveOptions {
   editingGroupState: unknown
   objects: SceneObject[]
   gridSizeCm: number
+  gridDepthCm: number
   gridStepCm: number
   plateName: string
+  printerLabel: string
   plateAxes: PlateAxisVisibility
   setPlateAxes: React.Dispatch<React.SetStateAction<PlateAxisVisibility>>
   setGridSizeCm: React.Dispatch<React.SetStateAction<number>>
+  setGridDepthCm: React.Dispatch<React.SetStateAction<number>>
   setGridStepCm: React.Dispatch<React.SetStateAction<number>>
   setPlateSizeText: React.Dispatch<React.SetStateAction<string>>
+  setPlateDepthText: React.Dispatch<React.SetStateAction<string>>
   setPlateStepText: React.Dispatch<React.SetStateAction<string>>
+  setPlatePrinterLabel: React.Dispatch<React.SetStateAction<string>>
   setPlateName: React.Dispatch<React.SetStateAction<string>>
   syncLiveGeometries: (objects: SceneObject[], nextEditingGroup: EditingGroupState | null) => void
   setObjects: React.Dispatch<React.SetStateAction<SceneObject[]>>
@@ -40,14 +45,19 @@ export function useAutosave({
   editingGroupState,
   objects,
   gridSizeCm,
+  gridDepthCm,
   gridStepCm,
   plateName,
+  printerLabel,
   plateAxes,
   setPlateAxes,
   setGridSizeCm,
+  setGridDepthCm,
   setGridStepCm,
   setPlateSizeText,
+  setPlateDepthText,
   setPlateStepText,
+  setPlatePrinterLabel,
   setPlateName,
   syncLiveGeometries,
   setObjects,
@@ -66,12 +76,19 @@ export function useAutosave({
         try {
           const restored = deserializeProjectPayload(saved)
           const restoredGridSizeCm =
-            restored.gridSizeCm === 25 ? 20 : restored.gridSizeCm
+            restored.gridSizeCm === 25 && !restored.printerLabel ? 20 : restored.gridSizeCm
+          const restoredGridDepthCm =
+            restored.gridDepthCm === 25 && !restored.printerLabel
+              ? restoredGridSizeCm
+              : restored.gridDepthCm
           setPlateAxes(restored.plateAxes)
           setGridSizeCm(restoredGridSizeCm)
+          setGridDepthCm(restoredGridDepthCm)
           setGridStepCm(restored.gridStepCm)
           setPlateSizeText(String(restoredGridSizeCm))
+          setPlateDepthText(String(restoredGridDepthCm))
           setPlateStepText(String(restored.gridStepCm))
+          setPlatePrinterLabel(restored.printerLabel)
           setPlateName(restored.plateName)
           setMeasurements?.(restored.measurements)
           syncLiveGeometries(restored.objects, null)
@@ -115,7 +132,9 @@ export function useAutosave({
           gridStepCm,
           plateName,
           plateAxes,
-          measurements
+          measurements,
+          gridDepthCm,
+          printerLabel
         )
       }
       if (typeof ric === "function") {
@@ -130,5 +149,5 @@ export function useAutosave({
         cic(idleHandle)
       }
     }
-  }, [objects, measurements, gridSizeCm, gridStepCm, plateName, plateAxes, editingGroupState])
+  }, [objects, measurements, gridSizeCm, gridDepthCm, gridStepCm, plateName, printerLabel, plateAxes, editingGroupState])
 }

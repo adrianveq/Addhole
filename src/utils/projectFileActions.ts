@@ -30,8 +30,10 @@ export function buildExportFilename(
 export function saveProjectToFile(params: {
   objects: SceneObject[]
   gridSizeCm: number
+  gridDepthCm?: number
   gridStepCm: number
   plateName: string
+  printerLabel?: string
   plateAxes: PlateAxisVisibility
   measurements: SavedMeasurement[]
 }): void {
@@ -42,7 +44,9 @@ export function saveProjectToFile(params: {
     params.plateName,
     params.plateAxes,
     false,
-    params.measurements
+    params.measurements,
+    params.gridDepthCm,
+    params.printerLabel
   )
   downloadBlob(
     new Blob([JSON.stringify(payload)], { type: "application/json" }),

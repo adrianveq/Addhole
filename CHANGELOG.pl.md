@@ -2,6 +2,22 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
+## [0.2.03] - 2026-12-21
+### Dodano
+- **Presety drukarek 3D i prostokątne stoły robocze (`printerPresets.ts`, `PlateSettingsModal`, `sceneHelpers.ts`)**: Dodano pogrupowane presety popularnych drukarek **FDM** i **Żywicznych (SLA)** oraz rozmiary specjalne **Domyślny** (`200×200 mm`), **Duży** (`1×1 m`) i **Bardzo duży** (`10×10 m`), niezależne wymiary stołu **X** / **Y** do `1000 cm` (`10×10 m`), krok siatki do `100 cm` oraz opcjonalną pionową **etykietę drukarki** na krawędzi stołu.
+- **Jednostki i przyciąganie w ustawieniach stołu**: Dodano wybór **Jednostek** (`mm`/`cm`) oraz przełącznik i krok **Przyciągania** bezpośrednio w `PlateSettingsModal` (z separatorem nad polami **Oś X/Y/Z** oraz zatwierdzaniem zmian jednostek i przyciągania klawiszem `Enter` w polach **X/Y/Siatka**), zapis `gridDepthCm` i `printerLabel` w plikach projektu `.aho`/`.adiv` i autozapisie IndexedDB, automatyczne skalowanie nowych prymitywów/tekstu (`×10`) na dużych stołach (`> 50 cm`) oraz zwiększony zasięg kamery (`50000`) i maksymalną skalę gizmo (`60`).
+- **Przełącznik widoczności wszystkich faz (Bevel)**: Dodano przycisk oka (`Ukryj wszystkie fazy` / `Pokaż wszystkie fazy`) obok **Zastosuj wszystkie** w `BevelSection`.
+- **Przyciąganie punktów cięcia krzywą do powierzchni (`curveSurfaceSnap.ts`)**: Dodano rzutowanie przepróbkowanych punktów krzywej na powierzchnię siatki z wykorzystaniem `MeshBVH` (`onResampleCurvePoints` wraz z testem `curveSurfaceSnap.test.ts`), płynniejsze przesuwanie pętli po zakrzywionych powierzchniach z awaryjnym przekrojem równoległym przy krawędziach/fazach oraz podświetlanie przycisku **Pętla** podczas przytrzymania `Alt` w `CurveCutSection`.
+
+### Zmieniono
+- **Ujednolicone akcje i nazewnictwo stosu modyfikatorów**: Dodano dolny pasek **Zastosuj wszystkie** / **Reset** w `HollowSection`, ujednolicono etykiety EN/PL (`Accept`/`Bake` → `Apply`/`Apply All`; `Zatwierdź`/`Wypal` → `Zastosuj`/`Zastosuj wszystkie`), zsynchronizowano `scaleUnit` z `lengthUnit` (z zachowaniem `%`), przełączono bazową geometrię Bevel na `getStageInputGeometry` oraz dodano `"Deform"` do `confirmBakeModifiersIfNeeded`.
+- **Styl placeholderów**: Dodano delikatniejszy, półprzezroczysty kolor placeholderów dla pól `input`/`textarea` w `styles.css`.
+
+### Poprawiono
+- **Wpisywanie dokładnych wartości transformacji**: Wyłączono wymuszone przyciąganie do siatki przy zatwierdzaniu ręcznie wpisanych wartości przesunięcia, skali i długości krawędzi w `ViewportCanvas`.
+- **Wygoda wymiarowania narożników (`CornerDimensionCallout`)**: Kliknięcie narożnego uchwytu skali bez przeciągania (`< 5 px`) automatycznie zaznacza pole wymiaru, przejście do kolejnej osi zaznacza jej wartość, a linie wymiarowe utrzymują stały minimalny odstęp ekranowy (`34 px`) od ramki obiektu.
+- **Uchwyty gizmo na dużych stołach i autozapis**: Odsunięcie bocznych uchwytów skali skaluje się teraz razem z manipulatorem (`hs`), a autozapis nie nadpisuje już presetów drukarek o szerokości `25 cm` wartością `20 cm`.
+
 ## [0.2.02] - 2026-12-21
 ### Dodano
 - **Narzędzie cięcia krzywą (`CurveCutSection`, `useViewportOrganicCut`, `organicCutOps`)**: Dodano tryb cięcia zamkniętą pętlą splajnu w narzędziu Cięcie z trybami zaznaczania **Punkt** i **Pętla**, automatycznym wykrywaniem konturu **Auto-Loop** (`Alt+najazd/klik`, obrót `Alt+Scroll` w `autoLoopCut`), przyciąganiem do ostrych krawędzi (`hardEdgeSnap`), przeciąganymi punktami kontrolnymi 3D, parametrami **Margines**, **Wygięcie krawędzi**, **Spłaszczenie**, **Szczelina**, **Punkty**, wykrywaniem samoprzecięć, kontekstowymi przyciskami **Tnij** / **Usuń odcięte** / **Odwróć** w `TransformBar` (w pełni przetłumaczonymi EN/PL) oraz przywracaniem krzywej po `Undo` (wraz z testami jednostkowymi).

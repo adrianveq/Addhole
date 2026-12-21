@@ -161,54 +161,93 @@ function createPlateGearTexture(): THREE.CanvasTexture {
   return tex
 }
 
-function buildPlateGeometries(gridSizeCm: number, majorStepCm: number) {
-  const totalMm = gridSizeCm * 10
-  const half = totalMm / 2
-  const cornerR = Math.min(4.5, totalMm * 0.022)
+function buildPlateGeometries(
+  gridSizeCm: number,
+  majorStepCm: number,
+  gridDepthCm: number = gridSizeCm
+) {
+  const totalXMm = gridSizeCm * 10
+  const totalYMm = gridDepthCm * 10
+  const halfX = totalXMm / 2
+  const halfY = totalYMm / 2
+  const cornerR = Math.min(4.5, Math.min(totalXMm, totalYMm) * 0.022)
   const minorPts: number[] = []
   const majorPts: number[] = []
 
-  const getChordHalf = (p: number) => {
-    const d = half - Math.abs(p)
+  const getChordHalf = (p: number, pHalf: number, otherHalf: number) => {
+    const d = pHalf - Math.abs(p)
     return d >= cornerR
-      ? half
-      : half - cornerR + Math.sqrt(Math.max(0, cornerR * cornerR - (cornerR - d) ** 2))
+      ? otherHalf
+      : otherHalf - cornerR + Math.sqrt(Math.max(0, cornerR * cornerR - (cornerR - d) ** 2))
   }
 
-  for (let i = 1; i < gridSizeCm; i++) {
-    const p = -half + i * 10
-    const lim = getChordHalf(p)
-    const dst = majorStepCm > 0 && i % majorStepCm === 0 ? majorPts : minorPts
-    dst.push(p, -lim, 0, p, lim, 0, -lim, p, 0, lim, p, 0)
+  const isHugePlate = Math.max(gridSizeCm, gridDepthCm) > 120
+  const minorStepCm = isHugePlate ? 10 : 1
+  const minorStepMm = minorStepCm * 10
+  const effectiveMajorCm = isHugePlate
+    ? Math.max(majorStepCm, 100)
+    : majorStepCm
+
+  const maxStepX = Math.floor(halfX / minorStepMm)
+  for (let i = -maxStepX; i <= maxStepX; i++) {
+    const p = i * minorStepMm
+    if (Math.abs(p) >= halfX - 0.5) continue
+    const lim = getChordHalf(p, halfX, halfY)
+    const coordCm = Math.abs(i * minorStepCm)
+    const dst =
+      effectiveMajorCm > 0 && coordCm % effectiveMajorCm === 0
+        ? majorPts
+        : minorPts
+    dst.push(p, -lim, 0, p, lim, 0)
+  }
+
+  const maxStepY = Math.floor(halfY / minorStepMm)
+  for (let i = -maxStepY; i <= maxStepY; i++) {
+    const p = i * minorStepMm
+    if (Math.abs(p) >= halfY - 0.5) continue
+    const lim = getChordHalf(p, halfY, halfX)
+    const coordCm = Math.abs(i * minorStepCm)
+    const dst =
+      effectiveMajorCm > 0 && coordCm % effectiveMajorCm === 0
+        ? majorPts
+        : minorPts
+    dst.push(-lim, p, 0, lim, p, 0)
   }
 
   const outline = new THREE.Shape()
-  const ih = half - cornerR
-  outline.moveTo(-ih, -half)
-  outline.lineTo(ih, -half)
-  outline.quadraticCurveTo(half, -half, half, -ih)
-  outline.lineTo(half, ih)
-  outline.quadraticCurveTo(half, half, ih, half)
-  outline.lineTo(-ih, half)
-  outline.quadraticCurveTo(-half, half, -half, ih)
-  outline.lineTo(-half, -ih)
-  outline.quadraticCurveTo(-half, -half, -ih, -half)
+  const ihx = halfX - cornerR
+  const ihy = halfY - cornerR
+  outline.moveTo(-ihx, -halfY)
+  outline.lineTo(ihx, -halfY)
+  outline.quadraticCurveTo(halfX, -halfY, halfX, -ihy)
+  outline.lineTo(halfX, ihy)
+  outline.quadraticCurveTo(halfX, halfY, ihx, halfY)
+  outline.lineTo(-ihx, halfY)
+  outline.quadraticCurveTo(-halfX, halfY, -halfX, ihy)
+  outline.lineTo(-halfX, -ihy)
+  outline.quadraticCurveTo(-halfX, -halfY, -ihx, -halfY)
 
+  const borderPts: number[] = []
   const pts2D = outline.getPoints(8)
   for (let i = 0; i < pts2D.length - 1; i++) {
-    majorPts.push(pts2D[i].x, pts2D[i].y, 0, pts2D[i + 1].x, pts2D[i + 1].y, 0)
+    borderPts.push(pts2D[i].x, pts2D[i].y, 0, pts2D[i + 1].x, pts2D[i + 1].y, 0)
   }
 
   const minorG = new THREE.BufferGeometry()
   minorG.setAttribute("position", new THREE.Float32BufferAttribute(minorPts, 3))
   const majorG = new THREE.BufferGeometry()
   majorG.setAttribute("position", new THREE.Float32BufferAttribute(majorPts, 3))
+  const borderG = new THREE.BufferGeometry()
+  borderG.setAttribute("position", new THREE.Float32BufferAttribute(borderPts, 3))
 
   return {
     minorG,
     majorG,
+    borderG,
     planeG: new THREE.ShapeGeometry(outline, 8),
-    half,
+    half: Math.max(halfX, halfY),
+    halfX,
+    halfY,
   }
 }
 
@@ -228,22 +267,50 @@ function createPlateNameTexture(name: string): THREE.CanvasTexture {
   return texture
 }
 
+function createPrinterLabelTexture(label: string): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas")
+  canvas.width = 1024
+  canvas.height = 96
+  const context = canvas.getContext("2d")!
+  context.clearRect(0, 0, canvas.width, canvas.height)
+  if (label.trim()) {
+    context.fillStyle = "rgba(148, 163, 184, 0.30)"
+    context.font = "500 44px Inter, system-ui, sans-serif"
+    context.textAlign = "right"
+    context.textBaseline = "middle"
+    context.fillText(label.trim(), canvas.width - 16, canvas.height / 2, canvas.width - 32)
+  }
+
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.anisotropy = 4
+  return texture
+}
+
 export function createBuildPlate(
   gridSizeCm: number,
   majorStepCm: number,
   name = "Plate",
-  axisVisibility: PlateAxisVisibility = { x: true, y: true, z: true }
+  axisVisibility: PlateAxisVisibility = { x: true, y: true, z: true },
+  gridDepthCm: number = gridSizeCm,
+  printerLabel = ""
 ) {
   const group = new THREE.Group()
-  const { minorG, majorG, planeG, half } = buildPlateGeometries(gridSizeCm, majorStepCm)
+  const { minorG, majorG, borderG, planeG, half, halfX, halfY } = buildPlateGeometries(
+    gridSizeCm,
+    majorStepCm,
+    gridDepthCm
+  )
   let currentHalf = half
+  let currentHalfX = halfX
+  let currentHalfY = halfY
+  let currentPrinterLabel = printerLabel
 
   const minorLines = new THREE.LineSegments(
     minorG,
     new THREE.LineBasicMaterial({
       color: 0x475569,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.24,
       depthWrite: false,
     })
   )
@@ -252,17 +319,26 @@ export function createBuildPlate(
     new THREE.LineBasicMaterial({
       color: 0x94a3b8,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.34,
+      depthWrite: false,
+    })
+  )
+  const borderLines = new THREE.LineSegments(
+    borderG,
+    new THREE.LineBasicMaterial({
+      color: 0x94a3b8,
+      transparent: true,
+      opacity: 0.5,
       depthWrite: false,
     })
   )
   const xAxisGeometry = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-half, 0, 0.12),
-    new THREE.Vector3(half, 0, 0.12),
+    new THREE.Vector3(-halfX, 0, 0.12),
+    new THREE.Vector3(halfX, 0, 0.12),
   ])
   const yAxisGeometry = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(0, -half, 0.12),
-    new THREE.Vector3(0, half, 0.12),
+    new THREE.Vector3(0, -halfY, 0.12),
+    new THREE.Vector3(0, halfY, 0.12),
   ])
   const xAxisLine = new THREE.Line(
     xAxisGeometry,
@@ -341,6 +417,7 @@ export function createBuildPlate(
   plateMesh.renderOrder = -10
   minorLines.renderOrder = -9
   majorLines.renderOrder = -9
+  borderLines.renderOrder = -9
 
   const axisGroup = new THREE.Group()
   const SHOW_CORNER_AXIS = false
@@ -363,7 +440,7 @@ export function createBuildPlate(
   })
   const updateAxes = () => {
     const offset = Math.min(3, currentHalf * 0.025)
-    axisGroup.position.set(-currentHalf - offset, -currentHalf - offset, 0.18)
+    axisGroup.position.set(-currentHalfX - offset, -currentHalfY - offset, 0.18)
     const length = Math.min(9, currentHalf * 0.075)
     for (const { line, direction } of axisLines) {
       line.geometry.dispose()
@@ -388,7 +465,17 @@ export function createBuildPlate(
       polygonOffsetUnits: -1,
     })
   )
-  gearTab.position.set(half + tabSize * 0.65, half - tabSize * 0.5, 0.05)
+  const positionGearTab = () => {
+    const scale = THREE.MathUtils.clamp(currentHalf / 100, 0.75, 60)
+    const effectiveTab = tabSize * scale
+    gearTab.scale.set(scale, scale, 1)
+    gearTab.position.set(
+      currentHalfX + effectiveTab * 0.65,
+      currentHalfY - effectiveTab * 0.5,
+      0.05
+    )
+  }
+  positionGearTab()
   const nameMaterial = new THREE.MeshBasicMaterial({
     map: createPlateNameTexture(name),
     transparent: true,
@@ -400,9 +487,14 @@ export function createBuildPlate(
     nameMaterial
   )
   const positionName = () => {
-    const width = Math.min(60, currentHalf * 1.8)
-    nameLabel.scale.set(width, width * (112 / 512), 1)
-    nameLabel.position.set(-currentHalf + width / 2 + 5, currentHalf + 10, 0.12)
+    const width = Math.max(40, currentHalfX * 0.6)
+    const height = width * (112 / 512)
+    nameLabel.scale.set(width, height, 1)
+    nameLabel.position.set(
+      -currentHalfX + width / 2 + currentHalfX * 0.05,
+      currentHalfY + height * 0.76,
+      0.12
+    )
   }
   const updateName = (nextName: string) => {
     const texture = createPlateNameTexture(nextName)
@@ -412,55 +504,99 @@ export function createBuildPlate(
     positionName()
   }
   positionName()
+
+  const printerLabelMaterial = new THREE.MeshBasicMaterial({
+    map: createPrinterLabelTexture(printerLabel),
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  })
+  const printerLabelMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    printerLabelMaterial
+  )
+  printerLabelMesh.renderOrder = -8
+  printerLabelMesh.rotation.z = Math.PI / 2
+  const positionPrinterLabel = () => {
+    const length = Math.min(currentHalfY * 1.55, 190)
+    const height = length * (96 / 1024)
+    printerLabelMesh.scale.set(length, height, 1)
+    const inset = Math.max(6.5, height * 0.62)
+    const topMargin = 8
+    printerLabelMesh.position.set(
+      -currentHalfX + inset,
+      currentHalfY - length / 2 - topMargin,
+      0.06
+    )
+    printerLabelMesh.visible = currentPrinterLabel.trim().length > 0
+  }
+  const updatePrinterLabel = (nextLabel: string) => {
+    currentPrinterLabel = nextLabel
+    const texture = createPrinterLabelTexture(nextLabel)
+    printerLabelMaterial.map?.dispose()
+    printerLabelMaterial.map = texture
+    printerLabelMaterial.needsUpdate = true
+    positionPrinterLabel()
+  }
+  positionPrinterLabel()
+
   group.add(
     minorLines,
     majorLines,
+    borderLines,
     plateMesh,
     xAxisLine,
     yAxisLine,
     zAxisLine,
     axisGroup,
     gearTab,
-    nameLabel
+    nameLabel,
+    printerLabelMesh
   )
 
   return {
     group,
     gearTab,
     nameLabel,
-    updateDimensions: (newGridCm: number, newStepCm: number) => {
-      const next = buildPlateGeometries(newGridCm, newStepCm)
+    updateDimensions: (
+      newGridCm: number,
+      newStepCm: number,
+      newDepthCm: number = newGridCm
+    ) => {
+      const next = buildPlateGeometries(newGridCm, newStepCm, newDepthCm)
       minorLines.geometry.dispose()
       minorLines.geometry = next.minorG
       majorLines.geometry.dispose()
       majorLines.geometry = next.majorG
+      borderLines.geometry.dispose()
+      borderLines.geometry = next.borderG
       plateMesh.geometry.dispose()
       plateMesh.geometry = next.planeG
       xAxisLine.geometry.dispose()
       xAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-next.half, 0, 0.12),
-        new THREE.Vector3(next.half, 0, 0.12),
+        new THREE.Vector3(-next.halfX, 0, 0.12),
+        new THREE.Vector3(next.halfX, 0, 0.12),
       ])
       yAxisLine.geometry.dispose()
       yAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, -next.half, 0.12),
-        new THREE.Vector3(0, next.half, 0.12),
+        new THREE.Vector3(0, -next.halfY, 0.12),
+        new THREE.Vector3(0, next.halfY, 0.12),
       ])
+      const zLen = Math.max(newGridCm, newDepthCm) * 10
       zAxisLine.geometry.dispose()
       zAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(0, 0, 0.12),
-        new THREE.Vector3(0, 0, newGridCm * 10),
+        new THREE.Vector3(0, 0, zLen),
       ])
       const zMaterial = zAxisLine.material as THREE.ShaderMaterial
-      zMaterial.uniforms.endZ.value = newGridCm * 10
-      gearTab.position.set(
-        next.half + tabSize * 0.65,
-        next.half - tabSize * 0.5,
-        0.05
-      )
+      zMaterial.uniforms.endZ.value = zLen
       currentHalf = next.half
+      currentHalfX = next.halfX
+      currentHalfY = next.halfY
       updateAxes()
+      positionGearTab()
       positionName()
+      positionPrinterLabel()
     },
     setAxisVisibility: (visibility: PlateAxisVisibility) => {
       xAxisLine.visible = visibility.x
@@ -468,6 +604,7 @@ export function createBuildPlate(
       zAxisLine.visible = visibility.z
     },
     updateName,
+    updatePrinterLabel,
   }
 }
 

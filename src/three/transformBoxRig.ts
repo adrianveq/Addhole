@@ -72,7 +72,7 @@ const Z_SHAFT = 1.26
 const Z_HEAD = 4.6
 const SCALE_HIT_BOX_SIZE = 4.6
 const SCALE_SIDE_HANDLE_GAP = 1.5
-const MAX_MANIPULATOR_SCALE = 2.2
+const MAX_MANIPULATOR_SCALE = 60
 const MIN_SCALE = 0.05
 const MIN_FRAME_HALF_EXTENT = 1e-4
 /** Bed convention: X and Y on the plate, Z up. Shared by every gizmo mode. */
@@ -103,7 +103,7 @@ const brightenAxis = (hex: number, mix = 0.42) => {
 }
 /** Rig space is millimetres; the UI shows centimetres. */
 const DISPLAY_PER_WORLD = 0.1
-/** Fixed local gap outside the box. Independent of camera distance. */
+/** Fixed local direction offset; final spacing is computed in screen pixels. */
 const CALLOUT_OUTSET = 18
 
 /** Flip a local offset so it points from the box center toward the edge/anchor. */
@@ -1015,8 +1015,8 @@ export function createTransformBoxRig(): TransformBoxRig {
           if (handle.kind !== "face" || !axis) continue
 
           const outset =
-            (SCALE_HIT_BOX_SIZE * MAX_MANIPULATOR_SCALE * handle.size) / 2 +
-            SCALE_SIDE_HANDLE_GAP
+            (SCALE_HIT_BOX_SIZE * hs * handle.size) / 2 +
+            SCALE_SIDE_HANDLE_GAP * hs
           handle.group.position[axis] += handle.sign[axis] * outset
         }
       }

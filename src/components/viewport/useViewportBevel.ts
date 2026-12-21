@@ -26,6 +26,7 @@ import {
   BevelClampingWarning,
   buildBevelPreviewByEntry,
 } from "../../three/bevelGeometry"
+import { getStageInputGeometry } from "../../three/modifierStack"
 import { ensureBoundingBox, ensureMeshBvh, withFirstHitOnly } from "../../three/meshBvh"
 import { projectHandleCalloutLabel } from "./viewportSceneHelpers"
 import { fmt } from "../../utils/format"
@@ -492,7 +493,7 @@ export function useViewportBevel({
     return obj
   }, [toolMode, selectedIds, objects])
 
-  const baseGeom = targetObj ? targetObj.bevelBaseGeometry ?? targetObj.geometry : null
+  const baseGeom = targetObj ? getStageInputGeometry(targetObj, "bevel") : null
   const scaleKey = targetObj
     ? `${targetObj.scale.sx}:${targetObj.scale.sy}:${targetObj.scale.sz}`
     : ""

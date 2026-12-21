@@ -21,9 +21,15 @@ import {
 } from "../../three/organicCutOps"
 import {
   detectAutoLoopOnMesh,
+  sliceMeshLoopClosestToPoint,
   type AutoLoopResult,
 } from "../../three/autoLoopCut"
 import { snapPointToHardEdge, traceSharpEdgeLoopNearPoint } from "../../three/hardEdgeSnap"
+import {
+  computeClosedPerimeter,
+  resampleAndSnapClosedLoop,
+  resampleSlicePolyline,
+} from "../../three/curveSurfaceSnap"
 
 export interface UseViewportOrganicCutOptions {
   toolMode: ToolMode
@@ -218,6 +224,8 @@ export function useViewportOrganicCut({
   const loopMovingRef = React.useRef<{
     wasControlsEnabled: boolean
     targetPointCount: number
+    planeNormal: THREE.Vector3
+    initialPerimeter: number
   } | null>(null)
   const altSlidingRef = React.useRef<{
     wasControlsEnabled: boolean
@@ -1075,10 +1083,14 @@ export function useViewportOrganicCut({
         const mesh = getTargetMesh()
         if (hitLoop && mesh) {
           const controls = cameraRef.current?.controls
+          const curPts = stateRef.current.points
+          const frame = computeBestFitFrame(curPts)
           pushHistory(stateRef.current)
           loopMovingRef.current = {
             wasControlsEnabled: controls ? controls.enabled : true,
-            targetPointCount: Math.max(4, stateRef.current.points.length),
+            targetPointCount: Math.max(4, curPts.length),
+            planeNormal: frame.normal.clone().normalize(),
+            initialPerimeter: computeClosedPerimeter(curPts),
           }
           if (controls) controls.enabled = false
           dom.style.cursor = "move"
@@ -1121,22 +1133,59 @@ export function useViewportOrganicCut({
             if (!activeMove || !curMesh || !pt) return
             const hit = raycastTarget(pt.x, pt.y, false)
             if (!hit) return
-            const nextLoop = detectAutoLoopOnMesh(
+            // Prefer stateless auto-loop so sliding follows bends (e.g. elbow/arm/neck).
+            let nextPoints: OrganicCutPoint[] | null = null
+            const autoLoop = detectAutoLoopOnMesh(
               curMesh.geometry,
               hit.localPos,
               hit.localNormal,
               { targetPoints: activeMove.targetPointCount }
             )
-            if (
-              !nextLoop ||
-              nextLoop.points.length < 3 ||
-              isControlLoopSelfIntersecting(nextLoop.points)
-            ) {
-              return
+            const autoValid =
+              autoLoop &&
+              autoLoop.points.length >= 3 &&
+              !isControlLoopSelfIntersecting(autoLoop.points) &&
+              Math.abs(autoLoop.planeNormal.dot(activeMove.planeNormal)) >= 0.78 &&
+              (activeMove.initialPerimeter <= 1e-4 ||
+                (autoLoop.perimeterMm >= activeMove.initialPerimeter * 0.45 &&
+                  autoLoop.perimeterMm <= activeMove.initialPerimeter * 2.2))
+
+            if (autoValid && autoLoop) {
+              nextPoints = autoLoop.points
+              activeMove.planeNormal.copy(autoLoop.planeNormal).normalize()
+            } else {
+              // Fallback near edges/bevels: slice parallel to the current loop plane
+              // instead of collapsing into a tiny corner sliver.
+              const slice = sliceMeshLoopClosestToPoint(
+                curMesh.geometry,
+                hit.localPos,
+                activeMove.planeNormal
+              )
+              if (
+                slice &&
+                slice.isClosed &&
+                slice.points.length >= 3 &&
+                (activeMove.initialPerimeter <= 1e-4 ||
+                  (slice.perimeter >= activeMove.initialPerimeter * 0.25 &&
+                    slice.perimeter <= activeMove.initialPerimeter * 1.8))
+              ) {
+                const candidate = resampleSlicePolyline(
+                  slice.points,
+                  activeMove.targetPointCount,
+                  activeMove.planeNormal
+                )
+                if (
+                  candidate.length >= 3 &&
+                  !isControlLoopSelfIntersecting(candidate)
+                ) {
+                  nextPoints = candidate
+                }
+              }
             }
+            if (!nextPoints) return
             onChangeRef.current?.((prev) => ({
               ...prev,
-              points: nextLoop.points,
+              points: nextPoints!,
               closed: true,
             }))
           })
@@ -1210,7 +1259,7 @@ export function useViewportOrganicCut({
         needsRebuild = true
       }
 
-      if (hIdx === null && e.buttons === 0) {
+      if (hIdx === null && !overLoop && e.buttons === 0) {
         const now = performance.now()
         if (now - lastSnapMoveRef.current >= 30) {
           lastSnapMoveRef.current = now
@@ -1368,22 +1417,19 @@ export function useViewportOrganicCut({
         e.preventDefault()
         e.stopPropagation()
         const delta = e.deltaY < 0 ? 2 : -2
+        const meshForSnap = getTargetMesh()
         onChangeRef.current?.((prev) => {
           const nextCount = Math.max(4, Math.min(24, prev.points.length + delta))
           if (nextCount === prev.points.length) return prev
-          const resampled = resampleClosedLoop3D(prev.points, nextCount)
-          const frame = computeBestFitFrame(prev.points)
+          const snappedPoints = resampleAndSnapClosedLoop(
+            prev.points,
+            nextCount,
+            meshForSnap?.geometry
+          )
           return {
             ...prev,
             autoLoopPoints: nextCount,
-            points: resampled.map((v) => ({
-              pos: { x: v.x, y: v.y, z: v.z },
-              normal: {
-                x: frame.normal.x,
-                y: frame.normal.y,
-                z: frame.normal.z,
-              },
-            })),
+            points: snappedPoints,
           }
         })
         setPreviewNonce((n) => n + 1)

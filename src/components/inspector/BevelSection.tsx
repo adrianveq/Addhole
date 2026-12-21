@@ -54,6 +54,7 @@ export interface BevelSectionProps {
   onSizeDragStart: () => void
   onSizeDragEnd: () => void
   onDeleteEntry: (id: string) => void
+  onToggleAllEnabled: (enabled: boolean) => void
   onReorderEntries: (
     fromId: string,
     targetId: string,
@@ -84,6 +85,7 @@ export function BevelSection({
   onSizeDragStart,
   onSizeDragEnd,
   onDeleteEntry,
+  onToggleAllEnabled,
   onReorderEntries,
   onBake,
   onReset,
@@ -242,6 +244,8 @@ export function BevelSection({
     !selectedObj.isAssembly &&
     (hasAppliedBevels || hasAnyEdges) &&
     !showComputing
+  const anyEnabled = entries.some((e) => e.enabled)
+  const canToggleAll = canReset
   const canAddEntry = entries.every((e) => e.edges.length > 0)
   const canResetActiveEntry = Boolean(
     isSingleMeshSelected &&
@@ -766,6 +770,7 @@ export function BevelSection({
             <button
               type="button"
               disabled={!canBake}
+              title={t("inspector.bevel.bake")}
               onClick={onBake}
               style={{
                 height: 32,
@@ -781,9 +786,38 @@ export function BevelSection({
                 fontSize: 12.5,
                 cursor: canBake ? "pointer" : "default",
                 opacity: canBake ? 1 : 0.5,
+                whiteSpace: "nowrap",
               }}
             >
               {t("inspector.bevel.bakeBtn")}
+            </button>
+            <button
+              type="button"
+              title={
+                anyEnabled
+                  ? t("inspector.bevel.hideAll")
+                  : t("inspector.bevel.showAll")
+              }
+              aria-label={
+                anyEnabled
+                  ? t("inspector.bevel.hideAll")
+                  : t("inspector.bevel.showAll")
+              }
+              disabled={!canToggleAll}
+              onClick={() => onToggleAllEnabled(!anyEnabled)}
+              style={{
+                ...neutralChipBtn(false),
+                width: 32,
+                height: 32,
+                flexShrink: 0,
+                borderRadius: rSm,
+                color: canToggleAll ? "#CBD5E1" : "#94A3B8",
+                cursor: canToggleAll ? "pointer" : "default",
+                opacity: canToggleAll ? 1 : 0.45,
+                padding: 0,
+              }}
+            >
+              <Icon name={anyEnabled ? "eye" : "eye-off"} size={16} />
             </button>
             <button
               type="button"

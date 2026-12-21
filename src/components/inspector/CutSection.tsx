@@ -42,6 +42,7 @@ export interface CutSectionProps {
   setOrganicCutState?: React.Dispatch<React.SetStateAction<OrganicCutState>>
   organicCutSelfIntersection?: boolean
   onApplyCurveCut?: (mode: "both" | "deleteSmallest") => void
+  onResampleCurvePoints?: (targetCount: number) => void
   cutBoundsCm: { min: Vec3; max: Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
@@ -65,6 +66,7 @@ export function CutSection({
   setOrganicCutState,
   organicCutSelfIntersection = false,
   onApplyCurveCut,
+  onResampleCurvePoints,
   cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
@@ -198,6 +200,7 @@ export function CutSection({
           setOrganicCutState={setOrganicCutState}
           hasSelfIntersection={organicCutSelfIntersection}
           onApplyCurveCut={onApplyCurveCut}
+          onResampleCurvePoints={onResampleCurvePoints}
           onDeleteCutHoverChange={onDeleteCutHoverChange}
           onInvertCut={onInvertCut}
           cutError={cutError}

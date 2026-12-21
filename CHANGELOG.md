@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.03] - 2026-12-21
+### Added
+- **3D Printer Build Plate Presets & Rectangular Plates (`printerPresets.ts`, `PlateSettingsModal`, `sceneHelpers.ts`)**: Added grouped **FDM** and **Resin (SLA)** printer presets alongside **Default** (`200×200 mm`), **Large** (`1×1 m`), and **Extra Large** (`10×10 m`) plates, independent **X** / **Y** plate dimensions up to `1000 cm` (`10×10 m`), grid step up to `100 cm`, and an optional vertical **printer label** rendered along the plate edge.
+- **Units & Snap in Build Plate Settings**: Added **Units** (`mm`/`cm`) and **Snap** toggle/step controls inside `PlateSettingsModal` (with a visual separator above the **X/Y/Z Axis** checkboxes and `Enter` in **X/Y/Grid** applying unit/snap drafts), persisted `gridDepthCm` and `printerLabel` in `.aho`/`.adiv` project files and IndexedDB autosave, automatically scaled newly added primitives/text (`×10`) on large plates (`> 50 cm`), and extended camera far clip planes (`50000`) and max gizmo/rig scale (`60`).
+- **Bevel Show/Hide All Toggle**: Added a visibility toggle button (`Hide all bevels` / `Show all bevels`) next to **Apply All** in `BevelSection`.
+- **Curve Cut Surface Snapping & Loop Slide (`curveSurfaceSnap.ts`)**: Added `MeshBVH`-backed projection of resampled curve points onto the mesh surface (`onResampleCurvePoints` with unit tests in `curveSurfaceSnap.test.ts`), smoother loop sliding along curved geometry with a parallel plane-slice fallback near edges/bevels, and live `Alt` highlight on the **Loop** mode button in `CurveCutSection`.
+
+### Changed
+- **Unified Modifier Stack Actions & Terminology**: Added a bottom **Apply All** / **Reset** bar in `HollowSection`, standardized EN/PL action labels (`Accept`/`Bake` → `Apply`/`Apply All`; `Zatwierdź`/`Wypal` → `Zastosuj`/`Zastosuj wszystkie`), synced `scaleUnit` with `lengthUnit` (preserving `%`), read Bevel base geometry via `getStageInputGeometry`, and included `"Deform"` in `confirmBakeModifiersIfNeeded`.
+- **Input Placeholder Styling**: Added softer translucent placeholder styling for `input`/`textarea` elements in `styles.css`.
+
+### Fixed
+- **Typed Transform & Dimension Inputs**: Removed forced grid snapping when committing exact typed values for move offset, scale, or edge length in `ViewportCanvas`.
+- **Corner Dimension Callout UX**: Clicking a scale corner handle without dragging (`< 5 px`) now focuses and selects its dimension input, tabbing to the next axis selects its text, and dimension callouts use a consistent screen-space minimum offset (`34 px`) anchored to the bounding box.
+- **Large Plate Gizmo Handles & Autosave Restore**: Scaled transform box face-handle outsets with the active manipulator scale (`hs`) and stopped overriding `25 cm` printer preset plates to `20 cm` on autosave restore.
+
 ## [0.2.02] - 2026-12-21
 ### Added
 - **Curve / Organic Cut Tool (`CurveCutSection`, `useViewportOrganicCut`, `organicCutOps`)**: Added a closed-loop spline cutting mode inside the Cut tool with **Point** and **Loop** selection modes, **Auto-Loop** contour detection (`Alt+hover/click`, `Alt+Scroll` rotation in `autoLoopCut`), hard-edge snapping (`hardEdgeSnap`), draggable 3D control points, **Margin**, **Edge Bend**, **Flatness**, **Kerf**, **Points** resampling, self-intersection detection, contextual **Cut** / **Delete Cut** / **Invert** buttons in `TransformBar` (fully localized EN/PL), and curve restoration on Undo (with unit tests).

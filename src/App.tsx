@@ -5,6 +5,7 @@ import {
   splitObjectByPlanePiecesAsync,
 } from "./three/cutPlaneOps"
 import { splitObjectByOrganicCurveAsync } from "./three/organicCutOps"
+import { resampleAndSnapClosedLoop } from "./three/curveSurfaceSnap"
 import type { BevelClampingWarning } from "./three/bevelGeometry"
 import type { BevelTopologyStatus } from "./components/viewport/useViewportBevel"
 import * as THREE from "three"
@@ -348,9 +349,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [gridSizeCm, setGridSizeCm] = React.useState<number>(
     Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20))
   )
+  const [gridDepthCm, setGridDepthCm] = React.useState<number>(
+    Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20))
+  )
   const [gridStepCm, setGridStepCm] = React.useState<number>(5)
   const [plateName, setPlateName] = React.useState("Plate")
+  const [platePrinterLabel, setPlatePrinterLabel] = React.useState("")
+  const [platePrinterLabelDraft, setPlatePrinterLabelDraft] = React.useState("")
   const [plateSizeText, setPlateSizeText] = React.useState<string>(
+    String(Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20)))
+  )
+  const [plateDepthText, setPlateDepthText] = React.useState<string>(
     String(Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20)))
   )
   const [plateStepText, setPlateStepText] = React.useState<string>("5")
@@ -1123,6 +1132,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   )
   const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("mm")
   const [scaleUnit, setScaleUnit] = React.useState<DimUnit>("mm")
+  React.useEffect(() => {
+    setScaleUnit((prev) => (prev === "%" ? prev : lengthUnit))
+  }, [lengthUnit])
   const [snapEnabled, setSnapEnabled] = React.useState(true)
   const [snapStepMm, setSnapStepMm] = React.useState(0.5)
   const snapPositionValue = React.useCallback(
@@ -1139,14 +1151,22 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     editingGroupState,
     objects,
     gridSizeCm,
+    gridDepthCm,
     gridStepCm,
     plateName,
+    printerLabel: platePrinterLabel,
     plateAxes,
     setPlateAxes,
     setGridSizeCm,
+    setGridDepthCm,
     setGridStepCm,
     setPlateSizeText,
+    setPlateDepthText,
     setPlateStepText,
+    setPlatePrinterLabel: (val) => {
+      setPlatePrinterLabel(val)
+      setPlatePrinterLabelDraft(val)
+    },
     setPlateName,
     syncLiveGeometries: (nextObjects, nextEditingGroup) =>
       syncLiveGeometries(nextObjects, nextEditingGroup),
@@ -3688,6 +3708,30 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     ]
   )
 
+  const handleResampleCurvePoints = React.useCallback(
+    (targetCount: number) => {
+      const clamped = Math.max(4, Math.min(24, Math.round(targetCount)))
+      const mesh = selectedObj
+        ? sceneRef.current?.meshMap.get(selectedObj.id)
+        : undefined
+      setOrganicCutState((prev) => {
+        if (prev.points.length < 3) {
+          return { ...prev, autoLoopPoints: clamped }
+        }
+        return {
+          ...prev,
+          autoLoopPoints: clamped,
+          points: resampleAndSnapClosedLoop(
+            prev.points,
+            clamped,
+            mesh?.geometry
+          ),
+        }
+      })
+    },
+    [selectedObj]
+  )
+
   const handleInvertCut = React.useCallback(() => {
     if (cutToolMode === "curve") {
       setOrganicCutState((prev) => ({
@@ -3893,7 +3937,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         return
       }
 
-      if (!(await confirmBakeModifiersIfNeeded([currentObj], ["Bevel", "Hollow"]))) {
+      if (!(await confirmBakeModifiersIfNeeded([currentObj], ["Bevel", "Deform", "Hollow"]))) {
         if (currentObj.bevelModifiers && currentObj.bevelModifiers.length > 0) {
           const restored = currentObj.bevelModifiers.map((m, idx) => ({
             ...m,
@@ -4154,6 +4198,23 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       void runLiveBevelCompute(next)
     },
     [activeBevelEntryId, runLiveBevelCompute]
+  )
+
+  const handleBevelToggleAllEnabled = React.useCallback(
+    (enabled: boolean) => {
+      const prev = bevelEntriesRef.current
+      if (!prev.some((entry) => entry.enabled !== enabled)) return
+      setBevelError(null)
+      if (bevelDebounceRef.current !== null) {
+        window.clearTimeout(bevelDebounceRef.current)
+        bevelDebounceRef.current = null
+        setBevelDebouncing(false)
+      }
+      const next = prev.map((entry) => ({ ...entry, enabled }))
+      setBevelEntries(next)
+      void runLiveBevelCompute(next)
+    },
+    [runLiveBevelCompute]
   )
 
   const handleBevelReorderEntries = React.useCallback(
@@ -5163,9 +5224,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setRoundedBoxModalOpen(true)
       return
     }
+    const isLargePlate = Math.max(gridSizeCm, gridDepthCm) > 50
+    const primScale = isLargePlate ? 10 : 1
     if (kind === "text") {
       setAddMenuOpen(false)
-      const textData = { ...DEFAULT_TEXT_SHAPE_DATA }
+      const textData = {
+        ...DEFAULT_TEXT_SHAPE_DATA,
+        sizeMm: DEFAULT_TEXT_SHAPE_DATA.sizeMm * primScale,
+        heightMm: DEFAULT_TEXT_SHAPE_DATA.heightMm * primScale,
+      }
       const geometry = createTextShapeGeometry(textData)
       const item = addSceneObject(
         geometry,
@@ -5181,8 +5248,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       setEditingTextId(item.id)
       return
     }
+    const geometry = createPrimitiveGeometry(kind)
+    if (primScale !== 1) {
+      geometry.scale(primScale, primScale, primScale)
+      geometry.computeBoundingBox()
+      geometry.computeBoundingSphere()
+    }
     addSceneObject(
-      createPrimitiveGeometry(kind),
+      geometry,
       label,
       defaultModelHex,
       positionInCurrentFolder(position),
@@ -5239,8 +5312,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     saveProjectToFile({
       objects,
       gridSizeCm,
+      gridDepthCm,
       gridStepCm,
       plateName,
+      printerLabel: platePrinterLabel,
       plateAxes,
       measurements,
     })
@@ -5273,8 +5348,17 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setMeasurements([])
     syncHistFlags()
     setPlateName("Plate")
-    void saveIncrementalAutosaveToIdb([], gridSizeCm, gridStepCm, "Plate", plateAxes)
-  }, [gridSizeCm, gridStepCm, plateAxes, syncHistFlags])
+    void saveIncrementalAutosaveToIdb(
+      [],
+      gridSizeCm,
+      gridStepCm,
+      "Plate",
+      plateAxes,
+      [],
+      gridDepthCm,
+      platePrinterLabel
+    )
+  }, [gridSizeCm, gridDepthCm, gridStepCm, platePrinterLabel, plateAxes, syncHistFlags])
 
   const requestNewProject = React.useCallback(() => {
     const hasWork =
@@ -5477,10 +5561,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setEditingGroupState(null)
           setCurrentFolderId(null)
           setGridSizeCm(restored.gridSizeCm)
+          setGridDepthCm(restored.gridDepthCm)
           setGridStepCm(restored.gridStepCm)
           setPlateAxes(restored.plateAxes)
           setPlateSizeText(String(restored.gridSizeCm))
+          setPlateDepthText(String(restored.gridDepthCm))
           setPlateStepText(String(restored.gridStepCm))
+          setPlatePrinterLabel(restored.printerLabel)
+          setPlatePrinterLabelDraft(restored.printerLabel)
           setPlateName(restored.plateName)
           setMeasurements(restored.measurements)
           commitObjects(() => restored.objects)
@@ -5790,16 +5878,25 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const applyPlateSettings = () => {
     const s = Math.max(
       5,
-      Math.min(100, Math.round(parseFloat(plateSizeText) || 20))
+      Math.min(1000, Math.round((parseFloat(plateSizeText) || 20) * 10) / 10)
+    )
+    const d = Math.max(
+      5,
+      Math.min(1000, Math.round((parseFloat(plateDepthText) || s) * 10) / 10)
     )
     const step = Math.max(
       1,
-      Math.min(25, Math.round(parseFloat(plateStepText) || 5))
+      Math.min(100, Math.round(parseFloat(plateStepText) || 5))
     )
+    const nextLabel = platePrinterLabelDraft.trim()
     setGridSizeCm(s)
+    setGridDepthCm(d)
     setGridStepCm(step)
+    setPlatePrinterLabel(nextLabel)
     setPlateSizeText(String(s))
+    setPlateDepthText(String(d))
     setPlateStepText(String(step))
+    setPlatePrinterLabelDraft(nextLabel)
     setPlateSettingsOpen(false)
   }
 
@@ -6095,9 +6192,11 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         accentBorder={accentBorder}
         bananaCm={bananaCm}
         gridSizeCm={gridSizeCm}
+        gridDepthCm={gridDepthCm}
         gridStepCm={gridStepCm}
         plateAxes={plateAxes}
         plateName={plateName}
+        printerLabel={platePrinterLabel}
         onRenamePlate={setPlateName}
         placementPreview={placementPreview}
         alignPreview={alignPreview}
@@ -7046,10 +7145,19 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         setPlateSettingsOpen={setPlateSettingsOpen}
         plateSizeText={plateSizeText}
         setPlateSizeText={setPlateSizeText}
+        plateDepthText={plateDepthText}
+        setPlateDepthText={setPlateDepthText}
         plateStepText={plateStepText}
         setPlateStepText={setPlateStepText}
+        platePrinterLabel={platePrinterLabelDraft}
+        setPlatePrinterLabel={setPlatePrinterLabelDraft}
         plateAxes={plateAxes}
         setPlateAxes={setPlateAxes}
+        setLengthUnit={setLengthUnit}
+        snapEnabled={snapEnabled}
+        setSnapEnabled={setSnapEnabled}
+        snapStepMm={snapStepMm}
+        setSnapStepMm={setSnapStepMm}
         applyPlateSettings={applyPlateSettings}
         confirmDialog={confirmDialog}
         setConfirmDialog={setConfirmDialog}
@@ -7603,6 +7711,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           setOrganicCutState={setOrganicCutState}
           organicCutSelfIntersection={organicCutSelfIntersection}
           onApplyCurveCut={handleApplyCurveCut}
+          onResampleCurvePoints={handleResampleCurvePoints}
           cutBoundsCm={cutBoundsCm}
           onResetCutPlane={resetCutPlaneToSelected}
           onApplyCut={handleApplyCut}
@@ -7625,6 +7734,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             onSizeDragStart: handleBevelSizeDragStart,
             onSizeDragEnd: handleBevelSizeDragEnd,
             onDeleteEntry: handleBevelDeleteEntry,
+            onToggleAllEnabled: handleBevelToggleAllEnabled,
             onReorderEntries: handleBevelReorderEntries,
             onBake: handleBakeBevel,
             onReset: handleResetBevel,

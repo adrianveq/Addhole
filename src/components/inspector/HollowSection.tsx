@@ -244,6 +244,48 @@ export function HollowSection({
   patchObject,
 }: HollowSectionProps) {
   const t = useT()
+  const applyDisabled =
+    !isSingleMeshSelected || selectedObj.isAssembly || !hollowActive
+  const handleResetHollow = () => {
+    if (!canResetHollow) return
+    cancelHollowPreview()
+    hollowEditSessionRef.current = null
+    hollowSuppressedRef.current.add(selectedObj.id)
+    hollowAutoStartRef.current = selectedObj.id
+    setWallInput("0.00")
+    setOpenTop(false)
+    setOpenBottom(false)
+    setOpenTopMm(1)
+    setOpenBottomMm(1)
+    setHollowMessage(null)
+    const snap = hollowPendingRestoreRef.current.get(selectedObj.id)
+    if (snap) {
+      disposeMeshOpRestore(snap)
+      hollowPendingRestoreRef.current.delete(selectedObj.id)
+    }
+    patchObject(
+      selectedObj.id,
+      (o) => applyHollowModifier(o, 0, false, false, 1, 1).object,
+      true
+    )
+  }
+  const handleApplyHollow = () => {
+    if (applyDisabled) return
+    cancelHollowPreview()
+    hollowEditSessionRef.current = null
+    const snap = hollowPendingRestoreRef.current.get(selectedObj.id)
+    if (snap) {
+      disposeMeshOpRestore(snap)
+      hollowPendingRestoreRef.current.delete(selectedObj.id)
+    }
+    hollowSuppressedRef.current.delete(selectedObj.id)
+    patchObject(
+      selectedObj.id,
+      (object) => bakeHollowModifier(object),
+      true
+    )
+    hollowAutoStartRef.current = selectedObj.id
+  }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div style={sectionHead}>
@@ -253,29 +295,7 @@ export function HollowSection({
           title={t("inspector.hollow.reset")}
           aria-label={t("inspector.hollow.reset")}
           disabled={!canResetHollow}
-          onClick={() => {
-            if (!canResetHollow) return
-            cancelHollowPreview()
-            hollowEditSessionRef.current = null
-            hollowSuppressedRef.current.add(selectedObj.id)
-            hollowAutoStartRef.current = selectedObj.id
-            setWallInput("0.00")
-            setOpenTop(false)
-            setOpenBottom(false)
-            setOpenTopMm(1)
-            setOpenBottomMm(1)
-            setHollowMessage(null)
-            const snap = hollowPendingRestoreRef.current.get(selectedObj.id)
-            if (snap) {
-              disposeMeshOpRestore(snap)
-              hollowPendingRestoreRef.current.delete(selectedObj.id)
-            }
-            patchObject(
-              selectedObj.id,
-              (o) => applyHollowModifier(o, 0, false, false, 1, 1).object,
-              true
-            )
-          }}
+          onClick={handleResetHollow}
           style={{
             ...miniChip(false),
             color: canResetHollow ? RESET_ORANGE : "#64748B",
@@ -390,29 +410,8 @@ export function HollowSection({
               type="button"
               title={t("inspector.hollow.apply")}
               aria-label={t("inspector.hollow.apply")}
-              disabled={
-                !isSingleMeshSelected ||
-                selectedObj.isAssembly ||
-                !hollowActive
-              }
-              onClick={() => {
-                cancelHollowPreview()
-                hollowEditSessionRef.current = null
-                const snap = hollowPendingRestoreRef.current.get(
-                  selectedObj.id
-                )
-                if (snap) {
-                  disposeMeshOpRestore(snap)
-                  hollowPendingRestoreRef.current.delete(selectedObj.id)
-                }
-                hollowSuppressedRef.current.delete(selectedObj.id)
-                patchObject(
-                  selectedObj.id,
-                  (object) => bakeHollowModifier(object),
-                  true
-                )
-                hollowAutoStartRef.current = selectedObj.id
-              }}
+              disabled={applyDisabled}
+              onClick={handleApplyHollow}
               style={{
                 ...glass,
                 height: 32,
@@ -1098,6 +1097,62 @@ export function HollowSection({
               {hollowMessage.text}
             </div>
           )}
+          <div
+            style={{
+              display: "flex",
+              gap: 6,
+              alignItems: "center",
+              paddingTop: 8,
+              borderTop: "1px solid rgba(255,255,255,0.12)",
+            }}
+          >
+            <button
+              type="button"
+              disabled={applyDisabled}
+              title={t("inspector.hollow.apply")}
+              onClick={handleApplyHollow}
+              style={{
+                height: 32,
+                flex: 1,
+                padding: "0 10px",
+                borderRadius: rSm,
+                backgroundColor: applyDisabled
+                  ? "rgba(255,255,255,0.06)"
+                  : accent,
+                backgroundImage: applyDisabled ? undefined : ACCENT_GRADIENT,
+                border: applyDisabled
+                  ? "1px solid rgba(255,255,255,0.12)"
+                  : `1px solid ${accentBorder}`,
+                color: applyDisabled ? "#94A3B8" : "#FFFFFF",
+                fontWeight: 700,
+                fontSize: 12.5,
+                cursor: applyDisabled ? "default" : "pointer",
+                opacity: applyDisabled ? 0.55 : 1,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {t("inspector.hollow.applyAll")}
+            </button>
+            <button
+              type="button"
+              title={t("inspector.hollow.reset")}
+              aria-label={t("inspector.hollow.reset")}
+              disabled={!canResetHollow}
+              onClick={handleResetHollow}
+              style={{
+                ...miniChip(false),
+                width: 32,
+                height: 32,
+                borderRadius: rSm,
+                color: RESET_ORANGE,
+                opacity: canResetHollow ? 1 : 0.4,
+                cursor: canResetHollow ? "pointer" : "default",
+                flexShrink: 0,
+              }}
+            >
+              <Icon name="reset" size={14} />
+            </button>
+          </div>
         </>
       )}
     </div>

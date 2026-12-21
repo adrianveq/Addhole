@@ -199,9 +199,11 @@ export interface ViewportCanvasProps {
   accentBorder: string
   bananaCm: number
   gridSizeCm: number
+  gridDepthCm?: number
   gridStepCm: number
   plateAxes: PlateAxisVisibility
   plateName: string
+  printerLabel?: string
   onRenamePlate: (name: string) => void
   placementPreview: {
     kind: PrimitiveKind | "vector"
@@ -351,9 +353,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     accentBorder,
     bananaCm,
     gridSizeCm,
+    gridDepthCm = gridSizeCm,
     gridStepCm,
     plateAxes,
     plateName,
+    printerLabel = "",
     onRenamePlate,
     placementPreview,
     alignPreview,
@@ -1016,7 +1020,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const aspect = w / h
     const dist = 25 * 7.5
 
-    const perspCam = new THREE.PerspectiveCamera(36, aspect, 1, 5000)
+    const perspCam = new THREE.PerspectiveCamera(36, aspect, 1, 50000)
     perspCam.up.set(0, 0, 1)
     perspCam.position.set(dist * 0.85, -dist * 1.15, dist * 0.88)
 
@@ -1026,8 +1030,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       halfH * aspect,
       halfH,
       -halfH,
-      -3000,
-      5000
+      -25000,
+      50000
     )
     orthoCam.up.set(0, 0, 1)
     orthoCam.position.copy(perspCam.position)
@@ -1160,7 +1164,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       gridSizeCm,
       gridStepCm,
       plateName,
-      plateAxes
+      plateAxes,
+      gridDepthCm,
+      printerLabel
     )
     scene.add(plateObj.group)
 
@@ -3781,9 +3787,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       const endedTouchLongPress =
         touchLongPressFired && e.pointerId === touchLongPressPointerId
-      if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
-        pendingGearTabClick = null
-      }
       if (e.pointerId === touchLongPressPointerId) {
         if (!endedTouchLongPress) {
           clearTouchLongPressTracking()
@@ -4072,8 +4075,34 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           dragPreviewActiveRef.current = false
           onTransformPreviewRef.current?.(null)
         }
+        const finishedScaleDrag = activeDrag.scaleDrag
+        const dragDistPx = Math.hypot(
+          e.clientX - activeDrag.startScreenX,
+          e.clientY - activeDrag.startScreenY
+        )
+        const wasCornerClick = Boolean(finishedScaleDrag) && dragDistPx < 5
         activeDrag = null
         activeDragRef.current = null
+        if (wasCornerClick) {
+          const focusCornerInput = (attempt = 0) => {
+            const callout = calloutGeomRef.current
+            if (!callout || callout.labelOnly || !callout.edges.length) {
+              if (attempt < 3) requestAnimationFrame(() => focusCornerInput(attempt + 1))
+              return
+            }
+            const preferredAxis =
+              callout.edges.find((item) => item.axis === "x")?.axis ??
+              callout.edges[0].axis
+            const input = cornerDimInputRefs.current[preferredAxis]
+            if (input) {
+              input.focus()
+              input.select()
+            } else if (attempt < 3) {
+              requestAnimationFrame(() => focusCornerInput(attempt + 1))
+            }
+          }
+          requestAnimationFrame(() => focusCornerInput(0))
+        }
       }
     }
 
@@ -4598,26 +4627,27 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           behind: ndc.z > 1 || !Number.isFinite(ndc.x) || !Number.isFinite(ndc.y),
         }
       }
+      const BASE_DIM_OFFSET_PX = 34
       const edges: DimEdgeView[] = []
       for (const edge of measured) {
         const boxStart = project(edge.boxStart)
         const boxEnd = project(edge.boxEnd)
         const start = project(edge.start)
-        const end = project(edge.end)
         const mid = project(edge.mid)
-        if (start.behind || end.behind || mid.behind) continue
+        if (boxStart.behind || boxEnd.behind || mid.behind) continue
         const extra = dimOffsetPxRef.current[edge.axis] ?? 0
-        let ox = 0
-        let oy = 0
-        if (extra !== 0) {
-          const dx = start.x - boxStart.x
-          const dy = start.y - boxStart.y
-          const len = Math.hypot(dx, dy)
-          if (len > 1e-3) {
-            ox = (dx / len) * extra
-            oy = (dy / len) * extra
-          }
-        }
+        const targetPx = Math.max(10, BASE_DIM_OFFSET_PX + extra)
+        const dx = start.x - boxStart.x
+        const dy = start.y - boxStart.y
+        const len = Math.hypot(dx, dy)
+        const ux = len > 1e-3 ? dx / len : 0
+        const uy = len > 1e-3 ? dy / len : 0
+        const x1 = boxStart.x + ux * targetPx
+        const y1 = boxStart.y + uy * targetPx
+        const x2 = boxEnd.x + ux * targetPx
+        const y2 = boxEnd.y + uy * targetPx
+        const boxMidX = (boxStart.x + boxEnd.x) * 0.5
+        const boxMidY = (boxStart.y + boxEnd.y) * 0.5
         edges.push({
           axis: edge.axis,
           length: lengthToDisplay(edge.length, lengthUnitRef.current),
@@ -4626,12 +4656,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           ey1: boxStart.y,
           ex2: boxEnd.x,
           ey2: boxEnd.y,
-          x1: start.x + ox,
-          y1: start.y + oy,
-          x2: end.x + ox,
-          y2: end.y + oy,
-          lx: mid.x + ox,
-          ly: mid.y + oy,
+          x1,
+          y1,
+          x2,
+          y2,
+          lx: boxMidX + ux * targetPx,
+          ly: boxMidY + uy * targetPx,
         })
       }
       if (edges.length === 0) {
@@ -5310,7 +5340,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               textSnapCubeMesh.position.copy(center)
               textSnapCubeMesh.quaternion.copy(selMesh.quaternion)
               const dist = activeCam.position.distanceTo(center)
-              const cubeSize = Math.max(1.6, Math.min(7.5, dist * 0.016))
+              const cubeSize = Math.max(1.6, Math.min(200, dist * 0.016))
               textSnapCubeMesh.scale.setScalar(cubeSize)
               textSnapCubeMesh.visible = true
               showedSnapCube = true
@@ -5885,11 +5915,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   React.useEffect(() => {
     const st = sceneRef.current as InternalSceneHandle | null
     if (!st) return
-    st.plateObj?.updateDimensions(gridSizeCm, gridStepCm)
+    st.plateObj?.updateDimensions(gridSizeCm, gridStepCm, gridDepthCm)
     st.plateObj?.setAxisVisibility(plateAxes)
-    st.refGroup?.position.set(0, (gridSizeCm * 10) / 2 + 55, 0)
+    st.refGroup?.position.set(0, (gridDepthCm * 10) / 2 + 55, 0)
     requestViewportRender()
-  }, [gridSizeCm, gridStepCm, plateAxes, requestViewportRender])
+  }, [gridSizeCm, gridDepthCm, gridStepCm, plateAxes, requestViewportRender])
 
   React.useEffect(() => {
     const st = sceneRef.current as InternalSceneHandle | null
@@ -5897,6 +5927,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     st.plateObj?.updateName(plateName)
     requestViewportRender()
   }, [plateName, requestViewportRender])
+
+  React.useEffect(() => {
+    const st = sceneRef.current as InternalSceneHandle | null
+    if (!st) return
+    st.plateObj?.updatePrinterLabel(printerLabel)
+    requestViewportRender()
+  }, [printerLabel, requestViewportRender])
 
   // Sync Lay on Face mode
   React.useEffect(() => {
@@ -7029,9 +7066,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (!sess) return
     const nextDisplay = parseFloat(raw.replace(/,/g, ".").trim())
     if (!Number.isFinite(nextDisplay)) return
-    const rawOffsetCm = lengthFromDisplay(nextDisplay, lengthUnit)
-    const snapSettings = snapSettingsRef.current
-    const offsetCm = rawOffsetCm
+    const offsetCm = lengthFromDisplay(nextDisplay, lengthUnit)
     const moveAxis = sess.moveAxis
     const idSet = new Set(sess.ids)
     commitRef.current(
@@ -7052,13 +7087,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             }
             return {
               ...o,
-              pos: snapSettings.enabled
-                ? {
-                    x: snapCm(pos.x, snapSettings.stepCm),
-                    y: snapCm(pos.y, snapSettings.stepCm),
-                    z: snapCm(pos.z, snapSettings.stepCm),
-                  }
-                : pos,
+              pos,
             }
           }
           const nextWorld = new THREE.Matrix4()
@@ -7072,11 +7101,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             st.parentWorldInv,
             nextWorld
           )
-          return snapObjectPosition(
-            applyLocalMatrix(o, nextLocal),
-            snapSettings.enabled,
-            snapSettings.stepCm
-          )
+          return applyLocalMatrix(o, nextLocal)
         }),
       recordHistory
     )
@@ -7094,11 +7119,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const axis = SCALE_PIN_TO_AXIS[pin]
     const nextDisplay = parseFloat(raw.replace(/,/g, ".").trim())
     if (!Number.isFinite(nextDisplay) || nextDisplay <= 0) return
-    const rawCm = lengthFromDisplay(nextDisplay, scaleLengthUnit)
-    const snapSettings = snapSettingsRef.current
-    const nextCm = snapSettings.enabled
-      ? snapPositiveCm(rawCm, snapSettings.stepCm)
-      : rawCm
+    const nextCm = lengthFromDisplay(nextDisplay, scaleLengthUnit)
     const frame = rig.getFrame()
     const half = { x: frame.hx, y: frame.hy, z: frame.hz }
     const prevCm = (half[axis] * 2) / 10
@@ -7292,11 +7313,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       lengths[planar.edge.axis] = lengths[planar.edge.axis] ?? planar.edge.length
     }
     const prevCm = lengths[axis] ?? edge.length
-    const rawCm = lengthFromDisplay(nextDisplay, lengthUnit)
-    const snapSettings = snapSettingsRef.current
-    const nextCm = snapSettings.enabled
-      ? snapPositiveCm(rawCm, snapSettings.stepCm)
-      : rawCm
+    const nextCm = lengthFromDisplay(nextDisplay, lengthUnit)
     if (!(prevCm > 0)) return
     if (Math.abs(nextCm - prevCm) < 1e-4) return
     const frame = rig.getFrame()

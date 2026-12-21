@@ -25,7 +25,9 @@ Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vit
 - **Build Verification (Vercel safety)**: Always run `npm run build` (`tsc && vite build`) after code edits and verify it passes (exit code 0) before finishing a task or pushing.
 
 ## Versioning & Changelog
-- Maintain `CHANGELOG.md` (Keep a Changelog format) under `[Unreleased]` for user-facing changes, or wait until release.
+- Maintain `CHANGELOG.md` (and `CHANGELOG.pl.md`, Keep a Changelog format) under `[Unreleased]` for user-facing changes, or wait until release.
 - **Do NOT** bump `package.json` `"version"` or create a new version section in `CHANGELOG.md` for individual bugfixes or minor tweaks (multiple fixes should batch into one version).
 - **Only** bump `package.json` `"version"` and finalize the `CHANGELOG.md` entry when preparing a commit/push or when the user explicitly asks for a version bump.
 - **MINOR** / **MAJOR**: Suggest a version bump to the user before changing `package.json` when adding major features or making breaking changes.
+- **Translation Review on Release**: Whenever creating a new version or finalizing `CHANGELOG.md` / `CHANGELOG.pl.md`, automatically review translations in `src/i18n/translations.ts` (and any newly added UI strings across components) for missing keys, hardcoded untranslated text, or awkward phrasing, and update/improve them.
+- **Lightweight Sanity Check on Release**: Whenever creating a new version or finalizing the changelog, perform a low-cost check for bugs—especially critical ones—by running `npm run build` and `npm test` (and `npm run typecheck:tests` if tests changed) plus a quick review of `git diff` for obvious crashes, data loss/storage issues, broken imports, unhandled errors, or regressions. Clearly report any findings (especially critical issues) to the user before proceeding with release/push.

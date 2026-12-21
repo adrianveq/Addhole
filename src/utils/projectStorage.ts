@@ -253,13 +253,23 @@ export function serializeProjectPayload(
   plateName = "Plate",
   plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
   binary = false,
-  measurements: SavedMeasurement[] = []
+  measurements: SavedMeasurement[] = [],
+  gridDepthCm?: number,
+  printerLabel?: string
 ) {
+  const depthCm = gridDepthCm ?? gridSizeCm
   return {
     format: "adivi-3d-project",
     version: 2,
     savedAt: new Date().toISOString(),
-    plate: { name: plateName, gridSizeCm, gridStepCm, axes: plateAxes },
+    plate: {
+      name: plateName,
+      gridSizeCm,
+      gridDepthCm: depthCm,
+      gridStepCm,
+      axes: plateAxes,
+      ...(printerLabel ? { printerLabel } : {}),
+    },
     measurements: measurements.map((m) => ({
       id: m.id,
       pointA: [...m.pointA],
@@ -398,8 +408,10 @@ function sanitizeScale3(raw: unknown) {
 export function deserializeProjectPayload(data: any): {
   objects: SceneObject[]
   gridSizeCm: number
+  gridDepthCm: number
   gridStepCm: number
   plateName: string
+  printerLabel: string
   plateAxes: PlateAxisVisibility
   measurements: SavedMeasurement[]
 } {
@@ -626,10 +638,17 @@ export function deserializeProjectPayload(data: any): {
         : undefined,
     }
   })
+  const gridSizeCm = data.plate?.gridSizeCm || 20
+  const gridDepthCm = data.plate?.gridDepthCm || gridSizeCm
   return {
     objects: sanitizeObjectTree(objects),
-    gridSizeCm: data.plate?.gridSizeCm || 20,
+    gridSizeCm,
+    gridDepthCm,
     gridStepCm: data.plate?.gridStepCm || 5,
+    printerLabel:
+      typeof data.plate?.printerLabel === "string"
+        ? data.plate.printerLabel
+        : "",
     plateAxes: {
       x: data.plate?.axes?.x !== false,
       y: data.plate?.axes?.y !== false,
@@ -716,7 +735,9 @@ export function buildIncrementalAutosaveManifest(
   gridStepCm: number,
   plateName = "Plate",
   plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
-  measurements: SavedMeasurement[] = []
+  measurements: SavedMeasurement[] = [],
+  gridDepthCm?: number,
+  printerLabel?: string
 ): {
   manifest: any
   geometriesByUuid: Map<string, THREE.BufferGeometry>
@@ -727,12 +748,20 @@ export function buildIncrementalAutosaveManifest(
     return geom.uuid
   }
 
+  const depthCm = gridDepthCm ?? gridSizeCm
   const manifest = {
     format: "adivi-3d-project",
     version: 2,
     incrementalGeometries: true,
     savedAt: new Date().toISOString(),
-    plate: { name: plateName, gridSizeCm, gridStepCm, axes: plateAxes },
+    plate: {
+      name: plateName,
+      gridSizeCm,
+      gridDepthCm: depthCm,
+      gridStepCm,
+      axes: plateAxes,
+      ...(printerLabel ? { printerLabel } : {}),
+    },
     measurements: measurements.map((m) => ({
       id: m.id,
       pointA: [...m.pointA],
@@ -842,7 +871,9 @@ export async function saveIncrementalAutosaveToIdb(
   gridStepCm: number,
   plateName = "Plate",
   plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
-  measurements: SavedMeasurement[] = []
+  measurements: SavedMeasurement[] = [],
+  gridDepthCm?: number,
+  printerLabel?: string
 ): Promise<void> {
   try {
     const { manifest, geometriesByUuid } = buildIncrementalAutosaveManifest(
@@ -851,7 +882,9 @@ export async function saveIncrementalAutosaveToIdb(
       gridStepCm,
       plateName,
       plateAxes,
-      measurements
+      measurements,
+      gridDepthCm,
+      printerLabel
     )
     const activeIdbKeys = new Set<string>()
     for (const uuid of geometriesByUuid.keys()) {

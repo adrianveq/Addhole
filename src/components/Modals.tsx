@@ -72,10 +72,19 @@ export function EditorModals({
   setPlateSettingsOpen,
   plateSizeText,
   setPlateSizeText,
+  plateDepthText,
+  setPlateDepthText,
   plateStepText,
   setPlateStepText,
+  platePrinterLabel,
+  setPlatePrinterLabel,
   plateAxes,
   setPlateAxes,
+  setLengthUnit,
+  snapEnabled,
+  setSnapEnabled,
+  snapStepMm,
+  setSnapStepMm,
   applyPlateSettings,
   confirmDialog,
   setConfirmDialog,
@@ -143,10 +152,19 @@ export function EditorModals({
   setPlateSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>
   plateSizeText: string
   setPlateSizeText: React.Dispatch<React.SetStateAction<string>>
+  plateDepthText: string
+  setPlateDepthText: React.Dispatch<React.SetStateAction<string>>
   plateStepText: string
   setPlateStepText: React.Dispatch<React.SetStateAction<string>>
+  platePrinterLabel: string
+  setPlatePrinterLabel: React.Dispatch<React.SetStateAction<string>>
   plateAxes: PlateAxisVisibility
   setPlateAxes: React.Dispatch<React.SetStateAction<PlateAxisVisibility>>
+  setLengthUnit: React.Dispatch<React.SetStateAction<import("../types/editor").LengthUnit>>
+  snapEnabled: boolean
+  setSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
+  snapStepMm: number
+  setSnapStepMm: React.Dispatch<React.SetStateAction<number>>
   applyPlateSettings: () => void
   confirmDialog: ConfirmDialogState | null
   setConfirmDialog: React.Dispatch<React.SetStateAction<ConfirmDialogState | null>>
@@ -243,10 +261,20 @@ export function EditorModals({
             onClose={() => setPlateSettingsOpen(false)}
             plateSizeText={plateSizeText}
             setPlateSizeText={setPlateSizeText}
+            plateDepthText={plateDepthText}
+            setPlateDepthText={setPlateDepthText}
             plateStepText={plateStepText}
             setPlateStepText={setPlateStepText}
+            platePrinterLabel={platePrinterLabel}
+            setPlatePrinterLabel={setPlatePrinterLabel}
             plateAxes={plateAxes}
             setPlateAxes={setPlateAxes}
+            lengthUnit={lengthUnit}
+            setLengthUnit={setLengthUnit}
+            snapEnabled={snapEnabled}
+            setSnapEnabled={setSnapEnabled}
+            snapStepMm={snapStepMm}
+            setSnapStepMm={setSnapStepMm}
             applyPlateSettings={applyPlateSettings}
           />
         </React.Suspense>

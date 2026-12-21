@@ -330,9 +330,9 @@ export function buildModeGizmo() {
         ? THREE.MathUtils.clamp(
             1 / (cam as THREE.OrthographicCamera).zoom,
             0.55,
-            2.2
+            60
           )
-        : THREE.MathUtils.clamp(cam.position.distanceTo(root.position) / 360, 0.55, 2.2)
+        : THREE.MathUtils.clamp(cam.position.distanceTo(root.position) / 360, 0.55, 60)
       root.scale.setScalar(s)
       toCamLocal.copy(cam.position).sub(root.position)
       invRootQuat.copy(root.quaternion).invert()

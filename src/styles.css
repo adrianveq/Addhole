@@ -23,6 +23,12 @@ button, input, select, textarea {
   font-family: inherit;
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: rgba(148, 163, 184, 0.52);
+  font-weight: 400;
+}
+
 button {
   letter-spacing: 0.02em;
   font-weight: 400 !important;

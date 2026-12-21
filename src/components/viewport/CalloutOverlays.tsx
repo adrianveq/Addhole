@@ -377,7 +377,13 @@ export function CornerDimensionCallout({
               )
             }
             if (nextAxis) {
-              requestAnimationFrame(() => inputRefs.current[nextAxis]?.focus())
+              requestAnimationFrame(() => {
+                const nextInput = inputRefs.current[nextAxis]
+                if (nextInput) {
+                  nextInput.focus()
+                  nextInput.select()
+                }
+              })
             }
           }}
           onKeyDown={blockOverlayEvent}

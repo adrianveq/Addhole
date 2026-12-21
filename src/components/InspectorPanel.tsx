@@ -231,6 +231,7 @@ export function InspectorPanel({
   setOrganicCutState,
   organicCutSelfIntersection,
   onApplyCurveCut,
+  onResampleCurvePoints,
   cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
@@ -327,6 +328,7 @@ export function InspectorPanel({
   setOrganicCutState?: React.Dispatch<React.SetStateAction<import("../types/editor").OrganicCutState>>
   organicCutSelfIntersection?: boolean
   onApplyCurveCut?: (mode: "both" | "deleteSmallest") => void
+  onResampleCurvePoints?: (targetCount: number) => void
   cutBoundsCm: { min: import("../types/editor").Vec3; max: import("../types/editor").Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
@@ -1790,6 +1792,7 @@ export function InspectorPanel({
           setOrganicCutState={setOrganicCutState}
           organicCutSelfIntersection={organicCutSelfIntersection}
           onApplyCurveCut={onApplyCurveCut}
+          onResampleCurvePoints={onResampleCurvePoints}
           cutBoundsCm={cutBoundsCm}
           onResetCutPlane={onResetCutPlane}
           onApplyCut={onApplyCut}
