@@ -514,4 +514,141 @@ describe("bevelTopology & bevelGeometry", () => {
     filletOnly.geometry.dispose()
     bakedChamferRes.geometry.dispose()
   })
+
+  it("clips oversized concave fillet on a step flush with the top of the taller block (CSG + preview)", () => {
+    const { Manifold } = manifoldApi
+    // Tall block: x in [0, 15], y in [-10, 10], z in [0, 15]
+    const tall = Manifold.cube([15, 20, 15], true).translate([7.5, 0, 7.5])
+    // Lower step: x in [-15, 0], y in [-10, 10], z in [0, 10] (wall height = 5 mm above step)
+    const low = Manifold.cube([15, 20, 10], true).translate([-7.5, 0, 5])
+    const combinedManifold = Manifold.union(tall, low)
+    const stepGeom = manifoldToGeom(combinedManifold)
+    tall.delete()
+    low.delete()
+    combinedManifold.delete()
+
+    const topo = extractBevelTopology(stepGeom, { sx: 1, sy: 1, sz: 1 })
+    const concaveEdge = topo.chains.find(
+      (c) => c.sign === "concave" && Math.abs(c.points[0].x) < 0.05 && Math.abs(c.points[0].z - 10) < 0.05
+    )!
+    expect(concaveEdge).toBeDefined()
+    expect(concaveEdge.concaveClipPlanes?.length).toBeGreaterThanOrEqual(1)
+
+    const desc = chainToDescriptor(concaveEdge, topo.scale)
+    const baseVol = geomVolume(stepGeom)
+
+    // Request fillet size 10 mm on a 5 mm wall!
+    const preview = buildBevelPreviewGeometries(topo, [
+      { id: "cf1", enabled: true, profile: "fillet", sizeMm: 10, edges: [desc] },
+    ])
+    preview.unionRibbon.computeBoundingBox()
+    expect(preview.unionRibbon.boundingBox!.max.z).toBeLessThanOrEqual(15.05)
+
+    const res = applyBevelToGeometry(
+      stepGeom,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "cf1", enabled: true, profile: "fillet", sizeMm: 10, edges: [desc] }],
+      manifoldApi
+    )
+    res.geometry.computeBoundingBox()
+    expect(res.appliedChains).toBe(1)
+    expect(res.geometry.boundingBox!.max.z).toBeCloseTo(15, 2)
+    expect(geomVolume(res.geometry)).toBeGreaterThan(baseVol + 20)
+
+    preview.subtractRibbon.dispose()
+    preview.unionRibbon.dispose()
+    preview.subtractOutline.dispose()
+    preview.unionOutline.dispose()
+    stepGeom.dispose()
+    res.geometry.dispose()
+  })
+
+  it("clips oversized concave chamfer on a step flush with the lower shelf edge too", () => {
+    const { Manifold } = manifoldApi
+    // Tall block: x in [0, 15], y in [-10, 10], z in [0, 15]
+    const tall = Manifold.cube([15, 20, 15], true).translate([7.5, 0, 7.5])
+    // Narrow lower shelf: x in [-6, 0], y in [-10, 10], z in [0, 10] (width = 6 mm, wall height = 5 mm)
+    const low = Manifold.cube([6, 20, 10], true).translate([-3, 0, 5])
+    const combinedManifold = Manifold.union(tall, low)
+    const stepGeom = manifoldToGeom(combinedManifold)
+    tall.delete()
+    low.delete()
+    combinedManifold.delete()
+
+    const topo = extractBevelTopology(stepGeom, { sx: 1, sy: 1, sz: 1 })
+    const concaveEdge = topo.chains.find(
+      (c) => c.sign === "concave" && Math.abs(c.points[0].x) < 0.05 && Math.abs(c.points[0].z - 10) < 0.05
+    )!
+    expect(concaveEdge).toBeDefined()
+
+    const desc = chainToDescriptor(concaveEdge, topo.scale)
+    const baseVol = geomVolume(stepGeom)
+
+    // Request chamfer size 12 mm (> both 5 mm wall height and 6 mm shelf width)
+    const res = applyBevelToGeometry(
+      stepGeom,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "cc1", enabled: true, profile: "chamfer", sizeMm: 12, edges: [desc] }],
+      manifoldApi
+    )
+    res.geometry.computeBoundingBox()
+    expect(res.appliedChains).toBe(1)
+    expect(res.geometry.boundingBox!.max.z).toBeCloseTo(15, 2)
+    expect(res.geometry.boundingBox!.min.x).toBeCloseTo(-6, 2)
+    expect(geomVolume(res.geometry)).toBeGreaterThan(baseVol + 50)
+
+    stepGeom.dispose()
+    res.geometry.dispose()
+  })
+
+  it("does not wrap a lone straight chamfer down an unselected fillet from an earlier stage", () => {
+    const box = makeBoxGeom(20, 20, 20)
+    const topo = extractBevelTopology(box, { sx: 1, sy: 1, sz: 1 })
+    // Front top edge (y = 10, z = 20) gets a 6 mm fillet
+    const frontTopEdge = topo.chains.find(
+      (c) =>
+        Math.abs(c.points[0].y - 10) < 0.05 &&
+        Math.abs(c.points[1].y - 10) < 0.05 &&
+        Math.abs(c.points[0].z - 20) < 0.05 &&
+        Math.abs(c.points[1].z - 20) < 0.05
+    )!
+    // Left top edge (x = -10, z = 20) gets a 10 mm chamfer (larger than fillet!)
+    const leftTopEdge = topo.chains.find(
+      (c) =>
+        Math.abs(c.points[0].x + 10) < 0.05 &&
+        Math.abs(c.points[1].x + 10) < 0.05 &&
+        Math.abs(c.points[0].z - 20) < 0.05 &&
+        Math.abs(c.points[1].z - 20) < 0.05
+    )!
+    expect(frontTopEdge).toBeDefined()
+    expect(leftTopEdge).toBeDefined()
+
+    const fEntry = {
+      id: "f1",
+      enabled: true,
+      profile: "fillet" as const,
+      sizeMm: 6,
+      edges: [chainToDescriptor(frontTopEdge, topo.scale)],
+    }
+    const cEntry = {
+      id: "c1",
+      enabled: true,
+      profile: "chamfer" as const,
+      sizeMm: 10,
+      edges: [chainToDescriptor(leftTopEdge, topo.scale)],
+    }
+
+    const chamferFirst = applyBevelToGeometry(box, { sx: 1, sy: 1, sz: 1 }, [cEntry, fEntry], manifoldApi)
+    const filletFirst = applyBevelToGeometry(box, { sx: 1, sy: 1, sz: 1 }, [fEntry, cEntry], manifoldApi)
+
+    expect(filletFirst.appliedChains).toBe(2)
+    // Without wrapping down the front fillet, the volumes of both orders should be very close
+    // (previously fillet-first carved a huge phantom diagonal wedge out of the front face!)
+    const volDiff = Math.abs(geomVolume(chamferFirst.geometry) - geomVolume(filletFirst.geometry))
+    expect(volDiff).toBeLessThan(120)
+
+    box.dispose()
+    chamferFirst.geometry.dispose()
+    filletFirst.geometry.dispose()
+  })
 })

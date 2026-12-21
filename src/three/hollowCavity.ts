@@ -12,6 +12,7 @@ export function buildCavityGeometry(
   base: THREE.BufferGeometry,
   thicknessMm: number
 ): THREE.BufferGeometry | null {
+  if (hollowed === base) return null
   if (cache.has(hollowed)) return cache.get(hollowed) ?? null
   const result = compute(hollowed, base, thicknessMm)
   cache.set(hollowed, result)

@@ -1,17 +1,14 @@
 import * as React from "react"
-import { SceneObject } from "../../types/editor"
+import { clearedPrimitiveEdgeFields, SceneObject } from "../../types/editor"
 import {
   applyInflateModifier,
   bakeInflateModifier,
+  hasActiveDeform,
 } from "../../three/geometryOps"
+import { hasActiveHollow } from "../../three/modifierStack"
 import { inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
-import {
-  AppearanceAddHoleRow,
-  AppearanceColorPopoverPanel,
-  appearanceInspectorColorPopoverStyle,
-} from "../AppearancePopover"
 import {
   ACCEPT_GREEN,
   RESET_ORANGE,
@@ -40,6 +37,7 @@ export interface InflateSectionProps {
   inflateInput: string
   setInflateInput: React.Dispatch<React.SetStateAction<string>>
   inflateEditSessionRef: React.MutableRefObject<string | null>
+  onConfirmBakeModifiers?: (targets: SceneObject[]) => Promise<boolean>
   patchObject: (
     id: string,
     fn: (o: SceneObject) => SceneObject,
@@ -47,25 +45,42 @@ export interface InflateSectionProps {
   ) => void
 }
 
+function hasStackModifiersToBake(o: SceneObject): boolean {
+  return Boolean(
+    (o.bevelModifiers?.length ?? 0) > 0 ||
+      hasActiveDeform(o.deform) ||
+      hasActiveHollow(o)
+  )
+}
+
+function bakeOtherModifiersForInflate(o: SceneObject): SceneObject {
+  if (!hasStackModifiersToBake(o)) return o
+  return {
+    ...o,
+    bevelBaseGeometry: undefined,
+    bevelModifiers: undefined,
+    deformBaseGeometry: undefined,
+    deform: undefined,
+    hollowBaseGeometry: undefined,
+    hollowMm: undefined,
+    hollowOpenTop: undefined,
+    hollowOpenBottom: undefined,
+    hollowOpenTopMm: undefined,
+    hollowOpenBottomMm: undefined,
+    primitiveKind: undefined,
+    ...clearedPrimitiveEdgeFields(),
+  }
+}
+
 export function InflateSection({
   selectedObj,
   isSingleMeshSelected,
   rSm,
-  glass,
   accent,
-  accentBorder,
-  appearanceColor,
-  appearanceOpacity,
-  appearanceOpen,
-  setAppearanceOpen,
-  applyAppearanceLive,
-  startColorEdit,
-  appearanceColorPickingRef,
-  appearanceLiveRef,
-  colorEditSessionRef,
   inflateInput,
   setInflateInput,
   inflateEditSessionRef,
+  onConfirmBakeModifiers,
   patchObject,
 }: InflateSectionProps) {
   const t = useT()
@@ -73,6 +88,33 @@ export function InflateSection({
     !isSingleMeshSelected ||
     selectedObj.isAssembly ||
     Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
+  const hasOtherModifiers = hasStackModifiersToBake(selectedObj)
+
+  const applyInflateWithBakeCheck = React.useCallback(
+    async (value: number, recordHistory: boolean) => {
+      if (Math.abs(value) > 1e-6 && hasStackModifiersToBake(selectedObj)) {
+        if (
+          onConfirmBakeModifiers &&
+          !(await onConfirmBakeModifiers([selectedObj]))
+        ) {
+          setInflateInput((selectedObj.inflateMm ?? 0).toFixed(2))
+          return
+        }
+        patchObject(
+          selectedObj.id,
+          (o) => applyInflateModifier(bakeOtherModifiersForInflate(o), value),
+          true
+        )
+        return
+      }
+      patchObject(
+        selectedObj.id,
+        (o) => applyInflateModifier(o, value),
+        recordHistory
+      )
+    },
+    [onConfirmBakeModifiers, patchObject, selectedObj, setInflateInput]
+  )
 
   return (
     <>
@@ -153,11 +195,7 @@ export function InflateSection({
                 if (firstInSession) {
                   inflateEditSessionRef.current = `${selectedObj.id}:active`
                 }
-                patchObject(
-                  selectedObj.id,
-                  (o) => applyInflateModifier(o, parsed),
-                  firstInSession
-                )
+                void applyInflateWithBakeCheck(parsed, firstInSession)
               }}
               onBlur={(event) => {
                 const parsed = parseFloat(
@@ -171,11 +209,7 @@ export function InflateSection({
                 inflateEditSessionRef.current = null
                 setInflateInput(val.toFixed(2))
                 if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
-                  patchObject(
-                    selectedObj.id,
-                    (o) => applyInflateModifier(o, val),
-                    firstInSession
-                  )
+                  void applyInflateWithBakeCheck(val, firstInSession)
                 }
               }}
               onKeyDown={(event) => {
@@ -205,7 +239,7 @@ export function InflateSection({
                 inflateEditSessionRef.current = null
                 setInflateInput(val.toFixed(2))
                 if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
-                  patchObject(selectedObj.id, (o) => applyInflateModifier(o, val), true)
+                  void applyInflateWithBakeCheck(val, true)
                 }
               }}
               onKeyUp={(event) => {
@@ -221,7 +255,7 @@ export function InflateSection({
                   inflateEditSessionRef.current = null
                   setInflateInput(val.toFixed(2))
                   if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
-                    patchObject(selectedObj.id, (o) => applyInflateModifier(o, val), true)
+                    void applyInflateWithBakeCheck(val, true)
                   }
                 }
               }}
@@ -272,6 +306,22 @@ export function InflateSection({
             >
               {t("inspector.inflate.warning")}
             </div>
+            {hasOtherModifiers && (
+              <div
+                role="status"
+                style={{
+                  fontSize: 10.5,
+                  lineHeight: 1.35,
+                  padding: "6px 8px",
+                  borderRadius: rSm,
+                  color: "#FCD34D",
+                  background: "rgba(245,158,11,0.12)",
+                  border: "1px solid rgba(245,158,11,0.32)",
+                }}
+              >
+                {t("inspector.stack.bakeInflateHint")}
+              </div>
+            )}
           </>
         )}
       </div>

@@ -5,8 +5,10 @@ import {
   baseDimCmFromGeometry,
   clearedPrimitiveEdgeFields,
   findConnectedComponents,
+  getManifoldApi,
   subtractKeepingVoids,
 } from "./geometryOps"
+import { tryFastWatertightRepair } from "./meshWatertight"
 
 export function cutPlaneQuaternion(rot: { x: number; y: number; z: number }): THREE.Quaternion {
   return new THREE.Quaternion().setFromEuler(
@@ -53,6 +55,11 @@ function buildCutSceneObject(
   if (!posAttr || posAttr.count < 3) {
     geom.dispose()
     return null
+  }
+  const repaired = tryFastWatertightRepair(geom, { manifoldApi: getManifoldApi() })
+  if (repaired.repaired && repaired.geometry !== geom) {
+    geom.dispose()
+    geom = repaired.geometry
   }
   geom.applyMatrix4(objMatrix)
   geom.computeBoundingBox()
@@ -251,6 +258,11 @@ function buildLocalCutPiece(
   if (!posAttr || posAttr.count < 3) {
     geom.dispose()
     return null
+  }
+  const repaired = tryFastWatertightRepair(geom, { manifoldApi: getManifoldApi() })
+  if (repaired.repaired && repaired.geometry !== geom) {
+    geom.dispose()
+    geom = repaired.geometry
   }
   geom.computeBoundingBox()
   const bb = geom.boundingBox

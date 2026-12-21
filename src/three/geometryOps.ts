@@ -20,6 +20,7 @@ import {
   fastExtractCoplanarPatchGeometry,
   fastFindConnectedComponents,
 } from "./meshTopology"
+import { tryFastWatertightRepair } from "./meshWatertight"
 import {
   BevelMode,
   DEFAULT_PIPE_DIMENSIONS,
@@ -696,6 +697,27 @@ export function subtractKeepingVoids(
       const vertProps = Float32Array.from(p.array as ArrayLike<number>)
       const triVerts = Uint32Array.from(ix as ArrayLike<number>)
       g.dispose()
+      // Ensure positive overall signed volume before Manifold construction
+      let signedSixVol = 0
+      for (let i = 0; i < triVerts.length; i += 3) {
+        const ia = triVerts[i] * 3
+        const ib = triVerts[i + 1] * 3
+        const ic = triVerts[i + 2] * 3
+        const ax = vertProps[ia], ay = vertProps[ia + 1], az = vertProps[ia + 2]
+        const bx = vertProps[ib], by = vertProps[ib + 1], bz = vertProps[ib + 2]
+        const cx = vertProps[ic], cy = vertProps[ic + 1], cz = vertProps[ic + 2]
+        signedSixVol +=
+          ax * (by * cz - bz * cy) +
+          ay * (bz * cx - bx * cz) +
+          az * (bx * cy - by * cx)
+      }
+      if (signedSixVol < 0) {
+        for (let i = 0; i < triVerts.length; i += 3) {
+          const tmp = triVerts[i + 1]
+          triVerts[i + 1] = triVerts[i + 2]
+          triVerts[i + 2] = tmp
+        }
+      }
       const make = () =>
         new Mesh({
           numProp: 3,
@@ -725,7 +747,7 @@ export function subtractKeepingVoids(
       return manifold
     }
 
-    for (const tol of [1e-6, 1e-4]) {
+    for (const tol of [1e-6, 1e-4, 1e-3]) {
       try {
         let result = build(solid, tol)
         for (const hole of holes) {
@@ -767,6 +789,11 @@ export function subtractKeepingVoids(
     accBrush = evaluator.evaluate(accBrush, holeBrush, SUBTRACTION)
   }
   const out = accBrush.geometry
+  const repaired = tryFastWatertightRepair(out, { manifoldApi })
+  if (repaired.repaired && repaired.geometry !== out) {
+    out.dispose()
+    return repaired.geometry
+  }
   out.computeVertexNormals()
   return out
 }

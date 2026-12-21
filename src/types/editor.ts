@@ -15,6 +15,46 @@ export const DEFAULT_CUT_PLANE_STATE: CutPlaneState = {
   pos: { x: 0, y: 0, z: 0 },
   rot: { x: 0, y: 0, z: 0 },
 }
+
+export type CutToolMode = "plane" | "curve"
+
+export interface OrganicCutPoint {
+  /** Point position in the target object's local geometry space (mm). */
+  pos: Vec3
+  /** Surface normal in the target object's local geometry space (unit vector). */
+  normal: Vec3
+}
+
+export interface OrganicCutState {
+  points: OrganicCutPoint[]
+  closed: boolean
+  /** Outward expansion of the cutting loop beyond the clicked contour (mm). */
+  marginMm: number
+  /** 0 = full curved spline through points, 100 = flat best-fit plane (%). */
+  flatnessPct: number
+  /** Thickness of the watertight cutting ribbon (mm). */
+  kerfMm: number
+  /** Number of control points produced by Alt+Click auto-loop. */
+  autoLoopPoints: number
+  /** When true, Delete Cut removes the larger side instead of the smaller side. */
+  invertDeleteSide?: boolean
+  /** Active picking mode in Curve Cut: manual points or direct loop detection. */
+  selectionMode?: "point" | "loop"
+  /** Vertical bend of the outer margin skirt along loop normal (mm). Negative curves downward, positive upward. */
+  edgeBendMm?: number
+}
+
+export const DEFAULT_ORGANIC_CUT_STATE: OrganicCutState = {
+  points: [],
+  closed: false,
+  marginMm: 2,
+  flatnessPct: 0,
+  kerfMm: 0.04,
+  autoLoopPoints: 6,
+  invertDeleteSide: false,
+  selectionMode: "point",
+  edgeBendMm: 0,
+}
 export type DeformAxis = "x" | "y" | "z"
 
 export interface DeformParams {

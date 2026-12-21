@@ -148,6 +148,8 @@ export function clearStoredUiTheme(): void {
 export const ACCENT_GRADIENT =
   "linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 100%)"
 
+export const SPECIAL_TOOL_COLOR = "#3A7CA5"
+
 export function createThemeHelpers(
   accent: string,
   accentBorder: string,

@@ -3,7 +3,8 @@ import { ToolMode } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
 import { axisInk } from "./inspector/shared"
-import { ACCENT_GRADIENT } from "../styles/uiStyles"
+import { ACCENT_GRADIENT, SPECIAL_TOOL_COLOR } from "../styles/uiStyles"
+import { MEASURE_COLOR_CSS } from "../three/measureTool"
 
 export function TransformBar({
   topOffset,
@@ -24,6 +25,9 @@ export function TransformBar({
   onDeleteCut,
   onDeleteCutHoverChange,
   onInvertCut,
+  cutToolMode = "plane",
+  onApplyCurveCut,
+  canApplyCurveCut = false,
   bevelProfile,
   onBevelProfileChange,
   onBevelAddEntry,
@@ -61,6 +65,9 @@ export function TransformBar({
   onDeleteCut?: () => void
   onDeleteCutHoverChange?: (hovered: boolean) => void
   onInvertCut?: () => void
+  cutToolMode?: import("../types/editor").CutToolMode
+  onApplyCurveCut?: (mode: "both" | "deleteSmallest") => void
+  canApplyCurveCut?: boolean
   bevelProfile?: "chamfer" | "fillet"
   onBevelProfileChange?: (profile: "chamfer" | "fillet") => void
   onBevelAddEntry?: () => void
@@ -83,6 +90,25 @@ export function TransformBar({
   unbakedTools?: Partial<Record<"deform" | "bevel" | "hollow" | "inflate", boolean>>
 }) {
   const t = useT()
+  const toolBtnStyle = (
+    active: boolean,
+    activeBg: string,
+    hasBadge = false
+  ): React.CSSProperties => ({
+    height: 30,
+    width: 32,
+    padding: 0,
+    borderRadius: Math.max(2, rSm - 2),
+    border: "none",
+    backgroundColor: active ? activeBg : "transparent",
+    backgroundImage: active ? ACCENT_GRADIENT : undefined,
+    color: active ? "#FFFFFF" : "#CBD5E1",
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    cursor: "pointer",
+    position: hasBadge ? "relative" : undefined,
+  })
   const renderUnbakedDot = (visible?: boolean) =>
     visible ? (
       <span
@@ -139,20 +165,7 @@ export function TransformBar({
                 type="button"
                 title={tool.key ? `${tool.label} (${tool.key})` : tool.label}
                 onClick={() => setToolMode(tool.id)}
-                style={{
-                  height: 30,
-                  width: 32,
-                  padding: 0,
-                  borderRadius: Math.max(2, rSm - 2),
-                  border: "none",
-                  backgroundColor: active ? accent : "transparent",
-                  backgroundImage: active ? ACCENT_GRADIENT : undefined,
-                  color: active ? "#FFFFFF" : "#CBD5E1",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  cursor: "pointer",
-                }}
+                style={toolBtnStyle(active, accent)}
               >
                 <Icon name={tool.icon} size={18} />
               </button>
@@ -176,25 +189,7 @@ export function TransformBar({
             aria-label={t("transform.measure")}
             aria-pressed={toolMode === "measure" && !textToolActive}
             onClick={() => setToolMode("measure")}
-            style={{
-              height: 30,
-              width: 32,
-              padding: 0,
-              borderRadius: Math.max(2, rSm - 2),
-              border: "none",
-              backgroundColor:
-                toolMode === "measure" && !textToolActive
-                  ? "#A855F7"
-                  : "transparent",
-              color:
-                toolMode === "measure" && !textToolActive
-                  ? "#FFFFFF"
-                  : "#CBD5E1",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-            }}
+            style={toolBtnStyle(toolMode === "measure" && !textToolActive, MEASURE_COLOR_CSS)}
           >
             <Icon name="measure" size={18} />
           </button>
@@ -204,22 +199,7 @@ export function TransformBar({
             aria-label={t("transform.bevel")}
             aria-pressed={toolMode === "bevel" && !textToolActive}
             onClick={() => setToolMode("bevel")}
-            style={{
-              height: 30,
-              width: 32,
-              padding: 0,
-              borderRadius: Math.max(2, rSm - 2),
-              border: "none",
-              backgroundColor:
-                toolMode === "bevel" && !textToolActive ? accent : "transparent",
-              color:
-                toolMode === "bevel" && !textToolActive ? "#FFFFFF" : "#CBD5E1",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              position: "relative",
-            }}
+            style={toolBtnStyle(toolMode === "bevel" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
           >
             <Icon name="bevel" size={18} />
             {renderUnbakedDot(unbakedTools?.bevel)}
@@ -230,26 +210,7 @@ export function TransformBar({
             aria-label={t("transform.hollow")}
             aria-pressed={toolMode === "hollow" && !textToolActive}
             onClick={() => setToolMode("hollow")}
-            style={{
-              height: 30,
-              width: 32,
-              padding: 0,
-              borderRadius: Math.max(2, rSm - 2),
-              border: "none",
-              backgroundColor:
-                toolMode === "hollow" && !textToolActive
-                  ? "#0284C7"
-                  : "transparent",
-              color:
-                toolMode === "hollow" && !textToolActive
-                  ? "#FFFFFF"
-                  : "#CBD5E1",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              position: "relative",
-            }}
+            style={toolBtnStyle(toolMode === "hollow" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
           >
             <Icon name="hollow" size={18} />
             {renderUnbakedDot(unbakedTools?.hollow)}
@@ -260,26 +221,7 @@ export function TransformBar({
             aria-label={t("transform.deform")}
             aria-pressed={toolMode === "deform" && !textToolActive}
             onClick={() => setToolMode("deform")}
-            style={{
-              height: 30,
-              width: 32,
-              padding: 0,
-              borderRadius: Math.max(2, rSm - 2),
-              border: "none",
-              backgroundColor:
-                toolMode === "deform" && !textToolActive
-                  ? accent
-                  : "transparent",
-              color:
-                toolMode === "deform" && !textToolActive
-                  ? "#FFFFFF"
-                  : "#CBD5E1",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              position: "relative",
-            }}
+            style={toolBtnStyle(toolMode === "deform" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
           >
             <Icon name="deform" size={18} />
             {renderUnbakedDot(unbakedTools?.deform)}
@@ -290,26 +232,7 @@ export function TransformBar({
             aria-label={t("transform.inflate")}
             aria-pressed={toolMode === "inflate" && !textToolActive}
             onClick={() => setToolMode("inflate")}
-            style={{
-              height: 30,
-              width: 32,
-              padding: 0,
-              borderRadius: Math.max(2, rSm - 2),
-              border: "none",
-              backgroundColor:
-                toolMode === "inflate" && !textToolActive
-                  ? accent
-                  : "transparent",
-              color:
-                toolMode === "inflate" && !textToolActive
-                  ? "#FFFFFF"
-                  : "#CBD5E1",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-              position: "relative",
-            }}
+            style={toolBtnStyle(toolMode === "inflate" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
           >
             <Icon name="inflate" size={18} />
             {renderUnbakedDot(unbakedTools?.inflate)}
@@ -320,21 +243,7 @@ export function TransformBar({
             aria-label={t("transform.cut")}
             aria-pressed={toolMode === "cut" && !textToolActive}
             onClick={() => setToolMode("cut")}
-            style={{
-              height: 30,
-              width: 32,
-              padding: 0,
-              borderRadius: Math.max(2, rSm - 2),
-              border: "none",
-              backgroundColor:
-                toolMode === "cut" && !textToolActive ? accent : "transparent",
-              color:
-                toolMode === "cut" && !textToolActive ? "#FFFFFF" : "#CBD5E1",
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              cursor: "pointer",
-            }}
+            style={toolBtnStyle(toolMode === "cut" && !textToolActive, SPECIAL_TOOL_COLOR)}
           >
             <Icon name="planeCut" size={18} />
           </button>
@@ -345,20 +254,7 @@ export function TransformBar({
               aria-label={t("transform.text")}
               aria-pressed={textToolActive}
               onClick={onTextTool}
-              style={{
-                height: 30,
-                width: 32,
-                padding: 0,
-                borderRadius: Math.max(2, rSm - 2),
-                border: "none",
-                backgroundColor: textToolActive ? accent : "transparent",
-                backgroundImage: textToolActive ? ACCENT_GRADIENT : undefined,
-                color: textToolActive ? "#FFFFFF" : "#CBD5E1",
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                cursor: "pointer",
-              }}
+              style={toolBtnStyle(textToolActive, SPECIAL_TOOL_COLOR)}
             >
               <Icon name="textShape" size={18} />
             </button>
@@ -366,7 +262,71 @@ export function TransformBar({
         </div>
       </div>
 
-      {toolMode === "cut" && !textToolActive && onApplyCut && (
+      {toolMode === "cut" && !textToolActive && cutToolMode === "curve" && onApplyCurveCut && (
+        <div style={{ display: "flex", gap: 5 }}>
+          <button
+            type="button"
+            disabled={!canApplyCurveCut}
+            title={t("inspector.cut.apply")}
+            onClick={() => onApplyCurveCut("both")}
+            style={{
+              ...contextualBtnStyle(false),
+              opacity: canApplyCurveCut ? 1 : 0.45,
+              cursor: canApplyCurveCut ? "pointer" : "default",
+            }}
+          >
+            <span>{t("inspector.cut.actionCut")}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!canApplyCurveCut}
+            title={t("inspector.cut.curveDeleteHint")}
+            onClick={() => onApplyCurveCut("deleteSmallest")}
+            onMouseEnter={() => onDeleteCutHoverChange?.(true)}
+            onMouseLeave={() => onDeleteCutHoverChange?.(false)}
+            style={{
+              ...contextualBtnStyle(false),
+              opacity: canApplyCurveCut ? 1 : 0.45,
+              cursor: canApplyCurveCut ? "pointer" : "default",
+            }}
+          >
+            <span>{t("inspector.cut.actionDeleteCut")}</span>
+          </button>
+          {onInvertCut && (
+            <button
+              type="button"
+              disabled={!canApplyCurveCut}
+              title={t("inspector.cut.invert")}
+              aria-label={t("inspector.cut.invert")}
+              onClick={onInvertCut}
+              style={{
+                ...contextualBtnStyle(false),
+                padding: "0 8px",
+                opacity: canApplyCurveCut ? 1 : 0.45,
+                cursor: canApplyCurveCut ? "pointer" : "default",
+              }}
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M5 3v10" />
+                <path d="M2.5 5.5L5 3l2.5 2.5" />
+                <path d="M11 13V3" />
+                <path d="M8.5 10.5L11 13l2.5-2.5" />
+              </svg>
+            </button>
+          )}
+        </div>
+      )}
+
+      {toolMode === "cut" && !textToolActive && cutToolMode !== "curve" && onApplyCut && (
         <div style={{ display: "flex", gap: 5 }}>
           <button
             type="button"
@@ -374,25 +334,25 @@ export function TransformBar({
             onClick={onApplyCut}
             style={contextualBtnStyle(false)}
           >
-            <span>Cut</span>
+            <span>{t("inspector.cut.actionCut")}</span>
           </button>
           {onDeleteCut && (
             <button
               type="button"
-              title="Delete Cut"
+              title={t("inspector.cut.actionDeleteCut")}
               onClick={onDeleteCut}
               onMouseEnter={() => onDeleteCutHoverChange?.(true)}
               onMouseLeave={() => onDeleteCutHoverChange?.(false)}
               style={contextualBtnStyle(false)}
             >
-              <span>Delete Cut</span>
+              <span>{t("inspector.cut.actionDeleteCut")}</span>
             </button>
           )}
           {onInvertCut && (
             <button
               type="button"
-              title="Invert"
-              aria-label="Invert"
+              title={t("inspector.cut.invert")}
+              aria-label={t("inspector.cut.invert")}
               onClick={onInvertCut}
               style={{
                 ...contextualBtnStyle(false),

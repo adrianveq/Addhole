@@ -1,0 +1,1509 @@
+import * as React from "react"
+import * as THREE from "three"
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
+import type {
+  CutToolMode,
+  OrganicCutPoint,
+  OrganicCutState,
+  SceneControllerHandle,
+  ToolMode,
+} from "../../types/editor"
+import { withFirstHitOnly } from "../../three/meshBvh"
+import { applyLiveClipPreview } from "../../three/clippingPreview"
+import { createGroupCsgTask, packGeometry } from "../../three/groupCsgWorker"
+import { splitGeometryIntoParts } from "../../three/geometryOps"
+import {
+  buildOrganicCutterGeometry,
+  buildOrganicPreviewPatchGeometry,
+  computeBestFitFrame,
+  hasSelfIntersection2D,
+  resampleClosedLoop3D,
+} from "../../three/organicCutOps"
+import {
+  detectAutoLoopOnMesh,
+  type AutoLoopResult,
+} from "../../three/autoLoopCut"
+import { snapPointToHardEdge, traceSharpEdgeLoopNearPoint } from "../../three/hardEdgeSnap"
+
+export interface UseViewportOrganicCutOptions {
+  toolMode: ToolMode
+  cutToolMode: CutToolMode
+  selectedIds: string[]
+  organicCutState: OrganicCutState
+  cutDeleteHover?: boolean
+  onOrganicCutChange?: (
+    updater: OrganicCutState | ((prev: OrganicCutState) => OrganicCutState)
+  ) => void
+  onSelfIntersectionChange?: (hasSelf: boolean) => void
+  sceneRef: React.MutableRefObject<SceneControllerHandle | null>
+  cameraRef: React.MutableRefObject<{
+    getCamera: () => THREE.Camera
+    controls: OrbitControls
+  } | null>
+  requestViewportRender: () => void
+  accent: string
+}
+
+const CLICK_MOVE_TOL_PX = 5
+const HANDLE_PICK_RADIUS_PX = 11
+const SEGMENT_PICK_RADIUS_PX = 7
+const TILT_STEP_RAD = (5 * Math.PI) / 180
+const PREVIEW_DEBOUNCE_MS = 160
+
+function disposeGroupChildren(group: THREE.Group): void {
+  while (group.children.length > 0) {
+    const child = group.children.pop()!
+    if (child instanceof THREE.Mesh || child instanceof THREE.Line) {
+      if (!child.userData?.sharedGeometry) {
+        child.geometry.dispose()
+      }
+      if (Array.isArray(child.material)) {
+        child.material.forEach((m) => m.dispose())
+      } else {
+        child.material.dispose()
+      }
+    }
+  }
+}
+
+function disposeGeometries(geoms: THREE.BufferGeometry[]): void {
+  for (const g of geoms) g.dispose()
+}
+
+function bboxVolume(geom: THREE.BufferGeometry): number {
+  geom.computeBoundingBox()
+  const bb = geom.boundingBox
+  if (!bb || bb.isEmpty()) return 0
+  const s = new THREE.Vector3()
+  bb.getSize(s)
+  return s.x * s.y * s.z
+}
+
+function loopSignature(state: OrganicCutState, meshUuid: string | null): string {
+  if (!meshUuid || !state.closed || state.points.length < 3) return ""
+  const ptsSig = state.points
+    .map(
+      (p) =>
+        `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)}`
+    )
+    .join(";")
+  return `${meshUuid}|${state.marginMm.toFixed(2)}|${(state.edgeBendMm ?? 0).toFixed(2)}|${state.kerfMm.toFixed(3)}|${ptsSig}`
+}
+
+function isControlLoopSelfIntersecting(points: OrganicCutPoint[]): boolean {
+  if (points.length < 4) return false
+  const frame = computeBestFitFrame(points)
+  const rel = new THREE.Vector3()
+  const poly = points.map((p) => {
+    rel.set(p.pos.x, p.pos.y, p.pos.z).sub(frame.origin)
+    return new THREE.Vector2(rel.dot(frame.u), rel.dot(frame.v))
+  })
+  return hasSelfIntersection2D(poly)
+}
+
+function projectToScreen(
+  worldPt: THREE.Vector3,
+  cam: THREE.Camera,
+  rect: DOMRect
+): { x: number; y: number } | null {
+  const p = worldPt.clone().project(cam)
+  if (p.z < -1 || p.z > 1) return null
+  return {
+    x: (p.x + 1) * 0.5 * rect.width,
+    y: (-p.y + 1) * 0.5 * rect.height,
+  }
+}
+
+function distToSegment2D(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): number {
+  const abx = bx - ax
+  const aby = by - ay
+  const lenSq = abx * abx + aby * aby
+  if (lenSq < 1e-6) return Math.hypot(px - ax, py - ay)
+  const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq))
+  return Math.hypot(px - (ax + t * abx), py - (ay + t * aby))
+}
+
+function computePixelWorldRadius(
+  worldPt: THREE.Vector3,
+  cam: THREE.Camera | null,
+  viewportHeightPx: number,
+  targetPx: number
+): number {
+  const h = Math.max(200, viewportHeightPx)
+  if (!cam) return 0.5
+  if (cam instanceof THREE.PerspectiveCamera) {
+    const dist = cam.position.distanceTo(worldPt)
+    const vFov = THREE.MathUtils.degToRad(cam.fov)
+    const worldPerPx = (2 * dist * Math.tan(vFov * 0.5)) / h
+    return Math.max(0.02, worldPerPx * targetPx)
+  }
+  if (cam instanceof THREE.OrthographicCamera) {
+    const worldPerPx = (cam.top - cam.bottom) / (cam.zoom * h)
+    return Math.max(0.02, worldPerPx * targetPx)
+  }
+  return 0.5
+}
+
+export function useViewportOrganicCut({
+  toolMode,
+  cutToolMode,
+  selectedIds,
+  organicCutState,
+  cutDeleteHover = false,
+  onOrganicCutChange,
+  onSelfIntersectionChange,
+  sceneRef,
+  cameraRef,
+  requestViewportRender,
+  accent,
+}: UseViewportOrganicCutOptions) {
+  const active =
+    toolMode === "cut" && cutToolMode === "curve" && selectedIds.length === 1
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null
+
+  const stateRef = React.useRef(organicCutState)
+  stateRef.current = organicCutState
+  const deleteHoverRef = React.useRef(cutDeleteHover)
+  deleteHoverRef.current = cutDeleteHover
+  const onChangeRef = React.useRef(onOrganicCutChange)
+  onChangeRef.current = onOrganicCutChange
+  const onSelfRef = React.useRef(onSelfIntersectionChange)
+  onSelfRef.current = onSelfIntersectionChange
+  const accentRef = React.useRef(accent)
+  accentRef.current = accent
+
+  const groupRef = React.useRef<THREE.Group | null>(null)
+  const snapDotRef = React.useRef<THREE.Mesh | null>(null)
+  const patchMeshRef = React.useRef<THREE.Mesh | null>(null)
+  const hiddenMeshRef = React.useRef<THREE.Mesh | null>(null)
+
+  // Cached exact Manifold split preview (sorted largest -> smallest)
+  const exactPreviewRef = React.useRef<{
+    sig: string
+    parts: THREE.BufferGeometry[]
+  } | null>(null)
+  const previewTaskRef = React.useRef<{ cancel: () => void } | null>(null)
+  const previewTimerRef = React.useRef<number | null>(null)
+  const lastPreviewDurationMsRef = React.useRef(80)
+  const [previewNonce, setPreviewNonce] = React.useState(0)
+
+  const autoLoopPreviewRef = React.useRef<AutoLoopResult | null>(null)
+  const autoLoopCacheRef = React.useRef<{
+    key: string
+    result: AutoLoopResult | null
+  } | null>(null)
+  const tiltAngleRef = React.useRef(0)
+  const hoveredPointIdxRef = React.useRef<number | null>(null)
+  const snapHoverRef = React.useRef<{ pos: THREE.Vector3; isVertex: boolean } | null>(null)
+  const pointHistoryRef = React.useRef<
+    Array<{ points: OrganicCutPoint[]; closed: boolean }>
+  >([])
+  const lastHoverMoveRef = React.useRef(0)
+  const lastSnapMoveRef = React.useRef(0)
+  const slideRafRef = React.useRef<number | null>(null)
+  const pendingSlidePtRef = React.useRef<{ x: number; y: number } | null>(null)
+  const zoomRafRef = React.useRef<number | null>(null)
+  const suppressContextMenuRef = React.useRef(false)
+  const draggingRef = React.useRef<{
+    pointIdx: number
+    wasControlsEnabled: boolean
+  } | null>(null)
+  const loopMovingRef = React.useRef<{
+    wasControlsEnabled: boolean
+    targetPointCount: number
+  } | null>(null)
+  const altSlidingRef = React.useRef<{
+    wasControlsEnabled: boolean
+  } | null>(null)
+  const pointerDownRef = React.useRef<{
+    x: number
+    y: number
+    button: number
+    altKey: boolean
+  } | null>(null)
+
+  const getTargetMesh = React.useCallback((): THREE.Mesh | null => {
+    if (!selectedId) return null
+    const st = sceneRef.current
+    if (!st) return null
+    const mesh = st.meshMap.get(selectedId)
+    if (!mesh || !(mesh instanceof THREE.Mesh) || !mesh.geometry) return null
+    mesh.updateMatrixWorld(true)
+    return mesh
+  }, [sceneRef, selectedId])
+
+  const updateSnapDot = React.useCallback(() => {
+    const st = sceneRef.current
+    if (!st?.scene) return
+    let dot = snapDotRef.current
+    if (!dot) {
+      const geo = new THREE.SphereGeometry(1, 10, 8)
+      const mat = new THREE.MeshBasicMaterial({
+        color: "#FBBF24",
+        depthTest: false,
+        transparent: true,
+        opacity: 0.95,
+      })
+      dot = new THREE.Mesh(geo, mat)
+      dot.name = "__organicCutSnapDot"
+      dot.renderOrder = 69
+      dot.visible = false
+      st.scene.add(dot)
+      snapDotRef.current = dot
+    } else if (dot.parent !== st.scene) {
+      st.scene.add(dot)
+    }
+
+    const snapHover = snapHoverRef.current
+    const mesh = active ? getTargetMesh() : null
+    if (!active || !mesh || !snapHover || autoLoopPreviewRef.current) {
+      if (dot.visible) {
+        dot.visible = false
+        requestViewportRender()
+      }
+      return
+    }
+    const cam = cameraRef.current?.getCamera() ?? null
+    const vh = st.renderer?.domElement?.clientHeight || 800
+    const wp = snapHover.pos.clone().applyMatrix4(mesh.matrixWorld)
+    const r = computePixelWorldRadius(wp, cam, vh, snapHover.isVertex ? 3.8 : 3.0)
+    dot.position.copy(wp)
+    dot.scale.setScalar(r)
+    ;(dot.material as THREE.MeshBasicMaterial).color.set(
+      snapHover.isVertex ? "#FBBF24" : "#FDE68A"
+    )
+    dot.visible = true
+    requestViewportRender()
+  }, [active, cameraRef, getTargetMesh, requestViewportRender, sceneRef])
+  const restoreHiddenMesh = React.useCallback(() => {
+    if (hiddenMeshRef.current) {
+      applyLiveClipPreview(hiddenMeshRef.current, null)
+      hiddenMeshRef.current.visible = true
+      hiddenMeshRef.current = null
+    }
+  }, [])
+
+  const rebuildVisuals = React.useCallback(() => {
+    const st = sceneRef.current
+    if (!st?.scene) return
+
+    let group = groupRef.current
+    if (!group) {
+      group = new THREE.Group()
+      group.name = "__organicCutOverlay"
+      group.renderOrder = 50
+      st.scene.add(group)
+      groupRef.current = group
+    } else if (group.parent !== st.scene) {
+      st.scene.add(group)
+    }
+
+    disposeGroupChildren(group)
+    patchMeshRef.current = null
+
+    if (!active) {
+      restoreHiddenMesh()
+      group.visible = false
+      onSelfRef.current?.(false)
+      requestViewportRender()
+      return
+    }
+
+    const mesh = getTargetMesh()
+    if (!mesh) {
+      restoreHiddenMesh()
+      group.visible = false
+      onSelfRef.current?.(false)
+      requestViewportRender()
+      return
+    }
+
+    group.visible = true
+    const matW = mesh.matrixWorld
+    const cam = cameraRef.current?.getCamera() ?? null
+    const vh = st.renderer?.domElement?.clientHeight || 800
+    const cur = stateRef.current
+    const pts = cur.points
+    const isDeleteHover = deleteHoverRef.current && pts.length >= 3
+
+    const toWorld = (v: { x: number; y: number; z: number }) =>
+      new THREE.Vector3(v.x, v.y, v.z).applyMatrix4(matW)
+
+    const autoPreview = autoLoopPreviewRef.current
+    const hideExistingForAutoLoop = Boolean(
+      autoPreview && autoPreview.rawLoop.length >= 3
+    )
+
+    // Determine whether we have an up-to-date EXACT Manifold split for this loop
+    const curSig = loopSignature(cur, mesh.geometry.uuid)
+    const exact =
+      !hideExistingForAutoLoop &&
+      !draggingRef.current &&
+      !loopMovingRef.current &&
+      curSig !== "" &&
+      exactPreviewRef.current?.sig === curSig &&
+      exactPreviewRef.current.parts.length >= 2
+        ? exactPreviewRef.current
+        : null
+
+    if (exact) {
+      // Hide original uncut mesh and display the 100% REAL Manifold split pieces!
+      if (hiddenMeshRef.current && hiddenMeshRef.current !== mesh) {
+        hiddenMeshRef.current.visible = true
+      }
+      applyLiveClipPreview(mesh, null)
+      mesh.visible = false
+      hiddenMeshRef.current = mesh
+
+      const matA = mesh.material as THREE.MeshStandardMaterial
+      const invert = Boolean(cur.invertDeleteSide)
+      const count = exact.parts.length
+
+      for (let i = 0; i < count; i++) {
+        // Match Plane Cut convention:
+        // - Discarded side (deleted by Delete Cut) is original color and turns red (#F87171) on Delete Cut hover
+        // - Kept side is sky blue (#38BDF8)
+        const isDiscardSide = invert ? i === 0 : i === count - 1
+        const partMat = matA.clone()
+        partMat.clippingPlanes = null
+        partMat.side = THREE.DoubleSide
+        if (isDiscardSide) {
+          if (isDeleteHover) {
+            partMat.color.set("#F87171")
+            partMat.transparent = true
+            partMat.opacity = 0.44
+            partMat.depthWrite = false
+            partMat.emissive.set("#7F1D1D")
+            partMat.emissiveIntensity = 0.12
+          } else {
+            partMat.transparent = matA.opacity < 1
+            partMat.opacity = matA.opacity
+            partMat.depthWrite = matA.opacity >= 1
+          }
+        } else {
+          partMat.color.set("#38BDF8")
+          partMat.transparent = matA.opacity < 1
+          partMat.opacity = matA.opacity
+          partMat.depthWrite = matA.opacity >= 1
+          partMat.emissive.set("#000000")
+          partMat.emissiveIntensity = 0
+        }
+        partMat.needsUpdate = true
+
+        const partMesh = new THREE.Mesh(exact.parts[i], partMat)
+        partMesh.userData = { sharedGeometry: true }
+        partMesh.matrixAutoUpdate = false
+        partMesh.matrix.copy(matW)
+        partMesh.updateMatrixWorld(true)
+        partMesh.renderOrder = isDiscardSide ? 0 : 1
+        partMesh.raycast = () => {}
+        group.add(partMesh)
+      }
+    } else {
+      restoreHiddenMesh()
+    }
+
+    if (!hideExistingForAutoLoop) {
+      // Crisp high-contrast control points with front/back depth distinction
+      for (let i = 0; i < pts.length; i++) {
+        const worldPos = toWorld(pts[i].pos)
+        const isFirstCloseable = i === 0 && !cur.closed && pts.length >= 3
+        const isHovered = hoveredPointIdxRef.current === i
+        const color = isDeleteHover
+          ? "#F87171"
+          : isFirstCloseable
+            ? "#4ADE80"
+            : isHovered
+              ? "#FACC15"
+              : "#22D3EE"
+        const px = isHovered ? 6 : isFirstCloseable ? 5.5 : 4.5
+        const r = computePixelWorldRadius(worldPos, cam, vh, px)
+
+        const frontGeo = new THREE.SphereGeometry(r, 12, 10)
+        const frontMat = new THREE.MeshBasicMaterial({
+          color,
+          depthTest: true,
+        })
+        const front = new THREE.Mesh(frontGeo, frontMat)
+        front.position.copy(worldPos)
+        front.renderOrder = 60
+        group.add(front)
+
+        const backGeo = new THREE.SphereGeometry(r * 0.85, 8, 6)
+        const backMat = new THREE.MeshBasicMaterial({
+          color,
+          depthTest: false,
+          transparent: true,
+          opacity: 0.35,
+        })
+        const back = new THREE.Mesh(backGeo, backMat)
+        back.position.copy(worldPos)
+        back.renderOrder = 51
+        group.add(back)
+      }
+
+      // Connecting curve line (front bright + occluded dimmed)
+      if (pts.length >= 2) {
+        const localCurvePts =
+          cur.closed && pts.length >= 3
+            ? (() => {
+                const s = resampleClosedLoop3D(pts, 48)
+                return [...s, s[0].clone()]
+              })()
+            : pts.map((p) => new THREE.Vector3(p.pos.x, p.pos.y, p.pos.z))
+        const worldCurvePts = localCurvePts.map((v) => v.applyMatrix4(matW))
+
+        const lineColor = isDeleteHover ? "#F87171" : cur.closed ? "#38BDF8" : "#F8FAFC"
+
+        const lineFrontGeo = new THREE.BufferGeometry().setFromPoints(worldCurvePts)
+        const lineFrontMat = new THREE.LineBasicMaterial({
+          color: lineColor,
+          depthTest: true,
+        })
+        const lineFront = new THREE.Line(lineFrontGeo, lineFrontMat)
+        lineFront.renderOrder = 56
+        group.add(lineFront)
+
+        const lineBackGeo = new THREE.BufferGeometry().setFromPoints(worldCurvePts)
+        const lineBackMat = new THREE.LineBasicMaterial({
+          color: lineColor,
+          depthTest: false,
+          transparent: true,
+          opacity: 0.3,
+        })
+        const lineBack = new THREE.Line(lineBackGeo, lineBackMat)
+        lineBack.renderOrder = 50
+        group.add(lineBack)
+      }
+
+      // Translucent cutting collar disc (also acts as the drag handle for sliding!)
+      let hasSelf = false
+      if (pts.length >= 3) {
+        const preview = buildOrganicPreviewPatchGeometry(pts, {
+          marginMm: cur.marginMm,
+          flatnessPct: 0,
+          kerfMm: cur.kerfMm,
+          edgeBendMm: cur.edgeBendMm ?? 0,
+        })
+        if (preview) {
+          hasSelf = preview.hasSelfIntersection
+          preview.geometry.applyMatrix4(matW)
+          const patchMat = new THREE.MeshBasicMaterial({
+            color: isDeleteHover || hasSelf ? "#EF4444" : "#38BDF8",
+            transparent: true,
+            opacity: exact ? 0.12 : cur.closed ? (hasSelf ? 0.4 : 0.26) : 0.14,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+          const patchMesh = new THREE.Mesh(preview.geometry, patchMat)
+          patchMesh.userData = { organicPatchDrag: true }
+          patchMesh.renderOrder = 52
+          group.add(patchMesh)
+          patchMeshRef.current = patchMesh
+
+          if (cur.closed || isDeleteHover) {
+            const rimPts = [
+              ...preview.outerLoop3D,
+              preview.outerLoop3D[0].clone(),
+            ].map((v) => v.applyMatrix4(matW))
+            const rimGeo = new THREE.BufferGeometry().setFromPoints(rimPts)
+            const rimMat = new THREE.LineBasicMaterial({
+              color:
+                isDeleteHover || hasSelf
+                  ? "#FCA5A5"
+                  : accentRef.current || "#38BDF8",
+              transparent: true,
+              opacity: 0.85,
+              depthTest: true,
+            })
+            const rimLine = new THREE.Line(rimGeo, rimMat)
+            rimLine.renderOrder = 57
+            group.add(rimLine)
+          }
+        }
+      }
+      onSelfRef.current?.(hasSelf)
+    }
+
+    // Live Alt+Hover / Loop-mode auto-loop preview
+    if (autoPreview && autoPreview.rawLoop.length >= 3) {
+      const loopPts = [...autoPreview.rawLoop, autoPreview.rawLoop[0].clone()].map((v) =>
+        v.clone().applyMatrix4(matW)
+      )
+      const geoF = new THREE.BufferGeometry().setFromPoints(loopPts)
+      const matF = new THREE.LineBasicMaterial({
+        color: "#22D3EE",
+        depthTest: true,
+      })
+      const lineF = new THREE.Line(geoF, matF)
+      lineF.renderOrder = 70
+      group.add(lineF)
+
+      const geoB = new THREE.BufferGeometry().setFromPoints(loopPts)
+      const matB = new THREE.LineBasicMaterial({
+        color: "#22D3EE",
+        depthTest: false,
+        transparent: true,
+        opacity: 0.35,
+      })
+      const lineB = new THREE.Line(geoB, matB)
+      lineB.renderOrder = 68
+      group.add(lineB)
+
+      for (const ap of autoPreview.points) {
+        const wp = toWorld(ap.pos)
+        const dr = computePixelWorldRadius(wp, cam, vh, 2.5)
+        const sg = new THREE.SphereGeometry(dr, 8, 6)
+        const sm = new THREE.MeshBasicMaterial({
+          color: "#67E8F9",
+          depthTest: true,
+        })
+        const dot = new THREE.Mesh(sg, sm)
+        dot.position.copy(wp)
+        dot.renderOrder = 71
+        group.add(dot)
+      }
+    }
+
+    updateSnapDot()
+    requestViewportRender()
+  }, [active, cameraRef, getTargetMesh, requestViewportRender, restoreHiddenMesh, sceneRef, updateSnapDot])
+
+  // Debounced background Manifold CSG preview whenever loop shape/margin/edgeBend changes
+  const currentMeshUuid = active ? getTargetMesh()?.geometry.uuid ?? null : null
+  const currentSig = active ? loopSignature(organicCutState, currentMeshUuid) : ""
+
+  React.useEffect(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current)
+      previewTimerRef.current = null
+    }
+    if (previewTaskRef.current) {
+      previewTaskRef.current.cancel()
+      previewTaskRef.current = null
+    }
+
+    if (!active || !currentSig) {
+      if (exactPreviewRef.current) {
+        disposeGeometries(exactPreviewRef.current.parts)
+        exactPreviewRef.current = null
+      }
+      restoreHiddenMesh()
+      rebuildVisuals()
+      return
+    }
+
+    if (exactPreviewRef.current?.sig === currentSig) {
+      rebuildVisuals()
+      return
+    }
+
+    // Immediately show live disc/curve while waiting for worker result
+    rebuildVisuals()
+
+    const meshForDebounce = getTargetMesh()
+    const posAttr = meshForDebounce?.geometry.getAttribute("position")
+    const meshTriCount = meshForDebounce?.geometry.index
+      ? Math.floor(meshForDebounce.geometry.index.count / 3)
+      : posAttr
+        ? Math.floor(posAttr.count / 3)
+        : 0
+    // Skip live background CSG copy on ultra-dense meshes (>100k tris) to avoid main-thread stalls
+    if (meshTriCount > 100_000) return
+
+    const debounceMs =
+      meshTriCount > 30_000
+        ? 380
+        : lastPreviewDurationMsRef.current > 400
+          ? Math.min(480, Math.round(lastPreviewDurationMsRef.current * 0.7))
+          : PREVIEW_DEBOUNCE_MS
+
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null
+      if (draggingRef.current || loopMovingRef.current || altSlidingRef.current) return
+      const mesh = getTargetMesh()
+      const cur = stateRef.current
+      if (!mesh || !cur.closed || cur.points.length < 3) return
+
+      const built = buildOrganicCutterGeometry(cur.points, {
+        marginMm: cur.marginMm,
+        flatnessPct: 0,
+        kerfMm: cur.kerfMm,
+        edgeBendMm: cur.edgeBendMm ?? 0,
+      })
+      if (!built) return
+
+      const startedAt = performance.now()
+      const task = createGroupCsgTask({
+        type: "subtract",
+        solid: packGeometry(mesh.geometry),
+        hole: packGeometry(built.geometry),
+      })
+      built.geometry.dispose()
+      previewTaskRef.current = task
+
+      task.promise
+        .then((res) => {
+          if (previewTaskRef.current !== task) {
+            res.geometry.dispose()
+            return
+          }
+          lastPreviewDurationMsRef.current = performance.now() - startedAt
+          previewTaskRef.current = null
+          const parts = splitGeometryIntoParts(res.geometry)
+          res.geometry.dispose()
+          parts.sort((a, b) => bboxVolume(b) - bboxVolume(a))
+
+          if (exactPreviewRef.current) {
+            disposeGeometries(exactPreviewRef.current.parts)
+          }
+          exactPreviewRef.current = { sig: currentSig, parts }
+          rebuildVisuals()
+        })
+        .catch(() => {
+          if (previewTaskRef.current === task) {
+            previewTaskRef.current = null
+          }
+        })
+    }, debounceMs)
+
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current)
+        previewTimerRef.current = null
+      }
+    }
+  }, [active, currentSig, previewNonce, getTargetMesh, rebuildVisuals, restoreHiddenMesh])
+
+  React.useEffect(() => {
+    if (organicCutState.points.length === 0) {
+      pointHistoryRef.current = []
+    }
+    rebuildVisuals()
+  }, [rebuildVisuals, organicCutState, cutDeleteHover, accent])
+
+  React.useEffect(() => {
+    if (!active) {
+      autoLoopPreviewRef.current = null
+      autoLoopCacheRef.current = null
+      tiltAngleRef.current = 0
+      hoveredPointIdxRef.current = null
+      snapHoverRef.current = null
+      pointHistoryRef.current = []
+      return
+    }
+    const st = sceneRef.current
+    const dom = st?.renderer?.domElement
+    if (!dom) return
+
+    const raycaster = new THREE.Raycaster()
+    const ndc = new THREE.Vector2()
+
+    const raycastTarget = (
+      clientX: number,
+      clientY: number,
+      enableEdgeSnap = true
+    ) => {
+      const mesh = getTargetMesh()
+      const cam = cameraRef.current?.getCamera()
+      if (!mesh || !cam) return null
+      const rect = dom.getBoundingClientRect()
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(ndc, cam)
+      const wasVis = mesh.visible
+      mesh.visible = true
+      const hits = withFirstHitOnly(raycaster, () =>
+        raycaster.intersectObject(mesh, false)
+      )
+      mesh.visible = wasVis
+      if (!hits.length) return null
+      const hit = hits[0]
+      const invWorld = mesh.matrixWorld.clone().invert()
+      let localPos = hit.point.clone().applyMatrix4(invWorld)
+      const normalMat = new THREE.Matrix3().getNormalMatrix(invWorld)
+      const localNormal = (hit.face?.normal ?? new THREE.Vector3(0, 0, 1))
+        .clone()
+        .applyNormalMatrix(normalMat)
+        .normalize()
+      let snapped = false
+      let isVertex = false
+      if (enableEdgeSnap) {
+        const snapWorld = computePixelWorldRadius(
+          hit.point,
+          cam,
+          rect.height || 800,
+          4
+        )
+        const s = new THREE.Vector3()
+        mesh.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), s)
+        const avgScale = Math.max(
+          1e-4,
+          (Math.abs(s.x) + Math.abs(s.y) + Math.abs(s.z)) / 3
+        )
+        const snapRes = snapPointToHardEdge(
+          mesh.geometry,
+          localPos,
+          snapWorld / avgScale
+        )
+        if (snapRes.snapped) {
+          localPos = snapRes.localPos
+          snapped = true
+          isVertex = snapRes.isVertex
+        }
+      }
+      return {
+        mesh,
+        localPos,
+        localNormal,
+        faceIndex: hit.faceIndex ?? -1,
+        snapped,
+        isVertex,
+      }
+    }
+
+    const findNearestPointIdx = (clientX: number, clientY: number): number | null => {
+      const mesh = getTargetMesh()
+      const cam = cameraRef.current?.getCamera()
+      if (!mesh || !cam) return null
+      const rect = dom.getBoundingClientRect()
+      const sx = clientX - rect.left
+      const sy = clientY - rect.top
+      const worldV = new THREE.Vector3()
+      let bestIdx: number | null = null
+      let bestDist = HANDLE_PICK_RADIUS_PX
+      const pts = stateRef.current.points
+      for (let i = 0; i < pts.length; i++) {
+        worldV
+          .set(pts[i].pos.x, pts[i].pos.y, pts[i].pos.z)
+          .applyMatrix4(mesh.matrixWorld)
+        const sc = projectToScreen(worldV, cam, rect)
+        if (!sc) continue
+        const d = Math.hypot(sx - sc.x, sy - sc.y)
+        if (d < bestDist) {
+          bestDist = d
+          bestIdx = i
+        }
+      }
+      return bestIdx
+    }
+
+    const isOverCuttingPatch = (clientX: number, clientY: number): boolean => {
+      const patch = patchMeshRef.current
+      const cam = cameraRef.current?.getCamera()
+      if (!patch || !cam || !stateRef.current.closed) return false
+      const rect = dom.getBoundingClientRect()
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(ndc, cam)
+      const hits = raycaster.intersectObject(patch, false)
+      return hits.length > 0
+    }
+
+    const isNearSmoothedLoop = (clientX: number, clientY: number): boolean => {
+      const mesh = getTargetMesh()
+      const cam = cameraRef.current?.getCamera()
+      const cur = stateRef.current
+      if (!mesh || !cam || !cur.closed || cur.points.length < 3) return false
+      const rect = dom.getBoundingClientRect()
+      const sx = clientX - rect.left
+      const sy = clientY - rect.top
+      const sampled = resampleClosedLoop3D(cur.points, 36)
+      for (let i = 0; i < sampled.length; i++) {
+        const a = sampled[i].clone().applyMatrix4(mesh.matrixWorld)
+        const b = sampled[(i + 1) % sampled.length]
+          .clone()
+          .applyMatrix4(mesh.matrixWorld)
+        const sa = projectToScreen(a, cam, rect)
+        const sb = projectToScreen(b, cam, rect)
+        if (!sa || !sb) continue
+        if (distToSegment2D(sx, sy, sa.x, sa.y, sb.x, sb.y) < 14) return true
+      }
+      return false
+    }
+
+    const findNearestSegmentInsertIdx = (
+      clientX: number,
+      clientY: number
+    ): number | null => {
+      const mesh = getTargetMesh()
+      const cam = cameraRef.current?.getCamera()
+      const cur = stateRef.current
+      if (!mesh || !cam || cur.points.length < 2) return null
+      const rect = dom.getBoundingClientRect()
+      const sx = clientX - rect.left
+      const sy = clientY - rect.top
+      const a = new THREE.Vector3()
+      const b = new THREE.Vector3()
+      const segCount = cur.closed ? cur.points.length : cur.points.length - 1
+      let bestInsert: number | null = null
+      let bestDist = SEGMENT_PICK_RADIUS_PX
+      for (let i = 0; i < segCount; i++) {
+        const j = (i + 1) % cur.points.length
+        a.set(
+          cur.points[i].pos.x,
+          cur.points[i].pos.y,
+          cur.points[i].pos.z
+        ).applyMatrix4(mesh.matrixWorld)
+        b.set(
+          cur.points[j].pos.x,
+          cur.points[j].pos.y,
+          cur.points[j].pos.z
+        ).applyMatrix4(mesh.matrixWorld)
+        const sa = projectToScreen(a, cam, rect)
+        const sb = projectToScreen(b, cam, rect)
+        if (!sa || !sb) continue
+        const d = distToSegment2D(sx, sy, sa.x, sa.y, sb.x, sb.y)
+        if (d < bestDist) {
+          bestDist = d
+          bestInsert = i + 1
+        }
+      }
+      return bestInsert
+    }
+
+    const updateAutoLoopHover = (
+      clientX: number,
+      clientY: number,
+      force = false
+    ) => {
+      const targetMesh = getTargetMesh()
+      const triCount = targetMesh?.geometry.index
+        ? Math.floor(targetMesh.geometry.index.count / 3)
+        : Math.floor((targetMesh?.geometry.getAttribute("position")?.count ?? 0) / 3)
+      const minIntervalMs = triCount > 40_000 ? 80 : 30
+      const now = performance.now()
+      if (!force && now - lastHoverMoveRef.current < minIntervalMs) return
+      lastHoverMoveRef.current = now
+
+      const hit = raycastTarget(clientX, clientY, false)
+      if (!hit) {
+        if (autoLoopPreviewRef.current) {
+          autoLoopPreviewRef.current = null
+          rebuildVisuals()
+        }
+        return
+      }
+
+      const tiltKey = Math.round(tiltAngleRef.current / TILT_STEP_RAD)
+      const ptCount = stateRef.current.autoLoopPoints
+      const cacheKey = `${hit.mesh.uuid}:${hit.faceIndex}:${tiltKey}:${ptCount}`
+      if (!force && autoLoopCacheRef.current?.key === cacheKey) {
+        if (autoLoopPreviewRef.current !== autoLoopCacheRef.current.result) {
+          autoLoopPreviewRef.current = autoLoopCacheRef.current.result
+          rebuildVisuals()
+        }
+        return
+      }
+
+      // 1. If hovering right near a sharp 90° crease (like a neck/collar seam) and not manually tilted,
+      //    trace the exact dihedral-aware sharp-edge loop in 1 click!
+      let detected: AutoLoopResult | null = null
+      if (tiltKey === 0) {
+        const cam = cameraRef.current?.getCamera() ?? null
+        const vh = dom.getBoundingClientRect().height || 800
+        const worldHit = hit.localPos.clone().applyMatrix4(hit.mesh.matrixWorld)
+        const snapWorld = computePixelWorldRadius(worldHit, cam, vh, 8)
+        const s = new THREE.Vector3()
+        hit.mesh.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), s)
+        const avgScale = Math.max(
+          1e-4,
+          (Math.abs(s.x) + Math.abs(s.y) + Math.abs(s.z)) / 3
+        )
+        const crease = traceSharpEdgeLoopNearPoint(
+          hit.mesh.geometry,
+          hit.localPos,
+          snapWorld / avgScale
+        )
+        if (crease && crease.loopPoints.length >= 4) {
+          const poly = crease.loopPoints
+          const cumLen: number[] = [0]
+          let total = 0
+          for (let i = 0; i < poly.length; i++) {
+            total += poly[i].distanceTo(poly[(i + 1) % poly.length])
+            cumLen.push(total)
+          }
+          if (total > 1e-4) {
+            const pts: OrganicCutPoint[] = []
+            let segIdx = 0
+            for (let k = 0; k < ptCount; k++) {
+              const targetDist = (k / ptCount) * total
+              while (segIdx < poly.length - 1 && cumLen[segIdx + 1] < targetDist) {
+                segIdx++
+              }
+              const segStart = cumLen[segIdx]
+              const segLen = Math.max(1e-8, cumLen[segIdx + 1] - segStart)
+              const t = Math.max(0, Math.min(1, (targetDist - segStart) / segLen))
+              const p = poly[segIdx].clone().lerp(poly[(segIdx + 1) % poly.length], t)
+              pts.push({
+                pos: { x: p.x, y: p.y, z: p.z },
+                normal: {
+                  x: crease.normal.x,
+                  y: crease.normal.y,
+                  z: crease.normal.z,
+                },
+              })
+            }
+            detected = {
+              points: pts,
+              rawLoop: poly,
+              perimeterMm: total,
+              bestAngleRad: 0,
+              planeNormal: crease.normal,
+              isClosed: true,
+            }
+          }
+        }
+      }
+
+      // 2. Clean stateless cross-section auto-loop (same rock-solid logic before & after placing!)
+      if (!detected) {
+        detected = detectAutoLoopOnMesh(
+          hit.mesh.geometry,
+          hit.localPos,
+          hit.localNormal,
+          {
+            targetPoints: ptCount,
+            tiltAngleRad: tiltAngleRef.current,
+          }
+        )
+      }
+      autoLoopCacheRef.current = { key: cacheKey, result: detected }
+      autoLoopPreviewRef.current = detected
+      rebuildVisuals()
+    }
+
+    const releaseControls = () => {
+      const controls = cameraRef.current?.controls
+      if (draggingRef.current) {
+        if (controls) controls.enabled = draggingRef.current.wasControlsEnabled
+        draggingRef.current = null
+      }
+      if (loopMovingRef.current) {
+        if (controls) controls.enabled = loopMovingRef.current.wasControlsEnabled
+        loopMovingRef.current = null
+      }
+      if (altSlidingRef.current) {
+        if (controls) controls.enabled = altSlidingRef.current.wasControlsEnabled
+        altSlidingRef.current = null
+      }
+      dom.style.cursor = "crosshair"
+    }
+
+    const pushHistory = (prev: OrganicCutState) => {
+      pointHistoryRef.current.push({
+        points: prev.points.map((p) => ({
+          pos: { ...p.pos },
+          normal: { ...p.normal },
+        })),
+        closed: prev.closed,
+      })
+      if (pointHistoryRef.current.length > 50) {
+        pointHistoryRef.current.shift()
+      }
+    }
+
+    const undoCurvePoint = (): boolean => {
+      if (stateRef.current.points.length === 0) {
+        pointHistoryRef.current = []
+        return false
+      }
+      if (pointHistoryRef.current.length > 0) {
+        const snap = pointHistoryRef.current.pop()!
+        onChangeRef.current?.((prev) => ({
+          ...prev,
+          points: snap.points,
+          closed: snap.closed,
+        }))
+        return true
+      }
+      onChangeRef.current?.((prev) => {
+        const nextPts = prev.points.slice(0, -1)
+        return {
+          ...prev,
+          points: nextPts,
+          closed: prev.closed && nextPts.length >= 3,
+        }
+      })
+      return true
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownRef.current = {
+        x: e.clientX,
+        y: e.clientY,
+        button: e.button,
+        altKey: e.altKey,
+      }
+
+      const isLoopMode = stateRef.current.selectionMode === "loop"
+
+      // Drag existing control point in either mode
+      if (e.button === 0 && !e.altKey) {
+        const hitIdx = findNearestPointIdx(e.clientX, e.clientY)
+        if (hitIdx !== null) {
+          const controls = cameraRef.current?.controls
+          draggingRef.current = {
+            pointIdx: hitIdx,
+            wasControlsEnabled: controls ? controls.enabled : true,
+          }
+          pushHistory(stateRef.current)
+          if (controls) controls.enabled = false
+          e.stopPropagation()
+          return
+        }
+      }
+
+      // Dragging the placed loop uses the exact same clean stateless detectAutoLoopOnMesh
+      // as hovering before placing — never drifts, never self-intersects, follows bends!
+      if (
+        e.button === 0 &&
+        !e.altKey &&
+        stateRef.current.closed &&
+        stateRef.current.points.length >= 3
+      ) {
+        const hitLoop =
+          isOverCuttingPatch(e.clientX, e.clientY) ||
+          isNearSmoothedLoop(e.clientX, e.clientY)
+        const mesh = getTargetMesh()
+        if (hitLoop && mesh) {
+          const controls = cameraRef.current?.controls
+          pushHistory(stateRef.current)
+          loopMovingRef.current = {
+            wasControlsEnabled: controls ? controls.enabled : true,
+            targetPointCount: Math.max(4, stateRef.current.points.length),
+          }
+          if (controls) controls.enabled = false
+          dom.style.cursor = "move"
+          e.stopPropagation()
+          return
+        }
+      }
+
+      if (e.button === 0 && (e.altKey || isLoopMode)) {
+        const hit = raycastTarget(e.clientX, e.clientY, false)
+        if (hit) {
+          const controls = cameraRef.current?.controls
+          altSlidingRef.current = {
+            wasControlsEnabled: controls ? controls.enabled : true,
+          }
+          if (controls) controls.enabled = false
+          updateAutoLoopHover(e.clientX, e.clientY, true)
+          e.stopPropagation()
+        }
+      }
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (
+        (draggingRef.current || altSlidingRef.current || loopMovingRef.current) &&
+        e.buttons === 0
+      ) {
+        releaseControls()
+      }
+
+      if (loopMovingRef.current) {
+        pendingSlidePtRef.current = { x: e.clientX, y: e.clientY }
+        if (slideRafRef.current === null) {
+          slideRafRef.current = requestAnimationFrame(() => {
+            slideRafRef.current = null
+            const pt = pendingSlidePtRef.current
+            pendingSlidePtRef.current = null
+            const activeMove = loopMovingRef.current
+            const curMesh = getTargetMesh()
+            if (!activeMove || !curMesh || !pt) return
+            const hit = raycastTarget(pt.x, pt.y, false)
+            if (!hit) return
+            const nextLoop = detectAutoLoopOnMesh(
+              curMesh.geometry,
+              hit.localPos,
+              hit.localNormal,
+              { targetPoints: activeMove.targetPointCount }
+            )
+            if (
+              !nextLoop ||
+              nextLoop.points.length < 3 ||
+              isControlLoopSelfIntersecting(nextLoop.points)
+            ) {
+              return
+            }
+            onChangeRef.current?.((prev) => ({
+              ...prev,
+              points: nextLoop.points,
+              closed: true,
+            }))
+          })
+        }
+        e.stopPropagation()
+        return
+      }
+
+      if (altSlidingRef.current) {
+        updateAutoLoopHover(e.clientX, e.clientY)
+        e.stopPropagation()
+        return
+      }
+
+      if (draggingRef.current) {
+        const hit = raycastTarget(e.clientX, e.clientY, false)
+        if (hit) {
+          const idx = draggingRef.current.pointIdx
+          onChangeRef.current?.((prev) => {
+            if (idx < 0 || idx >= prev.points.length) return prev
+            const nextPts = prev.points.slice()
+            nextPts[idx] = {
+              pos: { x: hit.localPos.x, y: hit.localPos.y, z: hit.localPos.z },
+              normal: {
+                x: hit.localNormal.x,
+                y: hit.localNormal.y,
+                z: hit.localNormal.z,
+              },
+            }
+            return { ...prev, points: nextPts }
+          })
+        }
+        e.stopPropagation()
+        return
+      }
+
+      const hIdxForLoop = findNearestPointIdx(e.clientX, e.clientY)
+      const hasPlacedLoop =
+        stateRef.current.closed && stateRef.current.points.length >= 3
+      if (
+        e.altKey ||
+        (stateRef.current.selectionMode === "loop" &&
+          !hasPlacedLoop &&
+          hIdxForLoop === null)
+      ) {
+        if (snapHoverRef.current) snapHoverRef.current = null
+        updateAutoLoopHover(e.clientX, e.clientY)
+        return
+      }
+
+      if (autoLoopPreviewRef.current) {
+        autoLoopPreviewRef.current = null
+        rebuildVisuals()
+      }
+
+      const hIdx = findNearestPointIdx(e.clientX, e.clientY)
+      const overLoop =
+        hIdx === null &&
+        stateRef.current.closed &&
+        stateRef.current.points.length >= 3 &&
+        (isOverCuttingPatch(e.clientX, e.clientY) ||
+          isNearSmoothedLoop(e.clientX, e.clientY))
+      let needsRebuild = false
+      const desiredCursor =
+        hIdx !== null ? "grab" : overLoop ? "move" : "crosshair"
+      if (dom.style.cursor !== desiredCursor) {
+        dom.style.cursor = desiredCursor
+      }
+      if (hIdx !== hoveredPointIdxRef.current) {
+        hoveredPointIdxRef.current = hIdx
+        needsRebuild = true
+      }
+
+      if (hIdx === null && e.buttons === 0) {
+        const now = performance.now()
+        if (now - lastSnapMoveRef.current >= 30) {
+          lastSnapMoveRef.current = now
+          const hit = raycastTarget(e.clientX, e.clientY, true)
+          const nextSnap = hit?.snapped
+            ? { pos: hit.localPos, isVertex: hit.isVertex }
+            : null
+          const prevSnap = snapHoverRef.current
+          if (
+            Boolean(nextSnap) !== Boolean(prevSnap) ||
+            (nextSnap &&
+              prevSnap &&
+              nextSnap.pos.distanceToSquared(prevSnap.pos) > 1e-4)
+          ) {
+            snapHoverRef.current = nextSnap
+            updateSnapDot()
+          }
+        }
+      } else if (snapHoverRef.current) {
+        snapHoverRef.current = null
+        updateSnapDot()
+      }
+
+      if (needsRebuild) rebuildVisuals()
+    }
+
+    const onPointerUp = (e: PointerEvent) => {
+      const down = pointerDownRef.current
+      pointerDownRef.current = null
+
+      const moved = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : Infinity
+      const wasClick = down !== null && moved <= CLICK_MOVE_TOL_PX
+
+      if (loopMovingRef.current) {
+        releaseControls()
+        setPreviewNonce((n) => n + 1)
+        rebuildVisuals()
+        e.stopPropagation()
+        return
+      }
+
+      if (altSlidingRef.current) {
+        const loop = autoLoopPreviewRef.current
+        releaseControls()
+        if (loop && loop.points.length >= 3) {
+          onChangeRef.current?.((prev) => {
+            pushHistory(prev)
+            return {
+              ...prev,
+              points: loop.points,
+              closed: true,
+            }
+          })
+          autoLoopPreviewRef.current = null
+          setPreviewNonce((n) => n + 1)
+          rebuildVisuals()
+        }
+        e.stopPropagation()
+        return
+      }
+
+      if (draggingRef.current) {
+        const draggedIdx = draggingRef.current.pointIdx
+        releaseControls()
+        if (
+          wasClick &&
+          draggedIdx === 0 &&
+          !stateRef.current.closed &&
+          stateRef.current.points.length >= 3
+        ) {
+          onChangeRef.current?.((prev) => ({ ...prev, closed: true }))
+        }
+        setPreviewNonce((n) => n + 1)
+        rebuildVisuals()
+        e.stopPropagation()
+        return
+      }
+
+      if (!wasClick) return
+
+      if (e.button === 2) {
+        const hitIdx = findNearestPointIdx(e.clientX, e.clientY)
+        if (hitIdx !== null) {
+          suppressContextMenuRef.current = true
+          onChangeRef.current?.((prev) => {
+            pushHistory(prev)
+            const nextPts = prev.points.filter((_, i) => i !== hitIdx)
+            return {
+              ...prev,
+              points: nextPts,
+              closed: prev.closed && nextPts.length >= 3,
+            }
+          })
+          e.preventDefault()
+          e.stopPropagation()
+        }
+        return
+      }
+
+      if (e.button !== 0) return
+
+      const hit = raycastTarget(e.clientX, e.clientY)
+      if (!hit) return
+
+      const newPt: OrganicCutPoint = {
+        pos: { x: hit.localPos.x, y: hit.localPos.y, z: hit.localPos.z },
+        normal: {
+          x: hit.localNormal.x,
+          y: hit.localNormal.y,
+          z: hit.localNormal.z,
+        },
+      }
+      const insertIdx = findNearestSegmentInsertIdx(e.clientX, e.clientY)
+      onChangeRef.current?.((prev) => {
+        pushHistory(prev)
+        if (insertIdx !== null && prev.points.length >= 2) {
+          const nextPts = prev.points.slice()
+          nextPts.splice(insertIdx, 0, newPt)
+          return { ...prev, points: nextPts }
+        }
+        if (prev.closed) {
+          return { ...prev, points: [newPt], closed: false }
+        }
+        return { ...prev, points: [...prev.points, newPt] }
+      })
+    }
+
+    const onContextMenu = (e: MouseEvent) => {
+      if (suppressContextMenuRef.current) {
+        suppressContextMenuRef.current = false
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
+
+    const onWheel = (e: WheelEvent) => {
+      if (
+        (e.altKey && (autoLoopPreviewRef.current || altSlidingRef.current)) ||
+        altSlidingRef.current
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        tiltAngleRef.current += e.deltaY > 0 ? TILT_STEP_RAD : -TILT_STEP_RAD
+        updateAutoLoopHover(e.clientX, e.clientY, true)
+        return
+      }
+      // Scroll while hovering the closed cutting plane adjusts point count (±2, range 4..24)
+      if (
+        !e.altKey &&
+        stateRef.current.closed &&
+        stateRef.current.points.length >= 3 &&
+        (isOverCuttingPatch(e.clientX, e.clientY) ||
+          isNearSmoothedLoop(e.clientX, e.clientY))
+      ) {
+        e.preventDefault()
+        e.stopPropagation()
+        const delta = e.deltaY < 0 ? 2 : -2
+        onChangeRef.current?.((prev) => {
+          const nextCount = Math.max(4, Math.min(24, prev.points.length + delta))
+          if (nextCount === prev.points.length) return prev
+          const resampled = resampleClosedLoop3D(prev.points, nextCount)
+          const frame = computeBestFitFrame(prev.points)
+          return {
+            ...prev,
+            autoLoopPoints: nextCount,
+            points: resampled.map((v) => ({
+              pos: { x: v.x, y: v.y, z: v.z },
+              normal: {
+                x: frame.normal.x,
+                y: frame.normal.y,
+                z: frame.normal.z,
+              },
+            })),
+          }
+        })
+        setPreviewNonce((n) => n + 1)
+        return
+      }
+      if (stateRef.current.points.length > 0 && zoomRafRef.current === null) {
+        zoomRafRef.current = requestAnimationFrame(() => {
+          zoomRafRef.current = null
+          rebuildVisuals()
+        })
+      }
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+        if (undoCurvePoint()) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+        return
+      }
+      if (e.key === "Backspace") {
+        if (undoCurvePoint()) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+      } else if (e.key === "Enter") {
+        if (!stateRef.current.closed && stateRef.current.points.length >= 3) {
+          e.preventDefault()
+          onChangeRef.current?.((prev) => ({ ...prev, closed: true }))
+        }
+      } else if (e.key === "Escape") {
+        releaseControls()
+        if (autoLoopPreviewRef.current) {
+          autoLoopPreviewRef.current = null
+          rebuildVisuals()
+        }
+      }
+    }
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Alt" && !altSlidingRef.current && autoLoopPreviewRef.current) {
+        autoLoopPreviewRef.current = null
+        rebuildVisuals()
+      }
+    }
+
+    dom.style.cursor = "crosshair"
+    dom.addEventListener("pointerdown", onPointerDown, true)
+    window.addEventListener("pointermove", onPointerMove)
+    window.addEventListener("pointerup", onPointerUp)
+    window.addEventListener("pointercancel", releaseControls)
+    window.addEventListener("blur", releaseControls)
+    dom.addEventListener("contextmenu", onContextMenu, true)
+    dom.addEventListener("wheel", onWheel, { capture: true, passive: false })
+    window.addEventListener("keydown", onKeyDown, true)
+    window.addEventListener("keyup", onKeyUp)
+
+    return () => {
+      releaseControls()
+      if (zoomRafRef.current !== null) {
+        cancelAnimationFrame(zoomRafRef.current)
+        zoomRafRef.current = null
+      }
+      if (slideRafRef.current !== null) {
+        cancelAnimationFrame(slideRafRef.current)
+        slideRafRef.current = null
+      }
+      pendingSlidePtRef.current = null
+      dom.style.cursor = ""
+      dom.removeEventListener("pointerdown", onPointerDown, true)
+      window.removeEventListener("pointermove", onPointerMove)
+      window.removeEventListener("pointerup", onPointerUp)
+      window.removeEventListener("pointercancel", releaseControls)
+      window.removeEventListener("blur", releaseControls)
+      dom.removeEventListener("contextmenu", onContextMenu, true)
+      dom.removeEventListener("wheel", onWheel, true)
+      window.removeEventListener("keydown", onKeyDown, true)
+      window.removeEventListener("keyup", onKeyUp)
+    }
+  }, [active, cameraRef, getTargetMesh, rebuildVisuals, sceneRef, updateSnapDot])
+
+  React.useEffect(() => {
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current)
+        previewTimerRef.current = null
+      }
+      if (previewTaskRef.current) {
+        previewTaskRef.current.cancel()
+        previewTaskRef.current = null
+      }
+      if (exactPreviewRef.current) {
+        disposeGeometries(exactPreviewRef.current.parts)
+        exactPreviewRef.current = null
+      }
+      restoreHiddenMesh()
+      const st = sceneRef.current
+      if (snapDotRef.current) {
+        snapDotRef.current.geometry.dispose()
+        ;(snapDotRef.current.material as THREE.Material).dispose()
+        st?.scene?.remove(snapDotRef.current)
+        snapDotRef.current = null
+      }
+      if (groupRef.current) {
+        disposeGroupChildren(groupRef.current)
+        st?.scene?.remove(groupRef.current)
+        groupRef.current = null
+      }
+    }
+  }, [restoreHiddenMesh, sceneRef])
+
+  return { rebuildCurveCutOverlay: rebuildVisuals }
+}

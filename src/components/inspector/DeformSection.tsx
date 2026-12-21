@@ -15,6 +15,16 @@ import {
   hasActiveDeform,
   sanitizeDeformParams,
 } from "../../three/geometryOps"
+import {
+  applyDeformWithStack,
+  COMPLEX_STACK_TRI_THRESHOLD,
+  getStageInputGeometry,
+  hasActiveHollow,
+} from "../../three/modifierStack"
+import {
+  HollowStackNotice,
+  useAsyncHollowRecalc,
+} from "../../hooks/useAsyncHollowRecalc"
 import { inp, neutralChipBtn, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
@@ -83,11 +93,20 @@ export function DeformSection({
   const deformRafRef = React.useRef<number | null>(null)
   const pendingContinuousRef = React.useRef<Partial<DeformParams> | null>(null)
   const current = sanitizeDeformParams(selectedObj.deform ?? DEFAULT_DEFORM_PARAMS)
-  const baseGeo = selectedObj.deformBaseGeometry ?? selectedObj.geometry
+  const baseGeo = getStageInputGeometry(selectedObj, "deform")
   const triCount = baseGeo.index
     ? baseGeo.index.count / 3
     : (baseGeo.attributes.position?.count ?? 0) / 3
-  const isHeavyModel = triCount > 8000
+  const isHeavyModel = triCount > COMPLEX_STACK_TRI_THRESHOLD
+  const [stackNotice, setStackNotice] = React.useState<HollowStackNotice>(null)
+  React.useEffect(() => {
+    setStackNotice(null)
+  }, [selectedObj.id])
+  const { runHollowAsync, cancelHollowAsync } = useAsyncHollowRecalc({
+    objectId: selectedObj.id,
+    patchObject,
+    setNotice: setStackNotice,
+  })
 
   const clearPendingDebounce = React.useCallback(() => {
     if (debounceTimerRef.current !== null) {
@@ -259,17 +278,36 @@ export function DeformSection({
   }
 
   const applyDeformPatch = React.useCallback(
-    (partial: Partial<DeformParams>, recordHistory: boolean) => {
-      patchObject(
-        selectedObj.id,
-        (o) => {
-          const baseParams = sanitizeDeformParams(o.deform ?? DEFAULT_DEFORM_PARAMS)
-          return applyDeformModifier(o, { ...baseParams, ...partial })
-        },
-        recordHistory
+    (
+      partial: Partial<DeformParams>,
+      recordHistory: boolean,
+      deferHollow = false
+    ) => {
+      const baseParams = sanitizeDeformParams(
+        selectedObj.deform ?? DEFAULT_DEFORM_PARAMS
       )
+      const res = applyDeformWithStack(
+        selectedObj,
+        { ...baseParams, ...partial },
+        { skipHollow: true }
+      )
+      patchObject(selectedObj.id, () => res.object, recordHistory)
+      setStackNotice(
+        res.recommendBake
+          ? { text: t("inspector.stack.bakeHint"), error: false }
+          : null
+      )
+      if (res.pendingHollowBase) {
+        if (deferHollow) {
+          cancelHollowAsync()
+        } else {
+          runHollowAsync(res.object, res.pendingHollowBase, {
+            recommendBake: res.recommendBake,
+          })
+        }
+      }
     },
-    [patchObject, selectedObj.id]
+    [patchObject, selectedObj, t, cancelHollowAsync, runHollowAsync]
   )
 
   const flushPendingDeformRaf = React.useCallback(() => {
@@ -316,7 +354,7 @@ export function DeformSection({
       if (firstInSession) {
         editSessionRef.current = `${selectedObj.id}:active`
       }
-      applyDeformPatch(partial, firstInSession)
+      applyDeformPatch(partial, firstInSession, throttleRaf)
       return
     }
     pendingContinuousRef.current = { ...pendingContinuousRef.current, ...partial }
@@ -330,7 +368,7 @@ export function DeformSection({
       if (firstInSession) {
         editSessionRef.current = `${selectedObj.id}:active`
       }
-      applyDeformPatch(patch, firstInSession)
+      applyDeformPatch(patch, firstInSession, true)
     })
   }
 
@@ -650,11 +688,9 @@ export function DeformSection({
                 }}
                 onPointerUp={(event) => {
                   flushPendingDeformRaf()
-                  if (isHeavyModel) {
-                    const pct = Number(event.currentTarget.value)
-                    if (Math.abs(pct / 100 - current.taper) > 1e-4) {
-                      applyDeformPatch({ taper: pct / 100 }, true)
-                    }
+                  const pct = Number(event.currentTarget.value)
+                  if (isHeavyModel || hasActiveHollow(selectedObj)) {
+                    applyDeformPatch({ taper: pct / 100 }, isHeavyModel)
                   }
                   editSessionRef.current = null
                 }}
@@ -826,11 +862,9 @@ export function DeformSection({
                 }}
                 onPointerUp={(event) => {
                   flushPendingDeformRaf()
-                  if (isHeavyModel) {
-                    const deg = Number(event.currentTarget.value)
-                    if (Math.abs(deg - current.twistDeg) > 1e-3) {
-                      applyDeformPatch({ twistDeg: deg }, true)
-                    }
+                  const deg = Number(event.currentTarget.value)
+                  if (isHeavyModel || hasActiveHollow(selectedObj)) {
+                    applyDeformPatch({ twistDeg: deg }, isHeavyModel)
                   }
                   editSessionRef.current = null
                 }}
@@ -1025,11 +1059,22 @@ export function DeformSection({
                   clearPendingDebounce()
                   flushPendingDeformRaf()
                   editSessionRef.current = null
-                  patchObject(
-                    selectedObj.id,
-                    (o) => applyDeformModifier(o, DEFAULT_DEFORM_PARAMS),
-                    true
+                  const res = applyDeformWithStack(
+                    selectedObj,
+                    DEFAULT_DEFORM_PARAMS,
+                    { skipHollow: true }
                   )
+                  patchObject(selectedObj.id, () => res.object, true)
+                  setStackNotice(
+                    res.recommendBake
+                      ? { text: t("inspector.stack.bakeHint"), error: false }
+                      : null
+                  )
+                  if (res.pendingHollowBase) {
+                    runHollowAsync(res.object, res.pendingHollowBase, {
+                      recommendBake: res.recommendBake,
+                    })
+                  }
                 }}
                 style={{
                   ...miniChip(false),
@@ -1045,6 +1090,29 @@ export function DeformSection({
                 <Icon name="reset" size={14} />
               </button>
             </div>
+
+            {(stackNotice || (isHeavyModel && hasActiveHollow(selectedObj))) && (
+              <div
+                role="status"
+                style={{
+                  fontSize: 10.5,
+                  lineHeight: 1.35,
+                  padding: "6px 8px",
+                  borderRadius: rSm,
+                  color: stackNotice?.error ? "#FCA5A5" : "#FCD34D",
+                  background: stackNotice?.error
+                    ? "rgba(239,68,68,0.12)"
+                    : "rgba(245,158,11,0.12)",
+                  border: `1px solid ${
+                    stackNotice?.error
+                      ? "rgba(239,68,68,0.32)"
+                      : "rgba(245,158,11,0.32)"
+                  }`,
+                }}
+              >
+                {stackNotice ? stackNotice.text : t("inspector.stack.bakeHint")}
+              </div>
+            )}
 
           </>
         )}

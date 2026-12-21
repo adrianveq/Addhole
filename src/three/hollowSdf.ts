@@ -312,10 +312,13 @@ export function buildSdfInnerCore(
 
   // Evaluate SDF shifted by +wallThickness so the target isosurface is at 0
   // (negative = inside core, positive = outside core).
+  // Narrow-band cutoff + Z-column triangle inequality skip BVH queries far from the isosurface.
   const field = new Float32Array(nx * ny * nz)
   const strideY = nx
   const strideZ = nx * ny
   const hits: number[] = []
+  const bandDist = Math.max(wallThickness, 0) + 2.5 * voxelSize
+  const bandSq = bandDist * bandDist
 
   const rayJitterX = 1.37e-4 * voxelSize
   const rayJitterY = 2.93e-4 * voxelSize
@@ -333,13 +336,24 @@ export function buildSdfInnerCore(
 
       let hitIdx = 0
       let inside = false
+      let prevDist = 0
+      let hasPrev = false
       for (let iz = 0; iz < nz; iz++) {
         const pz = minZ + iz * voxelSize
         while (hitIdx < hits.length && hits[hitIdx] <= pz) {
           inside = !inside
           hitIdx++
         }
-        const dist = Math.sqrt(queryClosestDistSq(px, py, pz, bvh, tris, indices, Infinity))
+        let dist: number
+        if (hasPrev && prevDist - voxelSize > bandDist) {
+          // By triangle inequality this voxel is strictly farther than bandDist.
+          dist = prevDist - voxelSize
+        } else {
+          const dSq = queryClosestDistSq(px, py, pz, bvh, tris, indices, bandSq)
+          dist = dSq < bandSq ? Math.sqrt(dSq) : bandDist
+        }
+        prevDist = dist
+        hasPrev = true
         const sdf = inside ? -dist : dist
         field[iz * strideZ + iy * strideY + ix] = sdf + wallThickness
       }

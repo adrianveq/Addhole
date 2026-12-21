@@ -1,0 +1,245 @@
+import * as THREE from "three"
+import { describe, expect, it } from "vitest"
+import { checkMeshWatertight, tryFastWatertightRepair } from "./meshWatertight"
+
+function makeBoxNonIndexed(): THREE.BufferGeometry {
+  const b = new THREE.BoxGeometry(10, 10, 10)
+  const out = b.toNonIndexed()
+  b.dispose()
+  return out
+}
+
+describe("meshWatertight", () => {
+  it("detects a closed box as watertight", () => {
+    const geom = makeBoxNonIndexed()
+    const report = checkMeshWatertight(geom)
+    expect(report.isWatertight).toBe(true)
+    expect(report.openEdgeCount).toBe(0)
+    expect(report.nonManifoldEdgeCount).toBe(0)
+    expect(report.windingMismatchCount).toBe(0)
+    expect(report.invertedVolume).toBe(false)
+    geom.dispose()
+  })
+
+  it("detects and caps a box with one missing triangle", () => {
+    const full = makeBoxNonIndexed()
+    const pos = full.getAttribute("position") as THREE.BufferAttribute
+    const trimmed = new THREE.BufferGeometry()
+    trimmed.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(Array.from(pos.array).slice(0, pos.array.length - 9), 3)
+    )
+    full.dispose()
+
+    const before = checkMeshWatertight(trimmed)
+    expect(before.isWatertight).toBe(false)
+    expect(before.openEdgeCount).toBe(3)
+
+    const result = tryFastWatertightRepair(trimmed)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.openEdgeCount).toBe(0)
+    result.geometry.dispose()
+    trimmed.dispose()
+  })
+
+  it("detects and caps a box with one missing quad face (2 triangles)", () => {
+    const full = makeBoxNonIndexed()
+    const pos = full.getAttribute("position") as THREE.BufferAttribute
+    const trimmed = new THREE.BufferGeometry()
+    trimmed.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(Array.from(pos.array).slice(0, pos.array.length - 18), 3)
+    )
+    full.dispose()
+
+    const before = checkMeshWatertight(trimmed)
+    expect(before.isWatertight).toBe(false)
+    expect(before.openEdgeCount).toBe(4)
+
+    const result = tryFastWatertightRepair(trimmed)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.openEdgeCount).toBe(0)
+    result.geometry.dispose()
+    trimmed.dispose()
+  })
+
+  it("fixes inverted winding on a closed mesh", () => {
+    const full = makeBoxNonIndexed()
+    const arr = Array.from((full.getAttribute("position") as THREE.BufferAttribute).array)
+    for (let i = 0; i < arr.length; i += 9) {
+      const tx = arr[i + 3], ty = arr[i + 4], tz = arr[i + 5]
+      arr[i + 3] = arr[i + 6]; arr[i + 4] = arr[i + 7]; arr[i + 5] = arr[i + 8]
+      arr[i + 6] = tx; arr[i + 7] = ty; arr[i + 8] = tz
+    }
+    const inverted = new THREE.BufferGeometry()
+    inverted.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3))
+    full.dispose()
+
+    const before = checkMeshWatertight(inverted)
+    expect(before.isWatertight).toBe(true)
+    expect(before.invertedVolume).toBe(true)
+
+    const result = tryFastWatertightRepair(inverted)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.invertedVolume).toBe(false)
+    result.geometry.dispose()
+    inverted.dispose()
+  })
+
+  it("removes duplicate triangles cleanly", () => {
+    const full = makeBoxNonIndexed()
+    const arr = Array.from((full.getAttribute("position") as THREE.BufferAttribute).array)
+    // Duplicate the first triangle
+    const withDup = new THREE.BufferGeometry()
+    withDup.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute([...arr, ...arr.slice(0, 9)], 3)
+    )
+    full.dispose()
+
+    const before = checkMeshWatertight(withDup)
+    expect(before.isWatertight).toBe(false)
+    expect(before.duplicateTriCount).toBe(1)
+
+    const result = tryFastWatertightRepair(withDup)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.duplicateTriCount).toBe(0)
+    result.geometry.dispose()
+    withDup.dispose()
+  })
+
+  it("fixes locally flipped triangle winding via BFS without changing geometry", () => {
+    const full = makeBoxNonIndexed()
+    const arr = Array.from((full.getAttribute("position") as THREE.BufferAttribute).array)
+    // Flip ONLY the first triangle
+    const tx = arr[3], ty = arr[4], tz = arr[5]
+    arr[3] = arr[6]; arr[4] = arr[7]; arr[5] = arr[8]
+    arr[6] = tx; arr[7] = ty; arr[8] = tz
+    const badWinding = new THREE.BufferGeometry()
+    badWinding.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3))
+    full.dispose()
+
+    const before = checkMeshWatertight(badWinding)
+    expect(before.isWatertight).toBe(false)
+    expect(before.windingMismatchCount).toBeGreaterThan(0)
+
+    const result = tryFastWatertightRepair(badWinding)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.windingMismatchCount).toBe(0)
+    expect(result.report.triCount).toBe(12) // exact original triangle count
+    result.geometry.dispose()
+    badWinding.dispose()
+  })
+
+  it("removes dangling non-manifold fin triangles while keeping original box intact", () => {
+    const full = makeBoxNonIndexed()
+    const arr = Array.from((full.getAttribute("position") as THREE.BufferAttribute).array)
+    // Attach a dangling fin triangle sharing the first edge (v0, v1) and sticking out to (20, 20, 20)
+    const fin = [
+      arr[0], arr[1], arr[2],
+      arr[3], arr[4], arr[5],
+      20, 20, 20,
+    ]
+    const withFin = new THREE.BufferGeometry()
+    withFin.setAttribute("position", new THREE.Float32BufferAttribute([...arr, ...fin], 3))
+    full.dispose()
+
+    const before = checkMeshWatertight(withFin)
+    expect(before.isWatertight).toBe(false)
+    expect(before.nonManifoldEdgeCount).toBe(1)
+
+    const result = tryFastWatertightRepair(withFin)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.nonManifoldEdgeCount).toBe(0)
+    expect(result.report.triCount).toBe(12) // exact original box
+    result.geometry.dispose()
+    withFin.dispose()
+  })
+
+  it("splits collinear T-junctions to seal open seams without altering shape", () => {
+    const full = makeBoxNonIndexed()
+    const arr = Array.from((full.getAttribute("position") as THREE.BufferAttribute).array)
+    // Take first triangle (v0, v1, v2) and split edge (v0, v1) by replacing it with two tris through midpoint m
+    const mx = (arr[0] + arr[3]) / 2
+    const my = (arr[1] + arr[4]) / 2
+    const mz = (arr[2] + arr[5]) / 2
+    const rest = arr.slice(9)
+    const t0 = [arr[0], arr[1], arr[2], mx, my, mz, arr[6], arr[7], arr[8]]
+    const t1 = [mx, my, mz, arr[3], arr[4], arr[5], arr[6], arr[7], arr[8]]
+    const withTJunction = new THREE.BufferGeometry()
+    withTJunction.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute([...rest, ...t0, ...t1], 3)
+    )
+    full.dispose()
+
+    const before = checkMeshWatertight(withTJunction)
+    expect(before.isWatertight).toBe(false)
+    expect(before.openEdgeCount).toBe(3)
+
+    const result = tryFastWatertightRepair(withTJunction)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.openEdgeCount).toBe(0)
+    expect(result.report.triCount).toBe(14) // 11 untouched + 2 split + 2 split on neighbor edge
+    result.geometry.dispose()
+    withTJunction.dispose()
+  })
+
+  it("caps missing quad face using exact shortest diagonal (no extra centroid vertex)", () => {
+    const full = makeBoxNonIndexed()
+    const pos = full.getAttribute("position") as THREE.BufferAttribute
+    const trimmed = new THREE.BufferGeometry()
+    trimmed.setAttribute(
+      "position",
+      new THREE.Float32BufferAttribute(Array.from(pos.array).slice(0, pos.array.length - 18), 3)
+    )
+    full.dispose()
+
+    const result = tryFastWatertightRepair(trimmed)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.triCount).toBe(12) // exact original box triangle count!
+    result.geometry.dispose()
+    trimmed.dispose()
+  })
+
+  it("splits pinched non-manifold edge between two kissing boxes with zero lost triangles", () => {
+    const b1 = new THREE.BoxGeometry(10, 10, 10)
+    b1.translate(-5, -5, 0)
+    const b2 = new THREE.BoxGeometry(10, 10, 10)
+    b2.translate(5, 5, 0)
+    // Now b1 and b2 kiss strictly along the vertical edge (0, 0, z) for z in [-5, 5]
+    const n1 = b1.toNonIndexed()
+    const n2 = b2.toNonIndexed()
+    b1.dispose()
+    b2.dispose()
+    const a1 = Array.from((n1.getAttribute("position") as THREE.BufferAttribute).array)
+    const a2 = Array.from((n2.getAttribute("position") as THREE.BufferAttribute).array)
+    n1.dispose()
+    n2.dispose()
+
+    const pinched = new THREE.BufferGeometry()
+    pinched.setAttribute("position", new THREE.Float32BufferAttribute([...a1, ...a2], 3))
+
+    const before = checkMeshWatertight(pinched)
+    expect(before.isWatertight).toBe(false)
+    expect(before.openEdgeCount).toBe(0)
+    expect(before.nonManifoldEdgeCount).toBe(1)
+
+    const result = tryFastWatertightRepair(pinched)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.openEdgeCount).toBe(0)
+    expect(result.report.nonManifoldEdgeCount).toBe(0)
+    expect(result.report.triCount).toBe(24) // all 24 triangles preserved!
+    result.geometry.dispose()
+    pinched.dispose()
+  })
+})

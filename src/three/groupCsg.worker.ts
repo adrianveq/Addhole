@@ -13,6 +13,7 @@ import {
   evaluateAssemblyCsg,
   evaluateCsgGroup,
   findConnectedComponents,
+  getManifoldApi,
   manifoldReady,
   mirrorBufferGeometry,
   remeshObject,
@@ -21,6 +22,7 @@ import {
   symmetrizeBufferGeometry,
 } from "./geometryOps"
 import { applyBevelToGeometry } from "./bevelGeometry"
+import { tryFastWatertightRepair } from "./meshWatertight"
 
 type GroupCsgResponse =
   | { id: number; geometry: GeometryData; partCount: number }
@@ -237,6 +239,28 @@ workerScope.onmessage = async (event) => {
         postProgress(id, 0.9)
         postGeometry(id, result.geometry)
         result.geometry.dispose()
+      } finally {
+        unpacked.dispose()
+      }
+      return
+    }
+    if (request.type === "repairMesh") {
+      postProgress(id, 0.2, "Analyzing topology")
+      const unpacked = unpackGeometry(request.geometry)
+      try {
+        const result = tryFastWatertightRepair(unpacked, {
+          manifoldApi: getManifoldApi(),
+          allowPartial: true,
+        })
+        if (!result.repaired && !result.report.isWatertight) {
+          const r = result.report
+          throw new Error(
+            `Could not close mesh without altering geometry (open: ${r.openEdgeCount}, non-manifold: ${r.nonManifoldEdgeCount}, duplicates: ${r.duplicateTriCount}, winding: ${r.windingMismatchCount}, tris: ${r.triCount}).`
+          )
+        }
+        postProgress(id, 0.92, result.report.isWatertight ? "Repaired" : "Partially repaired")
+        postGeometry(id, result.geometry)
+        if (result.geometry !== unpacked) result.geometry.dispose()
       } finally {
         unpacked.dispose()
       }

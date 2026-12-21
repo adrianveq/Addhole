@@ -91,6 +91,11 @@ export type GroupCsgRequest =
       scale: { sx: number; sy: number; sz: number }
       entries: BevelModifierEntry[]
     }
+  | {
+      type: "repairMesh"
+      geometry: GeometryData
+      scale: { sx: number; sy: number; sz: number }
+    }
 
 export type GroupCsgWorkerMessage = {
   id: number
@@ -380,7 +385,8 @@ function transferables(request: GroupCsgRequest): Transferable[] {
           request.type === "clayPolish" ||
           request.type === "symmetrize" ||
           request.type === "mirror" ||
-          request.type === "bevel"
+          request.type === "bevel" ||
+          request.type === "repairMesh"
         ? [request.geometry]
         : request.type === "subtract"
           ? [request.solid, request.hole]

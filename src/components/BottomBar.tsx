@@ -33,6 +33,7 @@ export function BottomBar({
   savedBadge,
   handleExportStl,
   selectedIds,
+  selectedTriCount = 0,
   exportButtonLabel,
 }: {
   glass: React.CSSProperties
@@ -63,9 +64,14 @@ export function BottomBar({
   savedBadge: boolean
   handleExportStl: () => void
   selectedIds: string[]
+  selectedTriCount?: number
   exportButtonLabel?: string
 }) {
   const t = useT()
+  const wireTitle =
+    selectedTriCount > 0
+      ? `${t("bottom.wireframe")} (${selectedTriCount.toLocaleString()})`
+      : t("bottom.wireframe")
   return (
     <div
       className="adivi-bottom-bar"
@@ -132,8 +138,8 @@ export function BottomBar({
 
           <button
             type="button"
-            title={t("bottom.wireframe")}
-            aria-label={t("bottom.wireframe")}
+            title={wireTitle}
+            aria-label={wireTitle}
             onClick={() => setShowWireframe((v) => !v)}
             style={subtleSqBtn(showWireframe)}
           >

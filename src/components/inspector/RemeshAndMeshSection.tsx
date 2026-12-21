@@ -92,6 +92,7 @@ export interface RemeshAndMeshSectionProps {
   simplifyPercent: number
   setSimplifyPercent: React.Dispatch<React.SetStateAction<number>>
   handleSimplifySelected: () => void
+  onConfirmBakeModifiers?: (targets: SceneObject[]) => Promise<boolean>
   handleRemeshSelected?: (obj: SceneObject, targetTriangleLevel: number) => Promise<boolean>
   handleClayPolishSelected?: (obj: SceneObject, strength: number) => Promise<boolean>
   patchObject: (
@@ -132,6 +133,7 @@ export function RemeshAndMeshSection({
   simplifyPercent,
   setSimplifyPercent,
   handleSimplifySelected,
+  onConfirmBakeModifiers,
   handleRemeshSelected,
   handleClayPolishSelected,
   patchObject,
@@ -274,6 +276,12 @@ export function RemeshAndMeshSection({
               title={t("inspector.remesh.apply")}
               disabled={!canRemesh}
               onClick={async () => {
+                if (
+                  onConfirmBakeModifiers &&
+                  !(await onConfirmBakeModifiers([selectedObj]))
+                ) {
+                  return
+                }
                 if (handleRemeshSelected) {
                   const candidateRestore = captureMeshOpRestore(selectedObj)
                   const ok = await handleRemeshSelected(selectedObj, remeshValue)

@@ -293,6 +293,70 @@ function buildInnerCore(
   return null
 }
 
+const HOLLOW_FAST_PATH_MAX_TRIS = 2000
+interface CachedHollowCore {
+  key: string
+  coreGeometry: THREE.BufferGeometry
+  wallThicknessMm: number
+}
+
+// Single-entry cache keyed by geometry signature + scale + thickness so it hits
+// on both the main thread and inside the Web Worker (where geometries are unpacked fresh).
+let lastHollowCoreCache: CachedHollowCore | null = null
+
+function getGeometryTriCount(geometry: THREE.BufferGeometry): number {
+  const index = geometry.getIndex()
+  if (index) return Math.floor(index.count / 3)
+  const pos = geometry.getAttribute("position")
+  return pos ? Math.floor(pos.count / 3) : 0
+}
+
+function buildGeometrySignature(geometry: THREE.BufferGeometry): string {
+  const pos = geometry.getAttribute("position")
+  const index = geometry.getIndex()
+  const vertCount = pos ? pos.count : 0
+  const idxCount = index ? index.count : 0
+  if (!geometry.boundingBox) geometry.computeBoundingBox()
+  const bb = geometry.boundingBox
+  const b = bb
+    ? `${bb.min.x.toFixed(3)},${bb.min.y.toFixed(3)},${bb.min.z.toFixed(3)}|${bb.max.x.toFixed(3)},${bb.max.y.toFixed(3)},${bb.max.z.toFixed(3)}`
+    : "empty"
+  let sample = ""
+  if (pos && vertCount > 0) {
+    const step = Math.max(1, Math.floor(vertCount / 8))
+    for (let i = 0; i < vertCount; i += step) {
+      sample += `${pos.getX(i).toFixed(2)},${pos.getY(i).toFixed(2)},${pos.getZ(i).toFixed(2)};`
+    }
+  }
+  return `${vertCount}:${idxCount}:${b}:${sample}`
+}
+
+function getCachedHollowCore(key: string): CachedHollowCore | null {
+  return lastHollowCoreCache && lastHollowCoreCache.key === key
+    ? lastHollowCoreCache
+    : null
+}
+
+function setCachedHollowCore(
+  key: string,
+  coreGeometry: THREE.BufferGeometry,
+  wallThicknessMm: number
+): void {
+  if (lastHollowCoreCache && lastHollowCoreCache.coreGeometry !== coreGeometry) {
+    lastHollowCoreCache.coreGeometry.dispose()
+  }
+  lastHollowCoreCache = { key, coreGeometry, wallThicknessMm }
+}
+
+function isManifoldValid(geometry: THREE.BufferGeometry): boolean {
+  const api = getManifoldApi()
+  if (!api?.Manifold || !api?.Mesh) return true
+  const inst = bufferGeometryToManifold(api, geometry)
+  if (!inst) return false
+  inst.delete()
+  return true
+}
+
 function subtractCore(
   scaled: THREE.BufferGeometry,
   coreGeometry: THREE.BufferGeometry,
@@ -365,25 +429,63 @@ function hollowScaledBase(
   const scaled = base.clone()
   if (hasScale && scalable) scaled.scale(sx, sy, sz)
 
+  const hasTwist = Math.abs(obj.deform?.twistDeg ?? 0) > 1e-3
+  const triCount = getGeometryTriCount(scaled)
+  const tryFastCore =
+    !hasTwist &&
+    (Boolean(obj.primitiveKind) ||
+      (obj.bevelModifiers?.length ?? 0) > 0 ||
+      triCount <= HOLLOW_FAST_PATH_MAX_TRIS)
+
+  const cacheKey = `${buildGeometrySignature(base)}|${sx.toFixed(4)}|${sy.toFixed(4)}|${sz.toFixed(4)}|${requested.toFixed(2)}|${tryFastCore ? "f" : "s"}`
+  const cached = getCachedHollowCore(cacheKey)
+
   let hollowed: THREE.BufferGeometry | null = null
   let finalThickness = requested
 
-  // Fast path: vertex-normal inset (exact sharp/smooth corners for primitives & beveled solids).
-  // Skip for CSG-cut / imported / custom meshes where concave corners self-intersect.
-  if (obj.primitiveKind || (obj.bevelModifiers?.length ?? 0) > 0) {
+  if (cached) {
+    hollowed = subtractCore(
+      scaled,
+      cached.coreGeometry,
+      obj.rot,
+      openTop,
+      openBottom,
+      openTopOffsetMm,
+      openBottomOffsetMm
+    )
+    if (hollowed) {
+      finalThickness = cached.wallThicknessMm
+    }
+  }
+
+  // Fast path: vertex-normal inset (exact sharp/smooth corners for primitives,
+  // beveled solids, and simple low-poly meshes like cubes even without primitiveKind).
+  if (!hollowed && tryFastCore) {
     const fastCore = buildInnerCore(scaled, requested)
     if (fastCore) {
-      hollowed = subtractCore(
-        scaled,
-        fastCore.geometry,
-        obj.rot,
-        openTop,
-        openBottom,
-        openTopOffsetMm,
-        openBottomOffsetMm
-      )
-      finalThickness = fastCore.thickness
-      fastCore.geometry.dispose()
+      const requireManifoldCheck =
+        !obj.primitiveKind && (obj.bevelModifiers?.length ?? 0) === 0
+      const manifoldOk =
+        !requireManifoldCheck || isManifoldValid(fastCore.geometry)
+      if (manifoldOk) {
+        hollowed = subtractCore(
+          scaled,
+          fastCore.geometry,
+          obj.rot,
+          openTop,
+          openBottom,
+          openTopOffsetMm,
+          openBottomOffsetMm
+        )
+        if (hollowed) {
+          finalThickness = fastCore.thickness
+          setCachedHollowCore(cacheKey, fastCore.geometry, finalThickness)
+        } else {
+          fastCore.geometry.dispose()
+        }
+      } else {
+        fastCore.geometry.dispose()
+      }
     }
   }
 
@@ -402,8 +504,12 @@ function hollowScaledBase(
           openTopOffsetMm,
           openBottomOffsetMm
         )
-        finalThickness = sdfThickness
-        sdfCore.dispose()
+        if (hollowed) {
+          finalThickness = sdfThickness
+          setCachedHollowCore(cacheKey, sdfCore, finalThickness)
+        } else {
+          sdfCore.dispose()
+        }
       }
     }
   }

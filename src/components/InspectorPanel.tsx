@@ -223,8 +223,14 @@ export function InspectorPanel({
   handleClayPolishSelected,
   clippingPreview,
   setClippingPreview,
+  cutToolMode,
+  setCutToolMode,
   cutPlaneState,
   setCutPlaneState,
+  organicCutState,
+  setOrganicCutState,
+  organicCutSelfIntersection,
+  onApplyCurveCut,
   cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
@@ -313,8 +319,14 @@ export function InspectorPanel({
   handleClayPolishSelected?: (obj: SceneObject, strength: number) => Promise<boolean>
   clippingPreview: ClippingPreviewState
   setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
+  cutToolMode?: import("../types/editor").CutToolMode
+  setCutToolMode?: (mode: import("../types/editor").CutToolMode) => void
   cutPlaneState: import("../types/editor").CutPlaneState
   setCutPlaneState: React.Dispatch<React.SetStateAction<import("../types/editor").CutPlaneState>>
+  organicCutState?: import("../types/editor").OrganicCutState
+  setOrganicCutState?: React.Dispatch<React.SetStateAction<import("../types/editor").OrganicCutState>>
+  organicCutSelfIntersection?: boolean
+  onApplyCurveCut?: (mode: "both" | "deleteSmallest") => void
   cutBoundsCm: { min: import("../types/editor").Vec3; max: import("../types/editor").Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
@@ -668,9 +680,11 @@ export function InspectorPanel({
           openBottom: SHOW_OPEN_FACES && cutBottom,
           openTopMm: roundedTopMm,
           openBottomMm: roundedBottomMm,
-          tryFastCore: Boolean(
-            selectedObj.primitiveKind || (selectedObj.bevelModifiers?.length ?? 0) > 0
-          ),
+          tryFastCore:
+            Math.abs(selectedObj.deform?.twistDeg ?? 0) <= 1e-3 &&
+            Boolean(
+              selectedObj.primitiveKind || (selectedObj.bevelModifiers?.length ?? 0) > 0
+            ),
         },
         (progress) =>
           setHollowBusy((cur) =>
@@ -1693,6 +1707,7 @@ export function InspectorPanel({
           inflateInput={inflateInput}
           setInflateInput={setInflateInput}
           inflateEditSessionRef={inflateEditSessionRef}
+          onConfirmBakeModifiers={onConfirmBakeModifiers}
           patchObject={patchObject}
         />
       )}
@@ -1767,8 +1782,14 @@ export function InspectorPanel({
           accentBorder={accentBorder}
           lengthUnit={lengthUnit}
           isSingleMeshSelected={isSingleMeshSelected}
+          cutToolMode={cutToolMode}
+          setCutToolMode={setCutToolMode}
           cutPlaneState={cutPlaneState}
           setCutPlaneState={setCutPlaneState}
+          organicCutState={organicCutState}
+          setOrganicCutState={setOrganicCutState}
+          organicCutSelfIntersection={organicCutSelfIntersection}
+          onApplyCurveCut={onApplyCurveCut}
           cutBoundsCm={cutBoundsCm}
           onResetCutPlane={onResetCutPlane}
           onApplyCut={onApplyCut}
@@ -1938,6 +1959,7 @@ export function InspectorPanel({
           simplifyPercent={simplifyPercent}
           setSimplifyPercent={setSimplifyPercent}
           handleSimplifySelected={handleSimplifySelected}
+          onConfirmBakeModifiers={onConfirmBakeModifiers}
           handleRemeshSelected={handleRemeshSelected}
           handleClayPolishSelected={handleClayPolishSelected}
           patchObject={patchObject}

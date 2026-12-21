@@ -33,6 +33,8 @@ import {
   BevelSelectionScope,
   ClippingPreviewState,
   CutPlaneState,
+  CutToolMode,
+  OrganicCutState,
   SavedMeasurement,
   primitiveHasActiveEdgeBevel,
   primitiveSupportsEdgeBevel,
@@ -112,6 +114,7 @@ interface InternalSceneHandle extends SceneControllerHandle {
 installMeshBvhRaycast()
 import { computeMeasureMeshBox } from "../three/measureTool"
 import { useViewportMeasure } from "./viewport/useViewportMeasure"
+import { useViewportOrganicCut } from "./viewport/useViewportOrganicCut"
 import {
   type BevelDragOverlayState,
   type BevelHandleLabelState,
@@ -291,8 +294,14 @@ export interface ViewportCanvasProps {
     options?: { quiet?: boolean }
   ) => void
   clippingPreview: ClippingPreviewState
+  cutToolMode?: CutToolMode
   cutPlaneState?: CutPlaneState
   onCutPlaneChange?: (next: CutPlaneState) => void
+  organicCutState?: OrganicCutState
+  onOrganicCutChange?: (
+    updater: OrganicCutState | ((prev: OrganicCutState) => OrganicCutState)
+  ) => void
+  onOrganicCutSelfIntersectionChange?: (hasSelf: boolean) => void
   cutDeleteHover?: boolean
   onMeasureScale?: (objectId: string | null, factor: number) => void
   measurements?: SavedMeasurement[]
@@ -403,8 +412,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     lengthUnit,
     scaleUnit,
     clippingPreview,
+    cutToolMode = "plane",
     cutPlaneState,
     onCutPlaneChange,
+    organicCutState,
+    onOrganicCutChange,
+    onOrganicCutSelfIntersectionChange,
     cutDeleteHover = false,
     measurements = [],
     onSaveMeasurement,
@@ -740,6 +753,30 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onSaveMeasurement,
     onUpdateMeasurementOffset,
     onSyncMeasurementDistances,
+  })
+
+  const cutToolModeRef = React.useRef<CutToolMode>(cutToolMode)
+  cutToolModeRef.current = cutToolMode
+
+  useViewportOrganicCut({
+    toolMode,
+    cutToolMode,
+    selectedIds,
+    organicCutState: organicCutState ?? {
+      points: [],
+      closed: false,
+      marginMm: 2,
+      flatnessPct: 0,
+      kerfMm: 0.04,
+      autoLoopPoints: 12,
+    },
+    cutDeleteHover,
+    onOrganicCutChange,
+    onSelfIntersectionChange: onOrganicCutSelfIntersectionChange,
+    sceneRef,
+    cameraRef: measureCameraRef,
+    requestViewportRender,
+    accent: accentBorder,
   })
 
   const getBevelCamera = React.useCallback(
@@ -2595,33 +2632,34 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           e.stopPropagation()
           return
         }
-        const hitEdge =
-          !e.shiftKey &&
-          bevelHandlersRef.current.hasBevelEdgeAt(
-            e.clientX,
-            e.clientY,
-            e.pointerType === "touch"
-          )
+        const hitEdge = bevelHandlersRef.current.hasBevelEdgeAt(
+          e.clientX,
+          e.clientY,
+          e.pointerType === "touch"
+        )
         if (hitEdge) {
           controls.enabled = false
-        }
-        bevelPointerDown = {
-          x: e.clientX,
-          y: e.clientY,
-          pointerId: e.pointerId,
-          isTouch: e.pointerType === "touch",
-          altKey: e.altKey,
-          shiftKey: e.shiftKey,
-          hitEdge,
-        }
-        if (hitEdge) {
+          bevelPointerDown = {
+            x: e.clientX,
+            y: e.clientY,
+            pointerId: e.pointerId,
+            isTouch: e.pointerType === "touch",
+            altKey: e.altKey,
+            shiftKey: e.shiftKey,
+            hitEdge,
+          }
           clearTouchLongPressTracking()
           touchLongPressFired = false
+          return
         }
-        return
+        // No bevel edge hit -> fall through to normal selection (incl. Shift/marquee), dragging, and orbit.
       }
 
-      if (sceneRef.current?.toolMode === "cut" && primaryId) {
+      if (
+        sceneRef.current?.toolMode === "cut" &&
+        cutToolModeRef.current !== "curve" &&
+        primaryId
+      ) {
         const planeGroup = scene.getObjectByName("cut_plane_preview_group")
         if (planeGroup) {
           planeGroup.updateMatrixWorld(true)
@@ -5958,6 +5996,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (toolMode === "transform") {
       st.gizmoCtrl.root.visible = false
       st.transformRig.setVisible(st.transformRig.hasTargets())
+    } else if (toolMode === "cut" && cutToolMode === "curve") {
+      st.transformRig.setHovered(null)
+      st.transformRig.setVisible(false)
+      st.gizmoCtrl.root.visible = false
     } else {
       st.transformRig.setHovered(null)
       st.transformRig.setVisible(false)
@@ -5966,6 +6008,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     requestViewportRender()
   }, [
     toolMode,
+    cutToolMode,
     isTurntable,
     showScaleRef,
     marqueeSelectMode,
@@ -6509,7 +6552,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const showTransform = st.toolMode === "transform"
         const isCutInvalidTarget =
           st.toolMode === "cut" &&
-          (activeSelected.length !== 1 || Boolean(activeSelected[0]?.isAssembly))
+          (cutToolMode === "curve" ||
+            activeSelected.length !== 1 ||
+            Boolean(activeSelected[0]?.isAssembly))
         if (st.toolMode === "cut" && st.cutPlaneState && !isCutInvalidTarget) {
           st.gizmoCtrl.root.position.set(
             st.cutPlaneState.pos.x * 10,
@@ -6547,6 +6592,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     showWireframe,
     showQuads,
     toolMode,
+    cutToolMode,
     assemblyCsgVersion,
     onRequestAssemblyCsg,
     requestViewportRender,
@@ -6651,10 +6697,33 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       st.scene.remove(existingSideB)
     }
 
-    if (toolMode !== "cut" || !cutPlaneState || selectedIds.length !== 1) {
+    if (
+      toolMode !== "cut" ||
+      cutToolMode === "curve" ||
+      !cutPlaneState ||
+      selectedIds.length !== 1
+    ) {
       for (const obj of objects) {
         const m = st.meshMap.get(obj.id)
-        if (m) m.visible = obj.visible !== false
+        if (!m) continue
+        m.visible = obj.visible !== false
+        applyLiveClipPreview(m, null)
+        const mat = m.material
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          applySceneObjectMeshAppearance(mat, m.geometry, obj, objects, selectedIds)
+          mat.emissive.set(
+            obj.isHole ? (selectedIds.includes(obj.id) ? "#EF4444" : "#7F1D1D") : "#000000"
+          )
+          mat.emissiveIntensity = obj.isHole
+            ? selectedIds.includes(obj.id)
+              ? 0.16
+              : 0.12
+            : 0
+          mat.needsUpdate = true
+        }
+      }
+      if (toolMode === "cut" && cutToolMode === "curve") {
+        st.gizmoCtrl.root.visible = false
       }
       reconcileNestedAssemblyPreviews(objects, st.meshMap, st.csgPreviewMap)
       requestViewportRender()
@@ -6878,6 +6947,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     requestViewportRender()
   }, [
     toolMode,
+    cutToolMode,
     cutPlaneState,
     cutDeleteHover,
     selectedIds,

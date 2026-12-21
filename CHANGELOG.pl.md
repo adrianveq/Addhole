@@ -2,6 +2,22 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
+## [0.2.10] - 2026-12-21
+### Dodano
+- **Narzędzie cięcia krzywą (`CurveCutSection`, `useViewportOrganicCut`, `organicCutOps`)**: Dodano tryb cięcia zamkniętą pętlą splajnu w narzędziu Cięcie z trybami zaznaczania **Punkt** i **Pętla**, automatycznym wykrywaniem konturu **Auto-Loop** (`Alt+najazd/klik`, obrót `Alt+Scroll` w `autoLoopCut`), przyciąganiem do ostrych krawędzi (`hardEdgeSnap`), przeciąganymi punktami kontrolnymi 3D, parametrami **Margines**, **Wygięcie krawędzi**, **Spłaszczenie**, **Szczelina**, **Punkty**, wykrywaniem samoprzecięć, kontekstowymi przyciskami **Tnij** / **Usuń odcięte** / **Odwróć** w `TransformBar` (w pełni przetłumaczonymi EN/PL) oraz przywracaniem krzywej po `Undo` (wraz z testami jednostkowymi).
+- **Asynchroniczne przeliczanie stosu modyfikatorów (`useAsyncHollowRecalc`)**: Edycja **Deform** na wydrążonym obiekcie przenosi przeliczanie **Hollow** do Web Workera CSG, utrzymując płynne przesuwanie suwaków i wyświetlając podpowiedź o wypaleniu dla złożonych siatek lub komunikat błędu przy niepowodzeniu.
+
+### Zmieniono
+- **Ujednolicony stos modyfikatorów (`Bevel → Deform → Hollow`)**: Scalono ewaluację kolejnych etapów w `modifierStack.ts`, zachowano stan **Deform** przy aktualizacji fazy, dodano potwierdzenie i podpowiedzi wypalenia modyfikatorów dla **Inflate** oraz **Remesh**, a także jednowpisowy cache rdzenia i ochronę przed skręceniem (`twist`) oraz szybką ścieżkę dla prostych siatek (`<= 2000` trójkątów) w `hollowOps.ts`.
+- **Kolory przycisków w pasku transformacji**: Ujednolicono style przycisków w `TransformBar.tsx` przy użyciu `SPECIAL_TOOL_COLOR` i `MEASURE_COLOR_CSS`.
+- **Licznik trójkątów w przycisku siatki**: Dodano liczbę trójkątów zaznaczonego modelu do podpowiedzi (`tooltip`) przełącznika siatki (`Wireframe`) w `BottomBar.tsx`.
+
+### Poprawiono
+- **Przycinanie wklęsłych faz (Bevel)**: Dodano płaszczyzny przycinające dla współpłaszczyznowych ścian oraz przycinanie wstążki w `bevelTopology.ts` i `bevelGeometry.ts`, dzięki czemu zbyt duże wklęsłe fazy/zaokrąglenia są równo przycinane przy krawędziach ścian i półek (z nowymi testami w `bevelGeometry.test.ts`).
+- **Interakcja w pustej przestrzeni w trybie Bevel**: Kliknięcie poza krawędziami fazy w trybie Bevel przechodzi teraz normalnie do zaznaczania (w tym `Shift`/ramka), przeciągania i obracania kamery; ukryto też gizmo/uchwyty transformacji w trybie cięcia krzywą.
+- **Aktualizacja przezroczystości X-Ray**: Dodano `mat.needsUpdate = true` przy przełączaniu materiału obiektu w tryb przezroczystości X-Ray w `sceneHelpers.ts`.
+- **Zabezpieczenie cache wnęki Hollow**: Dodano strażnika `if (hollowed === base) return null` w `buildCavityGeometry` (`hollowCavity.ts`).
+
 ## [0.2.01] - 2026-12-18
 ### Zmieniono
 - **Ujednolicone pola krokowe `−` / `+`**: Wszystkie duże przyciski `−` / `+` w szerokich polach inspektora i okien dialogowych (`BevelSection`, `EdgeBevelSection`, `HollowSection`, `RemeshAndMeshSection` — `Remesh` i `Clay Polish`, `PrimitiveDimensionsSection`, `TextControls`, `InflateSection`, `DeformSection` oraz `RoundedBoxModal`) korzystają teraz z jednej klasy `.adivi-stepper-input--segmented` / `.adivi-stepper-btn` ze spójnymi stanami hover, active i disabled oraz prostymi wewnętrznymi narożnikami pola liczbowego (`border-radius: 0`).

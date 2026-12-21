@@ -689,6 +689,7 @@ export function applySceneObjectMeshAppearance(
     !obj.isAssembly &&
     !obj.isHole
   if (xray) {
+    if (!mat.transparent || mat.depthWrite) mat.needsUpdate = true
     mat.transparent = true
     mat.opacity = Math.min(mat.opacity, XRAY_OPACITY)
     mat.depthWrite = false

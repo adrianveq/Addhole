@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.10] - 2026-12-21
+### Added
+- **Curve / Organic Cut Tool (`CurveCutSection`, `useViewportOrganicCut`, `organicCutOps`)**: Added a closed-loop spline cutting mode inside the Cut tool with **Point** and **Loop** selection modes, **Auto-Loop** contour detection (`Alt+hover/click`, `Alt+Scroll` rotation in `autoLoopCut`), hard-edge snapping (`hardEdgeSnap`), draggable 3D control points, **Margin**, **Edge Bend**, **Flatness**, **Kerf**, **Points** resampling, self-intersection detection, contextual **Cut** / **Delete Cut** / **Invert** buttons in `TransformBar` (fully localized EN/PL), and curve restoration on Undo (with unit tests).
+- **Async Modifier Stack Recalculation (`useAsyncHollowRecalc`)**: Editing **Deform** on a hollowed object now keeps slider dragging smooth by deferring **Hollow** recalculation to the background CSG worker, showing a bake recommendation hint on complex meshes and an error notice if recalculation fails.
+
+### Changed
+- **Unified Modifier Stack (`Bevel → Deform → Hollow`)**: Consolidated downstream evaluation in `modifierStack.ts`, preserved **Deform** state across bevel updates, added modifier bake confirmation/hints to **Inflate** and **Remesh**, and added a single-entry core cache and twist/low-poly fast-path handling in `hollowOps.ts`.
+- **Transform Bar Tool Colors**: Unified toolbar button styling in `TransformBar.tsx` using `SPECIAL_TOOL_COLOR` and `MEASURE_COLOR_CSS`.
+- **Wireframe Triangle Count Tooltip**: Added the selected mesh triangle count to the wireframe toggle button tooltip in `BottomBar.tsx`.
+
+### Fixed
+- **Concave Bevel Overhangs & Clipping**: Added coplanar face-extent clip planes and ribbon clipping in `bevelTopology.ts` and `bevelGeometry.ts` so oversized concave fillets and chamfers trim flush with adjacent wall tops and shelf edges (with new unit tests in `bevelGeometry.test.ts`).
+- **Bevel Mode Empty-Space Interaction**: Clicking outside bevel edges in Bevel mode now falls through cleanly to normal selection (including Shift/marquee), dragging, and orbit controls; hid transform rig/gizmos while in Curve Cut mode.
+- **X-Ray Transparency Update**: Set `mat.needsUpdate = true` when switching an object's material into X-ray transparency mode in `sceneHelpers.ts`.
+- **Hollow Self-Reference Guard**: Guarded `buildCavityGeometry` in `hollowCavity.ts` against returning a cached cavity when `hollowed === base`.
+
 ## [0.2.01] - 2026-12-18
 ### Changed
 - **Unified Segmented Stepper Inputs**: Standardized large `−` / `+` stepper buttons across all spacious inspector and modal fields (`BevelSection`, `EdgeBevelSection`, `HollowSection`, `RemeshAndMeshSection` for `Remesh` & `Clay Polish`, `PrimitiveDimensionsSection`, `TextControls`, `InflateSection`, `DeformSection`, and `RoundedBoxModal`) to share the `.adivi-stepper-input--segmented` / `.adivi-stepper-btn` styles with consistent hover, active, and disabled states and square inner input corners (`border-radius: 0`).

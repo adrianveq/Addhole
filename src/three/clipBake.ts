@@ -3,9 +3,11 @@ import type { SceneObject } from "../types/editor"
 import {
   baseDimCmFromGeometry,
   clearedPrimitiveEdgeFields,
+  getManifoldApi,
   subtractKeepingVoids,
   findConnectedComponents,
 } from "./geometryOps"
+import { tryFastWatertightRepair } from "./meshWatertight"
 
 export type ClipAxis = "x" | "y" | "z"
 
@@ -75,6 +77,11 @@ export function bakeClipPlane(
   if (!position || position.count < 3) {
     result.dispose()
     return obj
+  }
+  const repaired = tryFastWatertightRepair(result, { manifoldApi: getManifoldApi() })
+  if (repaired.repaired && repaired.geometry !== result) {
+    result.dispose()
+    result = repaired.geometry
   }
   result.computeVertexNormals()
   result.computeBoundingBox()

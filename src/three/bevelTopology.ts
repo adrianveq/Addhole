@@ -71,6 +71,8 @@ export interface BevelEdgeChain {
   /** Extra outward overhang ratio (relative to sizeMm) needed to clear sloped faces at free convex ends. */
   startSlopeRatio?: number
   endSlopeRatio?: number
+  /** Optional world/scaled clipping planes for concave chains so unions never stick out past adjacent faces. */
+  concaveClipPlanes?: Array<{ normal: THREE.Vector3; originOffset: number }>
 }
 
 export interface BevelTopology {
@@ -649,7 +651,54 @@ export function extractBevelTopology(
     return bestIdx
   }
 
-  // Helper to classify open chain endpoint ("free" vs "wall")
+  // Helper to compute the maximum coplanar patch projection along `dir` starting from `seedTri`
+  const computeCoplanarMaxProj = (
+    seedTri: number,
+    refNormal: THREE.Vector3,
+    dir: THREE.Vector3,
+    maxVisited = 512
+  ): number => {
+    if (seedTri < 0 || seedTri >= triCount) return Infinity
+    const visited = new Set<number>([seedTri])
+    const queue: number[] = [seedTri]
+    let maxProj = -Infinity
+    while (queue.length > 0) {
+      const cur = queue.pop()!
+      const o = cur * 3
+      for (let k = 0; k < 3; k++) {
+        const vid = triVerts[o + k]
+        const p =
+          weldedPos[vid * 3] * dir.x +
+          weldedPos[vid * 3 + 1] * dir.y +
+          weldedPos[vid * 3 + 2] * dir.z
+        if (p > maxProj) maxProj = p
+      }
+      if (visited.size >= maxVisited) continue
+      for (let k = 0; k < 3; k++) {
+        let corner = vTriHead[triVerts[o + k]]
+        while (corner !== -1) {
+          const nb = (corner / 3) | 0
+          if (!visited.has(nb)) {
+            const n3 = nb * 3
+            const dot =
+              refNormal.x * triNormals[n3] +
+              refNormal.y * triNormals[n3 + 1] +
+              refNormal.z * triNormals[n3 + 2]
+            if (dot >= COPLANAR_PATCH_COS) {
+              visited.add(nb)
+              queue.push(nb)
+              if (visited.size >= maxVisited) break
+            }
+          }
+          corner = vTriNext[corner]
+        }
+        if (visited.size >= maxVisited) break
+      }
+    }
+    return maxProj
+  }
+
+  // Helper to classify open chain endpoint ("free" vs "wall") and compute slope overhang / concave clip planes
   const classifyEndpoint = (
     vertId: number,
     outwardTangent: THREE.Vector3,
@@ -657,7 +706,11 @@ export function extractBevelTopology(
     nL: THREE.Vector3,
     nR: THREE.Vector3,
     sign: BevelEdgeSign
-  ): { endType: BevelEndpointType; slopeRatio: number } => {
+  ): {
+    endType: BevelEndpointType
+    slopeRatio: number
+    clipPlane?: { normal: THREE.Vector3; originOffset: number }
+  } => {
     const vx = weldedPos[vertId * 3]
     const vy = weldedPos[vertId * 3 + 1]
     const vz = weldedPos[vertId * 3 + 2]
@@ -669,6 +722,7 @@ export function extractBevelTopology(
     const uR = new THREE.Vector3().crossVectors(segDir, nR)
     if (uR.lengthSq() > 1e-10) uR.normalize()
     let maxSlopeRatio = 0
+    let freeClipPlane: { normal: THREE.Vector3; originOffset: number } | undefined
     // For convex edges, air is along +bisector. A blocking wall extends into +bisector.
     // For concave edges, air is also along +bisector; a wall closing the corner extends into +bisector or faces -outwardTangent.
     let corner = vTriHead[vertId]
@@ -679,15 +733,33 @@ export function extractBevelTopology(
       const sameAsL = tnx * nL.x + tny * nL.y + tnz * nL.z > COPLANAR_PATCH_COS
       const sameAsR = tnx * nR.x + tny * nR.y + tnz * nR.z > COPLANAR_PATCH_COS
       if (!sameAsL && !sameAsR) {
+        const outDot =
+          tnx * outwardTangent.x +
+          tny * outwardTangent.y +
+          tnz * outwardTangent.z
         if (sign === "convex") {
-          const outDot =
-            tnx * outwardTangent.x +
-            tny * outwardTangent.y +
-            tnz * outwardTangent.z
           if (outDot > 0.05) {
             const inL = -(uL.x * tnx + uL.y * tny + uL.z * tnz)
             const inR = -(uR.x * tnx + uR.y * tny + uR.z * tnz)
             const need = Math.max(0, inL, inR) / outDot
+            if (need > maxSlopeRatio) {
+              maxSlopeRatio = Math.min(3.0, need)
+            }
+          }
+        } else {
+          // Concave edge meeting a sloped/free face facing outwardTangent: record clip plane so union never pokes out
+          if (outDot > 0.05 && outDot < 0.999) {
+            const nVec = new THREE.Vector3(tnx, tny, tnz).normalize()
+            const originOffset = nVec.x * vx + nVec.y * vy + nVec.z * vz
+            if (!freeClipPlane) {
+              freeClipPlane = { normal: nVec, originOffset }
+            }
+          }
+          // Concave edge meeting an angled wall facing opposite to outwardTangent: compute slope overhang
+          if (outDot < -0.05) {
+            const inL = uL.x * tnx + uL.y * tny + uL.z * tnz
+            const inR = uR.x * tnx + uR.y * tny + uR.z * tnz
+            const need = Math.max(0, inL, inR) / Math.abs(outDot)
             if (need > maxSlopeRatio) {
               maxSlopeRatio = Math.min(3.0, need)
             }
@@ -706,17 +778,16 @@ export function extractBevelTopology(
               return { endType: "wall", slopeRatio: 0 }
             }
           } else {
-            // For concave edges, a perpendicular wall ahead of the endpoint faces opposite to outwardTangent
-            const faceDotOut = tnx * outwardTangent.x + tny * outwardTangent.y + tnz * outwardTangent.z
-            if (faceDotOut < -0.2 && projBis > 0.05) {
-              return { endType: "wall", slopeRatio: 0 }
+            // For concave edges, a wall ahead of the endpoint faces opposite to outwardTangent
+            if (outDot < -0.2 && projBis > 0.05) {
+              return { endType: "wall", slopeRatio: maxSlopeRatio }
             }
           }
         }
       }
       corner = vTriNext[corner]
     }
-    return { endType: "free", slopeRatio: maxSlopeRatio }
+    return { endType: "free", slopeRatio: maxSlopeRatio, clipPlane: freeClipPlane }
   }
 
   for (let i = 0; i < segments.length; i++) {
@@ -816,6 +887,7 @@ export function extractBevelTopology(
     let endEndType: BevelEndpointType = "free"
     let startSlopeRatio = 0
     let endSlopeRatio = 0
+    const concaveClipPlanes: Array<{ normal: THREE.Vector3; originOffset: number }> = []
     if (!closed) {
       const first = ordered[0]
       const last = ordered[ordered.length - 1]
@@ -829,6 +901,9 @@ export function extractBevelTopology(
       )
       startEndType = startInfo.endType
       startSlopeRatio = startInfo.slopeRatio
+      if (seed.sign === "concave" && startInfo.clipPlane) {
+        concaveClipPlanes.push(startInfo.clipPlane)
+      }
       const endInfo = classifyEndpoint(
         last.toVert,
         last.dir,
@@ -839,6 +914,60 @@ export function extractBevelTopology(
       )
       endEndType = endInfo.endType
       endSlopeRatio = endInfo.slopeRatio
+      if (seed.sign === "concave" && endInfo.clipPlane) {
+        concaveClipPlanes.push(endInfo.clipPlane)
+      }
+    }
+
+    // For concave chains, compute coplanar face extent clip planes along any consistent uL/uR direction
+    // so oversized fillets/chamfers are trimmed flush with the top of walls or edges of shelves.
+    if (seed.sign === "concave" && ordered.length > 0) {
+      const uL0 = new THREE.Vector3().crossVectors(ordered[0].nL, ordered[0].dir)
+      const uR0 = new THREE.Vector3().crossVectors(ordered[0].dir, ordered[0].nR)
+      const uLValid = uL0.lengthSq() > 1e-10
+      const uRValid = uR0.lengthSq() > 1e-10
+      if (uLValid) uL0.normalize()
+      if (uRValid) uR0.normalize()
+
+      let consistentL = uLValid
+      let consistentR = uRValid
+      for (let k = 1; k < ordered.length; k++) {
+        const item = ordered[k]
+        if (consistentL) {
+          const uk = new THREE.Vector3().crossVectors(item.nL, item.dir)
+          if (uk.lengthSq() <= 1e-10 || uk.normalize().dot(uL0) < 0.99) {
+            consistentL = false
+          }
+        }
+        if (consistentR) {
+          const uk = new THREE.Vector3().crossVectors(item.dir, item.nR)
+          if (uk.lengthSq() <= 1e-10 || uk.normalize().dot(uR0) < 0.99) {
+            consistentR = false
+          }
+        }
+        if (!consistentL && !consistentR) break
+      }
+
+      if (consistentL) {
+        let minLimitL = Infinity
+        for (let k = 0; k < ordered.length; k++) {
+          const lim = computeCoplanarMaxProj(ordered[k].triL, ordered[k].nL, uL0)
+          if (lim < minLimitL) minLimitL = lim
+        }
+        if (Number.isFinite(minLimitL)) {
+          concaveClipPlanes.push({ normal: uL0, originOffset: minLimitL })
+        }
+      }
+      if (consistentR) {
+        let minLimitR = Infinity
+        for (let k = 0; k < ordered.length; k++) {
+          const lim = computeCoplanarMaxProj(ordered[k].triR, ordered[k].nR, uR0)
+          if (lim < minLimitR) minLimitR = lim
+        }
+        if (Number.isFinite(minLimitR)) {
+          concaveClipPlanes.push({ normal: uR0, originOffset: minLimitR })
+        }
+      }
     }
 
     const chainId = `chain_${chains.length}`
@@ -865,6 +994,7 @@ export function extractBevelTopology(
       endEndType,
       startSlopeRatio,
       endSlopeRatio,
+      concaveClipPlanes: concaveClipPlanes.length > 0 ? concaveClipPlanes : undefined,
     })
   }
 
@@ -1390,5 +1520,6 @@ export function segmentAsChain(
       parent && parent.vertexIds[parent.vertexIds.length - 1] === seg.vEnd
         ? parent.endSlopeRatio
         : 0,
+    concaveClipPlanes: parent?.concaveClipPlanes,
   }
 }

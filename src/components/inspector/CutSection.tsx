@@ -1,12 +1,25 @@
 import * as React from "react"
 import * as THREE from "three"
-import type { CutPlaneState, LengthUnit, Vec3 } from "../../types/editor"
+import type {
+  CutPlaneState,
+  CutToolMode,
+  LengthUnit,
+  OrganicCutState,
+  Vec3,
+} from "../../types/editor"
 import { cutPlaneQuaternion } from "../../three/cutPlaneOps"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
-import { ACCENT_GRADIENT, inp, lbl, rangePctStyle } from "../../styles/uiStyles"
+import {
+  ACCENT_GRADIENT,
+  inp,
+  lbl,
+  neutralChipBtn,
+  rangePctStyle,
+} from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { Icon } from "../Icon"
 import { useT } from "../../i18n/LanguageContext"
+import { CurveCutSection } from "./CurveCutSection"
 import {
   RESET_ORANGE,
   axisInk,
@@ -21,8 +34,14 @@ export interface CutSectionProps {
   accentBorder: string
   lengthUnit: LengthUnit
   isSingleMeshSelected: boolean
+  cutToolMode?: CutToolMode
+  setCutToolMode?: (mode: CutToolMode) => void
   cutPlaneState: CutPlaneState
   setCutPlaneState: React.Dispatch<React.SetStateAction<CutPlaneState>>
+  organicCutState?: OrganicCutState
+  setOrganicCutState?: React.Dispatch<React.SetStateAction<OrganicCutState>>
+  organicCutSelfIntersection?: boolean
+  onApplyCurveCut?: (mode: "both" | "deleteSmallest") => void
   cutBoundsCm: { min: Vec3; max: Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
@@ -38,8 +57,14 @@ export function CutSection({
   accentBorder,
   lengthUnit,
   isSingleMeshSelected,
+  cutToolMode = "plane",
+  setCutToolMode,
   cutPlaneState,
   setCutPlaneState,
+  organicCutState,
+  setOrganicCutState,
+  organicCutSelfIntersection = false,
+  onApplyCurveCut,
   cutBoundsCm,
   onResetCutPlane,
   onApplyCut,
@@ -134,6 +159,51 @@ export function CutSection({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      {setCutToolMode && (
+        <div style={{ display: "flex", gap: 5 }}>
+          {(["plane", "curve"] as const).map((mode) => {
+            const active = cutToolMode === mode
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCutToolMode(mode)}
+                style={{
+                  ...neutralChipBtn(active),
+                  height: 25,
+                  flex: 1,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                }}
+              >
+                {mode === "plane"
+                  ? t("inspector.cut.modePlane")
+                  : t("inspector.cut.modeCurve")}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {cutToolMode === "curve" &&
+      organicCutState &&
+      setOrganicCutState &&
+      onApplyCurveCut ? (
+        <CurveCutSection
+          rSm={rSm}
+          accent={accent}
+          accentBorder={accentBorder}
+          organicCutState={organicCutState}
+          setOrganicCutState={setOrganicCutState}
+          hasSelfIntersection={organicCutSelfIntersection}
+          onApplyCurveCut={onApplyCurveCut}
+          onDeleteCutHoverChange={onDeleteCutHoverChange}
+          onInvertCut={onInvertCut}
+          cutError={cutError}
+        />
+      ) : (
+      <>
       <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
         <div style={sectionHead}>
           <span style={sectionTitle}>{t("inspector.cut.position")}</span>
@@ -285,7 +355,7 @@ export function CutSection({
             width: "100%",
           }}
         >
-          Cut
+          {t("inspector.cut.actionCut")}
         </button>
         <button
           type="button"
@@ -305,12 +375,12 @@ export function CutSection({
             width: "100%",
           }}
         >
-          Delete Cut
+          {t("inspector.cut.actionDeleteCut")}
         </button>
         <button
           type="button"
-          title="Invert"
-          aria-label="Invert"
+          title={t("inspector.cut.invert")}
+          aria-label={t("inspector.cut.invert")}
           onClick={onInvertCut}
           style={{
             height: inp.height,
@@ -342,6 +412,8 @@ export function CutSection({
           </svg>
         </button>
       </div>
+      </>
+      )}
     </div>
   )
 }

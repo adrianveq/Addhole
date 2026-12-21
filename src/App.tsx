@@ -4,6 +4,7 @@ import {
   splitObjectByPlaneAsync,
   splitObjectByPlanePiecesAsync,
 } from "./three/cutPlaneOps"
+import { splitObjectByOrganicCurveAsync } from "./three/organicCutOps"
 import type { BevelClampingWarning } from "./three/bevelGeometry"
 import type { BevelTopologyStatus } from "./components/viewport/useViewportBevel"
 import * as THREE from "three"
@@ -17,6 +18,8 @@ import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
 import { useInitialModelLoader } from "./hooks/useInitialModelLoader"
 import { usePanelLayout } from "./hooks/usePanelLayout"
+import { useWatertightCheck } from "./hooks/useWatertightCheck"
+import { WatertightWarningBanner } from "./components/WatertightWarningBanner"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js"
@@ -56,6 +59,9 @@ import {
   DEFAULT_CLIPPING_PREVIEW,
   DEFAULT_CUT_PLANE_STATE,
   CutPlaneState,
+  CutToolMode,
+  DEFAULT_ORGANIC_CUT_STATE,
+  OrganicCutState,
 } from "./types/editor"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import { loadTextFont, onTextFontLoaded } from "./three/textShape"
@@ -824,9 +830,15 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [clippingPreview, setClippingPreview] = React.useState(
     DEFAULT_CLIPPING_PREVIEW
   )
+  const [cutToolMode, setCutToolMode] = React.useState<CutToolMode>("plane")
   const [cutPlaneState, setCutPlaneState] = React.useState<CutPlaneState>(
     DEFAULT_CUT_PLANE_STATE
   )
+  const [organicCutState, setOrganicCutState] = React.useState<OrganicCutState>(
+    DEFAULT_ORGANIC_CUT_STATE
+  )
+  const [organicCutSelfIntersection, setOrganicCutSelfIntersection] =
+    React.useState(false)
   const [cutError, setCutError] = React.useState<string | null>(null)
   const [bevelEntries, setBevelEntries] = React.useState<BevelModifierEntry[]>([])
   const [activeBevelEntryId, setActiveBevelEntryId] = React.useState<string | null>(null)
@@ -834,6 +846,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     React.useState<BevelSelectionScope>("chain")
   const [bevelStatus, setBevelStatus] = React.useState<BevelTopologyStatus | null>(null)
   const [bevelWarnings, setBevelWarnings] = React.useState<BevelClampingWarning[]>([])
+  const [repairingMesh, setRepairingMesh] = React.useState(false)
   const [bevelError, setBevelError] = React.useState<string | null>(null)
   const [bevelBusy, setBevelBusy] = React.useState(false)
   const [bevelDragLive, setBevelDragLive] = React.useState(false)
@@ -1296,20 +1309,24 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         )
         let regenerated: SceneObject = {
           ...object,
+          geometry: edgeGeom,
           hollowBaseGeometry: undefined,
           deformBaseGeometry: undefined,
-          ...(object.inflateMm
-            ? {
-                inflateBaseGeometry: edgeGeom,
-                geometry: inflateGeometry(edgeGeom, object.inflateMm),
-              }
-            : { geometry: edgeGeom }),
+          inflateBaseGeometry: undefined,
         }
         if (object.deform) {
           regenerated = applyDeformModifier(
             { ...regenerated, deform: undefined, deformBaseGeometry: undefined },
             object.deform
           )
+        }
+        if (object.inflateMm) {
+          const inflateInput = regenerated.geometry
+          regenerated = {
+            ...regenerated,
+            inflateBaseGeometry: inflateInput,
+            geometry: inflateGeometry(inflateInput, object.inflateMm),
+          }
         }
         if (!object.hollowMm) return regenerated
         return applyHollowModifier(
@@ -2411,6 +2428,37 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       }
       return false
     } finally {
+      setLoadingText("")
+    }
+  }
+
+  const watertightIssue = useWatertightCheck(
+    selectedIds.length === 1 ? selectedObj : null
+  )
+
+  const handleAutoRepairMesh = async (targetObj: SceneObject): Promise<boolean> => {
+    if (repairingMesh) return false
+    if (!(await confirmBakeModifiersIfNeeded([targetObj]))) return false
+    setRepairingMesh(true)
+    setLoadingText(t("watertight.repairing"))
+    await new Promise((r) => setTimeout(r, 20))
+    try {
+      const { geometry, partCount } = await runCsgTask({
+        type: "repairMesh",
+        geometry: packGeometry(targetObj.geometry),
+        scale: { ...targetObj.scale },
+      })
+      patchObject(targetObj.id, (o) => applyBakedMeshResult(o, geometry, partCount), true)
+      setBevelError(null)
+      return true
+    } catch (err) {
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        console.error(err)
+        alert(err instanceof Error ? err.message : t("watertight.repairFailed"))
+      }
+      return false
+    } finally {
+      setRepairingMesh(false)
       setLoadingText("")
     }
   }
@@ -3524,7 +3572,130 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setSelectedIds(nextIds)
   }, [performCut])
 
+  const lastOrganicTargetRef = React.useRef<string | null>(null)
+  const lastCurveCutRef = React.useRef<{
+    objectId: string
+    beforeGeometry: THREE.BufferGeometry
+    state: OrganicCutState
+  } | null>(null)
+  React.useEffect(() => {
+    const nextTarget =
+      toolMode === "cut" && selectedIds.length === 1 ? selectedIds[0] : null
+    const saved = lastCurveCutRef.current
+    if (
+      saved &&
+      nextTarget === saved.objectId &&
+      selectedObj?.geometry === saved.beforeGeometry
+    ) {
+      setCutToolMode("curve")
+      setOrganicCutState(saved.state)
+      setCutError(null)
+      lastOrganicTargetRef.current = nextTarget
+      lastCurveCutRef.current = null
+      return
+    }
+    if (nextTarget !== lastOrganicTargetRef.current) {
+      lastOrganicTargetRef.current = nextTarget
+      setOrganicCutState((prev) =>
+        prev.points.length === 0 && !prev.closed
+          ? prev
+          : { ...prev, points: [], closed: false }
+      )
+      setOrganicCutSelfIntersection(false)
+      setCutError(null)
+    }
+  }, [toolMode, selectedIds, selectedObj])
+
+  const handleApplyCurveCut = React.useCallback(
+    async (mode: "both" | "deleteSmallest") => {
+      if (!selectedObj || selectedObj.isAssembly) return
+      if (organicCutState.points.length < 3) {
+        setCutError(t("inspector.cut.curveNeedClosed"))
+        return
+      }
+      const effectiveState: OrganicCutState = organicCutState.closed
+        ? organicCutState
+        : { ...organicCutState, closed: true }
+      if (!organicCutState.closed) {
+        setOrganicCutState(effectiveState)
+      }
+      if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return
+      setCutError(null)
+
+      const subtractFn = async (
+        solid: THREE.BufferGeometry,
+        hole: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "subtract",
+          solid: packGeometry(solid),
+          hole: packGeometry(hole),
+        })
+        return res.geometry
+      }
+
+      try {
+        const effectiveMode =
+          mode === "deleteSmallest" && effectiveState.invertDeleteSide
+            ? "deleteLargest"
+            : mode
+        const result = await splitObjectByOrganicCurveAsync(
+          selectedObj,
+          effectiveState,
+          subtractFn,
+          effectiveMode
+        )
+        if ("status" in result) {
+          setCutError(
+            result.status === "invalid"
+              ? t("inspector.cut.curveNeedClosed")
+              : t("inspector.cut.curveNotSplit")
+          )
+          return
+        }
+        lastCurveCutRef.current = {
+          objectId: selectedObj.id,
+          beforeGeometry: selectedObj.geometry,
+          state: effectiveState,
+        }
+        let nextSelectedIds: string[] = []
+        commitObjects((prev) => {
+          const { nextObjects, selectedResultIds } = applyCutPiecesToInstances(
+            prev,
+            selectedObj,
+            result.pieces,
+            uid
+          )
+          nextSelectedIds = selectedResultIds
+          return nextObjects
+        })
+        setOrganicCutState((prev) => ({ ...prev, points: [], closed: false }))
+        setOrganicCutSelfIntersection(false)
+        if (nextSelectedIds.length > 0) setSelectedIds(nextSelectedIds)
+        if (mode === "both") setToolMode("transform")
+      } catch (err) {
+        if (err instanceof Error && /cancel/i.test(err.message)) return
+        setCutError(t("inspector.cut.errEmpty"))
+      }
+    },
+    [
+      commitObjects,
+      confirmBakeModifiersIfNeeded,
+      organicCutState,
+      runCsgTask,
+      selectedObj,
+      t,
+    ]
+  )
+
   const handleInvertCut = React.useCallback(() => {
+    if (cutToolMode === "curve") {
+      setOrganicCutState((prev) => ({
+        ...prev,
+        invertDeleteSide: !prev.invertDeleteSide,
+      }))
+      return
+    }
     setCutPlaneState((prev) => {
       const deg2rad = Math.PI / 180
       const q = new THREE.Quaternion().setFromEuler(
@@ -3549,7 +3720,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         },
       }
     })
-  }, [])
+  }, [cutToolMode])
 
   // ========================================================================
   // BEVEL TOOL (LIVE NON-DESTRUCTIVE EDITABLE LIST + SILENT WORKER CSG)
@@ -3660,7 +3831,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               openBottom: Boolean(currentObj.hollowOpenBottom),
               openTopMm: currentObj.hollowOpenTopMm ?? 1,
               openBottomMm: currentObj.hollowOpenBottomMm ?? 1,
-              tryFastCore: true,
+              tryFastCore: Math.abs(currentObj.deform?.twistDeg ?? 0) <= 1e-3,
             })
             bevelTaskRef.current = hollowTask
             setBevelBusy(true)
@@ -3791,7 +3962,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
             openBottom: Boolean(latestObj.hollowOpenBottom),
             openTopMm: latestObj.hollowOpenTopMm ?? 1,
             openBottomMm: latestObj.hollowOpenBottomMm ?? 1,
-            tryFastCore: true,
+            tryFastCore: Math.abs(latestObj.deform?.twistDeg ?? 0) <= 1e-3,
           })
           bevelTaskRef.current = hollowTask
           const { geometry: hollowed, partCount: hollowPartCount } = await hollowTask.promise
@@ -3808,8 +3979,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               hollowBaseGeometry: hollowBase,
               partCount: Math.max(1, hollowPartCount),
               baseDim: baseDimCmFromGeometry(hollowed),
-              deformBaseGeometry: undefined,
-              deform: undefined,
               inflateBaseGeometry: undefined,
               inflateMm: undefined,
               primitiveKind: undefined,
@@ -3824,8 +3993,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
               ...stacked.object,
               partCount: Math.max(1, partCount),
               baseDim: baseDimCmFromGeometry(stacked.object.geometry),
-              deformBaseGeometry: undefined,
-              deform: undefined,
               inflateBaseGeometry: undefined,
               inflateMm: undefined,
               primitiveKind: undefined,
@@ -6023,9 +6190,13 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         assemblyCsgVersion={assemblyCsgVersion}
         onRequestAssemblyCsg={requestAssemblyCsg}
         clippingPreview={clippingPreview}
+        cutToolMode={cutToolMode}
         cutPlaneState={cutPlaneState}
         cutDeleteHover={cutDeleteHover}
         onCutPlaneChange={setCutPlaneState}
+        organicCutState={organicCutState}
+        onOrganicCutChange={setOrganicCutState}
+        onOrganicCutSelfIntersectionChange={setOrganicCutSelfIntersection}
         bevelEntries={bevelEntries}
         activeBevelEntryId={activeBevelEntryId}
         bevelSelectionScope={bevelSelectionScope}
@@ -6786,6 +6957,26 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         </div>
       )}
 
+      {/* WATERTIGHT / NON-MANIFOLD WARNING BANNER */}
+      {watertightIssue && (
+        <WatertightWarningBanner
+          report={watertightIssue.report}
+          objectName={watertightIssue.object.name}
+          busy={repairingMesh}
+          glass={glass}
+          rSm={rSm}
+          hasOtherBottomBanner={Boolean(
+            layOnFaceMode ||
+              editingGroupState ||
+              currentFolderId ||
+              (canGroupSelected && selectedIds.length >= 2)
+          )}
+          onRepair={() => {
+            void handleAutoRepairMesh(watertightIssue.object)
+          }}
+        />
+      )}
+
       {/* ALL MODALS */}
       <EditorModals
         glass={glass}
@@ -6939,6 +7130,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         onDeleteCut={handleDeleteCut}
         onDeleteCutHoverChange={setCutDeleteHover}
         onInvertCut={handleInvertCut}
+        cutToolMode={cutToolMode}
+        onApplyCurveCut={handleApplyCurveCut}
+        canApplyCurveCut={organicCutState.points.length >= 3}
         bevelProfile={
           bevelObjectId
             ? (
@@ -7397,8 +7591,18 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           handleClayPolishSelected={handleClayPolishSelected}
           clippingPreview={clippingPreview}
           setClippingPreview={setClippingPreview}
+          cutToolMode={cutToolMode}
+          setCutToolMode={(mode) => {
+            setCutToolMode(mode)
+            setCutError(null)
+            setCutDeleteHover(false)
+          }}
           cutPlaneState={cutPlaneState}
           setCutPlaneState={setCutPlaneState}
+          organicCutState={organicCutState}
+          setOrganicCutState={setOrganicCutState}
+          organicCutSelfIntersection={organicCutSelfIntersection}
+          onApplyCurveCut={handleApplyCurveCut}
           cutBoundsCm={cutBoundsCm}
           onResetCutPlane={resetCutPlaneToSelected}
           onApplyCut={handleApplyCut}
@@ -7458,6 +7662,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         savedBadge={savedBadge}
         handleExportStl={handleExportStl}
         selectedIds={selectedIds}
+        selectedTriCount={selectedTriCount}
         exportButtonLabel={texts?.exportButtonLabel}
       />
 
