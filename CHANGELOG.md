@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.10] - 2026-12-21
+## [0.2.02] - 2026-12-21
 ### Added
 - **Curve / Organic Cut Tool (`CurveCutSection`, `useViewportOrganicCut`, `organicCutOps`)**: Added a closed-loop spline cutting mode inside the Cut tool with **Point** and **Loop** selection modes, **Auto-Loop** contour detection (`Alt+hover/click`, `Alt+Scroll` rotation in `autoLoopCut`), hard-edge snapping (`hardEdgeSnap`), draggable 3D control points, **Margin**, **Edge Bend**, **Flatness**, **Kerf**, **Points** resampling, self-intersection detection, contextual **Cut** / **Delete Cut** / **Invert** buttons in `TransformBar` (fully localized EN/PL), and curve restoration on Undo (with unit tests).
 - **Async Modifier Stack Recalculation (`useAsyncHollowRecalc`)**: Editing **Deform** on a hollowed object now keeps slider dragging smooth by deferring **Hollow** recalculation to the background CSG worker, showing a bake recommendation hint on complex meshes and an error notice if recalculation fails.

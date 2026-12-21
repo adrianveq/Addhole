@@ -2,7 +2,7 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
-## [0.2.10] - 2026-12-21
+## [0.2.02] - 2026-12-21
 ### Dodano
 - **Narzędzie cięcia krzywą (`CurveCutSection`, `useViewportOrganicCut`, `organicCutOps`)**: Dodano tryb cięcia zamkniętą pętlą splajnu w narzędziu Cięcie z trybami zaznaczania **Punkt** i **Pętla**, automatycznym wykrywaniem konturu **Auto-Loop** (`Alt+najazd/klik`, obrót `Alt+Scroll` w `autoLoopCut`), przyciąganiem do ostrych krawędzi (`hardEdgeSnap`), przeciąganymi punktami kontrolnymi 3D, parametrami **Margines**, **Wygięcie krawędzi**, **Spłaszczenie**, **Szczelina**, **Punkty**, wykrywaniem samoprzecięć, kontekstowymi przyciskami **Tnij** / **Usuń odcięte** / **Odwróć** w `TransformBar` (w pełni przetłumaczonymi EN/PL) oraz przywracaniem krzywej po `Undo` (wraz z testami jednostkowymi).
 - **Asynchroniczne przeliczanie stosu modyfikatorów (`useAsyncHollowRecalc`)**: Edycja **Deform** na wydrążonym obiekcie przenosi przeliczanie **Hollow** do Web Workera CSG, utrzymując płynne przesuwanie suwaków i wyświetlając podpowiedź o wypaleniu dla złożonych siatek lub komunikat błędu przy niepowodzeniu.
