@@ -294,13 +294,23 @@ export function getLineBladePlane(
 ): { origin: THREE.Vector3; normal: THREE.Vector3 } | null {
   const c = getExtendedCorners(state)
   if (!c) return null
+  const normal = c.normal.clone().normalize()
+  // Canonical orientation so drawing A→B or B→A always assigns the same +/- sides
+  // (matches Plane cut: +Z = top/discarded by default, -Z = bottom/kept blue).
+  if (Math.abs(normal.z) > 0.25) {
+    if (normal.z < 0) normal.negate()
+  } else if (Math.abs(normal.y) > 0.25) {
+    if (normal.y < 0) normal.negate()
+  } else if (normal.x < 0) {
+    normal.negate()
+  }
   const origin = c.fA
     .clone()
     .add(c.fB)
     .add(c.bA)
     .add(c.bB)
     .multiplyScalar(0.25)
-  return { origin, normal: c.normal }
+  return { origin, normal }
 }
 
 function geometryBboxVolume(geom: THREE.BufferGeometry): number {
@@ -319,7 +329,8 @@ function geometryBboxVolume(geom: THREE.BufferGeometry): number {
  */
 export function classifyLineCutPieces(
   parts: THREE.BufferGeometry[],
-  state: LineCutState
+  state: LineCutState,
+  offsets?: THREE.Vector3[]
 ): boolean[] {
   const count = parts.length
   if (count === 0) return []
@@ -343,6 +354,9 @@ export function classifyLineCutPieces(
     } else {
       center.set(0, 0, 0)
     }
+    if (offsets && offsets[i]) {
+      center.add(offsets[i])
+    }
     const side = center.sub(plane.origin).dot(plane.normal) >= 0
     isPos.push(side)
     if (side) volPos += vol
@@ -354,9 +368,9 @@ export function classifyLineCutPieces(
     return parts.map((_, i) => (invert ? i === 0 : i === count - 1))
   }
 
-  // Match Plane cut convention: default keeps the negative side (blue) and
-  // discards the positive side (original gray / red on Delete Cut hover).
-  const discardPos = volPos >= volNeg ? !invert : invert
+  // Always discard the canonical positive side by default (never flips at 50% volume,
+  // consistent with Plane cut: +normal = gray/red discarded, -normal = blue kept).
+  const discardPos = !invert
   return isPos.map((s) => (discardPos ? s : !s))
 }
 
@@ -394,7 +408,8 @@ export async function splitObjectByLineAsync(
 
   const discardMask = classifyLineCutPieces(
     allRes.pieces.map((p) => p.geometry),
-    state
+    state,
+    allRes.pieces.map((p) => p.localOffsetMm)
   )
   const kept: LocalCutPiece[] = []
   for (let i = 0; i < allRes.pieces.length; i++) {

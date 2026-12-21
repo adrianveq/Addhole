@@ -37,7 +37,7 @@ export const DEFAULT_LINE_CUT_STATE: LineCutState = {
   frontB: null,
   backA: null,
   backB: null,
-  marginMm: 2,
+  marginMm: 3,
   kerfMm: 0.04,
   invertDeleteSide: false,
 }

@@ -775,7 +775,7 @@ export const translations = {
     "inspector.cut.resetEdgeBend": "Resetuj wygięcie krawędzi",
     "inspector.cut.errEmpty": "Cięcie nie dało prawidłowej geometrii.",
     "inspector.cut.selectSingle": "Wybierz pojedynczą siatkę do przecięcia.",
-    "inspector.cut.modePlane": "Płaszczyzna",
+    "inspector.cut.modePlane": "Płaszcz.",
     "inspector.cut.modeCurve": "Krzywa",
     "inspector.cut.modeLine": "Linia",
     "inspector.cut.lineBlade": "Linia cięcia",

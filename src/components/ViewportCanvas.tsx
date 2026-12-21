@@ -800,7 +800,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       frontB: null,
       backA: null,
       backB: null,
-      marginMm: 2,
+      marginMm: 3,
       kerfMm: 0.04,
     },
     cutDeleteHover,

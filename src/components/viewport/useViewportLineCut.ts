@@ -36,6 +36,26 @@ export interface UseViewportLineCutOptions {
   accent: string
 }
 
+function snapLineEnd(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  snap: boolean
+): { x: number; y: number } {
+  if (!snap) return { x: endX, y: endY }
+  const dx = endX - startX
+  const dy = endY - startY
+  const len = Math.hypot(dx, dy)
+  if (len < 1e-3) return { x: endX, y: endY }
+  const step = (15 * Math.PI) / 180
+  const angle = Math.round(Math.atan2(dy, dx) / step) * step
+  return {
+    x: startX + Math.cos(angle) * len,
+    y: startY + Math.sin(angle) * len,
+  }
+}
+
 const PREVIEW_DEBOUNCE_MS = 100
 
 function disposeGroupChildren(group: THREE.Group): void {
@@ -495,14 +515,21 @@ export function useViewportLineCut({
         releaseControls()
         return
       }
-      // Show the full arbitrarily long drawn line freely on screen (compute blade on pointerup)
+      // Show the full arbitrarily long drawn line freely on screen (Shift snaps to 15°)
+      const snapped = snapLineEnd(
+        drawingRef.current.startX,
+        drawingRef.current.startY,
+        e.clientX,
+        e.clientY,
+        e.shiftKey
+      )
       if (dragLineElRef.current) {
-        dragLineElRef.current.setAttribute("x2", String(e.clientX))
-        dragLineElRef.current.setAttribute("y2", String(e.clientY))
+        dragLineElRef.current.setAttribute("x2", String(snapped.x))
+        dragLineElRef.current.setAttribute("y2", String(snapped.y))
       }
       if (dragDotBRef.current) {
-        dragDotBRef.current.setAttribute("cx", String(e.clientX))
-        dragDotBRef.current.setAttribute("cy", String(e.clientY))
+        dragDotBRef.current.setAttribute("cx", String(snapped.x))
+        dragDotBRef.current.setAttribute("cy", String(snapped.y))
       }
       e.stopPropagation()
     }
@@ -510,14 +537,15 @@ export function useViewportLineCut({
     const onPointerUp = (e: PointerEvent) => {
       if (!drawingRef.current) return
       const start = { x: drawingRef.current.startX, y: drawingRef.current.startY }
+      const end = snapLineEnd(start.x, start.y, e.clientX, e.clientY, e.shiftKey)
       releaseControls()
       const mesh = getTargetMesh()
       const cam = cameraRef.current?.getCamera()
-      if (mesh && cam && Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 3) {
+      if (mesh && cam && Math.hypot(end.x - start.x, end.y - start.y) >= 3) {
         const rect = dom.getBoundingClientRect()
         const blade = computeCameraBladeEndpoints(
           start,
-          { x: e.clientX, y: e.clientY },
+          end,
           rect,
           cam,
           mesh
