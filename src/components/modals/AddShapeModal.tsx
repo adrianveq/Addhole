@@ -4,7 +4,6 @@ import { createPrimitiveGeometry } from "../../three/geometryOps"
 import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon, ObjectMiniature } from "../Icon"
-import { AppearanceAddHoleRow } from "../AppearancePopover"
 import { safeGetItem, safeSetItem } from "../../utils/safeStorage"
 
 function PrimitivePreview({
@@ -218,13 +217,77 @@ export function AddShapeModal({
         <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
           {t("modal.add.hint")}
         </div>
-        <AppearanceAddHoleRow
-          rSm={rSm}
-          accentBorder={accentBorder}
-          appearanceColor="#E2E8F0"
-          isHole={isHole}
-          showLabels={false}
-          onSelectKind={(kind) => updateIsHole(kind === "hole")}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 8,
+          }}
+        >
+          {(
+            [
+              { kind: "solid" as const, label: t("appearance.add"), title: t("appearance.setAsSolid") },
+              { kind: "hole" as const, label: t("appearance.hole"), title: t("appearance.setAsHole") },
+            ] as const
+          ).map((option) => {
+            const active = option.kind === "solid" ? !isHole : isHole
+            const isHoleOption = option.kind === "hole"
+            return (
+              <button
+                key={option.kind}
+                type="button"
+                title={option.title}
+                aria-label={option.label}
+                aria-pressed={active}
+                onClick={() => updateIsHole(isHoleOption)}
+                style={{
+                  height: 38,
+                  padding: "0 12px",
+                  borderRadius: rSm,
+                  border: active
+                    ? isHoleOption
+                      ? "1px solid #FCA5A5"
+                      : `1px solid ${accentBorder}`
+                    : "1px solid rgba(255,255,255,0.12)",
+                  background: active
+                    ? isHoleOption
+                      ? "rgba(248,113,113,0.18)"
+                      : "rgba(13,148,136,0.18)"
+                    : "rgba(255,255,255,0.04)",
+                  color: active ? "#FFFFFF" : "#CBD5E1",
+                  fontFamily: "inherit",
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
+                  cursor: "pointer",
+                }}
+              >
+                {!isHoleOption && <span>{option.label}</span>}
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    lineHeight: 0,
+                    color: isHoleOption ? "#F87171" : "#E2E8F0",
+                  }}
+                >
+                  <Icon name={isHoleOption ? "holeIcon" : "solidIcon"} size={22} />
+                </span>
+                {isHoleOption && <span>{option.label}</span>}
+              </button>
+            )
+          })}
+        </div>
+        <div
+          style={{
+            height: 1,
+            background: "rgba(255,255,255,0.08)",
+            margin: "2px 0",
+          }}
         />
         <div
           style={{

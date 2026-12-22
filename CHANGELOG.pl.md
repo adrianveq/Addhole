@@ -2,6 +2,16 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
+## [0.2.04] - 2026-12-22
+### Zmieniono
+- **Kompaktowy przełącznik Bryła/Otwór w nagłówku inspektora (`InspectorPanel`, `AppearancePopover`)**: Przeniesiono przełącznik Bryła/Otwór do nagłówka prawego panelu w kompaktowym okrągłym układzie (z zachowaniem otwierania palety kolorów nawet po zwinięciu panelu), zastąpiono mały wybór w `AddShapeModal` większym przełącznikiem obok siebie z separatorem (zaktualizowano podpowiedź `modal.add.hint` EN/PL), poprawiono odstęp przerywanego obrysu w `holeIcon` oraz użyto aktywnego koloru akcentu (`accent`) dla przycisku potwierdzenia wypalenia modyfikatorów w `App.tsx`.
+
+### Poprawiono
+- **Fałszywe błędy nieszczelności na cienkich trójkątach (`bevelGeometry.ts`, `meshWatertight.ts`)**: Przestano usuwać skończone cienkie trójkąty (slivers) po polu powierzchni *przed* spawaniem wierzchołków w `repairGeometryForManifold()` i `cleanAndWeldGeometry()` (co potrafiło wyrywać dziury w szczelnych siatkach po `Deform`/CSG), oraz dodano opcję `force` w `tryFastWatertightRepair()`, dzięki czemu `buildBaseManifold()` rzeczywiście uruchamia naprawę awaryjną, gdy Manifold odrzuci topologicznie zamkniętą bryłę (dodano test regresyjny w `meshWatertight.test.ts`).
+- **Promień łuków/okręgów i rozróżnianie łańcuchów Bevel (`bevelTopology.ts`)**: Użyto rzeczywistego dopasowanego promienia (`meanR` / `fitR`) zamiast przycinania do `minRadius` oraz uwzględniono odległość punktu środkowego w `resolveEdgeDescriptor()`, aby poprawnie rozróżniać otwarte łańcuchy o wspólnych końcach (np. wewnętrzne i zewnętrzne łuki).
+- **Cofnij/Ponów na suwakach (`useKeyboardShortcuts.ts`)**: Umożliwiono działanie skrótów `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`, gdy fokus jest na suwaku (`input[type="range"]`).
+- **Zachowanie wartości w Deform i fokus na mobile (`DeformSection.tsx`, `BevelValueLabel.tsx`)**: Zachowano wpisywany tekst podczas aktywnej sesji edycji tego samego obiektu w `DeformSection` oraz wyłączono auto-fokus pola wartości `BevelValueLabel` na urządzeniach dotykowych (`pointer: coarse`), aby klawiatura ekranowa nie wyskakiwała niespodziewanie.
+
 ## [0.2.03] - 2026-12-21
 ### Dodano
 - **Presety drukarek 3D i prostokątne stoły robocze (`printerPresets.ts`, `PlateSettingsModal`, `sceneHelpers.ts`)**: Dodano pogrupowane presety popularnych drukarek **FDM** i **Żywicznych (SLA)** oraz rozmiary specjalne **Domyślny** (`200×200 mm`), **Duży** (`1×1 m`) i **Bardzo duży** (`10×10 m`), niezależne wymiary stołu **X** / **Y** do `1000 cm` (`10×10 m`), krok siatki do `100 cm` oraz opcjonalną pionową **etykietę drukarki** na krawędzi stołu.

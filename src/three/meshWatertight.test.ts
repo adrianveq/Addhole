@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { describe, expect, it } from "vitest"
-import { checkMeshWatertight, tryFastWatertightRepair } from "./meshWatertight"
+import { checkMeshWatertight, cleanAndWeldGeometry, tryFastWatertightRepair } from "./meshWatertight"
 
 function makeBoxNonIndexed(): THREE.BufferGeometry {
   const b = new THREE.BoxGeometry(10, 10, 10)
@@ -241,5 +241,43 @@ describe("meshWatertight", () => {
     expect(result.report.triCount).toBe(24) // all 24 triangles preserved!
     result.geometry.dispose()
     pinched.dispose()
+  })
+
+  it("preserves sliver triangles during cleanAndWeldGeometry instead of opening holes", () => {
+    const box = new THREE.BoxGeometry(10, 10, 10)
+    const ni = box.toNonIndexed()
+    box.dispose()
+    const pos = ni.getAttribute("position") as THREE.BufferAttribute
+    const arr = Array.from(pos.array)
+    ni.dispose()
+
+    const filtered: number[] = []
+    for (let i = 0; i < arr.length; i += 9) {
+      const az = arr[i + 2], bz = arr[i + 5], cz = arr[i + 8]
+      if (Math.abs(az - 5) < 1e-4 && Math.abs(bz - 5) < 1e-4 && Math.abs(cz - 5) < 1e-4) continue
+      filtered.push(
+        arr[i], arr[i + 1], arr[i + 2],
+        arr[i + 3], arr[i + 4], arr[i + 5],
+        arr[i + 6], arr[i + 7], arr[i + 8]
+      )
+    }
+    const A = [-5, -5, 5], B = [5, -5, 5], C = [5, 5, 5], D = [-5, 5, 5]
+    // M sits 1e-10 away from edge CD, creating a watertight sliver triangle with |cross|^2 = 1e-18
+    const M = [0, 5 - 1e-10, 5]
+    filtered.push(...A, ...B, ...M, ...B, ...C, ...M, ...C, ...D, ...M, ...D, ...A, ...M)
+
+    const geom = new THREE.BufferGeometry()
+    geom.setAttribute("position", new THREE.Float32BufferAttribute(filtered, 3))
+
+    expect(checkMeshWatertight(geom).isWatertight).toBe(true)
+
+    const cleaned = cleanAndWeldGeometry(geom, 1e-6, 1e-16)
+    const report = checkMeshWatertight(cleaned)
+    expect(report.isWatertight).toBe(true)
+    expect(report.openEdgeCount).toBe(0)
+    expect(report.triCount).toBe(14)
+
+    cleaned.dispose()
+    geom.dispose()
   })
 })

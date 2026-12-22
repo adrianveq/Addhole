@@ -179,7 +179,7 @@ describe("organicCutOps", () => {
       geometry: geom,
       partCount: 1,
       isAssembly: false,
-    } as SceneObject
+    } as unknown as SceneObject
     const state = {
       points: makeCirclePoints(8, 12, 0, 0),
       closed: true,

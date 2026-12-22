@@ -161,13 +161,22 @@ export function DeformSection({
   )
 
   React.useEffect(() => {
+    editSessionRef.current = null
+  }, [selectedObj.id])
+
+  React.useEffect(() => {
+    if (
+      editSessionRef.current === selectedObj.id ||
+      editSessionRef.current === `${selectedObj.id}:active`
+    ) {
+      return
+    }
     const p = sanitizeDeformParams(selectedObj.deform ?? DEFAULT_DEFORM_PARAMS)
     setTaperInput(Math.round(p.taper * 100).toString())
     setTwistInput(Math.round(p.twistDeg).toString())
     setBendInput(Math.round(p.bendDeg ?? 0).toString())
     setMinInput(Math.round(p.rangeMin * 100).toString())
     setMaxInput(Math.round(p.rangeMax * 100).toString())
-    editSessionRef.current = null
   }, [
     selectedObj.id,
     selectedObj.deform?.axis,

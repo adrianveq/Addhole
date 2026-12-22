@@ -2387,7 +2387,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           message: t("app.confirm.bakeModifiersMsg"),
           badges: modifiers,
           confirmLabel: t("app.confirm.bakeModifiersBtn"),
-          confirmColor: "#C2410C",
+          confirmColor: accent,
           onConfirm: () => {
             setConfirmDialog(null)
             resolve(true)
@@ -2398,7 +2398,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         })
       })
     },
-    [getUnbakedModifierNames, t]
+    [accent, getUnbakedModifierNames, t]
   )
 
   const applyBakedMeshResult = (

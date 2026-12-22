@@ -131,6 +131,7 @@ export function AppearanceModeIcon({
   isAssembly,
   isHole,
   onClick,
+  compact = false,
 }: {
   kind: "solid" | "hole"
   active: boolean
@@ -139,27 +140,35 @@ export function AppearanceModeIcon({
   isAssembly?: boolean
   isHole: boolean
   onClick?: React.MouseEventHandler<HTMLSpanElement>
+  compact?: boolean
 }) {
   const showChecker =
     kind === "solid" &&
     Boolean(isAssembly) &&
     isGroupColorTransparent(color) &&
     !isHole
+  const outerSize = compact ? 24 : 26
+  const iconSize = compact ? 22 : 24
   return (
     <span
       onClick={onClick}
       style={{
-        width: 26,
-        height: 26,
+        width: outerSize,
+        height: outerSize,
         borderRadius: "50%",
-        border: active
-          ? kind === "hole"
-            ? "2px solid #FCA5A5"
-            : `2px solid ${accentBorder}`
-          : "2px solid transparent",
+        border: compact
+          ? "none"
+          : active
+            ? kind === "hole"
+              ? "2px solid #FCA5A5"
+              : `2px solid ${accentBorder}`
+            : "2px solid transparent",
+        boxSizing: "border-box",
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
+        lineHeight: 0,
+        flexShrink: 0,
         color:
           kind === "hole"
             ? "#F87171"
@@ -169,11 +178,11 @@ export function AppearanceModeIcon({
       }}
     >
       {showChecker ? (
-        <SolidCheckerIcon size={24} />
+        <SolidCheckerIcon size={iconSize} />
       ) : (
         <Icon
           name={kind === "solid" ? "solidIcon" : "holeIcon"}
-          size={24}
+          size={iconSize}
         />
       )}
     </span>
@@ -225,6 +234,7 @@ export function AppearanceAddHoleRow({
   onSelectKind,
   onSolidIconClick,
   showLabels = true,
+  compact = false,
 }: {
   rSm: number
   accentBorder: string
@@ -234,6 +244,7 @@ export function AppearanceAddHoleRow({
   onSelectKind: (kind: "solid" | "hole") => void
   onSolidIconClick?: () => void
   showLabels?: boolean
+  compact?: boolean
 }) {
   const t = useT()
   return (
@@ -241,8 +252,8 @@ export function AppearanceAddHoleRow({
       style={{
         display: "flex",
         justifyContent: "center",
-        alignItems: "flex-start",
-        gap: 8,
+        alignItems: compact ? "center" : "flex-start",
+        gap: compact ? 4 : 8,
       }}
     >
       {(
@@ -263,17 +274,32 @@ export function AppearanceAddHoleRow({
             aria-label={option.label}
             onClick={() => onSelectKind(option.kind)}
             style={{
-              width: showLabels ? 48 : 34,
-              minHeight: showLabels ? 44 : 30,
-              padding: showLabels ? "1px 4px" : "2px 4px",
-              border: "none",
-              borderRadius: rSm,
-              background: "transparent",
+              width: compact ? 24 : showLabels ? 48 : 34,
+              height: compact ? 24 : undefined,
+              minHeight: compact ? 24 : showLabels ? 44 : 30,
+              marginBlock: compact ? -4 : 0,
+              padding: compact ? 0 : showLabels ? "1px 4px" : "2px 4px",
+              boxSizing: "border-box",
+              border: compact
+                ? active
+                  ? option.kind === "hole"
+                    ? "2px solid #FCA5A5"
+                    : `2px solid ${accentBorder}`
+                  : "2px solid transparent"
+                : "none",
+              borderRadius: compact ? "50%" : rSm,
+              background:
+                compact && active
+                  ? option.kind === "hole"
+                    ? "rgba(248,113,113,0.22)"
+                    : "rgba(255,255,255,0.16)"
+                  : "transparent",
               color: "#CBD5E1",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
+              lineHeight: 0,
               gap: 5,
               cursor: "pointer",
             }}
@@ -285,6 +311,7 @@ export function AppearanceAddHoleRow({
               color={appearanceColor}
               isAssembly={isAssembly}
               isHole={isHole}
+              compact={compact}
               onClick={
                 option.kind === "solid" && onSolidIconClick && !isHole
                   ? (event) => {
@@ -294,7 +321,7 @@ export function AppearanceAddHoleRow({
                   : undefined
               }
             />
-            {showLabels && (
+            {showLabels && !compact && (
               <span
                 style={{
                   color: active ? "#FFFFFF" : "#CBD5E1",

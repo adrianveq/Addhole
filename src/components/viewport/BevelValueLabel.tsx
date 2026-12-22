@@ -35,9 +35,12 @@ export function BevelValueLabel({
     setDraft(undefined)
   }, [label.entryId, isDragging])
 
-  // Auto-focus value after clicking an edge or finishing a drag (without selecting text)
+  // Auto-focus value after clicking an edge or finishing a drag (desktop only so mobile keyboard stays hidden)
   React.useEffect(() => {
     if (!focusToken || isDragging) return
+    if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
+      return
+    }
     const raf = requestAnimationFrame(() => {
       const el = inputRef.current
       if (!el) return

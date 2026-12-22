@@ -273,7 +273,7 @@ function flipWindingNonIndexed(source: THREE.BufferGeometry): THREE.BufferGeomet
 export function cleanAndWeldGeometry(
   source: THREE.BufferGeometry,
   weldTolerance: number,
-  areaEpsSq = 1e-16
+  _areaEpsSq = 1e-16
 ): THREE.BufferGeometry {
   const nonIdx = source.index ? source.toNonIndexed() : source.clone()
   for (const key of Object.keys(nonIdx.attributes)) {
@@ -287,9 +287,6 @@ export function cleanAndWeldGeometry(
   const a = new THREE.Vector3()
   const b = new THREE.Vector3()
   const c = new THREE.Vector3()
-  const ab = new THREE.Vector3()
-  const ac = new THREE.Vector3()
-  const cross = new THREE.Vector3()
 
   for (let t = 0; t < triCount; t++) {
     const i0 = t * 3
@@ -303,10 +300,8 @@ export function cleanAndWeldGeometry(
     ) {
       continue
     }
-    ab.subVectors(b, a)
-    ac.subVectors(c, a)
-    cross.crossVectors(ab, ac)
-    if (cross.lengthSq() <= areaEpsSq) continue
+    // Keep finite sliver triangles until after vertex welding; deleting them
+    // before welding rips holes (open edges) into watertight meshes.
     cleanCoords.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
   }
   nonIdx.dispose()
@@ -1044,10 +1039,10 @@ function tryManifoldRepair(
  */
 export function tryFastWatertightRepair(
   source: THREE.BufferGeometry,
-  options?: { manifoldApi?: ManifoldApi | null; allowPartial?: boolean }
+  options?: { manifoldApi?: ManifoldApi | null; allowPartial?: boolean; force?: boolean }
 ): { geometry: THREE.BufferGeometry; repaired: boolean; report: WatertightReport } {
   const initialReport = checkMeshWatertight(source)
-  if (initialReport.isWatertight && !initialReport.invertedVolume) {
+  if (!options?.force && initialReport.isWatertight && !initialReport.invertedVolume) {
     return { geometry: source, repaired: false, report: initialReport }
   }
 

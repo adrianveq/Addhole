@@ -1214,7 +1214,7 @@ export function InspectorPanel({
   }, [])
 
   React.useLayoutEffect(() => {
-    if (!appearanceOpen || inspectorCollapsed) {
+    if (!appearanceOpen) {
       setAppearancePopoverPos(null)
       return
     }
@@ -1335,7 +1335,7 @@ export function InspectorPanel({
         padding: inspectorCollapsed ? 11 : "11px 3px 4px 11px",
         display: "flex",
         flexDirection: "column",
-        gap: inspectorCollapsed ? 0 : 10,
+        gap: inspectorCollapsed ? 0 : 16,
         zIndex: 13,
         "--adivi-mobile-panel-height": `${inspectorListHeight}px`,
       } as React.CSSProperties}
@@ -1346,6 +1346,7 @@ export function InspectorPanel({
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: 8,
           flexShrink: 0,
           paddingRight: inspectorCollapsed ? 0 : 8,
         }}
@@ -1382,21 +1383,28 @@ export function InspectorPanel({
             alignItems: "center",
             justifyContent: "flex-start",
             flex: 1,
+            minWidth: 0,
             gap: 5,
             padding: 0,
             cursor: "pointer",
           }}
         >
-           <Icon
-             name={isEditingText ? "textShape" : inspectorPanelToolIcon(toolMode)}
-             size={16}
-           />
+           <span style={{ display: "inline-flex", flexShrink: 0 }}>
+             <Icon
+               name={isEditingText ? "textShape" : inspectorPanelToolIcon(toolMode)}
+               size={16}
+             />
+           </span>
            <span
              style={{
                fontSize: 12.5,
                fontWeight: 700,
                color: "#94A3B8",
                lineHeight: "16px",
+               minWidth: 0,
+               overflow: "hidden",
+               textOverflow: "ellipsis",
+               whiteSpace: "nowrap",
              }}
            >
              {isEditingText
@@ -1413,12 +1421,74 @@ export function InspectorPanel({
                          ? t("transform.bevel")
                          : t("transform.transform")}
           </span>
-          <Icon
-            name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
-            size={13}
-          />
+          <span style={{ display: "inline-flex", flexShrink: 0 }}>
+            <Icon
+              name={inspectorCollapsed ? "chevron-right" : "chevron-down"}
+              size={13}
+            />
+          </span>
         </button>
+
+        {!isEditingText && !selectedObj.vectorData && (
+          <div ref={appearanceAnchorRef} style={{ flexShrink: 0 }}>
+            <AppearanceAddHoleRow
+              rSm={rSm}
+              accentBorder={accentBorder}
+              appearanceColor={appearanceColor}
+              isAssembly={selectedObj.isAssembly}
+              isHole={selectedObj.isHole}
+              showLabels={false}
+              compact
+              onSelectKind={(kind) => {
+                if (kind === "solid") {
+                  if (selectedObj.isHole) {
+                    patchSelected((o) => ({ ...o, isHole: false }))
+                  }
+                } else {
+                  if (!selectedObj.isHole) {
+                    patchSelected((o) => ({ ...o, isHole: true }))
+                  }
+                  setAppearanceOpen(false)
+                }
+              }}
+              onSolidIconClick={() => {
+                setAppearanceOpen((open) => !open)
+              }}
+            />
+          </div>
+        )}
       </div>
+
+      {!isEditingText && !selectedObj.vectorData && appearanceOpen &&
+        createPortal(
+          <div
+            ref={appearancePopoverRef}
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            style={{
+              ...appearanceInspectorColorPopoverStyle(glass, rSm),
+              left: appearancePopoverPos?.left ?? -9999,
+              top: appearancePopoverPos?.top ?? -9999,
+              visibility: appearancePopoverPos ? "visible" : "hidden",
+            }}
+          >
+            <AppearanceColorPopoverPanel
+              accent={accent}
+              accentBorder={accentBorder}
+              appearanceColor={appearanceColor}
+              appearanceOpacity={appearanceOpacity}
+              appearanceMaterialType={selectedObj.materialType}
+              isHole={selectedObj.isHole}
+              isAssembly={selectedObj.isAssembly}
+              applyAppearanceLive={applyAppearanceLive}
+              startColorEdit={startColorEdit}
+              appearanceColorPickingRef={appearanceColorPickingRef}
+              appearanceLiveRef={appearanceLiveRef}
+              colorEditSessionRef={colorEditSessionRef}
+            />
+          </div>,
+          document.body
+        )}
 
       {!inspectorCollapsed && (
         <div
@@ -1634,66 +1704,6 @@ export function InspectorPanel({
             </div>
           )}
         </div>
-      )}
-
-      {!inspectorCollapsed && !isEditingText && !selectedObj.vectorData && (
-        <>
-          <div ref={appearanceAnchorRef}>
-            <AppearanceAddHoleRow
-              rSm={rSm}
-              accentBorder={accentBorder}
-              appearanceColor={appearanceColor}
-              isAssembly={selectedObj.isAssembly}
-              isHole={selectedObj.isHole}
-              onSelectKind={(kind) => {
-                if (kind === "solid") {
-                  if (selectedObj.isHole) {
-                    patchSelected((o) => ({ ...o, isHole: false }))
-                  }
-                } else {
-                  if (!selectedObj.isHole) {
-                    patchSelected((o) => ({ ...o, isHole: true }))
-                  }
-                  setAppearanceOpen(false)
-                }
-              }}
-              onSolidIconClick={() => {
-                setAppearanceOpen((open) => !open)
-              }}
-            />
-          </div>
-
-          {appearanceOpen &&
-            createPortal(
-              <div
-                ref={appearancePopoverRef}
-                onClick={(event) => event.stopPropagation()}
-                onDoubleClick={(event) => event.stopPropagation()}
-                style={{
-                  ...appearanceInspectorColorPopoverStyle(glass, rSm),
-                  left: appearancePopoverPos?.left ?? -9999,
-                  top: appearancePopoverPos?.top ?? -9999,
-                  visibility: appearancePopoverPos ? "visible" : "hidden",
-                }}
-              >
-                <AppearanceColorPopoverPanel
-                  accent={accent}
-                  accentBorder={accentBorder}
-                  appearanceColor={appearanceColor}
-                  appearanceOpacity={appearanceOpacity}
-                  appearanceMaterialType={selectedObj.materialType}
-                  isHole={selectedObj.isHole}
-                  isAssembly={selectedObj.isAssembly}
-                  applyAppearanceLive={applyAppearanceLive}
-                  startColorEdit={startColorEdit}
-                  appearanceColorPickingRef={appearanceColorPickingRef}
-                  appearanceLiveRef={appearanceLiveRef}
-                  colorEditSessionRef={colorEditSessionRef}
-                />
-              </div>,
-              document.body
-            )}
-        </>
       )}
 
       {!inspectorCollapsed && !isEditingText && toolMode === "inflate" && (

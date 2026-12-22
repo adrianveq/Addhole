@@ -1499,9 +1499,6 @@ function repairGeometryForManifold(
   const a = new THREE.Vector3()
   const b = new THREE.Vector3()
   const c = new THREE.Vector3()
-  const ab = new THREE.Vector3()
-  const ac = new THREE.Vector3()
-  const cross = new THREE.Vector3()
 
   for (let t = 0; t < triCount; t++) {
     const i0 = t * 3
@@ -1515,10 +1512,9 @@ function repairGeometryForManifold(
     ) {
       continue
     }
-    ab.subVectors(b, a)
-    ac.subVectors(c, a)
-    cross.crossVectors(ab, ac)
-    if (cross.lengthSq() <= 1e-16) continue
+    // Do NOT drop thin/sliver triangles by area before welding — removing a sliver
+    // between two valid triangles opens a hole in an otherwise watertight mesh.
+    // Welding below collapses coincident vertices and drops only index-degenerate faces.
     cleanCoords.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z)
   }
   nonIdx.dispose()
@@ -1608,8 +1604,10 @@ function buildBaseManifold(
       // try looser tolerance
     }
   }
-  // Final automatic topology + hole-cap repair before giving up
-  const repaired = tryFastWatertightRepair(scaledGeometry, { manifoldApi })
+  // Final automatic topology + hole-cap repair before giving up.
+  // Pass `force: true` because Manifold already rejected `scaledGeometry` above;
+  // without it, a mesh that passes checkMeshWatertight (0 open edges) would exit early.
+  const repaired = tryFastWatertightRepair(scaledGeometry, { manifoldApi, force: true })
   if (repaired.repaired && repaired.geometry !== scaledGeometry) {
     try {
       const g = repairGeometryForManifold(repaired.geometry, 1e-4)

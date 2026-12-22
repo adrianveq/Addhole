@@ -143,7 +143,7 @@ export function Icon({
     ),
     holeIcon: (
       <>
-        <circle cx="12" cy="12" r="8" strokeDasharray="3 2" />
+        <circle cx="12" cy="12" r="8" strokeDasharray="3 3.2" />
         <line x1="8.5" y1="12" x2="15.5" y2="12" />
       </>
     ),

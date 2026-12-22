@@ -125,7 +125,7 @@ describe("lineCutOps", () => {
       geometry: geom,
       partCount: 1,
       isAssembly: false,
-    } as SceneObject
+    } as unknown as SceneObject
     const bladeState = {
       frontA: { x: -12, y: 0, z: 12 },
       frontB: { x: 0, y: 0, z: 12 },

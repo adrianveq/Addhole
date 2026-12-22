@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.04] - 2026-12-22
+### Changed
+- **Compact Solid/Hole Toggle in Inspector Header (`InspectorPanel`, `AppearancePopover`)**: Moved the Solid/Hole switch into the inspector header bar in a compact circular layout (keeping the color popover usable even when collapsed), added a cleaner side-by-side Solid/Hole selector with separator to `AddShapeModal` (updated EN/PL `modal.add.hint`), refined the dashed `holeIcon` stroke spacing, and used the active theme `accent` color for the bake modifiers confirmation button in `App.tsx`.
+
+### Fixed
+- **False Non-Watertight Errors on Sliver Triangles (`bevelGeometry.ts`, `meshWatertight.ts`)**: Stopped dropping finite thin/sliver triangles by area *before* vertex welding in `repairGeometryForManifold()` and `cleanAndWeldGeometry()` (which could rip holes into otherwise watertight deformed/CSG meshes), and added a `force` option to `tryFastWatertightRepair()` so `buildBaseManifold()` actually runs fallback repair when Manifold rejects a topologically closed mesh (with a regression test in `meshWatertight.test.ts`).
+- **Bevel Arc/Circle Radius & Chain Disambiguation (`bevelTopology.ts`)**: Used the true fitted circle/arc radius (`meanR` / `fitR`) instead of clamping with `minRadius`, and included midpoint distance in `resolveEdgeDescriptor()` to disambiguate open chains sharing endpoints (e.g. inner vs outer arcs).
+- **Undo/Redo on Range Sliders (`useKeyboardShortcuts.ts`)**: Allowed `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` shortcuts while a range slider (`input[type="range"]`) is focused.
+- **Deform Draft Preservation & Mobile Bevel Label Focus (`DeformSection.tsx`, `BevelValueLabel.tsx`)**: Preserved active draft input text during the same object edit session in `DeformSection`, and skipped auto-focusing `BevelValueLabel` on coarse-pointer (touch/mobile) devices so the on-screen keyboard does not pop up unexpectedly.
+
 ## [0.2.03] - 2026-12-21
 ### Added
 - **3D Printer Build Plate Presets & Rectangular Plates (`printerPresets.ts`, `PlateSettingsModal`, `sceneHelpers.ts`)**: Added grouped **FDM** and **Resin (SLA)** printer presets alongside **Default** (`200×200 mm`), **Large** (`1×1 m`), and **Extra Large** (`10×10 m`) plates, independent **X** / **Y** plate dimensions up to `1000 cm` (`10×10 m`), grid step up to `100 cm`, and an optional vertical **printer label** rendered along the plate edge.

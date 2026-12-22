@@ -95,13 +95,30 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName
-      if (tag === "INPUT" || tag === "TEXTAREA" || isModalOpen) {
-        return
-      }
-
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName
+      const isRangeInput =
+        tag === "INPUT" &&
+        (target as HTMLInputElement).type === "range"
       const ctrl = e.ctrlKey || e.metaKey
       const key = e.key.toLowerCase()
+
+      if (isModalOpen) {
+        return
+      }
+      if ((tag === "INPUT" && !isRangeInput) || tag === "TEXTAREA") {
+        return
+      }
+      if (isRangeInput) {
+        if (ctrl && key === "z" && !e.shiftKey) {
+          e.preventDefault()
+          handleUndo()
+        } else if ((ctrl && key === "y") || (ctrl && e.shiftKey && key === "z")) {
+          e.preventDefault()
+          handleRedo()
+        }
+        return
+      }
 
       if (key === "escape") {
         if (contextMenuOpen) closeContextMenu()

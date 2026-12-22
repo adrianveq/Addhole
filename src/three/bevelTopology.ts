@@ -1243,7 +1243,7 @@ function classifyChainGeometry(
             if (dev > maxRDev) maxRDev = dev
           }
           if (meanR > 0.1 && maxRDev <= Math.max(0.06, meanR * 0.02)) {
-            return { kind: "circle", minCurvatureRadiusMm: Math.min(minRadius, meanR) }
+            return { kind: "circle", minCurvatureRadiusMm: meanR }
           }
         } else if (!closed && points.length >= 4) {
           // 3-point circle fit on start, mid, end
@@ -1262,7 +1262,7 @@ function classifyChainGeometry(
                 if (dev > maxRDev) maxRDev = dev
               }
               if (fitR > 0.1 && maxRDev <= Math.max(0.06, fitR * 0.025)) {
-                return { kind: "arc", minCurvatureRadiusMm: Math.min(minRadius, fitR) }
+                return { kind: "arc", minCurvatureRadiusMm: fitR }
               }
             }
           }
@@ -1411,8 +1411,16 @@ export function resolveEdgeDescriptor(
       const dFwd = Math.max(p0.distanceToSquared(targetStart), p1.distanceToSquared(targetEnd))
       const dRev = Math.max(p0.distanceToSquared(targetEnd), p1.distanceToSquared(targetStart))
       const dEnd = Math.min(dFwd, dRev)
-      if (dEnd < bestChainDistSq) {
-        bestChainDistSq = dEnd
+      // Include midpoint distance so open chains sharing endpoints (e.g. inner vs outer arcs)
+      // are disambiguated properly.
+      mid =
+        ch.points.length === 2
+          ? new THREE.Vector3().addVectors(p0, p1).multiplyScalar(0.5)
+          : ch.points[Math.floor(ch.points.length / 2)]
+      const dMid = mid.distanceToSquared(targetMid)
+      const dMatch = Math.max(dEnd, dMid)
+      if (dMatch < bestChainDistSq) {
+        bestChainDistSq = dMatch
         bestChain = ch
       }
     }
