@@ -1263,12 +1263,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const alignDotMats = {
       x: new THREE.MeshBasicMaterial({ color: 0xeb9090 }),
       y: new THREE.MeshBasicMaterial({ color: 0x78d896 }),
-      z: new THREE.MeshBasicMaterial({ color: 0x84b4f8 }),
+      z: new THREE.MeshBasicMaterial({ color: 0x55b3f5 }),
     }
     const alignRigAxisMats = {
       x: new THREE.LineBasicMaterial({ color: 0xeb9090, depthTest: true }),
       y: new THREE.LineBasicMaterial({ color: 0x78d896, depthTest: true }),
-      z: new THREE.LineBasicMaterial({ color: 0x84b4f8, depthTest: true }),
+      z: new THREE.LineBasicMaterial({ color: 0x55b3f5, depthTest: true }),
     }
     const clearAlignRig = () => {
       for (const ch of alignRigGroup.children) {
@@ -5171,7 +5171,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 new THREE.Float32BufferAttribute(guideVerts, 3)
               )
               alignGuideMat.color.setHex(
-                axis === "x" ? 0xeb9090 : axis === "y" ? 0x78d896 : 0x84b4f8
+                axis === "x" ? 0xeb9090 : axis === "y" ? 0x78d896 : 0x55b3f5
               )
               const guideLines = new THREE.LineSegments(guideGeo, alignGuideMat)
               guideLines.computeLineDistances()
@@ -6701,6 +6701,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
 
       const isSelected = selectedSet.has(objId)
+      // Line / curve cut modes work on the real mesh: never show a section preview on any object.
+      if (isOtherCutMode && !isPlaneCutMode) {
+        applyLiveClipPreview(mesh, null)
+        continue
+      }
       if (isOtherCutMode && isSelected) {
         if (!isPlaneCutMode) {
           applyLiveClipPreview(mesh, null)

@@ -1,9 +1,9 @@
-import * as React from "react"
+﻿import * as React from "react"
 import { neutralChipBtn } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 
 export const axisInk = (ax: "x" | "y" | "z") =>
-  ax === "x" ? "#EB9090" : ax === "y" ? "#78D896" : "#84B4F8"
+  ax === "x" ? "#EB9090" : ax === "y" ? "#78D896" : "#55B3F5"
 
 export const RESET_ORANGE = "#F6C09A"
 export const ACCEPT_GREEN = "#9DD9B4"

@@ -492,6 +492,8 @@ export const translations = {
 
     // Watertight / Manifold Check
     "watertight.warning": "Model is not a watertight solid",
+    "highPoly.warning": "{count} triangles – reduction suggested",
+    "highPoly.reduce": "Reduce",
     "watertight.detail": "Open edges: {open}, non-manifold: {nonManifold}, duplicates: {duplicates}, winding: {winding}",
     "watertight.repair": "Auto-Repair",
     "watertight.repairing": "Repairing...",
@@ -1004,6 +1006,8 @@ export const translations = {
 
     // Sprawdzanie szczelności bryły
     "watertight.warning": "Bryła nie jest szczelna (not watertight)",
+    "highPoly.warning": "{count} trójkątów – zalecana redukcja",
+    "highPoly.reduce": "Redukuj",
     "watertight.detail": "Otwarte krawędzie: {open}, nie-manifold: {nonManifold}, duplikaty: {duplicates}, orientacja: {winding}",
     "watertight.repair": "Napraw automatycznie",
     "watertight.repairing": "Naprawianie...",

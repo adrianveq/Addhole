@@ -41,7 +41,7 @@ export function SectionCutSection({
         selectedObj.id,
         (o) =>
           o.clipSection === undefined
-            ? { ...o, clipSection: { x: 0, y: 0, z: 50 } }
+            ? { ...o, clipSection: { x: 0, y: 0, z: 0 } }
             : o,
         false
       )

@@ -22,7 +22,7 @@ import {
   symmetrizeBufferGeometry,
 } from "./geometryOps"
 import { applyBevelToGeometry } from "./bevelGeometry"
-import { tryFastWatertightRepair } from "./meshWatertight"
+import { tryFastWatertightRepair, preserveWatertight } from "./meshWatertight"
 
 type GroupCsgResponse =
   | { id: number; geometry: GeometryData; partCount: number }
@@ -224,7 +224,10 @@ workerScope.onmessage = async (event) => {
     if (request.type === "mirror") {
       postProgress(id, 0.25)
       const unpacked = unpackGeometry(request.geometry)
-      const result = mirrorBufferGeometry(unpacked, request.axis, request.recenter)
+      const result = preserveWatertight(
+        unpacked,
+        mirrorBufferGeometry(unpacked, request.axis, request.recenter)
+      )
       unpacked.dispose()
       postProgress(id, 0.9)
       postGeometry(id, result)

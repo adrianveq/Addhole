@@ -1,4 +1,4 @@
-import * as THREE from "three"
+﻿import * as THREE from "three"
 
 /**
  * Oriented bounding-box manipulator for ToolMode "transform".
@@ -79,7 +79,7 @@ const MIN_FRAME_HALF_EXTENT = 1e-4
 export const AXIS_COLORS = {
   x: 0xeb9090,
   y: 0x78d896,
-  z: 0x84b4f8,
+  z: 0x55b3f5,
 }
 export const BED_AXIS = {
   x: new THREE.Vector3(1, 0, 0),
@@ -582,7 +582,7 @@ function scaleSlots(): ScaleSlot[] {
   return slots
 }
 
-/** 110° arch in local XY, peak toward +Y. Group rotation places it; no billboard. */
+/** 110Â° arch in local XY, peak toward +Y. Group rotation places it; no billboard. */
 function createRotationArc(color: number, axis: RotAxis, hitMat: THREE.Material) {
   const letter = axis.slice(1) as "x" | "y" | "z"
   const meta = { gizmoAxis: axis, axis: letter, handleId: `rot-${axis}` }

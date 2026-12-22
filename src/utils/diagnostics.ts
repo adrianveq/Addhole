@@ -1,3 +1,4 @@
+import { formatInt } from "./formatNumber"
 import { APP_VERSION } from "../constants/editorConfig"
 
 export interface DiagnosticEntry {
@@ -170,7 +171,7 @@ export function buildDiagnosticReport(options?: {
   }
   if (stats) {
     lines.push(
-      `Scene: ${stats.objectCount} objects, ${stats.triangleCount.toLocaleString("en-US")} tris, ${stats.selectedCount} selected`
+      `Scene: ${stats.objectCount} objects, ${formatInt(stats.triangleCount)} tris, ${stats.selectedCount} selected`
     )
   } else if (typeof options?.objectCount === "number") {
     lines.push(`Scene objects: ${options.objectCount}`)

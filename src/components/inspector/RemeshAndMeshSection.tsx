@@ -1,3 +1,4 @@
+import { formatInt } from "../../utils/formatNumber"
 import * as React from "react"
 import { SceneObject } from "../../types/editor"
 import {
@@ -547,7 +548,7 @@ export function RemeshAndMeshSection({
           }}
         >
           <span
-            title={`${selectedTriCount.toLocaleString()} triangles`}
+            title={`${formatInt(selectedTriCount)} triangles`}
             style={{
               flex: 1,
               height: 32,
@@ -567,7 +568,7 @@ export function RemeshAndMeshSection({
               cursor: "help",
             }}
           >
-            {selectedTriCount.toLocaleString()}
+            {formatInt(selectedTriCount)}
           </span>
           <button
             type="button"

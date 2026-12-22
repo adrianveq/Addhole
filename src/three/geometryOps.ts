@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { simplifyMeshQEM } from "./meshSimplify"
+import { preserveWatertight } from "./meshWatertight"
 import {
   mergeGeometries,
   mergeVertices,
@@ -85,7 +86,7 @@ export function simplifyBufferGeometry(
   rawGeom: THREE.BufferGeometry,
   reductionRatio: number
 ): THREE.BufferGeometry {
-  return simplifyMeshQEM(rawGeom, reductionRatio)
+  return preserveWatertight(rawGeom, simplifyMeshQEM(rawGeom, reductionRatio))
 }
 
 function withNonIndexedGeometry<T>(

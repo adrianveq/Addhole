@@ -22,6 +22,7 @@ import { usePanelLayout } from "./hooks/usePanelLayout"
 import { useWatertightCheck } from "./hooks/useWatertightCheck"
 import { useMeasurements } from "./hooks/useMeasurements"
 import { ModeBanners } from "./components/app/ModeBanners"
+import { HighPolyBanner } from "./components/app/HighPolyBanner"
 import { HiddenFileInputs } from "./components/app/HiddenFileInputs"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
@@ -2021,16 +2022,18 @@ export function Adivi3DModelViewer() {
     [commitObjects, editingGroupState]
   )
 
-  const handleSimplifySelected = async () => {
-    if (!selectedObj) return
-    const targetId = selectedObj.id
-    setLoadingText(`Simplifying mesh (${simplifyPercent}%)...`)
+  const handleSimplifySelected = async (percentOverride?: number, targetOverride?: SceneObject) => {
+    const target = targetOverride ?? selectedObj
+    if (!target) return
+    const targetId = target.id
+    const pct = typeof percentOverride === "number" ? percentOverride : simplifyPercent
+    setLoadingText(`Simplifying mesh (${Math.round(pct)}%)...`)
     await new Promise((r) => setTimeout(r, 20))
     try {
-      const ratio = THREE.MathUtils.clamp(simplifyPercent / 100, 0.05, 0.9)
+      const ratio = THREE.MathUtils.clamp(pct / 100, 0.05, 0.9)
       const { geometry: simplifiedGeom, partCount } = await runCsgTask({
         type: "simplify",
-        geometry: packGeometry(selectedObj.geometry),
+        geometry: packGeometry(target.geometry),
         ratio,
       })
       patchObject(targetId, (o) => ({
@@ -2163,6 +2166,17 @@ export function Adivi3DModelViewer() {
   const watertightIssue = useWatertightCheck(
     selectedIds.length === 1 ? selectedObj : null
   )
+
+  const [dismissedHighPolyIds, setDismissedHighPolyIds] = React.useState<Set<string>>(
+    () => new Set()
+  )
+  const highPolyObj = React.useMemo(() => {
+    const ok = (o: SceneObject) =>
+      !o.isAssembly && !dismissedHighPolyIds.has(o.id) && getTriangleCount(o.geometry) > 400000
+    if (selectedObj && ok(selectedObj)) return selectedObj
+    if (selectedObj) return null
+    return objects.find(ok) ?? null
+  }, [objects, selectedObj, dismissedHighPolyIds])
 
   const handleAutoRepairMesh = async (targetObj: SceneObject): Promise<boolean> => {
     if (repairingMesh) return false
@@ -2521,6 +2535,7 @@ export function Adivi3DModelViewer() {
         }
         return {
           ...cloneSceneObject(object),
+          clipSection: undefined,
           parentId: rootSet.has(object.id) ? null : (object.parentId ?? null),
         }
       })
@@ -3220,6 +3235,10 @@ export function Adivi3DModelViewer() {
       if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return null
       setCutError(null)
       setLoadingText("Cutting...")
+      // Show overlay at once only for big meshes (blocking work); otherwise the delayed overlay avoids flicker on fast cuts.
+      const bigMesh = selectedObj ? getTriangleCount(selectedObj.geometry) > 100000 : false
+      if (bigMesh) setShowLoadingOverlay(true)
+      await new Promise((r) => setTimeout(r, bigMesh ? 30 : 0))
       const subtractFn = async (
         solid: THREE.BufferGeometry,
         hole: THREE.BufferGeometry
@@ -3353,6 +3372,10 @@ export function Adivi3DModelViewer() {
       if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return
       setCutError(null)
       setLoadingText("Cutting...")
+      // Show overlay at once only for big meshes (blocking work); otherwise the delayed overlay avoids flicker on fast cuts.
+      const bigMesh = selectedObj ? getTriangleCount(selectedObj.geometry) > 100000 : false
+      if (bigMesh) setShowLoadingOverlay(true)
+      await new Promise((r) => setTimeout(r, bigMesh ? 30 : 0))
 
       const subtractFn = async (
         solid: THREE.BufferGeometry,
@@ -3457,6 +3480,10 @@ export function Adivi3DModelViewer() {
       const ok = await confirmBakeModifiersIfNeeded([selectedObj])
       if (!ok) return
       setLoadingText("Cutting...")
+      // Show overlay at once only for big meshes (blocking work); otherwise the delayed overlay avoids flicker on fast cuts.
+      const bigMesh = selectedObj ? getTriangleCount(selectedObj.geometry) > 100000 : false
+      if (bigMesh) setShowLoadingOverlay(true)
+      await new Promise((r) => setTimeout(r, bigMesh ? 30 : 0))
       const effectiveMode: "both" | "deleteSmallest" | "deleteLargest" =
         mode === "deleteSmallest" && lineCutState.invertDeleteSide
           ? "deleteLargest"
@@ -4722,7 +4749,7 @@ export function Adivi3DModelViewer() {
       if (!(error instanceof Error && error.name === "AbortError")) {
         console.error(error)
         alert(
-          `Unify failed â€” ${error instanceof Error ? error.message : "ensure the solid and hole meshes are valid."}`
+          `Unify failed Ă˘â‚¬â€ť ${error instanceof Error ? error.message : "ensure the solid and hole meshes are valid."}`
         )
       }
     } finally {
@@ -6515,6 +6542,20 @@ export function Adivi3DModelViewer() {
         </div>
       )}
 
+      {highPolyObj && (
+        <HighPolyBanner
+          triangles={getTriangleCount(highPolyObj.geometry)}
+          busy={Boolean(loadingText)}
+          glass={glass}
+          rSm={rSm}
+          bottom={watertightIssue ? 104 : 58}
+          onReduce={() => void handleSimplifySelected(Math.min(90, (1 - 250000 / getTriangleCount(highPolyObj.geometry)) * 100), highPolyObj)}
+          onClose={() =>
+            setDismissedHighPolyIds((prev) => new Set(prev).add(highPolyObj.id))
+          }
+        />
+      )}
+
       <ModeBanners
         glass={glass}
         accent={accent}
@@ -6887,8 +6928,8 @@ export function Adivi3DModelViewer() {
                     e.stopPropagation()
                     setLang(lang === "pl" ? "en" : "pl")
                   }}
-                  title={lang === "pl" ? "Switch to English (EN)" : "Przełącz na polski (PL)"}
-                  aria-label={lang === "pl" ? "Switch to English (EN)" : "Przełącz na polski (PL)"}
+                  title={lang === "pl" ? "Switch to English (EN)" : "PrzeĹ‚Ä…cz na polski (PL)"}
+                  aria-label={lang === "pl" ? "Switch to English (EN)" : "PrzeĹ‚Ä…cz na polski (PL)"}
                   style={{
                     background: "none",
                     border: "1px solid rgba(255,255,255,0.16)",
@@ -7330,3 +7371,4 @@ export function Adivi3DModelViewer() {
 }
 
 export default Adivi3DModelViewer
+

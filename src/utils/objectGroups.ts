@@ -8,6 +8,7 @@ import {
   ensureBoundingBox,
 } from "../three/meshBvh"
 import { mirrorBufferGeometry } from "../three/geometryUtils"
+import { preserveWatertight } from "../three/meshWatertight"
 import { symmetrizeBufferGeometry } from "../three/geometryOps"
 import { SceneObject } from "../types/editor"
 
@@ -929,6 +930,7 @@ export function duplicateSelectionTree(
       name: nextName,
       parentId: nextParentId,
       isGhostContext: false,
+      clipSection: undefined,
       geometry: src.geometry.clone(),
       groupChildren: src.groupChildren
         ? src.groupChildren.map((c) => ({ ...c, geometry: c.geometry.clone() }))
@@ -989,7 +991,7 @@ function mirrorLeafObject(
   precomputed?: Map<THREE.BufferGeometry, THREE.BufferGeometry>
 ): SceneObject {
   const doMirror = (geom: THREE.BufferGeometry, ax: "x" | "y" | "z", rec: boolean) =>
-    precomputed?.get(geom) ?? mirrorBufferGeometry(geom, ax, rec)
+    precomputed?.get(geom) ?? preserveWatertight(geom, mirrorBufferGeometry(geom, ax, rec))
   ensureBoundingBox(o.geometry)
   const bb = o.geometry.boundingBox
   const heightMm = bb && !bb.isEmpty() ? bb.max.z - bb.min.z : 0

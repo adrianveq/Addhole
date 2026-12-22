@@ -1385,3 +1385,27 @@ export function tryFastWatertightRepair(
   if (bestGeom) bestGeom.dispose()
   return { geometry: source, repaired: false, report: initialReport }
 }
+
+/**
+ * If source was watertight but esult (e.g. after mirror/simplify) is not,
+ * try to repair esult. Returns the best available geometry.
+ */
+export function preserveWatertight(
+  source: THREE.BufferGeometry,
+  result: THREE.BufferGeometry
+): THREE.BufferGeometry {
+  try {
+    if (!checkMeshWatertight(source).isWatertight) return result
+    const rep = checkMeshWatertight(result)
+    if (rep.isWatertight && !rep.invertedVolume) return result
+    const fixed = tryFastWatertightRepair(result, { allowPartial: false })
+    if (fixed.report.isWatertight && !fixed.report.invertedVolume) {
+      if (fixed.geometry !== result) result.dispose()
+      return fixed.geometry
+    }
+    if (fixed.geometry !== result) fixed.geometry.dispose()
+  } catch (err) {
+    console.warn("preserveWatertight failed", err)
+  }
+  return result
+}

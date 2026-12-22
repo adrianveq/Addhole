@@ -1,3 +1,4 @@
+import { formatInt } from "../utils/formatNumber"
 import * as React from "react"
 import { SceneControllerHandle, SnapAction, SceneObject } from "../types/editor"
 import { Icon } from "./Icon"
@@ -68,7 +69,7 @@ export function BottomBar({
   const t = useT()
   const wireTitle =
     selectedTriCount > 0
-      ? `${t("bottom.wireframe")} (${selectedTriCount.toLocaleString()})`
+      ? `${t("bottom.wireframe")} (${formatInt(selectedTriCount)})`
       : t("bottom.wireframe")
   return (
     <div
