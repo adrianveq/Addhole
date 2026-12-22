@@ -1074,7 +1074,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     renderer.domElement.style.touchAction = "none"
     renderer.localClippingEnabled = true
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.shadowMap.type = THREE.PCFShadowMap
     captureWebGLInfo(renderer.getContext())
     const onWebglContextLost = (event: Event) => {
       event.preventDefault()
@@ -1181,22 +1181,24 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     hemi.position.set(0, 0, 300)
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.15)
     keyLight.position.set(-190, -240, 310)
-    keyLight.castShadow = true
-    keyLight.shadow.mapSize.set(1024, 1024)
-    keyLight.shadow.camera.near = 50
-    keyLight.shadow.camera.far = 900
-    keyLight.shadow.camera.left = -220
-    keyLight.shadow.camera.right = 220
-    keyLight.shadow.camera.top = 220
-    keyLight.shadow.camera.bottom = -220
-    keyLight.shadow.bias = -0.0005
-    keyLight.shadow.normalBias = 0.02
-    keyLight.shadow.radius = 3
+    const shadowLight = new THREE.DirectionalLight(0xffffff, 0.001)
+    shadowLight.position.set(0, 0, 400)
+    shadowLight.castShadow = true
+    shadowLight.shadow.mapSize.set(512, 512)
+    shadowLight.shadow.camera.near = 50
+    shadowLight.shadow.camera.far = 900
+    shadowLight.shadow.camera.left = -220
+    shadowLight.shadow.camera.right = 220
+    shadowLight.shadow.camera.top = 220
+    shadowLight.shadow.camera.bottom = -220
+    shadowLight.shadow.bias = -0.0005
+    shadowLight.shadow.normalBias = 0.02
+    shadowLight.shadow.radius = 5
     const fillLight = new THREE.DirectionalLight(0xffffff, 0.42)
     fillLight.position.set(240, 160, 95)
     const rimLight = new THREE.DirectionalLight(0xffffff, 0.35)
     rimLight.position.set(40, 260, -140)
-    scene.add(hemi, keyLight, fillLight, rimLight)
+    scene.add(hemi, keyLight, shadowLight, fillLight, rimLight)
 
     const plateObj = createBuildPlate(
       gridSizeCm,
@@ -1210,7 +1212,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       new THREE.PlaneGeometry(1, 1),
       new THREE.ShadowMaterial({
         color: 0x000000,
-        opacity: 0.16,
+        opacity: 0.18,
         depthWrite: false,
       })
     )
@@ -1526,6 +1528,22 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const node = objectMap.get(id) || meshMap.get(id)
         if (!node) continue
         applySceneObjectTransformToNode(updated, node)
+        if (!updated.isHole && !updated.isGhostContext) {
+          node.updateMatrixWorld(true)
+          const minZ = new THREE.Box3().setFromObject(node).min.z
+          const touchingBed = Math.abs(minZ) <= 0.18
+          if (node instanceof THREE.Mesh) {
+            node.userData.isTouchingBed = touchingBed
+            node.castShadow = !touchingBed
+          } else {
+            node.traverse((child) => {
+              if (child instanceof THREE.Mesh) {
+                child.userData.isTouchingBed = touchingBed
+                child.castShadow = !touchingBed
+              }
+            })
+          }
+        }
       }
       st.latestObjects = nextObjects
       if (activeDrag.scaleDrag) {
@@ -6286,7 +6304,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const isCutDimmed =
         toolMode === "cut" && selectedIds.length === 1 && !selSet.has(obj.id)
       const isSel = !obj.isGhostContext && !isCutDimmed && selSet.has(obj.id)
-      mesh.castShadow = !obj.isHole && !obj.isGhostContext && !isCutDimmed
 
       if (obj.isGhostContext || isCutDimmed) {
         mat.color.set("#64748B")
@@ -6411,6 +6428,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         mesh.userData.isTouchingBed =
           !obj.isHole && !obj.isGhostContext && Math.abs(worldBox.min.z) <= 0.18
       }
+      mesh.castShadow =
+        !obj.isHole &&
+        !obj.isGhostContext &&
+        !isCutDimmed &&
+        !mesh.userData.isTouchingBed
 
       const isTouchingBed = Boolean(obj.visible && mesh.userData.isTouchingBed)
       let bedContact = mesh.getObjectByName("bed_contact") as THREE.Mesh | undefined

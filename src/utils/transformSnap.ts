@@ -43,13 +43,14 @@ export function wrapRotationDegrees(value: number) {
   return wrapped === 0 ? 0 : wrapped
 }
 
-/** After position drag: `startCm + deltaCm`, snapped once to the grid. */
+/** After position drag: `startCm + deltaCm`, snapped once to the grid (never snaps unchanged axes). */
 export function snapDragPositionCm(
   startCm: number,
   deltaCm: number,
   enabled: boolean,
   stepCm = SNAP_CM_STEP
 ) {
+  if (Math.abs(deltaCm) < 1e-9) return startCm
   const target = startCm + deltaCm
   return enabled ? snapToStep(target, stepCm) : target
 }
