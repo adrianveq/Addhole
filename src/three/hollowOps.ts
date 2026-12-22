@@ -8,10 +8,14 @@ import {
   findConnectedComponents,
   getManifoldApi,
   hasCurvedDeform,
-  inflateGeometry,
   signedVolumeAndCentroid,
 } from "./geometryOps"
+import { buildPlaneOffsetInset } from "./hollowInset"
 import { buildSdfInnerCore } from "./hollowSdf"
+import {
+  checkMeshWatertight,
+  tryFastWatertightRepair,
+} from "./meshWatertight"
 import type {
   CrossSectionInstance,
   ManifoldApi,
@@ -281,16 +285,17 @@ function buildInnerCore(
   outer: THREE.BufferGeometry,
   thickness: number
 ): { geometry: THREE.BufferGeometry; thickness: number } | null {
-  let current = Math.min(thickness, maxSafeWallThickness(outer))
-  current = Math.round(current * 100) / 100
+  const current = Math.round(Math.min(thickness, maxSafeWallThickness(outer)) * 100) / 100
   if (current < 0.05) return null
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const inner = inflateGeometry(outer, -current, 0.34)
-    if (insetFits(outer, inner)) return { geometry: inner, thickness: current }
-    inner.dispose()
-    current = Math.round(current * 0.72 * 100) / 100
-    if (current < 0.05) break
+  const inset = buildPlaneOffsetInset(outer, -current)
+  if (
+    inset.flippedTriangles === 0 &&
+    inset.collapsedTriangles === 0 &&
+    insetFits(outer, inset.geometry)
+  ) {
+    return { geometry: inset.geometry, thickness: current }
   }
+  inset.geometry.dispose()
   return null
 }
 
@@ -358,6 +363,80 @@ function isManifoldValid(geometry: THREE.BufferGeometry): boolean {
   return true
 }
 
+/**
+ * Ensures a geometry is a closed, outward-oriented watertight 2-manifold solid.
+ * Attempts fast geometry-preserving repair before giving up and returning null.
+ */
+function ensureWatertightGeometry(
+  geometry: THREE.BufferGeometry
+): { geometry: THREE.BufferGeometry; owned: boolean } | null {
+  const report = checkMeshWatertight(geometry)
+  if (report.isWatertight && !report.invertedVolume) {
+    return { geometry, owned: false }
+  }
+  const repaired = tryFastWatertightRepair(geometry, {
+    manifoldApi: getManifoldApi(),
+  })
+  if (repaired.report.isWatertight && !repaired.report.invertedVolume) {
+    return {
+      geometry: repaired.geometry,
+      owned: repaired.geometry !== geometry,
+    }
+  }
+  if (repaired.geometry !== geometry) {
+    repaired.geometry.dispose()
+  }
+  return null
+}
+
+/**
+ * Converts a Surface Nets SDF core to a Manifold once and collapses strictly
+ * coplanar grid faces with a tiny tolerance (<= 0.005 mm, at most 2% of wall
+ * thickness). This removes dense checkerboards on flat CAD walls while making
+ * it impossible to push curved organic walls outward through the outer skin.
+ */
+function simplifySdfCoreCoplanar(
+  sdfCoreRaw: THREE.BufferGeometry,
+  wallThicknessMm: number,
+  skipSimplify = false
+): THREE.BufferGeometry | null {
+  const api = getManifoldApi()
+  if (!api?.Manifold || !api?.Mesh) {
+    const ensured = ensureWatertightGeometry(sdfCoreRaw)
+    if (!ensured) return null
+    return ensured.owned ? ensured.geometry : sdfCoreRaw.clone()
+  }
+
+  let inst = bufferGeometryToManifold(api, sdfCoreRaw)
+  if (!inst) {
+    const ensured = ensureWatertightGeometry(sdfCoreRaw)
+    if (!ensured) return null
+    inst = bufferGeometryToManifold(api, ensured.geometry)
+    if (ensured.owned) ensured.geometry.dispose()
+    if (!inst) return null
+  }
+
+  if (skipSimplify) {
+    try {
+      return manifoldToBufferGeometry(inst)
+    } finally {
+      inst.delete()
+    }
+  }
+
+  const coplanarTol = Math.min(0.005, Math.max(1e-4, wallThicknessMm * 0.02))
+  let simplified: ManifoldInstance | null = null
+  try {
+    simplified = inst.simplify(coplanarTol)
+    return manifoldToBufferGeometry(simplified)
+  } catch {
+    return manifoldToBufferGeometry(inst)
+  } finally {
+    simplified?.delete?.()
+    inst.delete()
+  }
+}
+
 function subtractCore(
   scaled: THREE.BufferGeometry,
   coreGeometry: THREE.BufferGeometry,
@@ -404,6 +483,17 @@ function subtractCore(
     hollowed.dispose()
     return null
   }
+
+  // Never silently return a broken / non-manifold hollowed mesh (e.g. from CSG fallback).
+  const ensured = ensureWatertightGeometry(hollowed)
+  if (!ensured) {
+    hollowed.dispose()
+    return null
+  }
+  if (ensured.owned) {
+    hollowed.dispose()
+    return ensured.geometry
+  }
   return hollowed
 }
 
@@ -427,8 +517,22 @@ function hollowScaledBase(
     Math.abs(sz - 1) > 1e-6
   const scalable =
     Math.abs(sx) > 1e-6 && Math.abs(sy) > 1e-6 && Math.abs(sz) > 1e-6
-  const scaled = base.clone()
+  let scaled = base.clone()
   if (hasScale && scalable) scaled.scale(sx, sy, sz)
+
+  // Validate / repair the outer solid before hollowing so Manifold never silently
+  // falls back to three-bvh-csg and emits a broken non-manifold shell.
+  const ensuredOuter = ensureWatertightGeometry(scaled)
+  if (!ensuredOuter) {
+    scaled.dispose()
+    throw new Error(
+      "Mesh is not watertight and cannot be safely hollowed. Repair or remesh it first."
+    )
+  }
+  if (ensuredOuter.owned) {
+    scaled.dispose()
+    scaled = ensuredOuter.geometry
+  }
 
   const triCount = getGeometryTriCount(scaled)
   const tryFastCore =
@@ -458,16 +562,13 @@ function hollowScaledBase(
     }
   }
 
-  // Fast path: vertex-normal inset (exact sharp/smooth corners for primitives,
-  // beveled solids, and simple low-poly meshes like cubes even without primitiveKind).
+  // Fast path: coplanar-deduplicated plane-intersection inset (uniform wall
+  // thickness at sharp corners, flat-to-curved seams, and fan-triangulated walls).
+  // Falls back to SDF if any triangle flips/collapses or the core is non-manifold.
   if (!hollowed && tryFastCore) {
     const fastCore = buildInnerCore(scaled, requested)
     if (fastCore) {
-      const requireManifoldCheck =
-        !obj.primitiveKind && (obj.bevelModifiers?.length ?? 0) === 0
-      const manifoldOk =
-        !requireManifoldCheck || isManifoldValid(fastCore.geometry)
-      if (manifoldOk) {
+      if (isManifoldValid(fastCore.geometry)) {
         hollowed = subtractCore(
           scaled,
           fastCore.geometry,
@@ -490,25 +591,36 @@ function hollowScaledBase(
   }
 
   // Fallback: SDF + Surface Nets for wavy, irregular, or self-intersecting meshes.
+  // Collapse strictly coplanar flat-wall quads (<= 0.005 mm) via Manifold.simplify()
+  // without altering curved or thin organic walls.
   if (!hollowed) {
     const sdfThickness = Math.round(Math.min(requested, maxSafeWallThickness(scaled)) * 100) / 100
     if (sdfThickness >= 0.05) {
-      const sdfCore = buildSdfInnerCore(scaled, sdfThickness)
-      if (sdfCore) {
-        hollowed = subtractCore(
-          scaled,
-          sdfCore,
-          obj.rot,
-          openTop,
-          openBottom,
-          openTopOffsetMm,
-          openBottomOffsetMm
+      const sdfCoreRaw = buildSdfInnerCore(scaled, sdfThickness)
+      if (sdfCoreRaw) {
+        const skipSimplify = triCount > HOLLOW_FAST_PATH_MAX_TRIS
+        const sdfCore = simplifySdfCoreCoplanar(
+          sdfCoreRaw,
+          sdfThickness,
+          skipSimplify
         )
-        if (hollowed) {
-          finalThickness = sdfThickness
-          setCachedHollowCore(cacheKey, sdfCore, finalThickness)
-        } else {
-          sdfCore.dispose()
+        sdfCoreRaw.dispose()
+        if (sdfCore) {
+          hollowed = subtractCore(
+            scaled,
+            sdfCore,
+            obj.rot,
+            openTop,
+            openBottom,
+            openTopOffsetMm,
+            openBottomOffsetMm
+          )
+          if (hollowed) {
+            finalThickness = sdfThickness
+            setCachedHollowCore(cacheKey, sdfCore, finalThickness)
+          } else {
+            sdfCore.dispose()
+          }
         }
       }
     }
@@ -520,7 +632,20 @@ function hollowScaledBase(
     throw new Error("Could not hollow this mesh. Try a thinner wall or remesh first.")
   }
 
-  if (hasScale && scalable) hollowed.scale(1 / sx, 1 / sy, 1 / sz)
+  if (hasScale && scalable) {
+    hollowed.scale(1 / sx, 1 / sy, 1 / sz)
+    const postScale = ensureWatertightGeometry(hollowed)
+    if (!postScale) {
+      hollowed.dispose()
+      throw new Error(
+        "Could not create a watertight hollow shell for this mesh. Try a thinner wall or remesh first."
+      )
+    }
+    if (postScale.owned) {
+      hollowed.dispose()
+      hollowed = postScale.geometry
+    }
+  }
   hollowed.computeVertexNormals()
   hollowed.computeBoundingBox()
   hollowed.computeBoundingSphere()

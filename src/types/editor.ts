@@ -16,7 +16,7 @@ export const DEFAULT_CUT_PLANE_STATE: CutPlaneState = {
   rot: { x: 0, y: 0, z: 0 },
 }
 
-export type CutToolMode = "plane" | "curve" | "line"
+export type CutToolMode = "plane" | "section" | "curve" | "line"
 
 export interface LineCutState {
   /** Local-space (mm) front/back endpoints of the camera-projected cut blade. */
@@ -859,6 +859,8 @@ export interface SceneObject {
   /** Non-destructive edge bevel modifiers & base mesh before baking. */
   bevelModifiers?: BevelModifierEntry[]
   bevelBaseGeometry?: THREE.BufferGeometry
+  /** Unaccepted cross-section clip planes (-100..100%). Cleared when applied or reset. */
+  clipSection?: { x: number; y: number; z: number }
   baseDim: Vec3
   scale: Scale3
   pos: Vec3
@@ -955,42 +957,6 @@ export interface ConfirmDialogState {
   confirmColor?: string
   onConfirm: () => void
   onCancel?: () => void
-}
-
-export interface AdiviEditorProps {
-  colors?: {
-    accentColor?: string
-    accentBorder?: string
-    bgColor?: string
-    modelColor?: string
-    borderRadius?: number
-  }
-  initialModel?: {
-    file?: string
-    name?: string
-  }
-  scaleRefModel?: {
-    file?: string
-    name?: string
-  }
-  svgDefaults?: {
-    longestSideCm?: number
-    heightCm?: number
-  }
-  viewerDefaults?: {
-    gridSizeCm?: number
-    bananaLengthCm?: number
-    showGrid?: boolean
-    showBanana?: boolean
-    autoRotate?: boolean
-  }
-  texts?: {
-    importButtonLabel?: string
-    exportButtonLabel?: string
-    emptyTitle?: string
-  }
-  embedded?: boolean
-  style?: React.CSSProperties
 }
 
 export interface SceneControllerHandle {

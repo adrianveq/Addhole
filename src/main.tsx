@@ -24,25 +24,11 @@ if ("serviceWorker" in navigator) {
   }
 }
 
-const params = new URLSearchParams(window.location.search)
-const modelUrl = params.get("model") || undefined
-const modelName = params.get("name") || undefined
-const bgColor = params.get("bg") || undefined
-const accentColor = params.get("accent") || undefined
-const accentBorder = params.get("accentBorder") || undefined
-
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <LanguageProvider>
-        <Adivi3DModelViewer
-          colors={{
-            bgColor,
-            accentColor,
-            accentBorder,
-          }}
-          initialModel={modelUrl ? { file: modelUrl, name: modelName } : undefined}
-        />
+        <Adivi3DModelViewer />
       </LanguageProvider>
     </ErrorBoundary>
   </React.StrictMode>

@@ -50,7 +50,7 @@ export function saveProjectToFile(params: {
   )
   downloadBlob(
     new Blob([JSON.stringify(payload)], { type: "application/json" }),
-    `addhole_project_${new Date().toISOString().slice(0, 10)}.ah3d`
+    `addhole_project_${new Date().toISOString().slice(0, 10)}.aho`
   )
 }
 

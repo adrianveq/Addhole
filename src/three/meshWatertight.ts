@@ -480,6 +480,210 @@ function removeDanglingFins(indices: number[]): number {
 }
 
 /**
+ * Removes degenerate (repeated vertex) and exact duplicate triangles (regardless
+ * of winding order) in place. Safe to run after splitting or capping steps.
+ */
+function dedupAndCleanIndicesInPlace(indices: number[]): number {
+  const seen = new Set<string>()
+  let write = 0
+  let removed = 0
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const a = indices[i]
+    const b = indices[i + 1]
+    const c = indices[i + 2]
+    if (a === b || b === c || c === a) {
+      removed++
+      continue
+    }
+    let s0 = a
+    let s1 = b
+    let s2 = c
+    if (s0 > s1) { const tmp = s0; s0 = s1; s1 = tmp }
+    if (s1 > s2) { const tmp = s1; s1 = s2; s2 = tmp }
+    if (s0 > s1) { const tmp = s0; s0 = s1; s1 = tmp }
+    const key = `${s0},${s1},${s2}`
+    if (seen.has(key)) {
+      removed++
+      continue
+    }
+    seen.add(key)
+    indices[write++] = a
+    indices[write++] = b
+    indices[write++] = c
+  }
+  indices.length = write
+  return removed
+}
+
+function triangleAreaSq(positions: number[], a: number, b: number, c: number): number {
+  const ax = positions[a * 3], ay = positions[a * 3 + 1], az = positions[a * 3 + 2]
+  const abx = positions[b * 3] - ax, aby = positions[b * 3 + 1] - ay, abz = positions[b * 3 + 2] - az
+  const acx = positions[c * 3] - ax, acy = positions[c * 3 + 1] - ay, acz = positions[c * 3 + 2] - az
+  const cx = aby * acz - abz * acy
+  const cy = abz * acx - abx * acz
+  const cz = abx * acy - aby * acx
+  return cx * cx + cy * cy + cz * cz
+}
+
+/**
+ * Removes extra internal/non-manifold triangles whose ALL 3 edges have count > 2.
+ * Updates live edge counts after each removal so it NEVER opens a hole or breaks
+ * a valid 2-manifold face.
+ */
+function removeInternalNonManifoldTris(
+  positions: number[],
+  indices: number[]
+): number {
+  const triCount = Math.floor(indices.length / 3)
+  if (triCount === 0) return 0
+
+  const edgeCounts = new Map<string, number>()
+  const addEdge = (u: number, v: number, delta: number) => {
+    const k = edgeKeyPair(u, v)
+    edgeCounts.set(k, (edgeCounts.get(k) ?? 0) + delta)
+  }
+  for (let t = 0; t < triCount; t++) {
+    const b = t * 3
+    addEdge(indices[b], indices[b + 1], 1)
+    addEdge(indices[b + 1], indices[b + 2], 1)
+    addEdge(indices[b + 2], indices[b], 1)
+  }
+
+  // Collect candidate triangles whose 3 edges are all non-manifold (> 2).
+  // Sort smallest-area first so slivers/internal bridges are stripped before large faces.
+  const candidates: Array<{ tri: number; areaSq: number }> = []
+  for (let t = 0; t < triCount; t++) {
+    const b = t * 3
+    const i0 = indices[b], i1 = indices[b + 1], i2 = indices[b + 2]
+    if (
+      (edgeCounts.get(edgeKeyPair(i0, i1)) ?? 0) > 2 &&
+      (edgeCounts.get(edgeKeyPair(i1, i2)) ?? 0) > 2 &&
+      (edgeCounts.get(edgeKeyPair(i2, i0)) ?? 0) > 2
+    ) {
+      candidates.push({ tri: t, areaSq: triangleAreaSq(positions, i0, i1, i2) })
+    }
+  }
+  if (candidates.length === 0) return 0
+  candidates.sort((a, b) => a.areaSq - b.areaSq)
+
+  const deleted = new Uint8Array(triCount)
+  let removed = 0
+  for (const cand of candidates) {
+    const b = cand.tri * 3
+    const i0 = indices[b], i1 = indices[b + 1], i2 = indices[b + 2]
+    // Re-check live counts so removing an earlier candidate never causes a hole.
+    if (
+      (edgeCounts.get(edgeKeyPair(i0, i1)) ?? 0) > 2 &&
+      (edgeCounts.get(edgeKeyPair(i1, i2)) ?? 0) > 2 &&
+      (edgeCounts.get(edgeKeyPair(i2, i0)) ?? 0) > 2
+    ) {
+      deleted[cand.tri] = 1
+      addEdge(i0, i1, -1)
+      addEdge(i1, i2, -1)
+      addEdge(i2, i0, -1)
+      removed++
+    }
+  }
+
+  if (removed === 0) return 0
+  let write = 0
+  for (let t = 0; t < triCount; t++) {
+    if (deleted[t]) continue
+    const b = t * 3
+    indices[write++] = indices[b]
+    indices[write++] = indices[b + 1]
+    indices[write++] = indices[b + 2]
+  }
+  indices.length = write
+  return removed
+}
+
+/**
+ * Local strip-and-cap fallback for remaining odd non-manifold edges (e.g. count === 3
+ * from CSG/Twist). Iteratively deletes the worst incident triangle on a non-manifold
+ * edge (preferring triangles with more non-manifold edges, then smallest area),
+ * removes any exposed dangling fins, deduplicates, harmonizes winding, and caps
+ * resulting boundary loops via ear-clipping.
+ */
+function stripWorstNonManifoldAndCap(
+  positions: number[],
+  indices: number[],
+  maxSteps = 48
+): number {
+  let stripped = 0
+  for (let step = 0; step < maxSteps; step++) {
+    const triCount = Math.floor(indices.length / 3)
+    if (triCount < 4) break
+
+    const edgeTris = new Map<string, number[]>()
+    for (let t = 0; t < triCount; t++) {
+      const b = t * 3
+      const i0 = indices[b], i1 = indices[b + 1], i2 = indices[b + 2]
+      for (const k of [edgeKeyPair(i0, i1), edgeKeyPair(i1, i2), edgeKeyPair(i2, i0)]) {
+        let list = edgeTris.get(k)
+        if (!list) {
+          list = []
+          edgeTris.set(k, list)
+        }
+        list.push(t)
+      }
+    }
+
+    let targetEdgeTris: number[] | null = null
+    for (const list of edgeTris.values()) {
+      if (list.length > 2) {
+        targetEdgeTris = list
+        break
+      }
+    }
+    if (!targetEdgeTris) break
+
+    // Score incident triangles: prefer those with MORE non-manifold edges,
+    // fewer valid 2-manifold edges (so we avoid opening healthy faces), and smaller area.
+    let worstTri = -1
+    let worstNmCount = -1
+    let worstOpenDelta = Infinity
+    let worstAreaSq = Infinity
+
+    for (const t of targetEdgeTris) {
+      const b = t * 3
+      const i0 = indices[b], i1 = indices[b + 1], i2 = indices[b + 2]
+      const c0 = edgeTris.get(edgeKeyPair(i0, i1))?.length ?? 0
+      const c1 = edgeTris.get(edgeKeyPair(i1, i2))?.length ?? 0
+      const c2 = edgeTris.get(edgeKeyPair(i2, i0))?.length ?? 0
+      const nmCount = (c0 > 2 ? 1 : 0) + (c1 > 2 ? 1 : 0) + (c2 > 2 ? 1 : 0)
+      const openDelta = (c0 === 2 ? 1 : 0) + (c1 === 2 ? 1 : 0) + (c2 === 2 ? 1 : 0)
+      const areaSq = triangleAreaSq(positions, i0, i1, i2)
+
+      if (
+        nmCount > worstNmCount ||
+        (nmCount === worstNmCount && openDelta < worstOpenDelta) ||
+        (nmCount === worstNmCount && openDelta === worstOpenDelta && areaSq < worstAreaSq)
+      ) {
+        worstTri = t
+        worstNmCount = nmCount
+        worstOpenDelta = openDelta
+        worstAreaSq = areaSq
+      }
+    }
+
+    if (worstTri < 0) break
+    indices.splice(worstTri * 3, 3)
+    stripped++
+    removeDanglingFins(indices)
+  }
+
+  if (stripped === 0) return 0
+  dedupAndCleanIndicesInPlace(indices)
+  harmonizeComponentWinding(positions, indices)
+  capBoundaryLoopsInPlace(positions, indices)
+  removeDanglingFins(indices)
+  dedupAndCleanIndicesInPlace(indices)
+  harmonizeComponentWinding(positions, indices)
+  return stripped
+}
+
+/**
  * Splits non-manifold pinched edges (4, 6, ... incident triangles) into clean
  * 2-manifold edge pairs by duplicating the shared edge vertices for each extra pair
  * and nudging them by `nudgeDist` (sub-micron, e.g. 0.0005 mm) toward their sheet.
@@ -1090,20 +1294,25 @@ export function tryFastWatertightRepair(
 
     // 1. Remove dangling non-manifold fin triangles
     removeDanglingFins(indices)
-    // 2. Split collinear T-junctions along open seams (multi-pass for edges with 2+ verts)
+    // 2. Remove internal/extra non-manifold triangles whose edges are all > 2 (never opens holes)
+    removeInternalNonManifoldTris(positions, indices)
+    // 3. Split collinear T-junctions along open seams (multi-pass for edges with 2+ verts)
     const tEps = Math.max(tol * 2.5, 2e-4)
     for (let tp = 0; tp < 3; tp++) {
       if (splitTJunctions(positions, indices, tEps) === 0) break
     }
-    // 3. Split pinched non-manifold edges (4+ incident tris on closed creases)
+    dedupAndCleanIndicesInPlace(indices)
+    // 4. Split pinched non-manifold edges (4+ incident tris on closed creases)
     splitNonManifoldEdges(positions, indices, Math.max(tol * 2, 5e-4))
-    // 4. Harmonize triangle winding via BFS per connected component
+    // 5. Harmonize triangle winding via BFS per connected component
     harmonizeComponentWinding(positions, indices)
-    // 5. Cap closed boundary loops using ear-clipping on best-fit plane
+    // 6. Cap closed boundary loops using ear-clipping on best-fit plane
     capBoundaryLoopsInPlace(positions, indices)
-    // 6. Remove any dangling fins exposed after capping
+    // 7. Remove any dangling fins / internal nm tris / duplicates exposed after capping
     removeDanglingFins(indices)
-    // 7. Re-orient any newly capped shells consistently outward
+    removeInternalNonManifoldTris(positions, indices)
+    dedupAndCleanIndicesInPlace(indices)
+    // 8. Re-orient any newly capped shells consistently outward
     harmonizeComponentWinding(positions, indices)
 
     candGeom = buildGeometryFromArrays(positions, indices)
@@ -1112,7 +1321,7 @@ export function tryFastWatertightRepair(
       if (bestGeom) bestGeom.dispose()
       return { geometry: candGeom, repaired: true, report: candReport }
     }
-    const fs = defectScore(candReport)
+    let fs = defectScore(candReport)
     if (fs < bestScore) {
       if (bestGeom) bestGeom.dispose()
       bestGeom = candGeom
@@ -1120,6 +1329,29 @@ export function tryFastWatertightRepair(
       bestScore = fs
     } else {
       candGeom.dispose()
+    }
+
+    // 9. Local strip-and-cap fallback for remaining odd non-manifold edges (e.g. count === 3)
+    if (candReport.nonManifoldEdgeCount > 0 && candReport.nonManifoldEdgeCount <= 64) {
+      const stripPositions = positions.slice()
+      const stripIndices = indices.slice()
+      if (stripWorstNonManifoldAndCap(stripPositions, stripIndices) > 0) {
+        const stripGeom = buildGeometryFromArrays(stripPositions, stripIndices)
+        const stripReport = checkMeshWatertight(stripGeom)
+        if (stripReport.isWatertight && !stripReport.invertedVolume) {
+          if (bestGeom) bestGeom.dispose()
+          return { geometry: stripGeom, repaired: true, report: stripReport }
+        }
+        const ss = defectScore(stripReport)
+        if (ss < bestScore) {
+          if (bestGeom) bestGeom.dispose()
+          bestGeom = stripGeom
+          bestReport = stripReport
+          bestScore = ss
+        } else {
+          stripGeom.dispose()
+        }
+      }
     }
   }
 

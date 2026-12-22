@@ -13,7 +13,6 @@ import {
 
 interface UseAutosaveOptions {
   hydratedRef: React.MutableRefObject<boolean>
-  initialModelFile: unknown
   editingGroupState: unknown
   objects: SceneObject[]
   gridSizeCm: number
@@ -41,7 +40,6 @@ interface UseAutosaveOptions {
 
 export function useAutosave({
   hydratedRef,
-  initialModelFile,
   editingGroupState,
   objects,
   gridSizeCm,
@@ -68,7 +66,7 @@ export function useAutosave({
 }: UseAutosaveOptions) {
   // Restore autosaved project from IndexedDB
   React.useEffect(() => {
-    if (hydratedRef.current || initialModelFile) return
+    if (hydratedRef.current) return
     hydratedRef.current = true
     ;(async () => {
       const saved = await loadAutosaveFromIdb()
@@ -102,7 +100,7 @@ export function useAutosave({
         }
       }
     })()
-  }, [initialModelFile])
+  }, [])
 
   // Debounced incremental autosave (writes only changed geometry blobs + lightweight manifest)
   React.useEffect(() => {

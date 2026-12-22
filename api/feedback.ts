@@ -8,6 +8,7 @@ interface FeedbackBody {
 interface VercelReq {
   method?: string
   body?: FeedbackBody | string
+  headers?: Record<string, string | string[] | undefined>
 }
 
 interface VercelRes {
@@ -20,6 +21,40 @@ function asTrimmedString(value: unknown, maxLen: number): string {
   if (typeof value !== "string") return ""
   return value.trim().slice(0, maxLen)
 }
+
+// Best-effort per-instance rate limit (serverless instances are short-lived,
+// so this only blunts bursts from a single client; it is not a hard quota).
+const RATE_WINDOW_MS = 10 * 60 * 1000
+const RATE_MAX_REQUESTS = 5
+const rateBuckets = new Map<string, number[]>()
+
+function clientKey(req: VercelReq): string {
+  const fwd = req.headers?.["x-forwarded-for"]
+  const raw = Array.isArray(fwd) ? fwd[0] : fwd
+  return (raw?.split(",")[0] ?? "").trim() || "unknown"
+}
+
+function isRateLimited(key: string, now = Date.now()): boolean {
+  const recent = (rateBuckets.get(key) ?? []).filter((t) => now - t < RATE_WINDOW_MS)
+  if (recent.length >= RATE_MAX_REQUESTS) {
+    rateBuckets.set(key, recent)
+    return true
+  }
+  recent.push(now)
+  rateBuckets.set(key, recent)
+  if (rateBuckets.size > 1000) {
+    for (const [k, times] of rateBuckets) {
+      if (!times.some((t) => now - t < RATE_WINDOW_MS)) rateBuckets.delete(k)
+    }
+  }
+  return false
+}
+
+function neutralizeCodeFences(value: string): string {
+  return value.replace(/`{3,}/g, "'''")
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function parseBody(body: VercelReq["body"]): FeedbackBody {
   if (!body) return {}
@@ -50,12 +85,19 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     res.status(200).json({ ok: true })
     return
   }
-  const email = asTrimmedString(body.email, 200)
+  const emailRaw = asTrimmedString(body.email, 200)
+  const email = EMAIL_RE.test(emailRaw) ? emailRaw : ""
   const message = asTrimmedString(body.message, 4000)
   const report = asTrimmedString(body.report, 8000)
 
   if (!message) {
     res.status(400).json({ error: "Message is required" })
+    return
+  }
+
+  if (isRateLimited(clientKey(req))) {
+    res.setHeader("Retry-After", String(Math.ceil(RATE_WINDOW_MS / 1000)))
+    res.status(429).json({ error: "Too many reports, please try again later" })
     return
   }
 
@@ -72,7 +114,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       `**Description:**\n${message.slice(0, 1200)}`,
     ]
     if (report) {
-      sections.push(`**Diagnostics:**\n\`\`\`\n${report.slice(0, 1500)}\n\`\`\``)
+      sections.push(`**Diagnostics:**\n\`\`\`\n${neutralizeCodeFences(report.slice(0, 1500))}\n\`\`\``)
     }
 
     const discordResp = await fetch(discordUrl, {
@@ -80,6 +122,8 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         content: sections.join("\n\n").slice(0, 1990),
+        // Never let user-supplied text ping @everyone / @here / roles / users.
+        allowed_mentions: { parse: [] },
       }),
     })
 

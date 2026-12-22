@@ -2,6 +2,27 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
+## [Unreleased]
+
+## [0.2.05] - 2026-12-22
+### Zmieniono
+- **Jeden format projektu `.aho`**: Projekty są teraz zawsze zapisywane jako `.aho` (wcześniej `.ah3d`); starsze pliki `.adiv` / `.ah3d` / `.adivi` nadal otwierają się normalnie. Zaktualizowano teksty zapisu i błędów EN/PL.
+- **Offset płaszczyznowy w Hollow i asynchroniczny Web Worker (`hollowInset.ts`, `hollowOps.ts`, `InspectorPanel.tsx`)**: Zastąpiono przesuwanie wzdłuż uśrednionej normalnej w szybkiej ścieżce Hollow metodą przecięcia unikalnych płaszczyzn (rozkład Jacobiego, najmniejsze kwadraty) wraz z detekcją odwróconych/zwiniętych trójkątów, dzięki czemu ostre narożniki i styki płaskich ścian z łukami zachowują równą grubość lub bezpiecznie przełączają się na SDF. Usunięto próg `>= 10 000` trójkątów w `runHollowPreview`, więc każdy podgląd Hollow działa teraz w Web Workerze z paskiem postępu i przyciskiem Anuluj.
+- **Koplanarne upraszczanie rdzenia SDF (`hollowOps.ts`)**: Dodano jednokrotne przejście `Manifold.simplify()` z ultra-małą tolerancją (`<= 0.005 mm`, maks. 2% grubości ścianki) na rdzeniach z fallbacku SDF, które zwija gęstą kratkę na płaskich ścianach bez deformowania cienkich, zakrzywionych powierzchni.
+- **Tłumaczenia paska postępu Hollow i krótsza etykieta przekroju (`HollowSection.tsx`, `translations.ts`)**: Dodano klucze EN/PL `inspector.hollow.computing`, `inspector.hollow.computingHint` oraz `inspector.hollow.cancel` (zastępując zakodowane angielskie teksty w `HollowBusyIndicator`) oraz skrócono polską etykietę `inspector.hollow.clipPreview` do `Przekrój`.
+
+### Poprawiono
+- **Szczelność i walidacja manifold w Hollow (`hollowOps.ts`)**: Wymuszono `isManifoldValid()` dla wszystkich rdzeni fast path (także prymitywów i obiektów z fazą) oraz weryfikację szczelności wejściowej i wyjściowej siatki przez `ensureWatertightGeometry()`, zapobiegając zwracaniu uszkodzonych powłok. Dodano testy jednostkowe w `hollowInset.test.ts` i `hollowOps.test.ts`.
+
+### Usunięto
+- **Pozostałości osadzania we Framerze**: Usunięto nieużywane właściwości komponentu do osadzania (`colors`, `initialModel`, `scaleRefModel`, `svgDefaults`, `viewerDefaults`, `texts`, `embedded`, `style`) wraz z parametrami URL `?model=`, `?name=`, `?bg=`, `?accent=` i `?accentBorder=` oraz wczytywaniem zdalnych modeli i wzorców skali. Parametr `?lang=` działa bez zmian.
+
+### Bezpieczeństwo
+- **Wzmocnienie endpointu zgłoszeń (`api/feedback.ts`)**: Wyłączono wzmianki na Discordzie (`allowed_mentions`), aby zgłoszenie nie mogło pingować `@everyone`/ról, dodano orientacyjny limit zgłoszeń na klienta (5 / 10 min, `429` + `Retry-After`), walidację opcjonalnego e-maila oraz neutralizację bloków kodu w diagnostyce.
+
+### Utrzymanie
+- Zaktualizowano `fflate` do `0.8.x` i przeniesiono `@types/opentype.js` do `devDependencies`.
+
 ## [0.2.04] - 2026-12-22
 ### Zmieniono
 - **Kompaktowy przełącznik Bryła/Otwór w nagłówku inspektora (`InspectorPanel`, `AppearancePopover`)**: Przeniesiono przełącznik Bryła/Otwór do nagłówka prawego panelu w kompaktowym okrągłym układzie (z zachowaniem otwierania palety kolorów nawet po zwinięciu panelu), zastąpiono mały wybór w `AddShapeModal` większym przełącznikiem obok siebie z separatorem (zaktualizowano podpowiedź `modal.add.hint` EN/PL), poprawiono odstęp przerywanego obrysu w `holeIcon` oraz użyto aktywnego koloru akcentu (`accent`) dla przycisku potwierdzenia wypalenia modyfikatorów w `App.tsx`.

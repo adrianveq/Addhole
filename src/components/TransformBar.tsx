@@ -87,7 +87,7 @@ export function TransformBar({
   showTextTool: boolean
   textToolActive: boolean
   onTextTool: () => void
-  unbakedTools?: Partial<Record<"deform" | "bevel" | "hollow" | "inflate", boolean>>
+  unbakedTools?: Partial<Record<"deform" | "bevel" | "hollow" | "inflate" | "cut", boolean>>
 }) {
   const t = useT()
   const toolBtnStyle = (
@@ -243,9 +243,10 @@ export function TransformBar({
             aria-label={t("transform.cut")}
             aria-pressed={toolMode === "cut" && !textToolActive}
             onClick={() => setToolMode("cut")}
-            style={toolBtnStyle(toolMode === "cut" && !textToolActive, SPECIAL_TOOL_COLOR)}
+            style={toolBtnStyle(toolMode === "cut" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
           >
             <Icon name="planeCut" size={18} />
+            {renderUnbakedDot(unbakedTools?.cut)}
           </button>
           {showTextTool && (
             <button
@@ -326,7 +327,7 @@ export function TransformBar({
         </div>
       )}
 
-      {toolMode === "cut" && !textToolActive && cutToolMode !== "curve" && onApplyCut && (
+      {toolMode === "cut" && !textToolActive && cutToolMode !== "curve" && cutToolMode !== "section" && onApplyCut && (
         <div style={{ display: "flex", gap: 5 }}>
           <button
             type="button"

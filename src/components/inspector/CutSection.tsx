@@ -1,14 +1,17 @@
 import * as React from "react"
 import * as THREE from "three"
 import type {
+  ClippingPreviewState,
   CutPlaneState,
   CutToolMode,
   LengthUnit,
   LineCutState,
   OrganicCutState,
+  SceneObject,
   Vec3,
 } from "../../types/editor"
 import { cutPlaneQuaternion } from "../../three/cutPlaneOps"
+import { hasActiveClipSection } from "../../three/clippingPreview"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import {
   ACCENT_GRADIENT,
@@ -22,6 +25,7 @@ import { Icon } from "../Icon"
 import { useT } from "../../i18n/LanguageContext"
 import { CurveCutSection } from "./CurveCutSection"
 import { LineCutSection } from "./LineCutSection"
+import { SectionCutSection } from "./SectionCutSection"
 import {
   RESET_ORANGE,
   axisInk,
@@ -55,6 +59,15 @@ export interface CutSectionProps {
   onInvertCut: () => void
   onDeleteCutHoverChange: (hovered: boolean) => void
   cutError: string | null
+  selectedObj?: SceneObject
+  clippingPreview?: ClippingPreviewState
+  setClippingPreview?: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
+  onConfirmBakeModifiers?: (targets: SceneObject[]) => Promise<boolean>
+  patchObject?: (
+    id: string,
+    fn: (o: SceneObject) => SceneObject,
+    recordHistory?: boolean
+  ) => void
 }
 
 export function CutSection({
@@ -82,6 +95,11 @@ export function CutSection({
   onInvertCut,
   onDeleteCutHoverChange,
   cutError,
+  selectedObj,
+  clippingPreview,
+  setClippingPreview,
+  onConfirmBakeModifiers,
+  patchObject,
 }: CutSectionProps) {
   const t = useT()
 
@@ -171,38 +189,56 @@ export function CutSection({
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {setCutToolMode && (
         <div style={{ display: "flex", gap: 5 }}>
-          {(["plane", "curve", "line"] as const).map((mode) => {
+          {(["section", "plane", "curve", "line"] as const).map((mode) => {
             const active = cutToolMode === mode
+            const hasSectionClip =
+              mode === "section" &&
+              hasActiveClipSection(selectedObj?.clipSection)
             const label =
               mode === "plane"
                 ? t("inspector.cut.modePlane")
-                : mode === "curve"
-                  ? t("inspector.cut.modeCurve")
-                  : t("inspector.cut.modeLine")
+                : mode === "section"
+                  ? t("inspector.cut.modeSection")
+                  : mode === "curve"
+                    ? t("inspector.cut.modeCurve")
+                    : t("inspector.cut.modeLine")
             return (
               <button
                 key={mode}
                 type="button"
                 aria-pressed={active}
+                aria-label={label}
                 title={label}
                 onClick={() => setCutToolMode(mode)}
                 style={{
                   ...neutralChipBtn(active),
-                  height: 28,
+                  position: "relative",
+                  height: 30,
                   flex: 1,
-                  fontSize: 12,
-                  fontWeight: 700,
                   display: "inline-flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 4,
                   padding: "0 4px",
-                  whiteSpace: "nowrap",
                 }}
               >
+                {hasSectionClip && (
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: "absolute",
+                      top: 3,
+                      right: 3,
+                      width: 6,
+                      height: 6,
+                      borderRadius: "50%",
+                      background: "#F59E0B",
+                      boxShadow: "0 0 0 1px rgba(15, 23, 42, 0.7)",
+                    }}
+                  />
+                )}
                 <svg
-                  width="16"
-                  height="16"
+                  width="17"
+                  height="17"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -216,6 +252,13 @@ export function CutSection({
                     <>
                       <rect x="5" y="4" width="14" height="16" rx="1.5" strokeWidth="2" opacity="0.65" />
                       <line x1="2" y1="12" x2="22" y2="12" strokeWidth="2.6" />
+                    </>
+                  ) : mode === "section" ? (
+                    <>
+                      <rect x="4" y="4" width="16" height="16" rx="1.5" strokeWidth="2" opacity="0.65" />
+                      <line x1="12" y1="4" x2="12" y2="20" strokeWidth="2.2" />
+                      <line x1="4" y1="12" x2="20" y2="12" strokeWidth="2.2" />
+                      <path d="M12 4h6.5A1.5 1.5 0 0 1 20 5.5V12h-8V4Z" fill="currentColor" stroke="none" opacity="0.45" />
                     </>
                   ) : mode === "curve" ? (
                     <>
@@ -232,14 +275,24 @@ export function CutSection({
                     </>
                   )}
                 </svg>
-                <span>{label}</span>
               </button>
             )
           })}
         </div>
       )}
 
-      {cutToolMode === "line" &&
+      {cutToolMode === "section" &&
+      selectedObj &&
+      patchObject ? (
+        <SectionCutSection
+          selectedObj={selectedObj}
+          rSm={rSm}
+          accent={accent}
+          accentBorder={accentBorder}
+          onConfirmBakeModifiers={onConfirmBakeModifiers}
+          patchObject={patchObject}
+        />
+      ) : cutToolMode === "line" &&
       lineCutState &&
       setLineCutState &&
       onApplyLineCut ? (

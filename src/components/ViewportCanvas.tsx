@@ -1,9 +1,6 @@
 import * as React from "react"
 import * as THREE from "three"
-import {
-  disposeRefGroupChildren,
-  loadScaleRefGeometry,
-} from "./viewport/scaleRefHelpers"
+import { disposeRefGroupChildren } from "./viewport/scaleRefHelpers"
 
 const _marqueeBox3 = new THREE.Box3()
 const _marqueeCorners = Array.from({ length: 8 }, () => new THREE.Vector3())
@@ -84,6 +81,7 @@ import {
   activeClipPlanesForBox,
   applyLiveClipPreview,
   clearClippingOnMeshes,
+  hasActiveClipSection,
 } from "../three/clippingPreview"
 import { buildCavityGeometry } from "../three/hollowCavity"
 import { buildCavityEdgesGeometry } from "../three/cavityMaterial"
@@ -269,7 +267,6 @@ export interface ViewportCanvasProps {
     React.SetStateAction<null | { x: number; y: number; w: number; h: number }>
   >
   customRefModel: { name: string; geometry: THREE.BufferGeometry } | null
-  scaleRefModel?: { file?: string; name?: string }
   commitObjects: (updater: (prev: SceneObject[]) => SceneObject[], recordHistory?: boolean) => void
   historyRef: React.MutableRefObject<{ past: EditorSnapshot[]; future: EditorSnapshot[] }>
   captureHistoryRef: React.MutableRefObject<() => EditorSnapshot>
@@ -414,7 +411,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     setContextMenu,
     setMarqueeBox,
     customRefModel,
-    scaleRefModel,
     commitObjects,
     historyRef,
     captureHistoryRef,
@@ -1077,6 +1073,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     renderer.setSize(w, h)
     renderer.domElement.style.touchAction = "none"
     renderer.localClippingEnabled = true
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
     captureWebGLInfo(renderer.getContext())
     const onWebglContextLost = (event: Event) => {
       event.preventDefault()
@@ -1183,6 +1181,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     hemi.position.set(0, 0, 300)
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.15)
     keyLight.position.set(-190, -240, 310)
+    keyLight.castShadow = true
+    keyLight.shadow.mapSize.set(1024, 1024)
+    keyLight.shadow.camera.near = 50
+    keyLight.shadow.camera.far = 900
+    keyLight.shadow.camera.left = -220
+    keyLight.shadow.camera.right = 220
+    keyLight.shadow.camera.top = 220
+    keyLight.shadow.camera.bottom = -220
+    keyLight.shadow.bias = -0.0005
+    keyLight.shadow.normalBias = 0.02
+    keyLight.shadow.radius = 3
     const fillLight = new THREE.DirectionalLight(0xffffff, 0.42)
     fillLight.position.set(240, 160, 95)
     const rimLight = new THREE.DirectionalLight(0xffffff, 0.35)
@@ -1197,6 +1206,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       gridDepthCm,
       printerLabel
     )
+    const bedShadowPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.ShadowMaterial({
+        color: 0x000000,
+        opacity: 0.16,
+        depthWrite: false,
+      })
+    )
+    bedShadowPlane.name = "bed_shadow_plane"
+    bedShadowPlane.position.z = 0.02
+    bedShadowPlane.scale.set(gridSizeCm * 10, gridDepthCm * 10, 1)
+    bedShadowPlane.receiveShadow = true
+    bedShadowPlane.renderOrder = 1
+    plateObj.group.add(bedShadowPlane)
     scene.add(plateObj.group)
 
     let placementGhost: THREE.Mesh | null = null
@@ -2846,7 +2869,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         Math.hypot(
           e.clientX - pendingGearTabClick.x,
           e.clientY - pendingGearTabClick.y
-        ) > TAP_MOVE_PX
+        ) > (e.pointerType === "touch" ? 12 : TAP_MOVE_PX)
       ) {
         pendingGearTabClick = null
       }
@@ -3888,10 +3911,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
         const gearDown = pendingGearTabClick
         pendingGearTabClick = null
+        const gearTapTol = e.pointerType === "touch" ? 12 : TAP_MOVE_PX
         if (
           !endedTouchLongPress &&
           !touchPinchActive &&
-          Math.hypot(e.clientX - gearDown.x, e.clientY - gearDown.y) <= TAP_MOVE_PX
+          Math.hypot(e.clientX - gearDown.x, e.clientY - gearDown.y) <= gearTapTol
         ) {
           setPlateSettingsOpen((v) => !v)
           return
@@ -5945,6 +5969,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const st = sceneRef.current as InternalSceneHandle | null
     if (!st) return
     st.plateObj?.updateDimensions(gridSizeCm, gridStepCm, gridDepthCm)
+    const bedShadowPlane = st.plateObj?.group.getObjectByName("bed_shadow_plane")
+    if (bedShadowPlane) {
+      bedShadowPlane.scale.set(gridSizeCm * 10, gridDepthCm * 10, 1)
+    }
     st.plateObj?.setAxisVisibility(plateAxes)
     st.refGroup?.position.set(0, (gridDepthCm * 10) / 2 + 55, 0)
     requestViewportRender()
@@ -5991,43 +6019,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       requestViewportRender()
       return
     }
-    const url = scaleRefModel?.file
-    if (!url) {
-      disposeRefGroupChildren(st.refGroup, true)
-      st.refGroup.add(createBananaMesh(bananaCm))
-      requestViewportRender()
-      return
-    }
-    let dead = false
-    ;(async () => {
-      try {
-        const geom = await loadScaleRefGeometry(url, scaleRefModel?.name)
-        if (!geom || dead || !sceneRef.current) {
-          geom?.dispose()
-          return
-        }
-        const refGroup = (sceneRef.current as InternalSceneHandle | null)?.refGroup
-        if (refGroup) {
-          disposeRefGroupChildren(refGroup, true)
-          refGroup.add(
-            new THREE.Mesh(
-              geom,
-              new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48, flatShading: true })
-            )
-          )
-        }
-        requestViewportRender()
-      } catch {
-        // Ignore broken optional scale ref URL
-      }
-    })()
-    return () => {
-      dead = true
-    }
+    disposeRefGroupChildren(st.refGroup, true)
+    st.refGroup.add(createBananaMesh(bananaCm))
+    requestViewportRender()
   }, [
     customRefModel,
-    scaleRefModel?.file,
-    scaleRefModel?.name,
     bananaCm,
     requestViewportRender,
   ])
@@ -6062,7 +6058,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (toolMode === "transform") {
       st.gizmoCtrl.root.visible = false
       st.transformRig.setVisible(st.transformRig.hasTargets())
-    } else if (toolMode === "cut" && (cutToolMode === "curve" || cutToolMode === "line")) {
+    } else if (toolMode === "cut" && (cutToolMode === "curve" || cutToolMode === "line" || cutToolMode === "section")) {
       st.transformRig.setHovered(null)
       st.transformRig.setVisible(false)
       st.gizmoCtrl.root.visible = false
@@ -6290,6 +6286,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const isCutDimmed =
         toolMode === "cut" && selectedIds.length === 1 && !selSet.has(obj.id)
       const isSel = !obj.isGhostContext && !isCutDimmed && selSet.has(obj.id)
+      mesh.castShadow = !obj.isHole && !obj.isGhostContext && !isCutDimmed
 
       if (obj.isGhostContext || isCutDimmed) {
         mat.color.set("#64748B")
@@ -6618,7 +6615,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const showTransform = st.toolMode === "transform"
         const isCutInvalidTarget =
           st.toolMode === "cut" &&
-          (cutToolMode === "curve" ||
+          (cutToolMode === "section" ||
+            cutToolMode === "curve" ||
             cutToolMode === "line" ||
             activeSelected.length !== 1 ||
             Boolean(activeSelected[0]?.isAssembly))
@@ -6671,11 +6669,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (!st?.renderer) return
     st.renderer.localClippingEnabled = true
 
-    const clipActive =
-      clippingPreview.enabled &&
-      toolMode === "hollow" &&
-      selectedIds.length > 0
-
     if (!clipHelpersRef.current) {
       const group = new THREE.Group()
       group.name = "clip_preview_helpers"
@@ -6683,55 +6676,68 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       clipHelpersRef.current = group
     }
     const helperGroup = clipHelpersRef.current
-
-    const clearPlaneHelpers = () => {
-      for (const child of [...helperGroup.children]) {
-        if (child instanceof THREE.PlaneHelper) {
-          helperGroup.remove(child)
-          child.dispose()
-        }
+    helperGroup.visible = false
+    for (const child of [...helperGroup.children]) {
+      if (child instanceof THREE.PlaneHelper) {
+        helperGroup.remove(child)
+        child.dispose()
       }
     }
 
-    if (!clipActive) {
-      clearClippingOnMeshes(st.meshMap)
-      clearPlaneHelpers()
-      helperGroup.visible = false
-      return
-    }
+    const objectsById = new Map(objects.map((o) => [o.id, o]))
+    const selectedSet = new Set(selectedIds)
+    const isSectionMode = toolMode === "cut" && cutToolMode === "section"
+    const isOtherCutMode = toolMode === "cut" && cutToolMode !== "section"
+    const isPlaneCutMode = toolMode === "cut" && cutToolMode === "plane"
 
-    helperGroup.visible = false
-    const targetSet = new Set(selectedIds)
-
+    let anyClipApplied = false
     for (const mesh of st.meshMap.values()) {
       const objId = mesh.userData.objId as string | undefined
-      if (!objId || !targetSet.has(objId)) {
+      const obj = objId ? objectsById.get(objId) : undefined
+      const clip = obj?.clipSection
+      if (!objId || !hasActiveClipSection(clip)) {
         applyLiveClipPreview(mesh, null)
         continue
       }
 
+      const isSelected = selectedSet.has(objId)
+      if (isOtherCutMode && isSelected) {
+        if (!isPlaneCutMode) {
+          applyLiveClipPreview(mesh, null)
+        }
+        continue
+      }
+
       mesh.updateMatrixWorld(true)
-      const meshBox = new THREE.Box3().setFromObject(mesh)
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+      const meshBox = mesh.geometry.boundingBox
+        ? mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld)
+        : new THREE.Box3()
 
       const meshPlanes = activeClipPlanesForBox(
         meshBox,
-        clippingPreview,
+        { enabled: true, x: clip!.x, y: clip!.y, z: clip!.z },
         clipMeshPlaneScratchRef.current
       )
       const planes =
         meshPlanes.length > 0
           ? meshPlanes.map((entry) => entry.plane.clone())
           : null
-      applyLiveClipPreview(mesh, planes)
+      const solidMode = !(isSectionMode && isSelected)
+      const solidColor =
+        solidMode && obj?.color ? new THREE.Color(obj.color) : undefined
+      applyLiveClipPreview(mesh, planes, solidMode, solidColor)
+      if (planes?.length) anyClipApplied = true
     }
 
-    clearPlaneHelpers()
-    requestViewportRender()
+    if (anyClipApplied || isSectionMode) {
+      requestViewportRender()
+    }
   }, [
-    clippingPreview,
     selectedIds,
     objects,
     toolMode,
+    cutToolMode,
     sceneRef,
     requestViewportRender,
   ])
@@ -6766,16 +6772,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     if (
       toolMode !== "cut" ||
+      cutToolMode === "section" ||
       cutToolMode === "curve" ||
       cutToolMode === "line" ||
       !cutPlaneState ||
       selectedIds.length !== 1
     ) {
+      const isOtherCutMode = toolMode === "cut" && cutToolMode !== "section"
       for (const obj of objects) {
         const m = st.meshMap.get(obj.id)
         if (!m) continue
         m.visible = m.userData.__hiddenByOrganicCut ? false : obj.visible !== false
-        applyLiveClipPreview(m, null)
+        const hideClipForCut = isOtherCutMode && selectedIds.includes(obj.id)
+        if (hideClipForCut || !hasActiveClipSection(obj.clipSection)) {
+          applyLiveClipPreview(m, null)
+        }
         const mat = m.material
         const isCutDimmed =
           toolMode === "cut" &&
@@ -6808,7 +6819,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           mat.needsUpdate = true
         }
       }
-      if (toolMode === "cut" && (cutToolMode === "curve" || cutToolMode === "line")) {
+      if (toolMode === "cut" && (cutToolMode === "section" || cutToolMode === "curve" || cutToolMode === "line")) {
         st.gizmoCtrl.root.visible = false
       }
       reconcileNestedAssemblyPreviews(objects, st.meshMap, st.csgPreviewMap)

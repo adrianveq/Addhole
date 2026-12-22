@@ -18,15 +18,15 @@ import {
 import { safeRemoveItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
-import { useInitialModelLoader } from "./hooks/useInitialModelLoader"
 import { usePanelLayout } from "./hooks/usePanelLayout"
 import { useWatertightCheck } from "./hooks/useWatertightCheck"
-import { WatertightWarningBanner } from "./components/WatertightWarningBanner"
+import { useMeasurements } from "./hooks/useMeasurements"
+import { ModeBanners } from "./components/app/ModeBanners"
+import { HiddenFileInputs } from "./components/app/HiddenFileInputs"
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js"
 import {
-  AdiviEditorProps,
   BevelEdgeDescriptor,
   BevelMode,
   BevelModifierEntry,
@@ -67,6 +67,7 @@ import {
   type LineCutState,
   OrganicCutState,
 } from "./types/editor"
+import { hasActiveClipSection } from "./three/clippingPreview"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import { loadTextFont, onTextFontLoaded } from "./three/textShape"
 import { loadImageFromBuffer } from "./three/imageTo3d"
@@ -228,25 +229,21 @@ import { computeAlignDeltas, computeDistributeDeltas } from "./utils/alignHelper
 
 type HistoryStacks = { past: EditorSnapshot[]; future: EditorSnapshot[] }
 
-export function Adivi3DModelViewer(props: AdiviEditorProps) {
-  const {
-    colors,
-    svgDefaults,
-    viewerDefaults,
-    scaleRefModel,
-    texts,
-    initialModel,
-    embedded = false,
-    style,
-  } = props
+const DEFAULT_MODEL_HEX = "#E2E8F0"
+const UI_RADIUS = 8
+const SVG_LONGEST_SIDE_CM = 10
+const SVG_HEIGHT_CM = 1
+const BANANA_LENGTH_CM = 18
+const DEFAULT_GRID_SIZE_CM = 20
 
+export function Adivi3DModelViewer() {
   const baseTheme = React.useMemo<UiTheme>(
     () => ({
-      accent: colors?.accentColor || DEFAULT_UI_THEME.accent,
-      background: colors?.bgColor || DEFAULT_UI_THEME.background,
+      accent: DEFAULT_UI_THEME.accent,
+      background: DEFAULT_UI_THEME.background,
       surface: DEFAULT_UI_THEME.surface,
     }),
-    [colors?.accentColor, colors?.bgColor]
+    []
   )
   const [uiTheme, setUiTheme] = React.useState<UiTheme>(() => ({
     ...baseTheme,
@@ -256,10 +253,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const uiThemeRef = React.useRef(uiTheme)
   const themeCommitTimeoutRef = React.useRef<number | null>(null)
   const accent = uiTheme.accent
-  const accentBorder =
-    accent.toLowerCase() === baseTheme.accent.toLowerCase()
-      ? colors?.accentBorder || lightenHex(accent, 0.28)
-      : lightenHex(accent, 0.28)
+  const accentBorder = lightenHex(accent, 0.28)
   React.useEffect(() => {
     document.documentElement.style.setProperty("--adivi-accent", accent)
     document.documentElement.style.setProperty("--adivi-accent-border", accentBorder)
@@ -270,8 +264,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   }, [accent, accentBorder])
   const bgHex = uiTheme.background
   const surfaceHex = uiTheme.surface
-  const defaultModelHex = colors?.modelColor || "#E2E8F0"
-  const radius = Math.max(0, Number(colors?.borderRadius ?? 8))
+  const defaultModelHex = DEFAULT_MODEL_HEX
+  const radius = UI_RADIUS
 
   React.useEffect(
     () => () => {
@@ -286,10 +280,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     (patch: Partial<UiTheme>) => {
       const next = { ...uiThemeRef.current, ...patch }
       uiThemeRef.current = next
-      const nextAccentBorder =
-        next.accent.toLowerCase() === baseTheme.accent.toLowerCase()
-          ? colors?.accentBorder || lightenHex(next.accent, 0.28)
-          : lightenHex(next.accent, 0.28)
+      const nextAccentBorder = lightenHex(next.accent, 0.28)
       sceneRef.current?.updateThemeColors?.({
         background: next.background,
         accentBorder: nextAccentBorder,
@@ -304,7 +295,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         setUiTheme(next)
       }, 50)
     },
-    [baseTheme, colors?.accentBorder]
+    []
   )
 
   const resetUiTheme = React.useCallback(() => {
@@ -317,8 +308,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     setUiTheme(baseTheme)
     sceneRef.current?.updateThemeColors?.({
       background: baseTheme.background,
-      accentBorder:
-        colors?.accentBorder || lightenHex(baseTheme.accent, 0.28),
+      accentBorder: lightenHex(baseTheme.accent, 0.28),
     })
     const defaultCollapsed =
       typeof window !== "undefined" ? window.innerWidth < 1024 : false
@@ -331,7 +321,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     safeRemoveItem("adivi-objects-panel-height")
     safeRemoveItem("adivi.objectsPanelWidth")
     safeRemoveItem("adivi.inspectorPanelWidth")
-  }, [baseTheme, colors?.accentBorder])
+  }, [baseTheme])
 
   const {
     rSm,
@@ -346,25 +336,25 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [accent, accentBorder, radius, surfaceHex]
   )
 
-  const svgLongCm = Math.max(1, Number(svgDefaults?.longestSideCm ?? 10))
-  const svgHeightCm = Math.max(0.1, Number(svgDefaults?.heightCm ?? 1))
-  const bananaCm = Math.max(4, Number(viewerDefaults?.bananaLengthCm ?? 18))
+  const svgLongCm = SVG_LONGEST_SIDE_CM
+  const svgHeightCm = SVG_HEIGHT_CM
+  const bananaCm = BANANA_LENGTH_CM
 
   const [gridSizeCm, setGridSizeCm] = React.useState<number>(
-    Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20))
+    DEFAULT_GRID_SIZE_CM
   )
   const [gridDepthCm, setGridDepthCm] = React.useState<number>(
-    Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20))
+    DEFAULT_GRID_SIZE_CM
   )
   const [gridStepCm, setGridStepCm] = React.useState<number>(5)
   const [plateName, setPlateName] = React.useState("Plate")
   const [platePrinterLabel, setPlatePrinterLabel] = React.useState("")
   const [platePrinterLabelDraft, setPlatePrinterLabelDraft] = React.useState("")
   const [plateSizeText, setPlateSizeText] = React.useState<string>(
-    String(Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20)))
+    String(DEFAULT_GRID_SIZE_CM)
   )
   const [plateDepthText, setPlateDepthText] = React.useState<string>(
-    String(Math.max(5, Number(viewerDefaults?.gridSizeCm ?? 20)))
+    String(DEFAULT_GRID_SIZE_CM)
   )
   const [plateStepText, setPlateStepText] = React.useState<string>("5")
   const [plateAxes, setPlateAxes] = React.useState<PlateAxisVisibility>({
@@ -380,312 +370,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const commitObjectsRef = React.useRef<
     ((updater: (prev: SceneObject[]) => SceneObject[], recordHistory?: boolean) => void) | null
   >(null)
-
-  const handleSaveMeasurement = React.useCallback(
-    (entry: Omit<SavedMeasurement, "id" | "visible"> & { id?: string }) => {
-      pushPastRef.current?.(
-        makeSnapshot(
-          objectsRef.current,
-          editingGroupStateRef.current,
-          selectedIdsRef.current,
-          currentFolderIdRef.current,
-          measurementsRef.current
-        )
-      )
-      setMeasurements((prev) => [
-        ...prev,
-        {
-          ...entry,
-          id: entry.id || uid(),
-          visible: true,
-        },
-      ])
-    },
-    []
-  )
-
-  const handleUpdateMeasurementOffset = React.useCallback(
-    (
-      id: string,
-      offset: [number, number, number],
-      axis: "x" | "y" | "z" | null,
-      distanceCm: number
-    ) => {
-      setMeasurements((prev) =>
-        prev.map((m) => (m.id === id ? { ...m, offset, axis, distanceCm } : m))
-      )
-    },
-    []
-  )
-
-  const handleSyncMeasurementDistances = React.useCallback(
-    (updates: Array<{ id: string; distanceCm: number }>) => {
-      if (updates.length === 0) return
-      const map = new Map(updates.map((u) => [u.id, u.distanceCm]))
-      setMeasurements((prev) => {
-        let changed = false
-        const next = prev.map((m) => {
-          const d = map.get(m.id)
-          if (d !== undefined && Math.abs(d - m.distanceCm) > 1e-3) {
-            changed = true
-            return { ...m, distanceCm: d }
-          }
-          return m
-        })
-        return changed ? next : prev
-      })
-    },
-    []
-  )
-
-  const handleToggleMeasurementVisible = React.useCallback((id: string) => {
-    setMeasurements((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, visible: !m.visible } : m))
-    )
-  }, [])
-
-  const handleDeleteMeasurement = React.useCallback((id: string) => {
-    pushPastRef.current?.(
-      makeSnapshot(
-        objectsRef.current,
-        editingGroupStateRef.current,
-        selectedIdsRef.current,
-        currentFolderIdRef.current,
-        measurementsRef.current
-      )
-    )
-    setMeasurements((prev) => prev.filter((m) => m.id !== id))
-  }, [])
-
-  const handleClearMeasurements = React.useCallback(() => {
-    const count = measurementsRef.current.length
-    if (count === 0) return
-    if (count === 1) {
-      pushPastRef.current?.(
-        makeSnapshot(
-          objectsRef.current,
-          editingGroupStateRef.current,
-          selectedIdsRef.current,
-          currentFolderIdRef.current,
-          measurementsRef.current
-        )
-      )
-      setMeasurements([])
-      return
-    }
-    setConfirmDialog({
-      title: t("app.confirm.deleteMeasuresTitle"),
-      message: t("app.confirm.deleteMeasuresMsg", { count }),
-      confirmLabel: t("app.confirm.deleteAll"),
-      onConfirm: () => {
-        pushPastRef.current?.(
-          makeSnapshot(
-            objectsRef.current,
-            editingGroupStateRef.current,
-            selectedIdsRef.current,
-            currentFolderIdRef.current,
-            measurementsRef.current
-          )
-        )
-        setMeasurements([])
-        setConfirmDialog(null)
-      },
-    })
-  }, [])
-
-  const [flashingMeasure, setFlashingMeasure] = React.useState<{ id: string; seq: number } | null>(null)
-  const flashMeasureTimerRef = React.useRef<number | null>(null)
-  const handleFlashMeasurement = React.useCallback((id: string) => {
-    if (flashMeasureTimerRef.current !== null) {
-      window.clearTimeout(flashMeasureTimerRef.current)
-    }
-    setFlashingMeasure((prev) => ({ id, seq: (prev?.seq ?? 0) + 1 }))
-    flashMeasureTimerRef.current = window.setTimeout(() => {
-      setFlashingMeasure(null)
-      flashMeasureTimerRef.current = null
-    }, 680)
-  }, [])
-
-  const handleScaleMeasurement = React.useCallback(
-    (id: string, factor: number) => {
-      if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) <= 1e-6) return
-      const m = measurementsRef.current.find((item) => item.id === id)
-      if (!m) return
-      const targetLen = m.distanceCm * factor
-
-      commitObjectsRef.current?.((prev) => {
-        const byId = new Map(prev.map((o) => [o.id, o]))
-        const findRootAssembly = (objId: string): string | null => {
-          let cur = byId.get(objId)
-          let topAsm: string | null = cur?.isAssembly ? cur.id : null
-          while (cur?.parentId) {
-            const p = byId.get(cur.parentId)
-            if (!p) break
-            if (p.isAssembly) topAsm = p.id
-            cur = p
-          }
-          return topAsm
-        }
-
-        let targetIds: string[] = []
-        if (m.objectIdA && m.objectIdB) {
-          const rootA = findRootAssembly(m.objectIdA)
-          const rootB = findRootAssembly(m.objectIdB)
-          if (rootA && rootA === rootB) {
-            const collectKids = (pid: string): string[] => {
-              const out: string[] = []
-              for (const o of prev) {
-                if (o.parentId === pid) {
-                  if (o.isAssembly) out.push(...collectKids(o.id))
-                  else out.push(o.id)
-                }
-              }
-              return out
-            }
-            const kids = collectKids(rootA)
-            targetIds = kids.length > 0 ? kids : [rootA]
-          } else if (m.objectIdA === m.objectIdB) {
-            targetIds = [m.objectIdA]
-          } else {
-            // Measuring between two different objects: translate one object instead of scaling
-            const objA = byId.get(m.objectIdA)
-            const objB = byId.get(m.objectIdB)
-            const a =
-              m.localPointA && objA
-                ? new THREE.Vector3(...m.localPointA).applyMatrix4(worldMatrixOf(prev, objA))
-                : new THREE.Vector3(...m.pointA)
-            const b =
-              m.localPointB && objB
-                ? new THREE.Vector3(...m.localPointB).applyMatrix4(worldMatrixOf(prev, objB))
-                : new THREE.Vector3(...m.pointB)
-            const delta = b.clone().sub(a)
-            const moveWorld =
-              m.axis === "x"
-                ? new THREE.Vector3(delta.x * (factor - 1), 0, 0)
-                : m.axis === "y"
-                  ? new THREE.Vector3(0, delta.y * (factor - 1), 0)
-                  : m.axis === "z"
-                    ? new THREE.Vector3(0, 0, delta.z * (factor - 1))
-                    : delta.multiplyScalar(factor - 1)
-            const sel = new Set(selectedIdsRef.current)
-            const aSelected = sel.has(m.objectIdA) || (rootA ? sel.has(rootA) : false)
-            const bSelected = sel.has(m.objectIdB) || (rootB ? sel.has(rootB) : false)
-            const moveA = aSelected && !bSelected
-            const movingId = moveA ? (rootA ?? m.objectIdA) : (rootB ?? m.objectIdB)
-            if (moveA) moveWorld.negate()
-            return prev.map((obj) => {
-              if (obj.id !== movingId) return obj
-              let moveLocal = moveWorld
-              if (obj.parentId) {
-                const inv = parentWorldMatrix(prev, obj.parentId).invert()
-                const origin = new THREE.Vector3(0, 0, 0).applyMatrix4(inv)
-                moveLocal = moveWorld.clone().applyMatrix4(inv).sub(origin)
-              }
-              return {
-                ...obj,
-                pos: {
-                  x: obj.pos.x + moveLocal.x / 10,
-                  y: obj.pos.y + moveLocal.y / 10,
-                  z: obj.pos.z + moveLocal.z / 10,
-                },
-              }
-            })
-          }
-        } else {
-          targetIds = selectedIdsRef.current
-        }
-
-        if (targetIds.length === 0) return prev
-        const targetSet = new Set(targetIds)
-
-        // Compute scale factors per axis (uniform if proportional or diagonal, single-axis if axial & unlocked)
-        let fx = factor
-        let fy = factor
-        let fz = factor
-        if (!measureProportional) {
-          if (m.axis === "x" || m.axis === "y" || m.axis === "z") {
-            fx = m.axis === "x" ? factor : 1
-            fy = m.axis === "y" ? factor : 1
-            fz = m.axis === "z" ? factor : 1
-          } else {
-            const singleObj = targetIds.length === 1 ? byId.get(targetIds[0]) : undefined
-            const dx =
-              singleObj &&
-              m.localPointA &&
-              m.localPointB &&
-              m.objectIdA === singleObj.id &&
-              m.objectIdB === singleObj.id
-                ? Math.abs(m.localPointB[0] - m.localPointA[0]) * Math.abs(singleObj.scale.sx)
-                : Math.abs(m.pointB[0] - m.pointA[0])
-            const dy =
-              singleObj &&
-              m.localPointA &&
-              m.localPointB &&
-              m.objectIdA === singleObj.id &&
-              m.objectIdB === singleObj.id
-                ? Math.abs(m.localPointB[1] - m.localPointA[1]) * Math.abs(singleObj.scale.sy)
-                : Math.abs(m.pointB[1] - m.pointA[1])
-            const dz =
-              singleObj &&
-              m.localPointA &&
-              m.localPointB &&
-              m.objectIdA === singleObj.id &&
-              m.objectIdB === singleObj.id
-                ? Math.abs(m.localPointB[2] - m.localPointA[2]) * Math.abs(singleObj.scale.sz)
-                : Math.abs(m.pointB[2] - m.pointA[2])
-            const len = Math.hypot(dx, dy, dz)
-            const dom: "x" | "y" | "z" =
-              dx >= dy && dx >= dz ? "x" : dy >= dx && dy >= dz ? "y" : "z"
-            const domVal = dom === "x" ? dx : dom === "y" ? dy : dz
-            if (len > 1e-6 && domVal >= len * 0.95) {
-              fx = dom === "x" ? factor : 1
-              fy = dom === "y" ? factor : 1
-              fz = dom === "z" ? factor : 1
-            }
-          }
-        }
-
-        let px = 0
-        let py = 0
-        let pz = 0
-        if (targetIds.length > 1) {
-          for (const tid of targetIds) {
-            const o = byId.get(tid)
-            if (o) {
-              px += o.pos.x
-              py += o.pos.y
-              pz += o.pos.z
-            }
-          }
-          px /= targetIds.length
-          py /= targetIds.length
-          pz /= targetIds.length
-        }
-
-        return prev.map((obj) => {
-          if (!targetSet.has(obj.id)) return obj
-          return {
-            ...obj,
-            ...(targetIds.length > 1
-              ? {
-                  pos: {
-                    x: px + (obj.pos.x - px) * fx,
-                    y: py + (obj.pos.y - py) * fy,
-                    z: pz + (obj.pos.z - pz) * fz,
-                  },
-                }
-              : {}),
-            scale: {
-              sx: obj.scale.sx * fx,
-              sy: obj.scale.sy * fy,
-              sz: obj.scale.sz * fz,
-            },
-          }
-        })
-      }, true)
-    },
-    [measureProportional]
-  )
 
   // Custom Scale Reference Model
   const [customRefModel, setCustomRefModel] = React.useState<{
@@ -843,7 +527,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const [clippingPreview, setClippingPreview] = React.useState(
     DEFAULT_CLIPPING_PREVIEW
   )
-  const [cutToolMode, setCutToolMode] = React.useState<CutToolMode>("plane")
+  const [cutToolMode, setCutToolMode] = React.useState<CutToolMode>("section")
   const [cutPlaneState, setCutPlaneState] = React.useState<CutPlaneState>(
     DEFAULT_CUT_PLANE_STATE
   )
@@ -1128,15 +812,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     [runAssemblyCsg]
   )
 
-  const [showGrid, setShowGrid] = React.useState(
-    viewerDefaults?.showGrid ?? true
-  )
-  const [showScaleRef, setShowScaleRef] = React.useState(
-    viewerDefaults?.showBanana ?? false
-  )
-  const [isTurntable, setIsTurntable] = React.useState(
-    viewerDefaults?.autoRotate ?? false
-  )
+  const [showGrid, setShowGrid] = React.useState(true)
+  const [showScaleRef, setShowScaleRef] = React.useState(false)
+  const [isTurntable, setIsTurntable] = React.useState(false)
   const [lengthUnit, setLengthUnit] = React.useState<"cm" | "mm">("mm")
   const [scaleUnit, setScaleUnit] = React.useState<DimUnit>("mm")
   React.useEffect(() => {
@@ -1154,7 +832,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   useAutosave({
     hydratedRef,
-    initialModelFile: initialModel?.file,
     editingGroupState,
     objects,
     gridSizeCm,
@@ -1243,6 +920,29 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     makeSnapshot([], null, [], null)
   )
   const pushPastRef = React.useRef<((snap: EditorSnapshot) => void) | null>(null)
+  const {
+    flashingMeasure,
+    handleSaveMeasurement,
+    handleUpdateMeasurementOffset,
+    handleSyncMeasurementDistances,
+    handleToggleMeasurementVisible,
+    handleDeleteMeasurement,
+    handleClearMeasurements,
+    handleFlashMeasurement,
+    handleScaleMeasurement,
+  } = useMeasurements({
+    measurementsRef,
+    setMeasurements,
+    measureProportional,
+    objectsRef,
+    editingGroupStateRef,
+    selectedIdsRef,
+    currentFolderIdRef,
+    pushPastRef,
+    commitObjectsRef,
+    setConfirmDialog,
+    t,
+  })
   captureHistoryRef.current = () =>
     makeSnapshot(
       objectsRef.current,
@@ -2054,7 +1754,9 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
 
   React.useEffect(() => {
     if (toolMode !== "hollow") {
-      setClippingPreview(DEFAULT_CLIPPING_PREVIEW)
+      setClippingPreview((current) =>
+        current.enabled ? { ...current, enabled: false } : current
+      )
     }
   }, [toolMode])
 
@@ -5477,14 +5179,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
     })
   }, [clearProject])
 
-  // Load initialModel URL if provided
-  useInitialModelLoader({
-    initialModel,
-    svgLongCm,
-    svgHeightCm,
-    addSceneObject,
-  })
-
   const getPlacementPosition = () => {
     const roots = selectionRoots(objects, selectedIds).filter(
       (object) => !object.isGhostContext
@@ -5618,8 +5312,8 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           "jpg",
           "jpeg",
           "webp",
-          "ah3d",
           "aho",
+          "ah3d",
           "adiv",
           "adivi",
           "json",
@@ -6177,16 +5871,10 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
   const scaleRefLength = lengthUnit === "mm" ? bananaCm * 10 : bananaCm
   const refTooltip = customRefModel
     ? t("app.ref.custom", { name: customRefModel.name })
-    : scaleRefModel?.file
-      ? t("app.ref.file", {
-          name: scaleRefModel.name || t("app.ref.customDefault"),
-          len: fmt(scaleRefLength),
-          unit: lengthUnit,
-        })
-      : t("app.ref.banana", {
-          len: fmt(scaleRefLength),
-          unit: lengthUnit,
-        })
+    : t("app.ref.banana", {
+        len: fmt(scaleRefLength),
+        unit: lengthUnit,
+      })
 
   return (
     <div
@@ -6264,17 +5952,16 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         if (e.dataTransfer?.files?.length) handleFiles(e.dataTransfer.files)
       }}
       style={{
-        position: embedded ? "relative" : "fixed",
-        inset: embedded ? undefined : 0,
-        width: embedded ? "100%" : "100vw",
-        height: embedded ? "100%" : "100dvh",
+        position: "fixed",
+        inset: 0,
+        width: "100vw",
+        height: "100dvh",
         backgroundColor: bgHex,
         fontFamily: "Inter, system-ui, sans-serif",
         color: "#F8FAFC",
         overflow: "hidden",
         userSelect: "none",
-        zIndex: embedded ? 1 : 9990,
-        ...style,
+        zIndex: 9990,
       }}
     >
       <ViewportCanvas
@@ -6372,7 +6059,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         setContextMenu={setContextMenu}
         setMarqueeBox={setMarqueeBox}
         customRefModel={customRefModel}
-        scaleRefModel={scaleRefModel}
         commitObjects={commitObjects}
         historyRef={historyRef}
         captureHistoryRef={captureHistoryRef}
@@ -6829,351 +6515,34 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         </div>
       )}
 
-      {editingVectorId && (
-        <div
-          className="adivi-mode-banner"
-          style={{
-            ...glass,
-            position: "absolute",
-            bottom: 58,
-            left: "50%",
-            transform: "translateX(-50%)",
-            borderColor: accentBorder,
-            borderRadius: rSm,
-            padding: "6px 14px",
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            zIndex: 18,
-          }}
-        >
-          <span style={{ fontSize: 12, fontWeight: 700, color: "#CBD5E1" }}>
-            Vector pen
-          </span>
-          <button
-            type="button"
-            onClick={cancelVectorEditing}
-            style={{
-              height: 24,
-              borderRadius: 4,
-              border: "1px solid rgba(255,255,255,0.12)",
-              background: "rgba(255,255,255,0.06)",
-              color: "#CBD5E1",
-              fontSize: 11,
-              cursor: "pointer",
-              padding: "0 9px",
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={vectorDraftPoints.length < 3}
-            onClick={finishVectorEditing}
-            style={{
-              height: 24,
-              borderRadius: 4,
-              border: "none",
-              backgroundColor: accentBorder,
-              backgroundImage: ACCENT_GRADIENT,
-              color: "#071017",
-              fontSize: 11,
-              fontWeight: 800,
-              cursor: vectorDraftPoints.length >= 3 ? "pointer" : "not-allowed",
-              opacity: vectorDraftPoints.length >= 3 ? 1 : 0.45,
-              padding: "0 10px",
-            }}
-          >
-            Done
-          </button>
-        </div>
-      )}
-
-      {/* GROUP ISOLATION BANNER */}
-      {currentFolderId && !editingGroupState && (
-        <div
-          className="adivi-mode-banner"
-          style={{
-            ...glass,
-            position: "absolute",
-            bottom: 58,
-            left: "50%",
-            transform: "translateX(-50%)",
-            borderColor: accentBorder,
-            borderRadius: rSm,
-            padding: "6px 14px",
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            fontSize: 13,
-            fontWeight: 600,
-            zIndex: 18,
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              flexWrap: "nowrap",
-              gap: 4,
-              fontSize: 11.5,
-              whiteSpace: "nowrap",
-            }}
-          >
-            {breadcrumbs.map((crumb, bIdx) => {
-              const isLast = bIdx === breadcrumbs.length - 1
-              const label = crumb.name
-              return (
-                <React.Fragment key={crumb.id ?? "scene"}>
-                  {bIdx > 0 && (
-                    <span
-                      style={{
-                        color: "#64748B",
-                        fontWeight: 600,
-                        flexShrink: 0,
-                      }}
-                    >
-                      /
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (crumb.id !== currentFolderId) {
-                        setCurrentFolderId(crumb.id)
-                        setSelectedIds(crumb.id ? [crumb.id] : [])
-                      }
-                    }}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      padding: "0 2px",
-                      color: isLast ? accentBorder : "#CBD5E1",
-                      fontWeight: isLast ? 700 : 500,
-                      fontSize: 11.5,
-                      cursor: isLast ? "default" : "pointer",
-                      maxWidth: 110,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      minWidth: 0,
-                      flexShrink: 1,
-                    }}
-                    title={label}
-                  >
-                    {label}
-                  </button>
-                </React.Fragment>
-              )
-            })}
-          </div>
-          <button
-            type="button"
-            onClick={() => navigateFolderBack()}
-            style={{
-              height: 24,
-              padding: "0 10px",
-              borderRadius: 4,
-              border: "none",
-              backgroundColor: accent,
-              backgroundImage: ACCENT_GRADIENT,
-              color: "#FFF",
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            Done
-          </button>
-        </div>
-      )}
-      {editingGroupState && (
-        <div
-          className="adivi-mode-banner"
-          style={{
-            ...glass,
-            position: "absolute",
-            bottom: 58,
-            left: "50%",
-            transform: "translateX(-50%)",
-            borderColor: accentBorder,
-            borderRadius: rSm,
-            padding: "6px 14px",
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            fontSize: 13,
-            fontWeight: 400,
-            zIndex: 18,
-          }}
-        >
-          <span style={{ color: "rgba(226,232,240,0.72)" }}>
-            Editing Group:{" "}
-            <span style={{ color: accentBorder }}>
-              {editingGroupState.groupName}
-            </span>
-          </span>
-          <button
-            type="button"
-            onClick={cancelGroupIsolation}
-            style={{
-              height: 24,
-              padding: "0 10px",
-              borderRadius: 4,
-              border: "1px solid rgba(255,255,255,0.2)",
-              background: "rgba(255,255,255,0.08)",
-              color: "#E2E8F0",
-              fontSize: 12,
-              cursor: "pointer",
-            }}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => exitGroupIsolation()}
-            style={{
-              height: 24,
-              padding: "0 10px",
-              borderRadius: 4,
-              border: "none",
-              backgroundColor: accent,
-              backgroundImage: ACCENT_GRADIENT,
-              color: "#FFF",
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            Done
-          </button>
-        </div>
-      )}
-
-      {/* MULTI-SELECTION GROUP BANNER */}
-      {canGroupSelected &&
-        selectedIds.length >= 2 &&
-        !currentFolderId &&
-        !editingGroupState &&
-        !layOnFaceMode && (
-          <div
-            className="adivi-mode-banner"
-            style={{
-              ...glass,
-              position: "absolute",
-              bottom: 58,
-              left: "50%",
-              transform: "translateX(-50%)",
-              borderColor: accentBorder,
-              borderRadius: rSm,
-              padding: "6px 14px",
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              fontSize: 13,
-              fontWeight: 400,
-              zIndex: 18,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 4,
-                fontSize: 11.5,
-                whiteSpace: "nowrap",
-              }}
-            >
-              <span style={{ color: "#CBD5E1", fontWeight: 500 }}>
-                Selected
-              </span>
-              <span style={{ color: accentBorder, fontWeight: 700 }}>
-                ({selectedIds.length})
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleGroupSelected}
-              style={{
-                height: 24,
-                padding: "0 10px",
-                borderRadius: 4,
-                border: "none",
-                backgroundColor: accent,
-                backgroundImage: ACCENT_GRADIENT,
-                color: "#FFF",
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              Group
-            </button>
-          </div>
-        )}
-
-      {/* LAY ON FACE PROMPT BANNER */}
-      {layOnFaceMode && (
-        <div
-          className="adivi-mode-banner"
-          style={{
-            ...glass,
-            position: "absolute",
-            bottom: 58,
-            left: "50%",
-            transform: "translateX(-50%)",
-            borderColor: accentBorder,
-            borderRadius: rSm,
-            padding: "7px 14px",
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            fontSize: 13,
-            fontWeight: 600,
-            zIndex: 18,
-          }}
-        >
-          <span style={{ color: accentBorder }}>
-            {t("app.layOnFace.hint")}
-          </span>
-          <button
-            type="button"
-            onClick={() => setLayOnFaceMode(false)}
-            style={{
-              height: 24,
-              padding: "0 9px",
-              borderRadius: 4,
-              border: "1px solid rgba(255,255,255,0.2)",
-              background: "transparent",
-              color: "#CBD5E1",
-              fontSize: 12,
-              cursor: "pointer",
-            }}
-          >
-            {t("modal.cancel")}
-          </button>
-        </div>
-      )}
-
-      {/* WATERTIGHT / NON-MANIFOLD WARNING BANNER */}
-      {watertightIssue && (
-        <WatertightWarningBanner
-          report={watertightIssue.report}
-          objectName={watertightIssue.object.name}
-          busy={repairingMesh}
-          glass={glass}
-          rSm={rSm}
-          hasOtherBottomBanner={Boolean(
-            layOnFaceMode ||
-              editingGroupState ||
-              currentFolderId ||
-              (canGroupSelected && selectedIds.length >= 2)
-          )}
-          onRepair={() => {
-            void handleAutoRepairMesh(watertightIssue.object)
-          }}
-        />
-      )}
+      <ModeBanners
+        glass={glass}
+        accent={accent}
+        accentBorder={accentBorder}
+        rSm={rSm}
+        editingVectorId={editingVectorId}
+        vectorDraftPointCount={vectorDraftPoints.length}
+        cancelVectorEditing={cancelVectorEditing}
+        finishVectorEditing={finishVectorEditing}
+        currentFolderId={currentFolderId}
+        editingGroupState={editingGroupState}
+        breadcrumbs={breadcrumbs}
+        setCurrentFolderId={setCurrentFolderId}
+        setSelectedIds={setSelectedIds}
+        navigateFolderBack={navigateFolderBack}
+        cancelGroupIsolation={cancelGroupIsolation}
+        exitGroupIsolation={exitGroupIsolation}
+        canGroupSelected={canGroupSelected}
+        selectedCount={selectedIds.length}
+        layOnFaceMode={layOnFaceMode}
+        setLayOnFaceMode={setLayOnFaceMode}
+        handleGroupSelected={handleGroupSelected}
+        watertightIssue={watertightIssue}
+        repairingMesh={repairingMesh}
+        onRepairWatertight={(obj) => {
+          void handleAutoRepairMesh(obj)
+        }}
+      />
 
       {/* ALL MODALS */}
       <EditorModals
@@ -7266,46 +6635,14 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
       />
 
       {/* HIDDEN FILE INPUTS */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        onChange={(e) => {
-          if (e.target.files?.length) handleFiles(e.target.files)
-          e.target.value = ""
-        }}
-        style={{ display: "none" }}
-      />
-      <input
-        ref={replaceFileInputRef}
-        type="file"
-        accept=".stl,.3mf,.step,.stp,.STL,.3MF,.STEP,.STP"
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          if (file) handleReplaceModelFile(file)
-          e.target.value = ""
-        }}
-        style={{ display: "none" }}
-      />
-      <input
-        ref={svgInputRef}
-        type="file"
-        accept="image/*,.svg,.SVG"
-        onChange={(e) => {
-          if (e.target.files?.length) handleFiles(e.target.files)
-          e.target.value = ""
-        }}
-        style={{ display: "none" }}
-      />
-      <input
-        ref={refModelInputRef}
-        type="file"
-        accept=".stl,.STL,.3mf,.3MF,.step,.STEP,.stp,.STP"
-        onChange={(e) => {
-          if (e.target.files?.[0]) handleImportRefModel(e.target.files[0])
-          e.target.value = ""
-        }}
-        style={{ display: "none" }}
+      <HiddenFileInputs
+        fileInputRef={fileInputRef}
+        replaceFileInputRef={replaceFileInputRef}
+        svgInputRef={svgInputRef}
+        refModelInputRef={refModelInputRef}
+        handleFiles={handleFiles}
+        handleReplaceModelFile={handleReplaceModelFile}
+        handleImportRefModel={handleImportRefModel}
       />
 
       {/* TOP CENTER: MOVE / ROTATE / SCALE + CONTEXTUAL TOOLS */}
@@ -7444,6 +6781,12 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
                 selectedIds.includes(o.id) &&
                 !o.isAssembly &&
                 Math.abs(o.inflateMm ?? 0) > 1e-6
+            ),
+            cut: objects.some(
+              (o) =>
+                selectedIds.includes(o.id) &&
+                !o.isAssembly &&
+                hasActiveClipSection(o.clipSection)
             ),
           }}
         />
@@ -7603,7 +6946,7 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
           >
             <Icon name="upload" size={22} />
             <div style={{ fontSize: 15, fontWeight: 700, marginTop: 8, color: "#F8FAFC" }}>
-              {texts?.emptyTitle || t("app.dropzone.title")}
+              {t("app.dropzone.title")}
             </div>
             <div
               style={{
@@ -7875,7 +7218,6 @@ export function Adivi3DModelViewer(props: AdiviEditorProps) {
         handleExportStl={handleExportStl}
         selectedIds={selectedIds}
         selectedTriCount={selectedTriCount}
-        exportButtonLabel={texts?.exportButtonLabel}
       />
 
       {imageModal && (

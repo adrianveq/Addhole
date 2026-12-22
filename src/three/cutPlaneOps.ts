@@ -417,6 +417,7 @@ export function applyCutPiecesToInstances(
         inflateBaseGeometry: undefined,
         deform: undefined,
         deformBaseGeometry: undefined,
+        clipSection: undefined,
         hollowMm: undefined,
         hollowOpenTop: undefined,
         hollowOpenBottom: undefined,

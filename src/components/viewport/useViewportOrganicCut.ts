@@ -51,8 +51,11 @@ export interface UseViewportOrganicCutOptions {
 }
 
 const CLICK_MOVE_TOL_PX = 5
+const CLICK_MOVE_TOL_TOUCH_PX = 12
 const HANDLE_PICK_RADIUS_PX = 11
+const HANDLE_PICK_RADIUS_TOUCH_PX = 22
 const SEGMENT_PICK_RADIUS_PX = 7
+const SEGMENT_PICK_RADIUS_TOUCH_PX = 16
 const TILT_STEP_RAD = (5 * Math.PI) / 180
 const PREVIEW_DEBOUNCE_MS = 160
 
@@ -222,24 +225,30 @@ export function useViewportOrganicCut({
   const zoomRafRef = React.useRef<number | null>(null)
   const suppressContextMenuRef = React.useRef(false)
   const draggingRef = React.useRef<{
+    pointerId: number
     pointIdx: number
     wasControlsEnabled: boolean
   } | null>(null)
   const loopMovingRef = React.useRef<{
+    pointerId: number
     wasControlsEnabled: boolean
     targetPointCount: number
     planeNormal: THREE.Vector3
     initialPerimeter: number
   } | null>(null)
   const altSlidingRef = React.useRef<{
+    pointerId: number
     wasControlsEnabled: boolean
   } | null>(null)
   const pointerDownRef = React.useRef<{
+    pointerId: number
     x: number
     y: number
     button: number
     altKey: boolean
+    isTouch: boolean
   } | null>(null)
+  const activeTouchPointersRef = React.useRef<Set<number>>(new Set())
 
   const getTargetMesh = React.useCallback((): THREE.Mesh | null => {
     if (!selectedId) return null
@@ -794,7 +803,11 @@ export function useViewportOrganicCut({
       }
     }
 
-    const findNearestPointIdx = (clientX: number, clientY: number): number | null => {
+    const findNearestPointIdx = (
+      clientX: number,
+      clientY: number,
+      isTouch = false
+    ): number | null => {
       const mesh = getTargetMesh()
       const cam = cameraRef.current?.getCamera()
       if (!mesh || !cam) return null
@@ -803,7 +816,7 @@ export function useViewportOrganicCut({
       const sy = clientY - rect.top
       const worldV = new THREE.Vector3()
       let bestIdx: number | null = null
-      let bestDist = HANDLE_PICK_RADIUS_PX
+      let bestDist = isTouch ? HANDLE_PICK_RADIUS_TOUCH_PX : HANDLE_PICK_RADIUS_PX
       const pts = stateRef.current.points
       for (let i = 0; i < pts.length; i++) {
         worldV
@@ -856,7 +869,8 @@ export function useViewportOrganicCut({
 
     const findNearestSegmentInsertIdx = (
       clientX: number,
-      clientY: number
+      clientY: number,
+      isTouch = false
     ): number | null => {
       const mesh = getTargetMesh()
       const cam = cameraRef.current?.getCamera()
@@ -869,7 +883,7 @@ export function useViewportOrganicCut({
       const b = new THREE.Vector3()
       const segCount = cur.closed ? cur.points.length : cur.points.length - 1
       let bestInsert: number | null = null
-      let bestDist = SEGMENT_PICK_RADIUS_PX
+      let bestDist = isTouch ? SEGMENT_PICK_RADIUS_TOUCH_PX : SEGMENT_PICK_RADIUS_PX
       for (let i = 0; i < segCount; i++) {
         const j = (i + 1) % cur.points.length
         a.set(
@@ -1060,22 +1074,40 @@ export function useViewportOrganicCut({
       return true
     }
 
+    const activeTouchPointers = activeTouchPointersRef.current
+    activeTouchPointers.clear()
+
     const onPointerDown = (e: PointerEvent) => {
+      const isTouch = e.pointerType === "touch"
+      if (isTouch) {
+        activeTouchPointers.add(e.pointerId)
+        if (activeTouchPointers.size >= 2) {
+          // Two-finger pinch/zoom/pan: release cut interaction so OrbitControls works
+          pointerDownRef.current = null
+          releaseControls()
+          return
+        }
+      }
+
+      const isPrimaryBtn = isTouch || e.button === 0
       pointerDownRef.current = {
+        pointerId: e.pointerId,
         x: e.clientX,
         y: e.clientY,
         button: e.button,
         altKey: e.altKey,
+        isTouch,
       }
 
       const isLoopMode = stateRef.current.selectionMode === "loop"
 
       // Drag existing control point in either mode
-      if (e.button === 0 && !e.altKey) {
-        const hitIdx = findNearestPointIdx(e.clientX, e.clientY)
+      if (isPrimaryBtn && !e.altKey) {
+        const hitIdx = findNearestPointIdx(e.clientX, e.clientY, isTouch)
         if (hitIdx !== null) {
           const controls = cameraRef.current?.controls
           draggingRef.current = {
+            pointerId: e.pointerId,
             pointIdx: hitIdx,
             wasControlsEnabled: controls ? controls.enabled : true,
           }
@@ -1089,7 +1121,7 @@ export function useViewportOrganicCut({
       // Dragging the placed loop uses the exact same clean stateless detectAutoLoopOnMesh
       // as hovering before placing — never drifts, never self-intersects, follows bends!
       if (
-        e.button === 0 &&
+        isPrimaryBtn &&
         !e.altKey &&
         stateRef.current.closed &&
         stateRef.current.points.length >= 3
@@ -1104,6 +1136,7 @@ export function useViewportOrganicCut({
           const frame = computeBestFitFrame(curPts)
           pushHistory(stateRef.current)
           loopMovingRef.current = {
+            pointerId: e.pointerId,
             wasControlsEnabled: controls ? controls.enabled : true,
             targetPointCount: Math.max(4, curPts.length),
             planeNormal: frame.normal.clone().normalize(),
@@ -1116,11 +1149,12 @@ export function useViewportOrganicCut({
         }
       }
 
-      if (e.button === 0 && (e.altKey || isLoopMode)) {
+      if (isPrimaryBtn && (e.altKey || isLoopMode)) {
         const hit = raycastTarget(e.clientX, e.clientY, false)
         if (hit) {
           const controls = cameraRef.current?.controls
           altSlidingRef.current = {
+            pointerId: e.pointerId,
             wasControlsEnabled: controls ? controls.enabled : true,
           }
           if (controls) controls.enabled = false
@@ -1131,7 +1165,13 @@ export function useViewportOrganicCut({
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      const isTouch = e.pointerType === "touch"
+      if (isTouch && activeTouchPointers.size >= 2) {
+        releaseControls()
+        return
+      }
       if (
+        !isTouch &&
         (draggingRef.current || altSlidingRef.current || loopMovingRef.current) &&
         e.buttons === 0
       ) {
@@ -1139,6 +1179,7 @@ export function useViewportOrganicCut({
       }
 
       if (loopMovingRef.current) {
+        if (e.pointerId !== loopMovingRef.current.pointerId) return
         pendingSlidePtRef.current = { x: e.clientX, y: e.clientY }
         if (slideRafRef.current === null) {
           slideRafRef.current = requestAnimationFrame(() => {
@@ -1212,12 +1253,14 @@ export function useViewportOrganicCut({
       }
 
       if (altSlidingRef.current) {
+        if (e.pointerId !== altSlidingRef.current.pointerId) return
         updateAutoLoopHover(e.clientX, e.clientY)
         e.stopPropagation()
         return
       }
 
       if (draggingRef.current) {
+        if (e.pointerId !== draggingRef.current.pointerId) return
         const hit = raycastTarget(e.clientX, e.clientY, false)
         if (hit) {
           const idx = draggingRef.current.pointIdx
@@ -1238,6 +1281,8 @@ export function useViewportOrganicCut({
         e.stopPropagation()
         return
       }
+
+      if (isTouch) return
 
       const hIdxForLoop = findNearestPointIdx(e.clientX, e.clientY)
       const hasPlacedLoop =
@@ -1316,13 +1361,23 @@ export function useViewportOrganicCut({
     }
 
     const onPointerUp = (e: PointerEvent) => {
+      const isTouch = e.pointerType === "touch"
+      if (isTouch) {
+        activeTouchPointers.delete(e.pointerId)
+      }
       const down = pointerDownRef.current
-      pointerDownRef.current = null
+      if (down && down.pointerId === e.pointerId) {
+        pointerDownRef.current = null
+      }
 
-      const moved = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) : Infinity
-      const wasClick = down !== null && moved <= CLICK_MOVE_TOL_PX
+      const moved = down && down.pointerId === e.pointerId
+        ? Math.hypot(e.clientX - down.x, e.clientY - down.y)
+        : Infinity
+      const clickTol = isTouch ? CLICK_MOVE_TOL_TOUCH_PX : CLICK_MOVE_TOL_PX
+      const wasClick = down !== null && down.pointerId === e.pointerId && moved <= clickTol
 
       if (loopMovingRef.current) {
+        if (e.pointerId !== loopMovingRef.current.pointerId) return
         releaseControls()
         setPreviewNonce((n) => n + 1)
         rebuildVisuals()
@@ -1331,6 +1386,7 @@ export function useViewportOrganicCut({
       }
 
       if (altSlidingRef.current) {
+        if (e.pointerId !== altSlidingRef.current.pointerId) return
         const loop = autoLoopPreviewRef.current
         releaseControls()
         if (loop && loop.points.length >= 3) {
@@ -1351,6 +1407,7 @@ export function useViewportOrganicCut({
       }
 
       if (draggingRef.current) {
+        if (e.pointerId !== draggingRef.current.pointerId) return
         const draggedIdx = draggingRef.current.pointIdx
         releaseControls()
         if (
@@ -1370,7 +1427,7 @@ export function useViewportOrganicCut({
       if (!wasClick) return
 
       if (e.button === 2) {
-        const hitIdx = findNearestPointIdx(e.clientX, e.clientY)
+        const hitIdx = findNearestPointIdx(e.clientX, e.clientY, isTouch)
         if (hitIdx !== null) {
           suppressContextMenuRef.current = true
           onChangeRef.current?.((prev) => {
@@ -1388,7 +1445,7 @@ export function useViewportOrganicCut({
         return
       }
 
-      if (e.button !== 0) return
+      if (!isTouch && e.button !== 0) return
 
       const hit = raycastTarget(e.clientX, e.clientY)
       if (!hit) return
@@ -1401,7 +1458,7 @@ export function useViewportOrganicCut({
           z: hit.localNormal.z,
         },
       }
-      const insertIdx = findNearestSegmentInsertIdx(e.clientX, e.clientY)
+      const insertIdx = findNearestSegmentInsertIdx(e.clientX, e.clientY, isTouch)
       onChangeRef.current?.((prev) => {
         pushHistory(prev)
         if (insertIdx !== null && prev.points.length >= 2) {
@@ -1515,11 +1572,21 @@ export function useViewportOrganicCut({
       }
     }
 
+    const onPointerCancel = (e: PointerEvent) => {
+      if (e.pointerType === "touch") {
+        activeTouchPointers.delete(e.pointerId)
+      }
+      if (pointerDownRef.current?.pointerId === e.pointerId) {
+        pointerDownRef.current = null
+      }
+      releaseControls()
+    }
+
     dom.style.cursor = "crosshair"
     dom.addEventListener("pointerdown", onPointerDown, true)
     window.addEventListener("pointermove", onPointerMove)
     window.addEventListener("pointerup", onPointerUp)
-    window.addEventListener("pointercancel", releaseControls)
+    window.addEventListener("pointercancel", onPointerCancel)
     window.addEventListener("blur", releaseControls)
     dom.addEventListener("contextmenu", onContextMenu, true)
     dom.addEventListener("wheel", onWheel, { capture: true, passive: false })
@@ -1527,6 +1594,7 @@ export function useViewportOrganicCut({
     window.addEventListener("keyup", onKeyUp)
 
     return () => {
+      activeTouchPointers.clear()
       releaseControls()
       if (zoomRafRef.current !== null) {
         cancelAnimationFrame(zoomRafRef.current)
@@ -1541,7 +1609,7 @@ export function useViewportOrganicCut({
       dom.removeEventListener("pointerdown", onPointerDown, true)
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", onPointerUp)
-      window.removeEventListener("pointercancel", releaseControls)
+      window.removeEventListener("pointercancel", onPointerCancel)
       window.removeEventListener("blur", releaseControls)
       dom.removeEventListener("contextmenu", onContextMenu, true)
       dom.removeEventListener("wheel", onWheel, true)

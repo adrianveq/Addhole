@@ -416,7 +416,7 @@ export function deserializeProjectPayload(data: any): {
   measurements: SavedMeasurement[]
 } {
   if (!data || !Array.isArray(data.objects)) {
-    throw new Error("Invalid .adiv project file")
+    throw new Error("Invalid .aho project file")
   }
   const geomBlobs: Map<string, StoredGeometryBlob> | undefined =
     data.__geomBlobs instanceof Map ? data.__geomBlobs : undefined

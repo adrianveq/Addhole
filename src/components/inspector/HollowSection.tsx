@@ -1,13 +1,11 @@
 import * as React from "react"
-import { ClippingPreviewState, SceneObject } from "../../types/editor"
+import { SceneObject } from "../../types/editor"
 import { applyHollowModifier, bakeHollowModifier } from "../../three/geometryOps"
-import { bakeClipPlane } from "../../three/clipBake"
 import { ACCENT_GRADIENT, inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { MeshOpRestore, disposeMeshOpRestore } from "./meshOpRestore"
 import {
-  ACCEPT_GREEN,
   RESET_ORANGE,
   limitToTwoDecimals,
   miniChip,
@@ -68,8 +66,6 @@ export interface HollowSectionProps {
   hollowSuppressedRef: React.MutableRefObject<Set<string>>
   hollowAutoStartRef: React.MutableRefObject<string | null>
   hollowPendingRestoreRef: React.MutableRefObject<Map<string, MeshOpRestore>>
-  clippingPreview: ClippingPreviewState
-  setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
   onConfirmBakeModifiers?: (targets: SceneObject[]) => Promise<boolean>
   patchObject: (
     id: string,
@@ -93,6 +89,7 @@ function HollowBusyIndicator({
   rSm: number
   onCancel: () => void
 }) {
+  const t = useT()
   const [elapsed, setElapsed] = React.useState(0)
   React.useEffect(() => {
     const timer = window.setInterval(
@@ -141,7 +138,7 @@ function HollowBusyIndicator({
               animation: "adivi-hollow-spin 0.8s linear infinite",
             }}
           />
-          Computing hollow…
+          {t("inspector.hollow.computing")}
         </span>
         <span style={{ fontVariantNumeric: "tabular-nums", color: "#CBD5E1" }}>
           {elapsed.toFixed(1)} s
@@ -179,9 +176,7 @@ function HollowBusyIndicator({
         />
       </div>
       <div style={{ fontSize: 10.5, color: "#94A3B8" }}>
-        Dense mesh. This may take a while.
-        <br />
-        Try simplifying the model first; it can make Hollow faster.
+        {t("inspector.hollow.computingHint")}
       </div>
       <button
         type="button"
@@ -199,7 +194,7 @@ function HollowBusyIndicator({
           cursor: "pointer",
         }}
       >
-        Cancel
+        {t("inspector.hollow.cancel")}
       </button>
     </div>
   )
@@ -238,8 +233,6 @@ export function HollowSection({
   hollowSuppressedRef,
   hollowAutoStartRef,
   hollowPendingRestoreRef,
-  clippingPreview,
-  setClippingPreview,
   onConfirmBakeModifiers,
   patchObject,
 }: HollowSectionProps) {
@@ -598,6 +591,7 @@ export function HollowSection({
                     className="adivi-num-input"
                     type="number"
                     aria-label="Open Top cut depth (mm)"
+                    title={t("inspector.hollow.openTopDepthTitle")}
                     min={0}
                     max={10}
                     step={0.1}
@@ -637,6 +631,7 @@ export function HollowSection({
                   <input
                     type="range"
                     aria-label="Open Top cut depth (mm) slider"
+                    title={t("inspector.hollow.openTopDepthTitle")}
                     min={0}
                     max={10}
                     step={0.1}
@@ -777,6 +772,7 @@ export function HollowSection({
                     className="adivi-num-input"
                     type="number"
                     aria-label="Open Bottom cut depth (mm)"
+                    title={t("inspector.hollow.openBottomDepthTitle")}
                     min={0}
                     max={10}
                     step={0.1}
@@ -816,6 +812,7 @@ export function HollowSection({
                   <input
                     type="range"
                     aria-label="Open Bottom cut depth (mm) slider"
+                    title={t("inspector.hollow.openBottomDepthTitle")}
                     min={0}
                     max={10}
                     step={0.1}
@@ -902,188 +899,6 @@ export function HollowSection({
                   </div>
                 </div>
               )}
-            </>
-          )}
-          <div
-            style={{
-              height: 1,
-              background: "rgba(255,255,255,0.12)",
-              margin: "4px 0 2px",
-            }}
-          />
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-            }}
-          >
-            <span style={sectionTitle}>{t("inspector.hollow.clipPreview")}</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={clippingPreview.enabled}
-              title={t("inspector.hollow.clipTitle")}
-              onClick={() => {
-                setClippingPreview((current) => ({
-                  ...current,
-                  enabled: !current.enabled,
-                }))
-              }}
-              style={{
-                height: 28,
-                minWidth: 52,
-                padding: "0 10px",
-                borderRadius: rSm,
-                border: `1px solid ${clippingPreview.enabled ? accentBorder : "rgba(255,255,255,0.16)"}`,
-                backgroundColor: clippingPreview.enabled ? accent : "rgba(255,255,255,0.06)",
-                backgroundImage: clippingPreview.enabled ? ACCENT_GRADIENT : undefined,
-                color: clippingPreview.enabled ? "#FFFFFF" : "#CBD5E1",
-                fontSize: 12,
-                fontWeight: 700,
-                cursor: "pointer",
-              }}
-            >
-              {clippingPreview.enabled ? t("inspector.hollow.on") : t("inspector.hollow.off")}
-            </button>
-          </div>
-          {clippingPreview.enabled && isSingleMeshSelected && (
-            <>
-              {(["x", "y", "z"] as const).map((axis) => (
-                <div
-                  key={axis}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 4,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      fontSize: 11,
-                      color: "#94A3B8",
-                      fontWeight: 600,
-                    }}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span>{t("inspector.hollow.clipPlane", { axis: axis.toUpperCase() })}</span>
-                      {(() => {
-                        const clipIdle = Math.abs(clippingPreview[axis]) <= 0.01
-                        return (
-                          <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
-                            <button
-                              type="button"
-                              title={t(
-                                hollowActive
-                                  ? "inspector.hollow.clipApplyHollow"
-                                  : "inspector.hollow.clipApply",
-                                { axis: axis.toUpperCase() }
-                              )}
-                              aria-label={t("inspector.hollow.clipApply", { axis: axis.toUpperCase() })}
-                              disabled={clipIdle}
-                              onClick={async () => {
-                                if (
-                                  onConfirmBakeModifiers &&
-                                  !(await onConfirmBakeModifiers([selectedObj]))
-                                ) {
-                                  return
-                                }
-                                const pct = clippingPreview[axis]
-                                const id = selectedObj.id
-                                const hadHollow = hollowActive
-                                if (hadHollow) {
-                                  cancelHollowPreview()
-                                  hollowEditSessionRef.current = null
-                                  const snap =
-                                    hollowPendingRestoreRef.current.get(id)
-                                  if (snap) {
-                                    disposeMeshOpRestore(snap)
-                                    hollowPendingRestoreRef.current.delete(id)
-                                  }
-                                  hollowSuppressedRef.current.delete(id)
-                                }
-                                patchObject(
-                                  id,
-                                  (o) =>
-                                    bakeClipPlane(
-                                      hadHollow ? bakeHollowModifier(o) : o,
-                                      axis,
-                                      pct
-                                    ),
-                                  true
-                                )
-                                setClippingPreview((current) => ({
-                                  ...current,
-                                  [axis]: 0,
-                                }))
-                                if (hadHollow) hollowAutoStartRef.current = id
-                              }}
-                              style={{
-                                ...miniChip(false),
-                                color: ACCEPT_GREEN,
-                                opacity: clipIdle ? 0.4 : 1,
-                                cursor: clipIdle ? "default" : "pointer",
-                              }}
-                            >
-                              <Icon name="check" size={10} />
-                            </button>
-                            <button
-                              type="button"
-                              title={t("inspector.hollow.clipReset", { axis: axis.toUpperCase() })}
-                              aria-label={t("inspector.hollow.clipReset", { axis: axis.toUpperCase() })}
-                              disabled={clipIdle}
-                              onClick={() =>
-                                setClippingPreview((current) => ({
-                                  ...current,
-                                  [axis]: 0,
-                                }))
-                              }
-                              style={{
-                                ...miniChip(false),
-                                color: RESET_ORANGE,
-                                opacity: clipIdle ? 0.4 : 1,
-                                cursor: clipIdle ? "default" : "pointer",
-                              }}
-                            >
-                              <Icon name="reset" size={10} />
-                            </button>
-                          </div>
-                        )
-                      })()}
-                    </div>
-                    <span>{`${Math.round(clippingPreview[axis])}%`}</span>
-                  </div>
-                  <input
-                    type="range"
-                    aria-label={`${axis.toUpperCase()} clip plane`}
-                    min={-100}
-                    max={100}
-                    step={1}
-                    value={clippingPreview[axis]}
-                    onChange={(event) => {
-                      const value = Number(event.currentTarget.value)
-                      setClippingPreview((current) => ({
-                        ...current,
-                        [axis]: value,
-                      }))
-                    }}
-                    style={{
-                      width: "100%",
-                      accentColor: accent,
-                      ...rangePctStyle(clippingPreview[axis], -100, 100),
-                      cursor: "pointer",
-                      margin: 0,
-                    }}
-                  />
-                </div>
-              ))}
-              <div style={{ fontSize: 10.5, color: "#64748B", lineHeight: 1.35 }}>
-                {t("inspector.hollow.clipHint")}
-              </div>
             </>
           )}
           {hollowMessage && (

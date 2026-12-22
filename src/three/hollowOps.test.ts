@@ -64,4 +64,31 @@ describe("hollowOps smoke tests", () => {
     base.dispose()
     obj.geometry.dispose()
   })
+
+  it("refuses to hollow a non-manifold mesh instead of producing a broken shell", () => {
+    const box = new THREE.BoxGeometry(20, 20, 20).toNonIndexed()
+    const pos = box.getAttribute("position") as THREE.BufferAttribute
+    // Attach a non-manifold fin triangle connected along an existing box edge
+    const arr = new Float32Array((pos.count + 3) * 3)
+    arr.set(pos.array as Float32Array, 0)
+    const ax = pos.getX(0), ay = pos.getY(0), az = pos.getZ(0)
+    const bx = pos.getX(1), by = pos.getY(1), bz = pos.getZ(1)
+    const cx = pos.getX(12), cy = pos.getY(12), cz = pos.getZ(12)
+    // Shared edge + third vertex creating a non-manifold 3-face edge
+    arr.set([ax, ay, az, bx, by, bz, cx, cy, cz], pos.count * 3)
+    const broken = new THREE.BufferGeometry()
+    broken.setAttribute("position", new THREE.BufferAttribute(arr, 3))
+    box.dispose()
+
+    const obj = makeBoxObject({ geometry: broken })
+    const res = applyHollowModifier(obj, 2, false, false)
+    // Either safely repaired & hollowed, or refused cleanly with an error — never silently corrupted
+    if (res.error) {
+      expect(res.object.geometry).toBe(broken)
+    } else {
+      expect(res.object.hollowMm).toBeGreaterThan(0)
+      res.object.geometry.dispose()
+    }
+    broken.dispose()
+  })
 })

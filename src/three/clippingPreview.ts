@@ -36,6 +36,13 @@ function cutPosition(
   return trimsLowSide(axis, pct) ? min + amount : max - amount
 }
 
+export function hasActiveClipSection(
+  clip?: { x: number; y: number; z: number } | null
+): boolean {
+  if (!clip) return false
+  return Math.abs(clip.x) > 0.01 || Math.abs(clip.y) > 0.01 || Math.abs(clip.z) > 0.01
+}
+
 export function activeClipPlanesForBox(
   box: THREE.Box3,
   state: ClippingPreviewState,
@@ -115,13 +122,17 @@ function disposeClipSection(mesh: THREE.Mesh) {
   })
 }
 
-function makeStencilMaterial(side: THREE.Side, plane: THREE.Plane) {
+function makeStencilMaterial(
+  side: THREE.Side,
+  plane: THREE.Plane,
+  transparent: boolean
+) {
   const increment = side === THREE.BackSide
   return new THREE.MeshBasicMaterial({
     color: 0x000000,
     side,
     clippingPlanes: [plane],
-    transparent: true,
+    transparent,
     colorWrite: false,
     depthWrite: false,
     depthTest: false,
@@ -136,7 +147,9 @@ function makeStencilMaterial(side: THREE.Side, plane: THREE.Plane) {
 function attachSolidSection(
   mesh: THREE.Mesh,
   planes: THREE.Plane[],
-  color: THREE.Color
+  color: THREE.Color,
+  solidMode: boolean,
+  solidColor?: THREE.Color
 ) {
   disposeClipSection(mesh)
   if (!planes.length) return
@@ -158,15 +171,17 @@ function attachSolidSection(
   const zAxis = new THREE.Vector3(0, 0, 1)
 
   planes.forEach((plane, index) => {
-    const back = new THREE.Mesh(geometry, makeStencilMaterial(THREE.BackSide, plane))
-    const front = new THREE.Mesh(geometry, makeStencilMaterial(THREE.FrontSide, plane))
+    const meshMat = mesh.material instanceof THREE.MeshStandardMaterial ? mesh.material : null
+    const capTransparent = !solidMode || Boolean(meshMat?.transparent)
+    const back = new THREE.Mesh(geometry, makeStencilMaterial(THREE.BackSide, plane, capTransparent))
+    const front = new THREE.Mesh(geometry, makeStencilMaterial(THREE.FrontSide, plane, capTransparent))
     back.frustumCulled = false
     front.frustumCulled = false
     back.raycast = () => {}
     front.raycast = () => {}
-    const stencilOrder = 20 + index * 2
+    const stencilOrder = 20 + index * 3
     back.renderOrder = stencilOrder
-    front.renderOrder = stencilOrder
+    front.renderOrder = stencilOrder + 1
     back.onBeforeRender = (renderer) => {
       renderer.clearStencil()
     }
@@ -179,34 +194,64 @@ function attachSolidSection(
     localNormal.copy(plane.normal).transformDirection(inverseWorld).normalize()
     if (localNormal.lengthSq() < 1e-8) return
 
+    const capMaterial = solidMode
+      ? new THREE.MeshStandardMaterial({
+          color: solidColor
+            ? solidColor.clone()
+            : meshMat
+              ? meshMat.color.clone()
+              : color,
+          roughness: meshMat ? meshMat.roughness : 0.55,
+          metalness: meshMat ? meshMat.metalness : 0.05,
+          envMapIntensity: meshMat ? meshMat.envMapIntensity : 1,
+          emissive: meshMat ? meshMat.emissive.clone() : new THREE.Color(0x000000),
+          emissiveIntensity: meshMat ? meshMat.emissiveIntensity : 0,
+          side: THREE.DoubleSide,
+          transparent: meshMat ? meshMat.transparent : false,
+          opacity: meshMat ? meshMat.opacity : 1,
+          depthTest: true,
+          depthWrite: true,
+          clippingPlanes: planes.filter((other) => other !== plane),
+          clipIntersection: false,
+          stencilWrite: true,
+          stencilRef: 0,
+          stencilFunc: THREE.NotEqualStencilFunc,
+          stencilFail: THREE.ReplaceStencilOp,
+          stencilZFail: THREE.ReplaceStencilOp,
+          stencilZPass: THREE.ReplaceStencilOp,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      : new THREE.MeshBasicMaterial({
+          color,
+          side: THREE.DoubleSide,
+          toneMapped: false,
+          transparent: true,
+          opacity: 0.85,
+          depthTest: false,
+          depthWrite: false,
+          clippingPlanes: planes.filter((other) => other !== plane),
+          clipIntersection: false,
+          stencilWrite: true,
+          stencilRef: 0,
+          stencilFunc: THREE.NotEqualStencilFunc,
+          stencilFail: THREE.ReplaceStencilOp,
+          stencilZFail: THREE.ReplaceStencilOp,
+          stencilZPass: THREE.ReplaceStencilOp,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
     const cap = new THREE.Mesh(
       new THREE.PlaneGeometry(capSize, capSize),
-      new THREE.MeshBasicMaterial({
-        color,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-        transparent: true,
-        opacity: 0.85,
-        depthTest: false,
-        depthWrite: false,
-        clippingPlanes: planes.filter((other) => other !== plane),
-        clipIntersection: false,
-        stencilWrite: true,
-        stencilRef: 0,
-        stencilFunc: THREE.NotEqualStencilFunc,
-        stencilFail: THREE.ReplaceStencilOp,
-        stencilZFail: THREE.ReplaceStencilOp,
-        stencilZPass: THREE.ReplaceStencilOp,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      })
+      capMaterial
     )
     cap.userData.ownsGeometry = true
     cap.raycast = () => {}
     cap.position.copy(localPoint)
     cap.quaternion.setFromUnitVectors(zAxis, localNormal)
-    cap.renderOrder = stencilOrder + 1
+    cap.renderOrder = stencilOrder + 2
     cap.onAfterRender = (renderer) => {
       renderer.clearStencil()
     }
@@ -216,7 +261,12 @@ function attachSolidSection(
   mesh.add(section)
 }
 
-export function applyLiveClipPreview(mesh: THREE.Mesh, planes: THREE.Plane[] | null) {
+export function applyLiveClipPreview(
+  mesh: THREE.Mesh,
+  planes: THREE.Plane[] | null,
+  solidMode = false,
+  solidColor?: THREE.Color
+) {
   const overlay = mesh.getObjectByName("hollow_cavity_overlay")
   if (overlay instanceof THREE.Mesh) {
     const overlayMat = overlay.material as THREE.Material
@@ -281,7 +331,9 @@ export function applyLiveClipPreview(mesh: THREE.Mesh, planes: THREE.Plane[] | n
   attachSolidSection(
     mesh,
     ownedPlanes,
-    new THREE.Color("#38BDF8")
+    new THREE.Color("#38BDF8"),
+    solidMode,
+    solidColor
   )
 }
 

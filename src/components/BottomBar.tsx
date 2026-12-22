@@ -34,7 +34,6 @@ export function BottomBar({
   handleExportStl,
   selectedIds,
   selectedTriCount = 0,
-  exportButtonLabel,
 }: {
   glass: React.CSSProperties
   rSm: number
@@ -65,7 +64,6 @@ export function BottomBar({
   handleExportStl: () => void
   selectedIds: string[]
   selectedTriCount?: number
-  exportButtonLabel?: string
 }) {
   const t = useT()
   const wireTitle =
@@ -224,7 +222,7 @@ export function BottomBar({
         </div>
       </div>
 
-      {/* BOTTOM-RIGHT: SNAPSHOT + SAVE .ADIV + EXPORT STL */}
+      {/* BOTTOM-RIGHT: SNAPSHOT + SAVE .AHO + EXPORT STL */}
       <div
         className="adivi-bottom-actions"
         style={{
@@ -345,7 +343,7 @@ export function BottomBar({
           <span className="adivi-bottom-export-label">
             {selectedIds.length > 0
               ? t("bottom.exportSelected", { count: selectedIds.length })
-              : exportButtonLabel || t("bottom.exportAll")}
+              : t("bottom.exportAll")}
           </span>
           <span className="adivi-bottom-export-count">
             {selectedIds.length > 0 ? selectedIds.length : objects.length}

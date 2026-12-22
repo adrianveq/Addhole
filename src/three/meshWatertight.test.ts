@@ -280,4 +280,67 @@ describe("meshWatertight", () => {
     cleaned.dispose()
     geom.dispose()
   })
+
+  it("removes an internal non-manifold triangle whose 3 edges are all shared without opening holes", () => {
+    const box = new THREE.BoxGeometry(10, 10, 10)
+    const ni = box.toNonIndexed()
+    box.dispose()
+    const pos = ni.getAttribute("position") as THREE.BufferAttribute
+    const arr = Array.from(pos.array)
+    ni.dispose()
+
+    // On top face z=5, existing tris are (A,B,C) and (A,C,D).
+    // Adding overlapping (A,B,D) and (B,C,D) makes edges AB, BC, CD, DA non-manifold (count === 3)
+    // with zero open edges and no exact duplicate faces.
+    const A = [-5, -5, 5], B = [5, -5, 5], C = [5, 5, 5], D = [-5, 5, 5]
+    arr.push(...A, ...B, ...D, ...B, ...C, ...D)
+
+    const geom = new THREE.BufferGeometry()
+    geom.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3))
+
+    const before = checkMeshWatertight(geom)
+    expect(before.isWatertight).toBe(false)
+    expect(before.nonManifoldEdgeCount).toBeGreaterThan(0)
+
+    const result = tryFastWatertightRepair(geom)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.openEdgeCount).toBe(0)
+    expect(result.report.nonManifoldEdgeCount).toBe(0)
+    result.geometry.dispose()
+    geom.dispose()
+  })
+
+  it("repairs an odd non-manifold edge (count === 3) via local strip-and-cap", () => {
+    const box = new THREE.BoxGeometry(10, 10, 10)
+    const ni = box.toNonIndexed()
+    box.dispose()
+    const pos = ni.getAttribute("position") as THREE.BufferAttribute
+    const arr = Array.from(pos.array)
+    ni.dispose()
+
+    // Connect two existing edge endpoints (-5,-5,5)-(5,-5,5) to a third existing vertex (5,5,-5)
+    // creating an internal triangle with 1 edge of count === 3 and 2 interior edges (count === 1),
+    // PLUS a second triangle sharing those interior edges so removeDanglingFins cannot drop it.
+    const p0 = [-5, -5, 5]
+    const p1 = [5, -5, 5]
+    const p2 = [5, 5, -5]
+    const p3 = [-5, 5, -5]
+    arr.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3)
+
+    const geom = new THREE.BufferGeometry()
+    geom.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3))
+
+    const before = checkMeshWatertight(geom)
+    expect(before.isWatertight).toBe(false)
+    expect(before.nonManifoldEdgeCount).toBeGreaterThan(0)
+
+    const result = tryFastWatertightRepair(geom)
+    expect(result.repaired).toBe(true)
+    expect(result.report.isWatertight).toBe(true)
+    expect(result.report.openEdgeCount).toBe(0)
+    expect(result.report.nonManifoldEdgeCount).toBe(0)
+    result.geometry.dispose()
+    geom.dispose()
+  })
 })

@@ -666,8 +666,7 @@ export function InspectorPanel({
     }
 
     const baseGeom = selectedObj.hollowBaseGeometry ?? selectedObj.geometry
-    const isDense = getTriangleCount(baseGeom) >= 10000
-    if (isDense && selectedObj.id === id) {
+    if (selectedObj.id === id) {
       const pending = hollowPendingRestoreRef.current
       if (!pending.has(id)) {
         pending.set(id, captureMeshOpRestore(selectedObj))
@@ -1765,8 +1764,6 @@ export function InspectorPanel({
           hollowSuppressedRef={hollowSuppressedRef}
           hollowAutoStartRef={hollowAutoStartRef}
           hollowPendingRestoreRef={hollowPendingRestoreRef}
-          clippingPreview={clippingPreview}
-          setClippingPreview={setClippingPreview}
           onConfirmBakeModifiers={onConfirmBakeModifiers}
           patchObject={patchObject}
         />
@@ -1820,6 +1817,11 @@ export function InspectorPanel({
           onInvertCut={onInvertCut}
           onDeleteCutHoverChange={onDeleteCutHoverChange}
           cutError={cutError}
+          selectedObj={selectedObj ?? undefined}
+          clippingPreview={clippingPreview}
+          setClippingPreview={setClippingPreview}
+          onConfirmBakeModifiers={onConfirmBakeModifiers}
+          patchObject={patchObject}
         />
       )}
 

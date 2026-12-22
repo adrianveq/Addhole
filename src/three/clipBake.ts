@@ -19,7 +19,8 @@ export type ClipAxis = "x" | "y" | "z"
 export function bakeClipPlane(
   obj: SceneObject,
   axis: ClipAxis,
-  pct: number
+  pct: number,
+  referenceBox?: THREE.Box3
 ): SceneObject {
   if (obj.isAssembly || !obj.geometry || Math.abs(pct) <= 0.01) return obj
 
@@ -35,10 +36,15 @@ export function bakeClipPlane(
     ),
     new THREE.Vector3(obj.scale.sx, obj.scale.sy, obj.scale.sz)
   )
-  obj.geometry.computeBoundingBox()
-  const local = obj.geometry.boundingBox
-  if (!local || local.isEmpty()) return obj
-  const box = local.clone().applyMatrix4(matrix)
+  let box: THREE.Box3
+  if (referenceBox && !referenceBox.isEmpty()) {
+    box = referenceBox
+  } else {
+    obj.geometry.computeBoundingBox()
+    const local = obj.geometry.boundingBox
+    if (!local || local.isEmpty()) return obj
+    box = local.clone().applyMatrix4(matrix)
+  }
   const min = box.min[axis]
   const max = box.max[axis]
   if (Math.abs(max - min) < 1e-6) return obj

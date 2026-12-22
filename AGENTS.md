@@ -3,8 +3,8 @@
 Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vite 6, Three.js `0.160.0`, `manifold-3d` WASM, `three-bvh-csg`, `opentype.js`, `fflate`, IndexedDB, PWA).
 
 ## Key Files
-- `src/App.tsx` (~5000 LOC) — Main editor state, Undo/Redo history, keyboard shortcuts, file import/export (`.stl`, `.3mf`, `.step`, `.svg`, `.png`/`.jpg`/`.webp`, `.aho`/`.adiv`), autosave to IndexedDB.
-- `src/components/ViewportCanvas.tsx` (~6500 LOC) — Three.js scene, OrbitControls, raycasting, gizmos, clipping planes, callout overlays.
+- `src/App.tsx` (~7650 LOC) — Main editor state, Undo/Redo history, keyboard shortcuts, file import/export (`.stl`, `.3mf`, `.step`, `.svg`, `.png`/`.jpg`/`.webp`, `.aho`; legacy `.adiv`/`.ah3d` open only), autosave to IndexedDB.
+- `src/components/ViewportCanvas.tsx` (~7950 LOC) — Three.js scene, OrbitControls, raycasting, gizmos, clipping planes, callout overlays.
 - `src/components/InspectorPanel.tsx` (~3860 LOC) — Right panel: transforms, primitive dimensions, `chamfer`/`fillet`, `inflate`, `hollow`, `remesh`, `TextFontPicker`.
 - `src/components/TopToolbar.tsx` (~2100 LOC) — Top toolbar + Objects/Assembly tree panel.
 - `src/components/Modals.tsx` & `src/components/ImageImportModal.tsx` — SVG import, 2D image import (Shape + Lithophane with crop), Rounded Box, Snapshot, Confirm dialogs.
@@ -13,7 +13,7 @@ Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vit
 - `src/three/groupCsgWorker.ts` & `src/three/groupCsg.worker.ts` — Web Worker queue for CSG & export (terminates worker on cancel).
 - `src/three/textShape.ts` — 3D text extrusion via `opentype.js` using lazy-loaded `.ttf` fonts in `public/fonts/` (full Polish `latin-ext` support).
 - `src/three/imageTo3d.ts` — Raster image to 3D: Marching Squares + Douglas-Peucker for Shape, heightmap mesh with inner frame wall for Lithophane.
-- `src/utils/projectStorage.ts` — `.aho` / `.adiv` JSON serialization, binary `Float32Array` autosave in IndexedDB, NaN/Infinity sanitization.
+- `src/utils/projectStorage.ts` — `.aho` JSON serialization (legacy `.adiv`/`.ah3d` read-only), binary `Float32Array` autosave in IndexedDB, NaN/Infinity sanitization.
 - `src/utils/fileLoaders.ts` — SVG contour extrusion, 3MF import/export, lazy STEP (`occt-import-js`) loader.
 - `src/utils/geometryLifecycle.ts` — Refcounted `BufferGeometry` disposal for Undo/Redo.
 

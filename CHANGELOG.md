@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [0.2.05] - 2026-12-22
+### Changed
+- **Single `.aho` Project Format**: Projects are now always saved as `.aho` (previously `.ah3d`); legacy `.adiv` / `.ah3d` / `.adivi` files still open normally. Updated EN/PL save/error strings.
+- **Plane-Intersection Hollow Inset & Always-Async Worker (`hollowInset.ts`, `hollowOps.ts`, `InspectorPanel.tsx`)**: Replaced angle-weighted vertex-normal inflation in the Hollow fast path with coplanar-deduplicated plane-intersection offsetting (Jacobi minimum-norm least-squares solve) plus flipped/collapsed triangle detection so sharp corners and flat-to-curved seams maintain uniform wall thickness or fall back safely to SDF. Removed the `>= 10,000` triangle gate in `runHollowPreview` so every Hollow preview runs asynchronously in the Web Worker with progress bar and cancel button.
+- **Coplanar SDF Core Simplification (`hollowOps.ts`)**: Added a single-pass `Manifold.simplify()` step with an ultra-tight coplanar tolerance (`<= 0.005 mm`, at most 2% of wall thickness) on SDF fallback cores to collapse dense flat-wall checkerboards without altering curved or thin organic walls.
+- **Localized Hollow Busy Indicator & Cleaner PL Clip Label (`HollowSection.tsx`, `translations.ts`)**: Added EN/PL keys for `inspector.hollow.computing`, `inspector.hollow.computingHint`, and `inspector.hollow.cancel`, replacing hardcoded English strings in `HollowBusyIndicator`, and shortened PL `inspector.hollow.clipPreview` to `Przekrój`.
+
+### Fixed
+- **Hollow Watertightness & Manifold Validation (`hollowOps.ts`)**: Enforced `isManifoldValid()` for all fast-path cores (including primitives and beveled solids) and verified watertightness on the input solid and hollowed output via `ensureWatertightGeometry()`, preventing silently broken shells. Added unit tests in `hollowInset.test.ts` and `hollowOps.test.ts`.
+
+### Removed
+- **Framer Embed Leftovers**: Removed the unused embeddable component props (`colors`, `initialModel`, `scaleRefModel`, `svgDefaults`, `viewerDefaults`, `texts`, `embedded`, `style`) together with the `?model=`, `?name=`, `?bg=`, `?accent=` and `?accentBorder=` URL parameters and the remote model/scale-reference loaders. The `?lang=` parameter is unchanged.
+
+### Security
+- **Feedback Endpoint Hardening (`api/feedback.ts`)**: Disabled Discord mentions (`allowed_mentions`) so reports cannot ping `@everyone`/roles, added a best-effort per-client rate limit (5 reports / 10 min, `429` + `Retry-After`), validated the optional e-mail, and neutralized code fences in diagnostics.
+
+### Maintenance
+- Upgraded `fflate` to `0.8.x` and moved `@types/opentype.js` to `devDependencies`.
+
 ## [0.2.04] - 2026-12-22
 ### Changed
 - **Compact Solid/Hole Toggle in Inspector Header (`InspectorPanel`, `AppearancePopover`)**: Moved the Solid/Hole switch into the inspector header bar in a compact circular layout (keeping the color popover usable even when collapsed), added a cleaner side-by-side Solid/Hole selector with separator to `AddShapeModal` (updated EN/PL `modal.add.hint`), refined the dashed `holeIcon` stroke spacing, and used the active theme `accent` color for the bake modifiers confirmation button in `App.tsx`.

@@ -136,10 +136,13 @@ export function useViewportLineCut({
   const previewTaskRef = React.useRef<{ cancel: () => void } | null>(null)
   const previewTimerRef = React.useRef<number | null>(null)
   const drawingRef = React.useRef<{
+    pointerId: number
     startX: number
     startY: number
+    isTouch: boolean
     wasControlsEnabled: boolean
   } | null>(null)
+  const activeTouchPointersRef = React.useRef<Set<number>>(new Set())
 
   const getTargetMesh = React.useCallback((): THREE.Mesh | null => {
     if (!selectedId) return null
@@ -486,12 +489,29 @@ export function useViewportLineCut({
       dom.style.cursor = "crosshair"
     }
 
+    const activeTouchPointers = activeTouchPointersRef.current
+    activeTouchPointers.clear()
+
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button !== 0 || e.altKey) return
+      if (e.pointerType === "touch") {
+        activeTouchPointers.add(e.pointerId)
+        if (activeTouchPointers.size >= 2) {
+          // Allow two-finger pinch/zoom/pan to pass through to OrbitControls
+          releaseControls()
+          return
+        }
+      }
+      if (drawingRef.current && drawingRef.current.pointerId !== e.pointerId) {
+        return
+      }
+      if (e.pointerType !== "touch" && e.button !== 0) return
+      if (e.altKey) return
       const controls = cameraRef.current?.controls
       drawingRef.current = {
+        pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
+        isTouch: e.pointerType === "touch",
         wasControlsEnabled: controls ? controls.enabled : true,
       }
       ensureDragOverlay()
@@ -514,8 +534,13 @@ export function useViewportLineCut({
     }
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!drawingRef.current) return
-      if (e.buttons === 0) {
+      if (!drawingRef.current || e.pointerId !== drawingRef.current.pointerId) return
+      if (e.pointerType === "touch" && activeTouchPointers.size >= 2) {
+        releaseControls()
+        return
+      }
+      // Mobile browsers often report e.buttons === 0 during touch pointermove
+      if (e.pointerType !== "touch" && e.buttons === 0) {
         releaseControls()
         return
       }
@@ -539,13 +564,19 @@ export function useViewportLineCut({
     }
 
     const onPointerUp = (e: PointerEvent) => {
-      if (!drawingRef.current) return
+      if (e.pointerType === "touch") {
+        activeTouchPointers.delete(e.pointerId)
+      }
+      if (!drawingRef.current || e.pointerId !== drawingRef.current.pointerId) return
       const start = { x: drawingRef.current.startX, y: drawingRef.current.startY }
+      const isTouch = drawingRef.current.isTouch
       const end = snapLineEnd(start.x, start.y, e.clientX, e.clientY, e.shiftKey)
+      const dist = Math.hypot(end.x - start.x, end.y - start.y)
+      const minDragPx = isTouch ? 10 : 3
       releaseControls()
       const mesh = getTargetMesh()
       const cam = cameraRef.current?.getCamera()
-      if (mesh && cam && Math.hypot(end.x - start.x, end.y - start.y) >= 3) {
+      if (mesh && cam && dist >= minDragPx) {
         const rect = dom.getBoundingClientRect()
         const blade = computeCameraBladeEndpoints(
           start,
@@ -560,8 +591,8 @@ export function useViewportLineCut({
             ...blade,
           }))
         }
-      } else if (cam && Math.hypot(end.x - start.x, end.y - start.y) < 3) {
-        // Simple click (not a drag): allow switching selection to another object
+      } else if (cam && dist < minDragPx) {
+        // Simple click/tap (not a drag): allow switching selection to another object
         const st = sceneRef.current
         if (st && onSelectObjectRef.current) {
           const rect = dom.getBoundingClientRect()
@@ -590,6 +621,15 @@ export function useViewportLineCut({
       e.stopPropagation()
     }
 
+    const onPointerCancel = (e: PointerEvent) => {
+      if (e.pointerType === "touch") {
+        activeTouchPointers.delete(e.pointerId)
+      }
+      if (!drawingRef.current || e.pointerId === drawingRef.current.pointerId) {
+        releaseControls()
+      }
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         releaseControls()
@@ -607,21 +647,22 @@ export function useViewportLineCut({
     dom.addEventListener("pointerdown", onPointerDown, true)
     window.addEventListener("pointermove", onPointerMove)
     window.addEventListener("pointerup", onPointerUp)
-    window.addEventListener("pointercancel", releaseControls)
+    window.addEventListener("pointercancel", onPointerCancel)
     window.addEventListener("blur", releaseControls)
     window.addEventListener("keydown", onKeyDown, true)
 
     return () => {
+      activeTouchPointers.clear()
       releaseControls()
       dom.style.cursor = ""
       dom.removeEventListener("pointerdown", onPointerDown, true)
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", onPointerUp)
-      window.removeEventListener("pointercancel", releaseControls)
+      window.removeEventListener("pointercancel", onPointerCancel)
       window.removeEventListener("blur", releaseControls)
       window.removeEventListener("keydown", onKeyDown, true)
     }
-  }, [active, cameraRef, getTargetMesh, rebuildVisuals, sceneRef])
+  }, [active, cameraRef, getTargetMesh, rebuildVisuals, sceneRef, selectedId])
 
   React.useEffect(() => {
     return () => {
