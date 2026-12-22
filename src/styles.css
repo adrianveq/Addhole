@@ -484,6 +484,8 @@ button:not(:disabled):active {
     height: 40px;
     max-height: 70dvh;
     padding-top: 0 !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
@@ -493,19 +495,40 @@ button:not(:disabled):active {
     padding-top: 0 !important;
     padding-bottom: 0 !important;
     overflow: hidden !important;
-    justify-content: center;
+    justify-content: flex-start !important;
   }
 
   .adivi-objects-panel:not(.adivi-objects-panel-collapsed) {
     width: 100% !important;
     max-width: 100% !important;
     height: min(var(--adivi-mobile-panel-height), 70dvh) !important;
+    gap: 0 !important;
+    justify-content: flex-start !important;
+  }
+
+  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) > div:first-child {
+    position: relative;
+    z-index: 2;
+    padding-right: 0 !important;
   }
 
   .adivi-objects-panel:not(.adivi-objects-panel-collapsed) .adivi-objects-scroll {
     height: auto !important;
     min-height: 0;
     flex: 1 1 auto;
+    margin-top: -8px;
+    margin-bottom: -6px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, black 16px, black calc(100% - 16px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, black 16px, black calc(100% - 16px), transparent 100%);
+  }
+
+  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) .adivi-panel-resize-handle {
+    position: relative;
+    z-index: 2;
+    margin-bottom: -2px;
+    transform: translateY(2px);
   }
 
   .adivi-top-toolbar.adivi-mobile-inspector-open .adivi-objects-panel {
@@ -517,16 +540,31 @@ button:not(:disabled):active {
     overflow: visible;
   }
 
+  .adivi-objects-panel > div:first-child {
+    min-height: 40px !important;
+    height: 40px !important;
+    flex-shrink: 0 !important;
+  }
+
   .adivi-objects-panel > div:first-child > button {
     min-height: 40px;
+    height: 40px;
   }
 
   .adivi-objects-panel .adivi-objects-scroll {
     max-height: 28dvh !important;
   }
 
+  .adivi-inspector-panel > div:first-child {
+    min-height: 40px !important;
+    height: 40px !important;
+    flex-shrink: 0 !important;
+    padding-right: 0 !important;
+  }
+
   .adivi-inspector-panel > div:first-child > button {
     min-height: 40px;
+    height: 40px;
   }
 
   .adivi-inspector-panel {
@@ -539,6 +577,8 @@ button:not(:disabled):active {
     height: 40px;
     max-height: 70dvh !important;
     padding-top: 0 !important;
+    padding-left: 11px !important;
+    padding-right: 11px !important;
     overflow: hidden;
   }
 
@@ -548,7 +588,7 @@ button:not(:disabled):active {
     padding-top: 0 !important;
     padding-bottom: 0 !important;
     overflow: hidden !important;
-    justify-content: center;
+    justify-content: flex-start !important;
     width: calc(50% - 6px) !important;
     max-width: calc(50% - 6px) !important;
   }
@@ -559,10 +599,30 @@ button:not(:disabled):active {
     width: auto !important;
     max-width: none !important;
     height: min(var(--adivi-mobile-panel-height), 70dvh) !important;
+    gap: 0 !important;
+    justify-content: flex-start !important;
+  }
+
+  .adivi-inspector-panel.adivi-inspector-panel-expanded > div:first-child {
+    position: relative;
+    z-index: 2;
+  }
+
+  .adivi-inspector-panel.adivi-inspector-panel-expanded .adivi-inspector-scroll {
+    margin-top: -8px;
+    margin-bottom: -6px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, black 16px, black calc(100% - 16px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, black 16px, black calc(100% - 16px), transparent 100%);
   }
 
   .adivi-inspector-panel.adivi-inspector-panel-expanded .adivi-panel-resize-handle {
+    position: relative;
+    z-index: 2;
     margin-top: auto;
+    margin-bottom: -2px;
+    transform: translateY(2px);
     flex-shrink: 0;
   }
 
