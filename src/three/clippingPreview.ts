@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import type { ClippingPreviewState } from "../types/editor"
+import { buildCavityEdgesGeometry } from "./cavityMaterial"
 
 /** Clip planes: discard fragments with negative distance (Three.js shader).
  *  0% keeps the whole axis. 50% keeps half. 100% clips the axis away.
@@ -92,6 +93,35 @@ export function clipPlanesForBox(
 
 const CLIP_SECTION_NAME = "clip_solid_section"
 
+/** Shared visual constants so all cut modes (section, plane, curve, line) match. */
+export const CUT_ACCENT_COLOR = 0x38bdf8
+export const CUT_ACCENT_HEX = "#38BDF8"
+export const CUT_DELETE_HOVER_HEX = "#F87171"
+export const CUT_DELETE_EMISSIVE_HEX = "#7F1D1D"
+export const CUT_DISCARD_PREVIEW_OPACITY = 0.78
+
+/** Builds the same subtle white edge highlight used by `ViewportCanvas` (`cavity_edges_overlay`). */
+export function buildCutPartCavityOverlay(
+  geometry: THREE.BufferGeometry,
+  parentMat: THREE.MeshStandardMaterial,
+  renderOrder: number
+): THREE.LineSegments {
+  const edgesGeo = buildCavityEdgesGeometry(geometry, 20, false)
+  const edgesMat = new THREE.LineBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: parentMat.transparent
+      ? Math.min(0.15, parentMat.opacity * 0.25)
+      : 0.15,
+    depthWrite: false,
+  })
+  const overlay = new THREE.LineSegments(edgesGeo, edgesMat)
+  overlay.name = "cavity_edges_overlay"
+  overlay.renderOrder = renderOrder
+  overlay.raycast = () => {}
+  return overlay
+}
+
 type ClipRestore = {
   clippingPlanes: THREE.Plane[] | null
   side: THREE.Side
@@ -151,13 +181,13 @@ function attachSolidSection(
   solidMode: boolean,
   solidColor?: THREE.Color
 ) {
-  disposeClipSection(mesh)
-  if (!planes.length) return
+  if (!planes.length) {
+    disposeClipSection(mesh)
+    return
+  }
 
   mesh.updateMatrixWorld(true)
   const inverseWorld = mesh.matrixWorld.clone().invert()
-  const section = new THREE.Group()
-  section.name = CLIP_SECTION_NAME
   const geometry = mesh.geometry
 
   if (!geometry.boundingBox) geometry.computeBoundingBox()
@@ -170,9 +200,79 @@ function attachSolidSection(
   const localNormal = new THREE.Vector3()
   const zAxis = new THREE.Vector3(0, 0, 1)
 
+  const existing = mesh.getObjectByName(CLIP_SECTION_NAME)
+  const existingMeshMat = mesh.material instanceof THREE.MeshStandardMaterial ? mesh.material : null
+  const capTransparent = solidMode ? Boolean(existingMeshMat?.transparent) : false
+  if (
+    existing &&
+    existing.userData.planeCount === planes.length &&
+    existing.userData.solidMode === solidMode &&
+    existing.userData.capTransparent === capTransparent &&
+    existing.userData.geometryUuid === geometry.uuid &&
+    existing.children.length === planes.length * 3
+  ) {
+    planes.forEach((plane, index) => {
+      const base = index * 3
+      const back = existing.children[base] as THREE.Mesh
+      const front = existing.children[base + 1] as THREE.Mesh
+      const cap = existing.children[base + 2] as THREE.Mesh
+      const backMat = back.material as THREE.MeshBasicMaterial
+      const frontMat = front.material as THREE.MeshBasicMaterial
+      const capMat = cap.material as THREE.Material & {
+        color?: THREE.Color
+        clippingPlanes: THREE.Plane[] | null
+      }
+      if (backMat.clippingPlanes?.[0]) backMat.clippingPlanes[0].copy(plane)
+      if (frontMat.clippingPlanes?.[0]) frontMat.clippingPlanes[0].copy(plane)
+      if (capMat.clippingPlanes) {
+        let otherIdx = 0
+        for (let j = 0; j < planes.length; j++) {
+          if (j === index) continue
+          if (capMat.clippingPlanes[otherIdx]) {
+            capMat.clippingPlanes[otherIdx].copy(planes[j])
+          }
+          otherIdx++
+        }
+      }
+      if (solidMode && capMat.color) {
+        capMat.color.copy(
+          solidColor
+            ? solidColor
+            : existingMeshMat
+              ? existingMeshMat.color
+              : color
+        )
+      }
+      const worldCenter = mesh.localToWorld(localCenter.clone())
+      const distance = plane.distanceToPoint(worldCenter)
+      worldCenter.addScaledVector(plane.normal, -distance)
+      localPoint.copy(mesh.worldToLocal(worldCenter))
+      localNormal.copy(plane.normal).transformDirection(inverseWorld).normalize()
+      if (localNormal.lengthSq() >= 1e-8) {
+        cap.position.copy(localPoint)
+        cap.quaternion.setFromUnitVectors(zAxis, localNormal)
+        cap.scale.set(capSize, capSize, 1)
+        cap.visible = true
+      } else {
+        cap.visible = false
+      }
+    })
+    return
+  }
+
+  disposeClipSection(mesh)
+  const section = new THREE.Group()
+  section.name = CLIP_SECTION_NAME
+  section.userData.planeCount = planes.length
+  section.userData.solidMode = solidMode
+  section.userData.capTransparent = capTransparent
+  section.userData.geometryUuid = geometry.uuid
+
   planes.forEach((plane, index) => {
     const meshMat = mesh.material instanceof THREE.MeshStandardMaterial ? mesh.material : null
-    const capTransparent = !solidMode || Boolean(meshMat?.transparent)
+    // Keep stencil passes and the section cap in the same render queue (opaque for preview caps)
+    // so back -> front -> cap always executes in order, even when the discarded half is translucent.
+    const capTransparent = solidMode ? Boolean(meshMat?.transparent) : false
     const back = new THREE.Mesh(geometry, makeStencilMaterial(THREE.BackSide, plane, capTransparent))
     const front = new THREE.Mesh(geometry, makeStencilMaterial(THREE.FrontSide, plane, capTransparent))
     back.frustumCulled = false
@@ -223,14 +323,16 @@ function attachSolidSection(
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
         })
-      : new THREE.MeshBasicMaterial({
+      : new THREE.MeshLambertMaterial({
           color,
+          emissive: color,
+          emissiveIntensity: 0.45,
           side: THREE.DoubleSide,
-          toneMapped: false,
-          transparent: true,
-          opacity: 0.85,
-          depthTest: false,
-          depthWrite: false,
+          flatShading: true,
+          transparent: false,
+          opacity: 1,
+          depthTest: true,
+          depthWrite: true,
           clippingPlanes: planes.filter((other) => other !== plane),
           clipIntersection: false,
           stencilWrite: true,
@@ -244,13 +346,14 @@ function attachSolidSection(
           polygonOffsetUnits: -1,
         })
     const cap = new THREE.Mesh(
-      new THREE.PlaneGeometry(capSize, capSize),
+      new THREE.PlaneGeometry(1, 1),
       capMaterial
     )
     cap.userData.ownsGeometry = true
     cap.raycast = () => {}
     cap.position.copy(localPoint)
     cap.quaternion.setFromUnitVectors(zAxis, localNormal)
+    cap.scale.set(capSize, capSize, 1)
     cap.renderOrder = stencilOrder + 2
     cap.onAfterRender = (renderer) => {
       renderer.clearStencil()
@@ -270,10 +373,24 @@ export function applyLiveClipPreview(
   const overlay = mesh.getObjectByName("hollow_cavity_overlay")
   if (overlay instanceof THREE.Mesh) {
     const overlayMat = overlay.material as THREE.Material
-    overlayMat.clippingPlanes = planes?.length
-      ? planes.map((plane) => plane.clone())
-      : null
-    overlayMat.needsUpdate = true
+    const prevOverlayCount = overlayMat.clippingPlanes?.length ?? 0
+    if (planes?.length) {
+      if (
+        overlayMat.clippingPlanes &&
+        overlayMat.clippingPlanes.length === planes.length
+      ) {
+        for (let i = 0; i < planes.length; i++) {
+          overlayMat.clippingPlanes[i].copy(planes[i])
+        }
+      } else {
+        overlayMat.clippingPlanes = planes.map((plane) => plane.clone())
+      }
+    } else {
+      overlayMat.clippingPlanes = null
+    }
+    if ((planes?.length ?? 0) !== prevOverlayCount) {
+      overlayMat.needsUpdate = true
+    }
   }
   const active = Boolean(planes?.length)
   let restore = clipRestoreByMesh.get(mesh)
@@ -316,22 +433,44 @@ export function applyLiveClipPreview(
   }
 
   const ownedPlanes = planes!.map((plane) => plane.clone())
+  const prevClipCount = mat.clippingPlanes?.length ?? 0
+  const prevSide = mat.side
   mat.visible = true
-  mat.clippingPlanes = ownedPlanes
+  if (mat.clippingPlanes && mat.clippingPlanes.length === ownedPlanes.length) {
+    for (let i = 0; i < ownedPlanes.length; i++) {
+      mat.clippingPlanes[i].copy(ownedPlanes[i])
+    }
+  } else {
+    mat.clippingPlanes = ownedPlanes
+  }
   mat.side = THREE.DoubleSide
   mat.clipIntersection = false
-  mat.needsUpdate = true
+  if (prevClipCount !== ownedPlanes.length || prevSide !== THREE.DoubleSide) {
+    mat.needsUpdate = true
+  }
   if (wire instanceof THREE.LineSegments) {
     wire.visible = restore.wireVisible ?? true
     const wireMat = wire.material as THREE.Material
-    wireMat.clippingPlanes = ownedPlanes
-    wireMat.needsUpdate = true
+    const prevWireCount = wireMat.clippingPlanes?.length ?? 0
+    if (
+      wireMat.clippingPlanes &&
+      wireMat.clippingPlanes.length === ownedPlanes.length
+    ) {
+      for (let i = 0; i < ownedPlanes.length; i++) {
+        wireMat.clippingPlanes[i].copy(ownedPlanes[i])
+      }
+    } else {
+      wireMat.clippingPlanes = ownedPlanes
+    }
+    if (prevWireCount !== ownedPlanes.length) {
+      wireMat.needsUpdate = true
+    }
   }
 
   attachSolidSection(
     mesh,
     ownedPlanes,
-    new THREE.Color("#38BDF8"),
+    new THREE.Color(CUT_ACCENT_HEX),
     solidMode,
     solidColor
   )

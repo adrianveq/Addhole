@@ -1014,7 +1014,7 @@ export function ObjectsTreePanel({
         minWidth: objectsCollapsed ? undefined : "fit-content",
         maxWidth: "calc(100vw - 28px)",
         borderRadius: radius,
-        padding: objectsCollapsed ? "8px 8px 4px 8px" : "8px 3px 4px 8px",
+        padding: objectsCollapsed ? "6px 8px" : "6px 3px 4px 8px",
         position: "relative",
         display: "flex",
         flexDirection: "column",
@@ -2264,14 +2264,26 @@ export function ObjectsTreePanel({
               window.addEventListener("pointerup", onUp)
             }}
             style={{
+              position: "relative",
               height: 11,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               cursor: "ns-resize",
               touchAction: "none",
+              zIndex: 5,
             }}
           >
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                top: -10,
+                bottom: -10,
+              }}
+            />
             <div
               style={{
                 width: 32,

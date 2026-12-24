@@ -6741,27 +6741,10 @@ export function Adivi3DModelViewer() {
           const active =
             bevelEntries.find((e) => e.id === activeBevelEntryId) ?? bevelEntries[0]
           if (active) {
-            handleBevelUpdateEntry(
-              active.id,
-              { profile: "chamfer", sizeMm: 0, enabled: true, edges: [] },
-              true
-            )
+            handleBevelDeleteEntry(active.id)
           }
         }}
-        canBevelResetActiveEntry={Boolean(
-          bevelObjectId &&
-            (() => {
-              const active =
-                bevelEntries.find((e) => e.id === activeBevelEntryId) ?? bevelEntries[0]
-              return (
-                active &&
-                (active.profile !== "chamfer" ||
-                  active.sizeMm !== 0 ||
-                  !active.enabled ||
-                  active.edges.length > 0)
-              )
-            })()
-        )}
+        canBevelResetActiveEntry={Boolean(bevelObjectId && bevelEntries.length > 0)}
           handleResetScale={() => {
             beginHistorySession()
             selectedIds.forEach((id) => {
@@ -7185,6 +7168,17 @@ export function Adivi3DModelViewer() {
           cutToolMode={cutToolMode}
           setCutToolMode={(mode) => {
             setCutToolMode(mode)
+            if (mode !== "section") {
+              setObjects((prev) =>
+                prev.some((o) => hasActiveClipSection(o.clipSection))
+                  ? prev.map((o) =>
+                      hasActiveClipSection(o.clipSection)
+                        ? { ...o, clipSection: { x: 0, y: 0, z: 0 } }
+                        : o
+                    )
+                  : prev
+              )
+            }
             setCutError(null)
             setCutDeleteHover(false)
           }}

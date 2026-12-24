@@ -17,7 +17,6 @@ import { Icon } from "../Icon"
 import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import { useT } from "../../i18n/LanguageContext"
 import {
-  RESET_ORANGE,
   limitToTwoDecimals,
   miniChip,
   sectionHead,
@@ -104,16 +103,29 @@ export function BevelSection({
   const dragSessionRef = React.useRef<{
     id: string
     pointerId: number
+    pointerType: string
     startX: number
     startY: number
+    lastX: number
+    lastY: number
     active: boolean
+    longPressTimer: number | null
   } | null>(null)
+  const [dragPointerId, setDragPointerId] = React.useState<number | null>(null)
   const dropTargetRef = React.useRef(dropTarget)
   dropTargetRef.current = dropTarget
   const suppressClickRef = React.useRef(false)
 
   React.useEffect(() => {
-    if (!draggingId) return
+    if (dragPointerId === null) return
+
+    const clearSessionTimer = (session: typeof dragSessionRef.current) => {
+      if (session && session.longPressTimer != null) {
+        window.clearTimeout(session.longPressTimer)
+        session.longPressTimer = null
+      }
+    }
+
     const resolveTarget = (
       clientY: number,
       dragId: string
@@ -149,22 +161,51 @@ export function BevelSection({
     const onPointerMove = (ev: PointerEvent) => {
       const session = dragSessionRef.current
       if (!session || ev.pointerId !== session.pointerId) return
+      session.lastX = ev.clientX
+      session.lastY = ev.clientY
       if (!session.active) {
-        if (Math.hypot(ev.clientX - session.startX, ev.clientY - session.startY) <= 4) {
+        const dist = Math.hypot(
+          ev.clientX - session.startX,
+          ev.clientY - session.startY
+        )
+        if (session.pointerType === "touch") {
+          if (dist > 8) {
+            clearSessionTimer(session)
+            dragSessionRef.current = null
+            setDragPointerId(null)
+          }
+          return
+        }
+        if (dist < 6) {
           return
         }
         session.active = true
         suppressClickRef.current = true
+        setDraggingId(session.id)
       }
       setDropTarget(resolveTarget(ev.clientY, session.id))
+    }
+
+    const onTouchMove = (ev: TouchEvent) => {
+      if (dragSessionRef.current?.active) {
+        ev.preventDefault()
+      }
+    }
+
+    const onContextMenu = (ev: MouseEvent) => {
+      if (dragSessionRef.current?.pointerType === "touch") {
+        ev.preventDefault()
+      }
     }
 
     const finishDrag = (ev: PointerEvent, commit: boolean) => {
       const session = dragSessionRef.current
       if (!session || ev.pointerId !== session.pointerId) return
+      clearSessionTimer(session)
       const target = dropTargetRef.current
       const wasActive = session.active
       dragSessionRef.current = null
+      setDragPointerId(null)
       setDraggingId(null)
       setDropTarget(null)
       if (commit && wasActive && target && target.id !== session.id) {
@@ -183,12 +224,17 @@ export function BevelSection({
     window.addEventListener("pointermove", onPointerMove)
     window.addEventListener("pointerup", onPointerUp)
     window.addEventListener("pointercancel", onPointerCancel)
+    window.addEventListener("touchmove", onTouchMove, { passive: false })
+    window.addEventListener("contextmenu", onContextMenu)
     return () => {
+      clearSessionTimer(dragSessionRef.current)
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", onPointerUp)
       window.removeEventListener("pointercancel", onPointerCancel)
+      window.removeEventListener("touchmove", onTouchMove)
+      window.removeEventListener("contextmenu", onContextMenu)
     }
-  }, [draggingId, entries, onReorderEntries])
+  }, [dragPointerId, entries, onReorderEntries])
 
   React.useEffect(() => {
     if (!isBusy) {
@@ -247,16 +293,6 @@ export function BevelSection({
   const anyEnabled = entries.some((e) => e.enabled)
   const canToggleAll = canReset
   const canAddEntry = entries.every((e) => e.edges.length > 0)
-  const canResetActiveEntry = Boolean(
-    isSingleMeshSelected &&
-      !selectedObj.isAssembly &&
-      !showComputing &&
-      activeEntry &&
-      (activeEntry.profile !== "chamfer" ||
-        activeEntry.sizeMm !== 0 ||
-        !activeEntry.enabled ||
-        activeEntry.edges.length > 0)
-  )
 
   const maxWarning = warnings.reduce<BevelClampingWarning | null>(
     (acc, w) => (!acc || w.appliedMm < acc.appliedMm ? w : acc),
@@ -356,28 +392,6 @@ export function BevelSection({
                   ({entries.length})
                 </span>
               </span>
-              <button
-                type="button"
-                title={t("inspector.bevel.resetSet")}
-                aria-label={t("inspector.bevel.resetSet")}
-                disabled={!canResetActiveEntry}
-                onClick={() => {
-                  if (!activeEntry) return
-                  onUpdateEntry(
-                    activeEntry.id,
-                    { profile: "chamfer", sizeMm: 0, enabled: true, edges: [] },
-                    true
-                  )
-                }}
-                style={{
-                  ...miniChip(false),
-                  color: RESET_ORANGE,
-                  opacity: canResetActiveEntry ? 1 : 0.35,
-                  cursor: canResetActiveEntry ? "pointer" : "default",
-                }}
-              >
-                <Icon name="reset" size={10} />
-              </button>
             </div>
 
             <div
@@ -426,21 +440,42 @@ export function BevelSection({
                     onPointerDown={(e) => {
                       if (
                         e.button !== 0 ||
+                        !e.isPrimary ||
                         renamingId === entry.id ||
                         entries.length < 2
                       ) {
                         return
                       }
                       const target = e.target as HTMLElement | null
-                      if (target?.closest("button, input")) return
-                      dragSessionRef.current = {
+                      if (target?.closest("button, input, textarea, select")) return
+                      if (dragSessionRef.current?.longPressTimer != null) {
+                        window.clearTimeout(dragSessionRef.current.longPressTimer)
+                      }
+                      const isTouch = e.pointerType === "touch"
+                      const session = {
                         id: entry.id,
                         pointerId: e.pointerId,
+                        pointerType: e.pointerType,
                         startX: e.clientX,
                         startY: e.clientY,
+                        lastX: e.clientX,
+                        lastY: e.clientY,
                         active: false,
+                        longPressTimer: null as number | null,
                       }
-                      setDraggingId(entry.id)
+                      if (isTouch) {
+                        session.longPressTimer = window.setTimeout(() => {
+                          const current = dragSessionRef.current
+                          if (!current || current !== session || current.active) return
+                          current.longPressTimer = null
+                          current.active = true
+                          suppressClickRef.current = true
+                          setDraggingId(current.id)
+                          navigator.vibrate?.(15)
+                        }, 350)
+                      }
+                      dragSessionRef.current = session
+                      setDragPointerId(e.pointerId)
                     }}
                     onClick={() => {
                       if (suppressClickRef.current) return
@@ -463,7 +498,9 @@ export function BevelSection({
                       boxShadow: rowDropShadow,
                       opacity: isDraggingThis ? 0.55 : entry.enabled ? 1 : 0.5,
                       cursor: isDraggingThis ? "grabbing" : "pointer",
-                      touchAction: "none",
+                      touchAction: isDraggingThis ? "none" : "pan-y",
+                      userSelect: "none",
+                      WebkitTouchCallout: "none",
                       fontSize: 12.5,
                       color: "#E2E8F0",
                     }}

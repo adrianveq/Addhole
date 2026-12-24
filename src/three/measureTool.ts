@@ -4,6 +4,31 @@ import { snapCm } from "../utils/transformSnap"
 export const MEASURE_COLOR_HEX = 0xa855f7
 export const MEASURE_COLOR_CSS = "#A855F7"
 
+/**
+ * Finds the outermost assembly containing `objId` strictly inside `folderId`.
+ * When `folderId` is null (root view), returns the top-level assembly.
+ * When editing inside a group (`folderId !== null`), stops at `folderId` so
+ * direct children of the open group are treated as individual objects rather
+ * than collapsing to the enclosing group.
+ */
+export function findScopedRootAssembly(
+  objId: string,
+  folderId: string | null,
+  byId: Map<string, { id: string; parentId?: string | null; isAssembly?: boolean }>
+): string | null {
+  let cur = byId.get(objId)
+  if (!cur) return null
+  if (folderId && cur.id === folderId) return cur.isAssembly ? cur.id : null
+  let topAsm: string | null = cur.isAssembly ? cur.id : null
+  while (cur.parentId && cur.parentId !== folderId) {
+    const p = byId.get(cur.parentId)
+    if (!p) break
+    if (p.isAssembly) topAsm = p.id
+    cur = p
+  }
+  return topAsm
+}
+
 export type MeasureSnapKind = "vertex" | "midpoint" | "edge" | "surface" | "grid" | "center"
 
 export interface MeasurePoint {
