@@ -81,6 +81,10 @@ import {
   activeClipPlanesForBox,
   applyLiveClipPreview,
   clearClippingOnMeshes,
+  CUT_ACCENT_COLOR,
+  CUT_DELETE_EMISSIVE_HEX,
+  CUT_DELETE_HOVER_HEX,
+  CUT_DISCARD_PREVIEW_OPACITY,
   hasActiveClipSection,
 } from "../three/clippingPreview"
 import { buildCavityGeometry } from "../three/hollowCavity"
@@ -111,7 +115,10 @@ interface InternalSceneHandle extends SceneControllerHandle {
 }
 
 installMeshBvhRaycast()
-import { computeMeasureMeshBox } from "../three/measureTool"
+import {
+  computeMeasureMeshBox,
+  findScopedRootAssembly,
+} from "../three/measureTool"
 import { useViewportMeasure } from "./viewport/useViewportMeasure"
 import { useViewportOrganicCut } from "./viewport/useViewportOrganicCut"
 import { useViewportLineCut } from "./viewport/useViewportLineCut"
@@ -6975,17 +6982,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       mesh.visible = obj ? obj.visible : true
       applyLiveClipPreview(mesh, [planeA])
       if (cutDeleteHover) {
-        matA.color.set("#F87171")
+        matA.color.set(CUT_DELETE_HOVER_HEX)
         matA.transparent = true
         matA.opacity = 0.44
         matA.depthWrite = false
-        matA.emissive.set("#7F1D1D")
+        matA.emissive.set(CUT_DELETE_EMISSIVE_HEX)
         matA.emissiveIntensity = 0.12
       } else {
         if (obj?.color) matA.color.set(obj.color)
-        matA.transparent = baseOpacity < 1
-        matA.opacity = baseOpacity
-        matA.depthWrite = baseOpacity >= 1
+        matA.transparent = true
+        matA.opacity = Math.min(baseOpacity, CUT_DISCARD_PREVIEW_OPACITY)
+        matA.depthWrite = false
         matA.emissive.set("#000000")
         matA.emissiveIntensity = 0
       }
@@ -7007,7 +7014,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const sideBMat = matA.clone()
       sideBMat.clippingPlanes = [planeB.clone()]
       sideBMat.side = THREE.DoubleSide
-      sideBMat.color.setHex(0x38bdf8)
+      sideBMat.color.setHex(CUT_ACCENT_COLOR)
       sideBMat.transparent = baseOpacity < 1
       sideBMat.opacity = baseOpacity
       sideBMat.depthWrite = baseOpacity >= 1
@@ -7019,7 +7026,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       sideBMat.needsUpdate = true
       const sideBMesh = new THREE.Mesh(mesh.geometry, sideBMat)
       sideBMesh.name = "cut_preview_side_b"
-      sideBMesh.renderOrder = 1
+      sideBMesh.renderOrder = 0
       sideBMesh.matrixAutoUpdate = false
       sideBMesh.matrix.copy(mesh.matrixWorld)
       sideBMesh.updateMatrixWorld(true)
@@ -8172,19 +8179,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             commitObjects(
               (prev) => {
                 const byId = new Map(prev.map((o) => [o.id, o]))
-                const findRootAssembly = (objId: string): string | null => {
-                  let cur = byId.get(objId)
-                  let topAsm: string | null = cur?.isAssembly ? cur.id : null
-                  while (cur?.parentId) {
-                    const p = byId.get(cur.parentId)
-                    if (!p) break
-                    if (p.isAssembly) topAsm = p.id
-                    cur = p
-                  }
-                  return topAsm
-                }
-                const rootA = findRootAssembly(idA)
-                const rootB = findRootAssembly(idB)
+                const folderId =
+                  sceneRef.current?.currentFolderId ?? currentFolderId ?? null
+                const rootA = findScopedRootAssembly(idA, folderId, byId)
+                const rootB = findScopedRootAssembly(idB, folderId, byId)
                 if (rootA && rootA === rootB) {
                   const collectKids = (pid: string): string[] => {
                     const out: string[] = []

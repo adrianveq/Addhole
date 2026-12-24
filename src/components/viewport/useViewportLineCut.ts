@@ -7,7 +7,14 @@ import type {
   SceneControllerHandle,
   ToolMode,
 } from "../../types/editor"
-import { applyLiveClipPreview } from "../../three/clippingPreview"
+import {
+  applyLiveClipPreview,
+  buildCutPartCavityOverlay,
+  CUT_ACCENT_HEX,
+  CUT_DELETE_EMISSIVE_HEX,
+  CUT_DELETE_HOVER_HEX,
+  CUT_DISCARD_PREVIEW_OPACITY,
+} from "../../three/clippingPreview"
 import { createGroupCsgTask, packGeometry } from "../../three/groupCsgWorker"
 import { splitGeometryIntoParts } from "../../three/geometryOps"
 import {
@@ -228,21 +235,22 @@ export function useViewportLineCut({
         const partMat = matA.clone()
         partMat.clippingPlanes = null
         partMat.side = THREE.DoubleSide
+        partMat.vertexColors = false
         if (isDiscardSide) {
           if (isDeleteHover) {
-            partMat.color.set("#F87171")
+            partMat.color.set(CUT_DELETE_HOVER_HEX)
             partMat.transparent = true
             partMat.opacity = 0.44
             partMat.depthWrite = false
-            partMat.emissive.set("#7F1D1D")
+            partMat.emissive.set(CUT_DELETE_EMISSIVE_HEX)
             partMat.emissiveIntensity = 0.12
           } else {
-            partMat.transparent = matA.opacity < 1
-            partMat.opacity = matA.opacity
-            partMat.depthWrite = matA.opacity >= 1
+            partMat.transparent = true
+            partMat.opacity = Math.min(matA.opacity, CUT_DISCARD_PREVIEW_OPACITY)
+            partMat.depthWrite = false
           }
         } else {
-          partMat.color.set("#38BDF8")
+          partMat.color.set(CUT_ACCENT_HEX)
           partMat.transparent = matA.opacity < 1
           partMat.opacity = matA.opacity
           partMat.depthWrite = matA.opacity >= 1
@@ -256,9 +264,18 @@ export function useViewportLineCut({
         partMesh.matrixAutoUpdate = false
         partMesh.matrix.copy(matW)
         partMesh.updateMatrixWorld(true)
-        partMesh.renderOrder = isDiscardSide ? 0 : 1
+        partMesh.renderOrder = isDiscardSide ? 1 : 0
         partMesh.raycast = () => {}
         group.add(partMesh)
+        const cavityOverlay = buildCutPartCavityOverlay(
+          exact.parts[i],
+          partMat,
+          partMesh.renderOrder + 1
+        )
+        cavityOverlay.matrixAutoUpdate = false
+        cavityOverlay.matrix.copy(matW)
+        cavityOverlay.updateMatrixWorld(true)
+        group.add(cavityOverlay)
       }
     } else {
       restoreHiddenMesh()

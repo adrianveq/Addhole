@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import type { ClippingPreviewState } from "../types/editor"
+import { buildCavityEdgesGeometry } from "./cavityMaterial"
 
 /** Clip planes: discard fragments with negative distance (Three.js shader).
  *  0% keeps the whole axis. 50% keeps half. 100% clips the axis away.
@@ -92,6 +93,35 @@ export function clipPlanesForBox(
 
 const CLIP_SECTION_NAME = "clip_solid_section"
 
+/** Shared visual constants so all cut modes (section, plane, curve, line) match. */
+export const CUT_ACCENT_COLOR = 0x38bdf8
+export const CUT_ACCENT_HEX = "#38BDF8"
+export const CUT_DELETE_HOVER_HEX = "#F87171"
+export const CUT_DELETE_EMISSIVE_HEX = "#7F1D1D"
+export const CUT_DISCARD_PREVIEW_OPACITY = 0.78
+
+/** Builds the same subtle white edge highlight used by `ViewportCanvas` (`cavity_edges_overlay`). */
+export function buildCutPartCavityOverlay(
+  geometry: THREE.BufferGeometry,
+  parentMat: THREE.MeshStandardMaterial,
+  renderOrder: number
+): THREE.LineSegments {
+  const edgesGeo = buildCavityEdgesGeometry(geometry, 20, false)
+  const edgesMat = new THREE.LineBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: parentMat.transparent
+      ? Math.min(0.15, parentMat.opacity * 0.25)
+      : 0.15,
+    depthWrite: false,
+  })
+  const overlay = new THREE.LineSegments(edgesGeo, edgesMat)
+  overlay.name = "cavity_edges_overlay"
+  overlay.renderOrder = renderOrder
+  overlay.raycast = () => {}
+  return overlay
+}
+
 type ClipRestore = {
   clippingPlanes: THREE.Plane[] | null
   side: THREE.Side
@@ -172,7 +202,9 @@ function attachSolidSection(
 
   planes.forEach((plane, index) => {
     const meshMat = mesh.material instanceof THREE.MeshStandardMaterial ? mesh.material : null
-    const capTransparent = !solidMode || Boolean(meshMat?.transparent)
+    // Keep stencil passes and the section cap in the same render queue (opaque for preview caps)
+    // so back -> front -> cap always executes in order, even when the discarded half is translucent.
+    const capTransparent = solidMode ? Boolean(meshMat?.transparent) : false
     const back = new THREE.Mesh(geometry, makeStencilMaterial(THREE.BackSide, plane, capTransparent))
     const front = new THREE.Mesh(geometry, makeStencilMaterial(THREE.FrontSide, plane, capTransparent))
     back.frustumCulled = false
@@ -223,14 +255,16 @@ function attachSolidSection(
           polygonOffsetFactor: -1,
           polygonOffsetUnits: -1,
         })
-      : new THREE.MeshBasicMaterial({
+      : new THREE.MeshLambertMaterial({
           color,
+          emissive: color,
+          emissiveIntensity: 0.45,
           side: THREE.DoubleSide,
-          toneMapped: false,
-          transparent: true,
-          opacity: 0.85,
-          depthTest: false,
-          depthWrite: false,
+          flatShading: true,
+          transparent: false,
+          opacity: 1,
+          depthTest: true,
+          depthWrite: true,
           clippingPlanes: planes.filter((other) => other !== plane),
           clipIntersection: false,
           stencilWrite: true,
@@ -331,7 +365,7 @@ export function applyLiveClipPreview(
   attachSolidSection(
     mesh,
     ownedPlanes,
-    new THREE.Color("#38BDF8"),
+    new THREE.Color(CUT_ACCENT_HEX),
     solidMode,
     solidColor
   )

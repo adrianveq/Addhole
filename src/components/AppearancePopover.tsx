@@ -507,6 +507,8 @@ export function AppearanceColorPopoverPanel({
                     const currentMat = normalizeMaterialType(appearanceMaterialType)
                     const currentHex = appearanceColor.toUpperCase()
                     const isUnmodifiedColor =
+                      (isGroupColorTransparent(appearanceColor) &&
+                        mat !== "plastic") ||
                       currentHex === PALETTE[0].toUpperCase() ||
                       currentHex ===
                         defaultColorForMaterial(currentMat).toUpperCase()

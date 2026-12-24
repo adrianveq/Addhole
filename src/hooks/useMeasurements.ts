@@ -10,6 +10,7 @@ import type {
 import { uid } from "../utils/format"
 import { makeSnapshot } from "../utils/appHelpers"
 import { parentWorldMatrix, worldMatrixOf } from "../utils/objectGroups"
+import { findScopedRootAssembly } from "../three/measureTool"
 import type { TranslationKey } from "../i18n/translations"
 
 interface UseMeasurementsOptions {
@@ -187,22 +188,12 @@ export function useMeasurements({
 
       commitObjectsRef.current?.((prev) => {
         const byId = new Map(prev.map((o) => [o.id, o]))
-        const findRootAssembly = (objId: string): string | null => {
-          let cur = byId.get(objId)
-          let topAsm: string | null = cur?.isAssembly ? cur.id : null
-          while (cur?.parentId) {
-            const p = byId.get(cur.parentId)
-            if (!p) break
-            if (p.isAssembly) topAsm = p.id
-            cur = p
-          }
-          return topAsm
-        }
+        const folderId = currentFolderIdRef.current ?? null
 
         let targetIds: string[] = []
         if (m.objectIdA && m.objectIdB) {
-          const rootA = findRootAssembly(m.objectIdA)
-          const rootB = findRootAssembly(m.objectIdB)
+          const rootA = findScopedRootAssembly(m.objectIdA, folderId, byId)
+          const rootB = findScopedRootAssembly(m.objectIdB, folderId, byId)
           if (rootA && rootA === rootB) {
             const collectKids = (pid: string): string[] => {
               const out: string[] = []

@@ -1501,6 +1501,8 @@ export function InspectorPanel({
             minHeight: 0,
             overflowY: "auto",
             overscrollBehavior: "contain",
+            paddingTop: 8,
+            paddingBottom: 8,
             paddingRight: 6,
           }}
         >
@@ -2074,6 +2076,7 @@ export function InspectorPanel({
             window.addEventListener("pointerup", onUp)
           }}
           style={{
+            position: "relative",
             height: 11,
             minHeight: 11,
             marginTop: -4,
@@ -2082,8 +2085,19 @@ export function InspectorPanel({
             justifyContent: "center",
             cursor: "ns-resize",
             touchAction: "none",
+            zIndex: 5,
           }}
         >
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              top: -10,
+              bottom: -10,
+            }}
+          />
           <div
             style={{
               width: 32,

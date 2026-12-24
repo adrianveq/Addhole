@@ -6741,27 +6741,10 @@ export function Adivi3DModelViewer() {
           const active =
             bevelEntries.find((e) => e.id === activeBevelEntryId) ?? bevelEntries[0]
           if (active) {
-            handleBevelUpdateEntry(
-              active.id,
-              { profile: "chamfer", sizeMm: 0, enabled: true, edges: [] },
-              true
-            )
+            handleBevelDeleteEntry(active.id)
           }
         }}
-        canBevelResetActiveEntry={Boolean(
-          bevelObjectId &&
-            (() => {
-              const active =
-                bevelEntries.find((e) => e.id === activeBevelEntryId) ?? bevelEntries[0]
-              return (
-                active &&
-                (active.profile !== "chamfer" ||
-                  active.sizeMm !== 0 ||
-                  !active.enabled ||
-                  active.edges.length > 0)
-              )
-            })()
-        )}
+        canBevelResetActiveEntry={Boolean(bevelObjectId && bevelEntries.length > 0)}
           handleResetScale={() => {
             beginHistorySession()
             selectedIds.forEach((id) => {

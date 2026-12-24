@@ -417,23 +417,6 @@ export function TransformBar({
         !textToolActive &&
         (onBevelResetActiveEntry || onBevelAddEntry) && (
           <div style={{ display: "flex", gap: 5 }}>
-            {onBevelResetActiveEntry && (
-              <button
-                type="button"
-                title={t("inspector.bevel.resetSet")}
-                aria-label={t("inspector.bevel.resetSet")}
-                disabled={!canBevelResetActiveEntry}
-                onClick={onBevelResetActiveEntry}
-                style={{
-                  ...contextualBtnStyle(false),
-                  opacity: canBevelResetActiveEntry ? 1 : 0.45,
-                  cursor: canBevelResetActiveEntry ? "pointer" : "default",
-                }}
-              >
-                <Icon name="reset" size={14} />
-                <span>{t("menu.reset")}</span>
-              </button>
-            )}
             {onBevelAddEntry && (
               <button
                 type="button"
@@ -449,6 +432,23 @@ export function TransformBar({
               >
                 <Icon name="plus" size={14} />
                 <span>{t("inspector.bevel.addShort")}</span>
+              </button>
+            )}
+            {onBevelResetActiveEntry && (
+              <button
+                type="button"
+                title={t("inspector.bevel.remove")}
+                aria-label={t("inspector.bevel.remove")}
+                disabled={!canBevelResetActiveEntry}
+                onClick={onBevelResetActiveEntry}
+                style={{
+                  ...contextualBtnStyle(false),
+                  opacity: canBevelResetActiveEntry ? 1 : 0.45,
+                  cursor: canBevelResetActiveEntry ? "pointer" : "default",
+                }}
+              >
+                <Icon name="trash" size={14} />
+                <span>{t("objects.delete")}</span>
               </button>
             )}
           </div>
