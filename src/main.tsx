@@ -8,6 +8,21 @@ import "./styles.css"
 
 installGlobalErrorListeners()
 
+window.addEventListener("vite:preloadError", (event) => {
+  try {
+    const key = "addhole-chunk-reload-at"
+    const last = Number(sessionStorage.getItem(key) || "0")
+    const now = Date.now()
+    if (!Number.isFinite(last) || now - last > 15_000) {
+      sessionStorage.setItem(key, String(now))
+      event.preventDefault()
+      window.location.reload()
+    }
+  } catch {
+    // Ignore sessionStorage restrictions
+  }
+})
+
 if ("serviceWorker" in navigator) {
   if (import.meta.env.PROD) {
     window.addEventListener("load", () => {

@@ -1,4 +1,4 @@
-import { formatInt } from "../../utils/formatNumber"
+import { formatInt } from "../../utils/format"
 import * as React from "react"
 import { SceneObject } from "../../types/editor"
 import {

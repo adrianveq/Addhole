@@ -1,4 +1,4 @@
-import { formatInt } from "./formatNumber"
+import { formatInt } from "./format"
 import { APP_VERSION } from "../constants/editorConfig"
 
 export interface DiagnosticEntry {

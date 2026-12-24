@@ -160,6 +160,7 @@ export function TextEditorSection({
                 active={active}
                 accentBorder={accentBorder}
                 color={appearanceColor}
+                materialType={selectedObj.materialType}
                 isAssembly={selectedObj.isAssembly}
                 isHole={selectedObj.isHole}
               />

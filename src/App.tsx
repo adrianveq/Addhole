@@ -23,10 +23,9 @@ import { useWatertightCheck } from "./hooks/useWatertightCheck"
 import { useMeasurements } from "./hooks/useMeasurements"
 import { ModeBanners } from "./components/app/ModeBanners"
 import { HighPolyBanner } from "./components/app/HighPolyBanner"
+import { AutosaveQuotaBanner } from "./components/app/AutosaveQuotaBanner"
 import { HiddenFileInputs } from "./components/app/HiddenFileInputs"
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
-import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js"
 import {
   BevelEdgeDescriptor,
   BevelMode,
@@ -71,7 +70,7 @@ import {
 import { hasActiveClipSection } from "./three/clippingPreview"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import { loadTextFont, onTextFontLoaded } from "./three/textShape"
-import { loadImageFromBuffer } from "./three/imageTo3d"
+import { scheduleManifoldWarmup } from "./three/manifoldRuntime"
 import { TypewriterGreeting } from "./components/TypewriterGreeting"
 import type { ImageModalState } from "./components/ImageImportModal"
 const ImageImportModal = React.lazy(() =>
@@ -144,13 +143,6 @@ import {
   saveIncrementalAutosaveToIdb,
   serializeProjectPayload,
 } from "./utils/projectStorage"
-import {
-  analyzeSvg,
-  buildGeometryFromContourGroups,
-  export3mf,
-  parse3mfToGeometry,
-  parseStepToGeometry,
-} from "./utils/fileLoaders"
 import {
   createScaledEdgeGeometry,
   createPrimitiveGeometry,
@@ -569,6 +561,7 @@ export function Adivi3DModelViewer() {
   }>(null)
   const [isDragOver, setIsDragOver] = React.useState(false)
   React.useEffect(() => {
+    scheduleManifoldWarmup()
     const clearDrag = () => setIsDragOver(false)
     window.addEventListener("drop", clearDrag)
     window.addEventListener("dragend", clearDrag)
@@ -830,6 +823,8 @@ export function Adivi3DModelViewer() {
   )
   const [lockProp, setLockProp] = React.useState(true)
   const [copiedShot, setCopiedShot] = React.useState(false)
+  const [autosaveQuotaWarn, setAutosaveQuotaWarn] = React.useState(false)
+  const quotaWarnDismissedRef = React.useRef(false)
 
   useAutosave({
     hydratedRef,
@@ -860,6 +855,15 @@ export function Adivi3DModelViewer() {
     setSelectedIds,
     measurements,
     setMeasurements,
+    onQuotaExceeded: () => {
+      if (!quotaWarnDismissedRef.current) {
+        setAutosaveQuotaWarn(true)
+      }
+    },
+    onSaveSuccess: () => {
+      quotaWarnDismissedRef.current = false
+      setAutosaveQuotaWarn(false)
+    },
   })
 
   const objectsRef = React.useRef(objects)
@@ -2899,18 +2903,23 @@ export function Adivi3DModelViewer() {
       if (abortController.signal.aborted) return
       const buf = await file.arrayBuffer()
       if (abortController.signal.aborted) return
-      const geom =
-        ext === "step" || ext === "stp"
-          ? await parseStepToGeometry(buf)
-          : ext === "3mf"
-            ? await parse3mfToGeometry(buf, {
-                signal: abortController.signal,
-                onProgress: (pct, msg) => {
-                  setLoadingProgress(pct)
-                  if (msg) setLoadingText(`${msg} (${file.name})`)
-                },
-              })
-            : compactIndexedGeometry(new STLLoader().parse(buf), true)
+      let geom: THREE.BufferGeometry
+      if (ext === "step" || ext === "stp") {
+        const { parseStepToGeometry } = await import("./utils/fileLoaders")
+        geom = await parseStepToGeometry(buf)
+      } else if (ext === "3mf") {
+        const { parse3mfToGeometry } = await import("./utils/fileLoaders")
+        geom = await parse3mfToGeometry(buf, {
+          signal: abortController.signal,
+          onProgress: (pct, msg) => {
+            setLoadingProgress(pct)
+            if (msg) setLoadingText(`${msg} (${file.name})`)
+          },
+        })
+      } else {
+        const { STLLoader } = await import("three/examples/jsm/loaders/STLLoader.js")
+        geom = compactIndexedGeometry(new STLLoader().parse(buf), true)
+      }
       if (abortController.signal.aborted) return
       geom.computeBoundingBox()
       const bb = geom.boundingBox!
@@ -5238,9 +5247,11 @@ export function Adivi3DModelViewer() {
     signal: AbortSignal
   ): Promise<THREE.BufferGeometry> => {
     if (ext === "step" || ext === "stp") {
+      const { parseStepToGeometry } = await import("./utils/fileLoaders")
       return parseStepToGeometry(buf)
     }
     if (ext === "3mf") {
+      const { parse3mfToGeometry } = await import("./utils/fileLoaders")
       return parse3mfToGeometry(buf, {
         signal,
         onProgress: (pct, msg) => {
@@ -5249,6 +5260,7 @@ export function Adivi3DModelViewer() {
         },
       })
     }
+    const { STLLoader } = await import("three/examples/jsm/loaders/STLLoader.js")
     return compactIndexedGeometry(new STLLoader().parse(buf), true)
   }
 
@@ -5410,16 +5422,7 @@ export function Adivi3DModelViewer() {
 
       if (ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp") {
         try {
-          const image = await loadImageFromBuffer(buf, file.type || `image/${ext === "jpg" ? "jpeg" : ext}`)
-          setImageModal({ fileName: file.name, image })
-        } catch (e: any) {
-          alert(e?.message || t("app.err.loadImage"))
-        }
-        continue
-      }
-
-      if (ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp") {
-        try {
+          const { loadImageFromBuffer } = await import("./three/imageTo3d")
           const image = await loadImageFromBuffer(buf, file.type || `image/${ext === "jpg" ? "jpeg" : ext}`)
           setImageModal({ fileName: file.name, image })
         } catch (e: any) {
@@ -5430,6 +5433,7 @@ export function Adivi3DModelViewer() {
 
       if (ext === "svg") {
         try {
+          const { analyzeSvg } = await import("./utils/fileLoaders")
           const an = analyzeSvg(new TextDecoder().decode(buf), file.name)
           const asp = an.spanY / an.spanX
           setSvgModal({
@@ -5495,6 +5499,7 @@ export function Adivi3DModelViewer() {
     const zMm = Math.max(0.5, (parseFloat(svgModal.dimZ) || svgHeightCm) * 10)
     const cleanSvgTitle = svgModal.an.fileName.replace(/\.svg$/i, "")
     const position = positionInCurrentFolder(getPlacementPosition())
+    const { buildGeometryFromContourGroups } = await import("./utils/fileLoaders")
 
     if (!svgModal.splitByColor || active.length === 1) {
       addSceneObject(
@@ -5623,7 +5628,7 @@ export function Adivi3DModelViewer() {
       const parts = await prepareExportParts(roots)
       if (!parts.length) throw new Error(t("app.err.noExportGeom"))
       downloadBlob(
-        exportPartsToStlBlob(parts),
+        await exportPartsToStlBlob(parts),
         buildExportFilename(roots, hasSel, "stl")
       )
     } catch (error) {
@@ -5648,7 +5653,7 @@ export function Adivi3DModelViewer() {
       const parts = await prepareExportParts(roots)
       if (!parts.length) throw new Error(t("app.err.noExportGeom"))
       downloadBlob(
-        exportPartsTo3mfBlob(parts),
+        await exportPartsTo3mfBlob(parts),
         buildExportFilename(roots, hasSel, "3mf")
       )
     } catch (error) {
@@ -6540,6 +6545,19 @@ export function Adivi3DModelViewer() {
             </>
           )}
         </div>
+      )}
+
+      {autosaveQuotaWarn && (
+        <AutosaveQuotaBanner
+          glass={glass}
+          rSm={rSm}
+          bottom={(watertightIssue ? 104 : 58) + (highPolyObj ? 46 : 0)}
+          onSaveProject={handleSaveProjectFile}
+          onClose={() => {
+            quotaWarnDismissedRef.current = true
+            setAutosaveQuotaWarn(false)
+          }}
+        />
       )}
 
       {highPolyObj && (

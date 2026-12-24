@@ -14,7 +14,7 @@ import {
   evaluateCsgGroup,
   findConnectedComponents,
   getManifoldApi,
-  manifoldReady,
+  ensureManifoldReady,
   mirrorBufferGeometry,
   remeshObject,
   simplifyBufferGeometry,
@@ -113,7 +113,7 @@ workerScope.onmessage = async (event) => {
   const { id, request } = event.data
   try {
     postProgress(id, 0.08)
-    await manifoldReady
+    await ensureManifoldReady()
     if (request.type === "simplify") {
       postProgress(id, 0.25)
       const unpacked = unpackGeometry(request.geometry)

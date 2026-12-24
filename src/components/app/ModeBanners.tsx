@@ -32,7 +32,7 @@ export interface ModeBannersProps {
   onRepairWatertight: (obj: SceneObject) => void
 }
 
-export function ModeBanners({
+export const ModeBanners = React.memo(function ModeBanners({
   glass,
   accent,
   accentBorder,
@@ -373,4 +373,4 @@ export function ModeBanners({
       )}
     </>
   )
-}
+})

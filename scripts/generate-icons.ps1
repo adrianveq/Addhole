@@ -1,7 +1,7 @@
 Add-Type -AssemblyName System.Drawing
 
 $publicDir = Resolve-Path (Join-Path $PSScriptRoot "..\public")
-$sourcePath = Join-Path $publicDir "icon-source.png"
+$sourcePath = Join-Path $PSScriptRoot "icon-source.png"
 
 if (-not (Test-Path $sourcePath)) {
     throw "Replace logo source not found: $sourcePath"

@@ -1,4 +1,4 @@
-const CACHE_NAME = "addhole-v3"
+const CACHE_NAME = "addhole-v4"
 const MAX_RUNTIME_ENTRIES = 60
 const APP_SHELL = [
   "/",

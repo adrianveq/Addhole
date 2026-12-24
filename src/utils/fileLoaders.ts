@@ -227,11 +227,32 @@ export function buildGeometryFromContourGroups(
 }
 
 const MAX_3MF_ARCHIVE_BYTES = 128 * 1024 * 1024
+const MAX_3MF_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
+const MAX_3MF_ENTRIES = 2000
 
 function assert3mfBufferSize(buffer: ArrayBuffer): void {
   if (buffer.byteLength > MAX_3MF_ARCHIVE_BYTES) {
     throw new Error("3MF file is too large (max 128 MB).")
   }
+}
+
+export function unzip3mfSafe(buffer: ArrayBuffer): Record<string, Uint8Array> {
+  assert3mfBufferSize(buffer)
+  let entryCount = 0
+  let totalUncompressedBytes = 0
+  return unzipSync(new Uint8Array(buffer), {
+    filter(file) {
+      entryCount += 1
+      if (entryCount > MAX_3MF_ENTRIES) {
+        throw new Error("3MF archive contains too many files.")
+      }
+      totalUncompressedBytes += file.originalSize
+      if (totalUncompressedBytes > MAX_3MF_UNCOMPRESSED_BYTES) {
+        throw new Error("3MF archive is too large when uncompressed (max 512 MB).")
+      }
+      return true
+    },
+  })
 }
 
 export interface ImportProgressOptions {
@@ -489,7 +510,7 @@ export async function parse3mfToGeometry(
   await yieldToMain()
   throwIfAborted(signal)
 
-  const zip = unzipSync(new Uint8Array(buffer))
+  const zip = unzip3mfSafe(buffer)
   throwIfAborted(signal)
 
   try {
@@ -768,6 +789,7 @@ export async function parseStepToGeometry(
       }
       const s = document.createElement("script")
       s.src = `${OCCT_CDN}/occt-import-js.js`
+      s.crossOrigin = "anonymous"
       s.async = true
       s.onload = () => boot((window as OcctWindow).occtimportjs)
       s.onerror = () => fail(new Error("Failed to load STEP decoder"))
@@ -786,31 +808,38 @@ export async function parseStepToGeometry(
     throw new Error("Failed to parse STEP file")
   }
 
-  const coords: number[] = []
+  let totalFloats = 0
   for (const m of res.meshes) {
     const p = m.attributes?.position?.array
     const idx = m.index?.array
     if (!p || !idx) continue
-    for (let i = 0; i < idx.length; i += 3) {
+    totalFloats += Math.floor(idx.length / 3) * 9
+  }
+
+  const coords = new Float32Array(totalFloats)
+  let write = 0
+  for (const m of res.meshes) {
+    const p = m.attributes?.position?.array
+    const idx = m.index?.array
+    if (!p || !idx) continue
+    for (let i = 0; i + 2 < idx.length; i += 3) {
       const a = idx[i] * 3
       const b = idx[i + 1] * 3
       const c = idx[i + 2] * 3
-      coords.push(
-        p[a],
-        p[a + 1],
-        p[a + 2],
-        p[b],
-        p[b + 1],
-        p[b + 2],
-        p[c],
-        p[c + 1],
-        p[c + 2]
-      )
+      coords[write++] = p[a]
+      coords[write++] = p[a + 1]
+      coords[write++] = p[a + 2]
+      coords[write++] = p[b]
+      coords[write++] = p[b + 1]
+      coords[write++] = p[b + 2]
+      coords[write++] = p[c]
+      coords[write++] = p[c + 1]
+      coords[write++] = p[c + 2]
     }
   }
 
   const geom = new THREE.BufferGeometry()
-  geom.setAttribute("position", new THREE.Float32BufferAttribute(coords, 3))
+  geom.setAttribute("position", new THREE.BufferAttribute(coords, 3))
   geom.computeVertexNormals()
   return compactIndexedGeometry(geom, true)
 }

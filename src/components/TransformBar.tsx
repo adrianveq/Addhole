@@ -6,7 +6,7 @@ import { axisInk } from "./inspector/shared"
 import { ACCENT_GRADIENT, SPECIAL_TOOL_COLOR } from "../styles/uiStyles"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
 
-export function TransformBar({
+export const TransformBar = React.memo(function TransformBar({
   topOffset,
   objectsCollapsed,
   inspectorCollapsed,
@@ -563,4 +563,4 @@ export function TransformBar({
       )}
     </div>
   )
-}
+})

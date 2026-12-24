@@ -7,26 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.2.05] - 2026-12-22
+## [0.2.5-alpha] - 2026-12-24
+### Added
+- **High-Poly Mesh Warning Banner (`HighPolyBanner`)**: Displays a warning when a very dense mesh is active with a one-click simplify action.
+- **Autosave Storage Quota Warning (`AutosaveQuotaBanner`)**: Detects IndexedDB `QuotaExceededError` during autosave and shows an EN/PL warning banner with a one-click **Save .aho** button.
+- **SEO & Social Metadata (`index.html`, `robots.txt`, `sitemap.xml`)**: Added Open Graph, Twitter Card, `canonical` and `hreflang` (`/en`, `/pl`, `x-default`) metadata, removed `maximum-scale=1.0, user-scalable=no` from the viewport tag, and added `robots.txt` and `sitemap.xml`.
+
 ### Changed
+- **Faster Startup & Viewport Rendering**: Unified and deferred `manifold-3d` WASM initialization (`manifoldRuntime.ts`), lazy-loaded `opentype.js`, `STLLoader`/`STLExporter`, `fileLoaders`, `imageTo3d`, and `AddShapeModal`; disabled automatic shadow-map updates during pure camera movement; switched STEP parsing to a preallocated `Float32Array`; wrapped core UI bars/banners in `React.memo`; and merged `formatNumber.ts` into `format.ts`.
+- **Material Texture Preview in Solid Mode Icon (`AppearancePopover`, `TextEditorSection`)**: The Solid appearance icon now previews active Wood and Metal material textures.
+- **Unified Full-Plate Export Name (`projectFileActions.ts`)**: Changed default full-plate export filenames from `adivi_plate_all.*` to `addhole_plate_all.*`.
 - **Single `.aho` Project Format**: Projects are now always saved as `.aho` (previously `.ah3d`); legacy `.adiv` / `.ah3d` / `.adivi` files still open normally. Updated EN/PL save/error strings.
 - **Plane-Intersection Hollow Inset & Always-Async Worker (`hollowInset.ts`, `hollowOps.ts`, `InspectorPanel.tsx`)**: Replaced angle-weighted vertex-normal inflation in the Hollow fast path with coplanar-deduplicated plane-intersection offsetting (Jacobi minimum-norm least-squares solve) plus flipped/collapsed triangle detection so sharp corners and flat-to-curved seams maintain uniform wall thickness or fall back safely to SDF. Removed the `>= 10,000` triangle gate in `runHollowPreview` so every Hollow preview runs asynchronously in the Web Worker with progress bar and cancel button.
 - **Coplanar SDF Core Simplification (`hollowOps.ts`)**: Added a single-pass `Manifold.simplify()` step with an ultra-tight coplanar tolerance (`<= 0.005 mm`, at most 2% of wall thickness) on SDF fallback cores to collapse dense flat-wall checkerboards without altering curved or thin organic walls.
 - **Localized Hollow Busy Indicator & Cleaner PL Clip Label (`HollowSection.tsx`, `translations.ts`)**: Added EN/PL keys for `inspector.hollow.computing`, `inspector.hollow.computingHint`, and `inspector.hollow.cancel`, replacing hardcoded English strings in `HollowBusyIndicator`, and shortened PL `inspector.hollow.clipPreview` to `Przekrój`.
 
 ### Fixed
+- **Stale Chunk Recovery (`main.tsx`)**: Added a guarded one-shot `vite:preloadError` reload handler to recover cleanly when lazy-loaded chunks change after a deployment.
+- **WebGL Environment Recovery & Cleanup (`ViewportCanvas.tsx`)**: Rebuilds the `PMREMGenerator` / `RoomEnvironment` texture on `webglcontextrestored` and disposes `envTarget` cleanly on unmount.
+- **Cut/Clipping Speed, Axis Snapping & Mobile Layout**: Improved clipping/cut interaction speed, axis snapping accuracy, and responsive mobile layout styling.
 - **Hollow Watertightness & Manifold Validation (`hollowOps.ts`)**: Enforced `isManifoldValid()` for all fast-path cores (including primitives and beveled solids) and verified watertightness on the input solid and hollowed output via `ensureWatertightGeometry()`, preventing silently broken shells. Added unit tests in `hollowInset.test.ts` and `hollowOps.test.ts`.
 
 ### Removed
 - **Framer Embed Leftovers**: Removed the unused embeddable component props (`colors`, `initialModel`, `scaleRefModel`, `svgDefaults`, `viewerDefaults`, `texts`, `embedded`, `style`) together with the `?model=`, `?name=`, `?bg=`, `?accent=` and `?accentBorder=` URL parameters and the remote model/scale-reference loaders. The `?lang=` parameter is unchanged.
 
 ### Security
-- **Feedback Endpoint Hardening (`api/feedback.ts`)**: Disabled Discord mentions (`allowed_mentions`) so reports cannot ping `@everyone`/roles, added a best-effort per-client rate limit (5 reports / 10 min, `429` + `Retry-After`), validated the optional e-mail, and neutralized code fences in diagnostics.
+- **Feedback Endpoint & Upload Hardening (`api/feedback.ts`, `vercel.json`, `fileLoaders.ts`)**: Disabled Discord mentions (`allowed_mentions`), added per-client rate limiting (5 reports / 10 min, `429` + `Retry-After`) preferring Vercel trusted IP headers (`x-real-ip` / `x-vercel-forwarded-for`), validated `Origin` and optional e-mail, added 8 s `fetch` timeouts, neutralized code fences in diagnostics, tightened CSP `connect-src`, added 3MF ZIP-bomb limits (`unzip3mfSafe`: 2 000 entries / 512 MB uncompressed), and set `crossOrigin="anonymous"` on the OCCT script tag.
 
 ### Maintenance
 - Upgraded `fflate` to `0.8.x` and moved `@types/opentype.js` to `devDependencies`.
 
-## [0.2.04] - 2026-12-22
+## [0.2.4] - 2026-12-22
 ### Changed
 - **Compact Solid/Hole Toggle in Inspector Header (`InspectorPanel`, `AppearancePopover`)**: Moved the Solid/Hole switch into the inspector header bar in a compact circular layout (keeping the color popover usable even when collapsed), added a cleaner side-by-side Solid/Hole selector with separator to `AddShapeModal` (updated EN/PL `modal.add.hint`), refined the dashed `holeIcon` stroke spacing, and used the active theme `accent` color for the bake modifiers confirmation button in `App.tsx`.
 
@@ -36,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Undo/Redo on Range Sliders (`useKeyboardShortcuts.ts`)**: Allowed `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` shortcuts while a range slider (`input[type="range"]`) is focused.
 - **Deform Draft Preservation & Mobile Bevel Label Focus (`DeformSection.tsx`, `BevelValueLabel.tsx`)**: Preserved active draft input text during the same object edit session in `DeformSection`, and skipped auto-focusing `BevelValueLabel` on coarse-pointer (touch/mobile) devices so the on-screen keyboard does not pop up unexpectedly.
 
-## [0.2.03] - 2026-12-21
+## [0.2.3] - 2026-12-21
 ### Added
 - **3D Printer Build Plate Presets & Rectangular Plates (`printerPresets.ts`, `PlateSettingsModal`, `sceneHelpers.ts`)**: Added grouped **FDM** and **Resin (SLA)** printer presets alongside **Default** (`200×200 mm`), **Large** (`1×1 m`), and **Extra Large** (`10×10 m`) plates, independent **X** / **Y** plate dimensions up to `1000 cm` (`10×10 m`), grid step up to `100 cm`, and an optional vertical **printer label** rendered along the plate edge.
 - **Units & Snap in Build Plate Settings**: Added **Units** (`mm`/`cm`) and **Snap** toggle/step controls inside `PlateSettingsModal` (with a visual separator above the **X/Y/Z Axis** checkboxes and `Enter` in **X/Y/Grid** applying unit/snap drafts), persisted `gridDepthCm` and `printerLabel` in `.aho`/`.adiv` project files and IndexedDB autosave, automatically scaled newly added primitives/text (`×10`) on large plates (`> 50 cm`), and extended camera far clip planes (`50000`) and max gizmo/rig scale (`60`).
@@ -52,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Corner Dimension Callout UX**: Clicking a scale corner handle without dragging (`< 5 px`) now focuses and selects its dimension input, tabbing to the next axis selects its text, and dimension callouts use a consistent screen-space minimum offset (`34 px`) anchored to the bounding box.
 - **Large Plate Gizmo Handles & Autosave Restore**: Scaled transform box face-handle outsets with the active manipulator scale (`hs`) and stopped overriding `25 cm` printer preset plates to `20 cm` on autosave restore.
 
-## [0.2.02] - 2026-12-21
+## [0.2.2] - 2026-12-21
 ### Added
 - **Curve / Organic Cut Tool (`CurveCutSection`, `useViewportOrganicCut`, `organicCutOps`)**: Added a closed-loop spline cutting mode inside the Cut tool with **Point** and **Loop** selection modes, **Auto-Loop** contour detection (`Alt+hover/click`, `Alt+Scroll` rotation in `autoLoopCut`), hard-edge snapping (`hardEdgeSnap`), draggable 3D control points, **Margin**, **Edge Bend**, **Flatness**, **Kerf**, **Points** resampling, self-intersection detection, contextual **Cut** / **Delete Cut** / **Invert** buttons in `TransformBar` (fully localized EN/PL), and curve restoration on Undo (with unit tests).
 - **Async Modifier Stack Recalculation (`useAsyncHollowRecalc`)**: Editing **Deform** on a hollowed object now keeps slider dragging smooth by deferring **Hollow** recalculation to the background CSG worker, showing a bake recommendation hint on complex meshes and an error notice if recalculation fails.
@@ -68,7 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **X-Ray Transparency Update**: Set `mat.needsUpdate = true` when switching an object's material into X-ray transparency mode in `sceneHelpers.ts`.
 - **Hollow Self-Reference Guard**: Guarded `buildCavityGeometry` in `hollowCavity.ts` against returning a cached cavity when `hollowed === base`.
 
-## [0.2.01] - 2026-12-18
+## [0.2.1] - 2026-12-18
 ### Changed
 - **Unified Segmented Stepper Inputs**: Standardized large `−` / `+` stepper buttons across all spacious inspector and modal fields (`BevelSection`, `EdgeBevelSection`, `HollowSection`, `RemeshAndMeshSection` for `Remesh` & `Clay Polish`, `PrimitiveDimensionsSection`, `TextControls`, `InflateSection`, `DeformSection`, and `RoundedBoxModal`) to share the `.adivi-stepper-input--segmented` / `.adivi-stepper-btn` styles with consistent hover, active, and disabled states and square inner input corners (`border-radius: 0`).
 - **Print-Friendly Nozzle Icon Alignment**: Slightly shifted the nozzle path upward in `PrintFriendlyBadge` for better vertical alignment.
@@ -76,7 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Cylinder & Arch Bevel Seam Artifacts**: Replaced `Shape.absarc()` with explicit polygon/arc sampling and added `stripDegenerateTriangles` in `primitives.ts` to eliminate duplicate seam vertices, degenerate triangles, non-manifold edges, and visible bevel creases on chamfered/filleted cylinders and arches (with unit tests in `primitives.test.ts`).
 
-## [0.2.00] - 2026-12-18
+## [0.2.0] - 2026-12-18
 ### Added
 - **Non-Destructive Edge Bevel (`Chamfer` & `Fillet`)**: Added a multi-set edge bevel modifier (`BevelSection`, `useViewportBevel`, `bevelTopology`, `bevelGeometry`) with `Chamfer` and `Fillet` profiles, `Edge` / `Chain` / `Loop` selection scopes, an interactive 3D drag handle with live ribbon preview, Web Worker evaluation, and full persistence in Undo/Redo and `.aho`/`.adiv` project files.
 - **3D-Print Friendly Chamfer Badge**: Added the nozzle `Easy for 3D printing` badge next to `Chamfer` controls in `BevelSection`, `EdgeBevelSection`, and `RoundedBoxModal`.

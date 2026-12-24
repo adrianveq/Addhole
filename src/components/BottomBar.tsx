@@ -1,11 +1,11 @@
-import { formatInt } from "../utils/formatNumber"
+import { formatInt } from "../utils/format"
 import * as React from "react"
 import { SceneControllerHandle, SnapAction, SceneObject } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
 import { ACCENT_GRADIENT } from "../styles/uiStyles"
 
-export function BottomBar({
+export const BottomBar = React.memo(function BottomBar({
   glass,
   rSm,
   accent,
@@ -353,4 +353,4 @@ export function BottomBar({
       </div>
     </div>
   )
-}
+})

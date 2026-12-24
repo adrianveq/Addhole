@@ -1,4 +1,4 @@
-import { formatInt } from "../../utils/formatNumber"
+import { formatInt } from "../../utils/format"
 import * as React from "react"
 import { useT } from "../../i18n/LanguageContext"
 
@@ -12,7 +12,7 @@ export interface HighPolyBannerProps {
   onClose: () => void
 }
 
-export function HighPolyBanner({
+export const HighPolyBanner = React.memo(function HighPolyBanner({
   triangles,
   busy,
   glass,
@@ -88,4 +88,4 @@ export function HighPolyBanner({
       </button>
     </div>
   )
-}
+})

@@ -1,5 +1,4 @@
 import * as THREE from "three"
-import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js"
 import {
   PlateAxisVisibility,
   SavedMeasurement,
@@ -8,7 +7,6 @@ import {
 import { mergeBakedGeometries } from "../three/geometryOps"
 import { copyDataViewBuffer } from "./appHelpers"
 import { downloadBlob } from "./format"
-import { export3mf } from "./fileLoaders"
 import { serializeProjectPayload } from "./projectStorage"
 
 export interface ExportPartItem {
@@ -22,7 +20,7 @@ export function buildExportFilename(
   hasSelection: boolean,
   ext: "stl" | "3mf"
 ): string {
-  if (!hasSelection) return `adivi_plate_all.${ext}`
+  if (!hasSelection) return `addhole_plate_all.${ext}`
   const base = roots[0].name.replace(/\.[^/.]+$/, "")
   return roots.length === 1 ? `${base}.${ext}` : `${base}_selected.${ext}`
 }
@@ -54,7 +52,8 @@ export function saveProjectToFile(params: {
   )
 }
 
-export function exportPartsToStlBlob(parts: ExportPartItem[]): Blob {
+export async function exportPartsToStlBlob(parts: ExportPartItem[]): Promise<Blob> {
+  const { STLExporter } = await import("three/examples/jsm/exporters/STLExporter.js")
   const geometry = mergeBakedGeometries(parts.map((part) => part.geometry))
   const stl = new STLExporter().parse(new THREE.Mesh(geometry), {
     binary: true,
@@ -66,7 +65,8 @@ export function exportPartsToStlBlob(parts: ExportPartItem[]): Blob {
   })
 }
 
-export function exportPartsTo3mfBlob(parts: ExportPartItem[]): Blob {
+export async function exportPartsTo3mfBlob(parts: ExportPartItem[]): Promise<Blob> {
+  const { export3mf } = await import("./fileLoaders")
   const meshes = parts.map((part) => ({
     mesh: new THREE.Mesh(
       part.geometry,

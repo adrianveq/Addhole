@@ -25,6 +25,11 @@ import {
   SceneObject,
   ToolMode,
   ClippingPreviewState,
+  CutToolMode,
+  CutPlaneState,
+  OrganicCutState,
+  LineCutState,
+  Vec3,
 } from "../types/editor"
 import {
   applyDeformModifier,
@@ -324,19 +329,19 @@ export function InspectorPanel({
   handleClayPolishSelected?: (obj: SceneObject, strength: number) => Promise<boolean>
   clippingPreview: ClippingPreviewState
   setClippingPreview: React.Dispatch<React.SetStateAction<ClippingPreviewState>>
-  cutToolMode?: import("../types/editor").CutToolMode
-  setCutToolMode?: (mode: import("../types/editor").CutToolMode) => void
-  cutPlaneState: import("../types/editor").CutPlaneState
-  setCutPlaneState: React.Dispatch<React.SetStateAction<import("../types/editor").CutPlaneState>>
-  organicCutState?: import("../types/editor").OrganicCutState
-  setOrganicCutState?: React.Dispatch<React.SetStateAction<import("../types/editor").OrganicCutState>>
+  cutToolMode?: CutToolMode
+  setCutToolMode?: (mode: CutToolMode) => void
+  cutPlaneState: CutPlaneState
+  setCutPlaneState: React.Dispatch<React.SetStateAction<CutPlaneState>>
+  organicCutState?: OrganicCutState
+  setOrganicCutState?: React.Dispatch<React.SetStateAction<OrganicCutState>>
   organicCutSelfIntersection?: boolean
   onApplyCurveCut?: (mode: "both" | "deleteSmallest") => void
   onResampleCurvePoints?: (targetCount: number) => void
-  lineCutState?: import("../types/editor").LineCutState
-  setLineCutState?: React.Dispatch<React.SetStateAction<import("../types/editor").LineCutState>>
+  lineCutState?: LineCutState
+  setLineCutState?: React.Dispatch<React.SetStateAction<LineCutState>>
   onApplyLineCut?: (mode: "both" | "deleteSmallest") => void
-  cutBoundsCm: { min: import("../types/editor").Vec3; max: import("../types/editor").Vec3 }
+  cutBoundsCm: { min: Vec3; max: Vec3 }
   onResetCutPlane: () => void
   onApplyCut: () => void
   onDeleteCut: () => void
@@ -1434,6 +1439,7 @@ export function InspectorPanel({
               rSm={rSm}
               accentBorder={accentBorder}
               appearanceColor={appearanceColor}
+              appearanceMaterialType={selectedObj.materialType}
               isAssembly={selectedObj.isAssembly}
               isHole={selectedObj.isHole}
               showLabels={false}

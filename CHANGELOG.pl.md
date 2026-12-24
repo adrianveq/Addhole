@@ -4,26 +4,37 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [Unreleased]
 
-## [0.2.05] - 2026-12-22
+## [0.2.5-alpha] - 2026-12-24
+### Dodano
+- **Baner ostrzeżenia o gęstej siatce (`HighPolyBanner`)**: Wyświetla ostrzeżenie dla bardzo gęstych modeli wraz z przyciskiem szybkiego uproszczenia siatki.
+- **Baner przepełnionej pamięci autozapisu (`AutosaveQuotaBanner`)**: Wykrywa błąd `QuotaExceededError` w IndexedDB podczas autozapisu i wyświetla komunikat EN/PL z przyciskiem **Zapisz .aho**.
+- **Metadane SEO i udostępniania (`index.html`, `robots.txt`, `sitemap.xml`)**: Dodano Open Graph, Twitter Card, `canonical` oraz `hreflang` (`/en`, `/pl`, `x-default`), usunięto `maximum-scale=1.0, user-scalable=no` z viewportu oraz dodano `robots.txt` i `sitemap.xml`.
+
 ### Zmieniono
+- **Szybszy start i płynniejszy viewport**: Zunifikowano i opóźniono inicjalizację `manifold-3d` WASM (`manifoldRuntime.ts`), wprowadzono leniwe ładowanie `opentype.js`, `STLLoader`/`STLExporter`, `fileLoaders`, `imageTo3d` oraz `AddShapeModal`; zamrożono aktualizację shadow mapy przy samym obracaniu kamerą; użyto prealokowanego `Float32Array` przy imporcie STEP; opakowano główne paski/banery w `React.memo`; scalono `formatNumber.ts` do `format.ts`.
+- **Podgląd faktury materiału w ikonie trybu Bryła (`AppearancePopover`, `TextEditorSection`)**: Ikona trybu Bryła pokazuje teraz aktywną fakturę drewna lub metalu.
+- **Spójna nazwa eksportu całej płyty (`projectFileActions.ts`)**: Zmieniono domyślną nazwę eksportu całej płyty z `adivi_plate_all.*` na `addhole_plate_all.*`.
 - **Jeden format projektu `.aho`**: Projekty są teraz zawsze zapisywane jako `.aho` (wcześniej `.ah3d`); starsze pliki `.adiv` / `.ah3d` / `.adivi` nadal otwierają się normalnie. Zaktualizowano teksty zapisu i błędów EN/PL.
 - **Offset płaszczyznowy w Hollow i asynchroniczny Web Worker (`hollowInset.ts`, `hollowOps.ts`, `InspectorPanel.tsx`)**: Zastąpiono przesuwanie wzdłuż uśrednionej normalnej w szybkiej ścieżce Hollow metodą przecięcia unikalnych płaszczyzn (rozkład Jacobiego, najmniejsze kwadraty) wraz z detekcją odwróconych/zwiniętych trójkątów, dzięki czemu ostre narożniki i styki płaskich ścian z łukami zachowują równą grubość lub bezpiecznie przełączają się na SDF. Usunięto próg `>= 10 000` trójkątów w `runHollowPreview`, więc każdy podgląd Hollow działa teraz w Web Workerze z paskiem postępu i przyciskiem Anuluj.
 - **Koplanarne upraszczanie rdzenia SDF (`hollowOps.ts`)**: Dodano jednokrotne przejście `Manifold.simplify()` z ultra-małą tolerancją (`<= 0.005 mm`, maks. 2% grubości ścianki) na rdzeniach z fallbacku SDF, które zwija gęstą kratkę na płaskich ścianach bez deformowania cienkich, zakrzywionych powierzchni.
 - **Tłumaczenia paska postępu Hollow i krótsza etykieta przekroju (`HollowSection.tsx`, `translations.ts`)**: Dodano klucze EN/PL `inspector.hollow.computing`, `inspector.hollow.computingHint` oraz `inspector.hollow.cancel` (zastępując zakodowane angielskie teksty w `HollowBusyIndicator`) oraz skrócono polską etykietę `inspector.hollow.clipPreview` do `Przekrój`.
 
 ### Poprawiono
+- **Odzyskiwanie po aktualizacji chunków (`main.tsx`)**: Dodano zabezpieczony jednorazowy handler `vite:preloadError`, który przeładowuje stronę przy błędzie ładowania nieaktualnych leniwych modułów po wdrożeniu nowej wersji.
+- **Odbudowa środowiska WebGL i zwalnianie pamięci (`ViewportCanvas.tsx`)**: Tekstura `PMREMGenerator` / `RoomEnvironment` jest odbudowywana po `webglcontextrestored` i poprawnie zwalniana przy odmontowaniu.
+- **Szybkość cięcia/przekroju, przyciąganie do osi i układ mobilny**: Poprawiono wydajność podglądu cięcia i przekroju, dokładność przyciągania do osi oraz stylizację na ekranach mobilnych.
 - **Szczelność i walidacja manifold w Hollow (`hollowOps.ts`)**: Wymuszono `isManifoldValid()` dla wszystkich rdzeni fast path (także prymitywów i obiektów z fazą) oraz weryfikację szczelności wejściowej i wyjściowej siatki przez `ensureWatertightGeometry()`, zapobiegając zwracaniu uszkodzonych powłok. Dodano testy jednostkowe w `hollowInset.test.ts` i `hollowOps.test.ts`.
 
 ### Usunięto
 - **Pozostałości osadzania we Framerze**: Usunięto nieużywane właściwości komponentu do osadzania (`colors`, `initialModel`, `scaleRefModel`, `svgDefaults`, `viewerDefaults`, `texts`, `embedded`, `style`) wraz z parametrami URL `?model=`, `?name=`, `?bg=`, `?accent=` i `?accentBorder=` oraz wczytywaniem zdalnych modeli i wzorców skali. Parametr `?lang=` działa bez zmian.
 
 ### Bezpieczeństwo
-- **Wzmocnienie endpointu zgłoszeń (`api/feedback.ts`)**: Wyłączono wzmianki na Discordzie (`allowed_mentions`), aby zgłoszenie nie mogło pingować `@everyone`/ról, dodano orientacyjny limit zgłoszeń na klienta (5 / 10 min, `429` + `Retry-After`), walidację opcjonalnego e-maila oraz neutralizację bloków kodu w diagnostyce.
+- **Wzmocnienie endpointu zgłoszeń i importu plików (`api/feedback.ts`, `vercel.json`, `fileLoaders.ts`)**: Wyłączono wzmianki na Discordzie (`allowed_mentions`), dodano limit zgłoszeń na klienta (5 / 10 min, `429` + `Retry-After`) z priorytetem zaufanych nagłówków Vercel (`x-real-ip` / `x-vercel-forwarded-for`), walidację `Origin` i opcjonalnego e-maila, 8-sekundowy timeout `fetch`, neutralizację bloków kodu w diagnostyce, zawężono CSP `connect-src`, dodano limity ZIP-bomb dla 3MF (`unzip3mfSafe`: 2 000 plików / 512 MB po rozpakowaniu) oraz `crossOrigin="anonymous"` dla skryptu OCCT.
 
 ### Utrzymanie
 - Zaktualizowano `fflate` do `0.8.x` i przeniesiono `@types/opentype.js` do `devDependencies`.
 
-## [0.2.04] - 2026-12-22
+## [0.2.4] - 2026-12-22
 ### Zmieniono
 - **Kompaktowy przełącznik Bryła/Otwór w nagłówku inspektora (`InspectorPanel`, `AppearancePopover`)**: Przeniesiono przełącznik Bryła/Otwór do nagłówka prawego panelu w kompaktowym okrągłym układzie (z zachowaniem otwierania palety kolorów nawet po zwinięciu panelu), zastąpiono mały wybór w `AddShapeModal` większym przełącznikiem obok siebie z separatorem (zaktualizowano podpowiedź `modal.add.hint` EN/PL), poprawiono odstęp przerywanego obrysu w `holeIcon` oraz użyto aktywnego koloru akcentu (`accent`) dla przycisku potwierdzenia wypalenia modyfikatorów w `App.tsx`.
 
@@ -33,7 +44,7 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 - **Cofnij/Ponów na suwakach (`useKeyboardShortcuts.ts`)**: Umożliwiono działanie skrótów `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`, gdy fokus jest na suwaku (`input[type="range"]`).
 - **Zachowanie wartości w Deform i fokus na mobile (`DeformSection.tsx`, `BevelValueLabel.tsx`)**: Zachowano wpisywany tekst podczas aktywnej sesji edycji tego samego obiektu w `DeformSection` oraz wyłączono auto-fokus pola wartości `BevelValueLabel` na urządzeniach dotykowych (`pointer: coarse`), aby klawiatura ekranowa nie wyskakiwała niespodziewanie.
 
-## [0.2.03] - 2026-12-21
+## [0.2.3] - 2026-12-21
 ### Dodano
 - **Presety drukarek 3D i prostokątne stoły robocze (`printerPresets.ts`, `PlateSettingsModal`, `sceneHelpers.ts`)**: Dodano pogrupowane presety popularnych drukarek **FDM** i **Żywicznych (SLA)** oraz rozmiary specjalne **Domyślny** (`200×200 mm`), **Duży** (`1×1 m`) i **Bardzo duży** (`10×10 m`), niezależne wymiary stołu **X** / **Y** do `1000 cm` (`10×10 m`), krok siatki do `100 cm` oraz opcjonalną pionową **etykietę drukarki** na krawędzi stołu.
 - **Jednostki i przyciąganie w ustawieniach stołu**: Dodano wybór **Jednostek** (`mm`/`cm`) oraz przełącznik i krok **Przyciągania** bezpośrednio w `PlateSettingsModal` (z separatorem nad polami **Oś X/Y/Z** oraz zatwierdzaniem zmian jednostek i przyciągania klawiszem `Enter` w polach **X/Y/Siatka**), zapis `gridDepthCm` i `printerLabel` w plikach projektu `.aho`/`.adiv` i autozapisie IndexedDB, automatyczne skalowanie nowych prymitywów/tekstu (`×10`) na dużych stołach (`> 50 cm`) oraz zwiększony zasięg kamery (`50000`) i maksymalną skalę gizmo (`60`).
@@ -49,7 +60,7 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 - **Wygoda wymiarowania narożników (`CornerDimensionCallout`)**: Kliknięcie narożnego uchwytu skali bez przeciągania (`< 5 px`) automatycznie zaznacza pole wymiaru, przejście do kolejnej osi zaznacza jej wartość, a linie wymiarowe utrzymują stały minimalny odstęp ekranowy (`34 px`) od ramki obiektu.
 - **Uchwyty gizmo na dużych stołach i autozapis**: Odsunięcie bocznych uchwytów skali skaluje się teraz razem z manipulatorem (`hs`), a autozapis nie nadpisuje już presetów drukarek o szerokości `25 cm` wartością `20 cm`.
 
-## [0.2.02] - 2026-12-21
+## [0.2.2] - 2026-12-21
 ### Dodano
 - **Narzędzie cięcia krzywą (`CurveCutSection`, `useViewportOrganicCut`, `organicCutOps`)**: Dodano tryb cięcia zamkniętą pętlą splajnu w narzędziu Cięcie z trybami zaznaczania **Punkt** i **Pętla**, automatycznym wykrywaniem konturu **Auto-Loop** (`Alt+najazd/klik`, obrót `Alt+Scroll` w `autoLoopCut`), przyciąganiem do ostrych krawędzi (`hardEdgeSnap`), przeciąganymi punktami kontrolnymi 3D, parametrami **Margines**, **Wygięcie krawędzi**, **Spłaszczenie**, **Szczelina**, **Punkty**, wykrywaniem samoprzecięć, kontekstowymi przyciskami **Tnij** / **Usuń odcięte** / **Odwróć** w `TransformBar` (w pełni przetłumaczonymi EN/PL) oraz przywracaniem krzywej po `Undo` (wraz z testami jednostkowymi).
 - **Asynchroniczne przeliczanie stosu modyfikatorów (`useAsyncHollowRecalc`)**: Edycja **Deform** na wydrążonym obiekcie przenosi przeliczanie **Hollow** do Web Workera CSG, utrzymując płynne przesuwanie suwaków i wyświetlając podpowiedź o wypaleniu dla złożonych siatek lub komunikat błędu przy niepowodzeniu.
@@ -65,7 +76,7 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 - **Aktualizacja przezroczystości X-Ray**: Dodano `mat.needsUpdate = true` przy przełączaniu materiału obiektu w tryb przezroczystości X-Ray w `sceneHelpers.ts`.
 - **Zabezpieczenie cache wnęki Hollow**: Dodano strażnika `if (hollowed === base) return null` w `buildCavityGeometry` (`hollowCavity.ts`).
 
-## [0.2.01] - 2026-12-18
+## [0.2.1] - 2026-12-18
 ### Zmieniono
 - **Ujednolicone pola krokowe `−` / `+`**: Wszystkie duże przyciski `−` / `+` w szerokich polach inspektora i okien dialogowych (`BevelSection`, `EdgeBevelSection`, `HollowSection`, `RemeshAndMeshSection` — `Remesh` i `Clay Polish`, `PrimitiveDimensionsSection`, `TextControls`, `InflateSection`, `DeformSection` oraz `RoundedBoxModal`) korzystają teraz z jednej klasy `.adivi-stepper-input--segmented` / `.adivi-stepper-btn` ze spójnymi stanami hover, active i disabled oraz prostymi wewnętrznymi narożnikami pola liczbowego (`border-radius: 0`).
 - **Wyrównanie ikony dyszy**: Nieznacznie przesunięto ikonę dyszy w górę w `PrintFriendlyBadge` dla lepszego wyrównania w pionie.
@@ -73,7 +84,7 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 ### Poprawiono
 - **Szew na fazowanych cylindrach i łukach**: Zastąpiono `Shape.absarc()` jawnym próbkowaniem wielokąta/łuku i dodano `stripDegenerateTriangles` w `primitives.ts`, usuwając zduplikowane wierzchołki na szwie, zdegenerowane trójkąty, krawędzie niemanifold oraz widoczny szew fazy (dodano testy jednostkowe w `primitives.test.ts`).
 
-## [0.2.00] - 2026-12-18
+## [0.2.0] - 2026-12-18
 ### Dodano
 - **Nieniszczące fazowanie i zaokrąglanie krawędzi (`Chamfer` / `Fillet`)**: Dodano wielozestawowy modyfikator krawędzi (`BevelSection`, `useViewportBevel`, `bevelTopology`, `bevelGeometry`) z profilami `Faza` (`Chamfer`) i `Zaokrąglenie` (`Fillet`), zakresami zaznaczania (`Krawędź` / `Łańcuch` / `Pętla`), interaktywnym uchwytem 3D i podglądem wstążki na żywo, obliczeniami w Web Workerze oraz zapisem w Undo/Redo i plikach projektu `.aho`/`.adiv`.
 - **Odznaka druku 3D przy fazowaniu (`Chamfer`)**: Dodano ikonkę dyszy `Łatwe do druku 3D` przy przełącznikach `Faza` / `Chamfer` w `BevelSection`, `EdgeBevelSection` oraz `RoundedBoxModal`.

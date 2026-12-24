@@ -865,6 +865,18 @@ export function buildIncrementalAutosaveManifest(
   return { manifest, geometriesByUuid }
 }
 
+function isQuotaExceededError(err: unknown): boolean {
+  const e = err as { name?: string; code?: number; message?: string } | null
+  if (!e) return false
+  return (
+    e.name === "QuotaExceededError" ||
+    e.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+    e.code === 22 ||
+    e.code === 1014 ||
+    /quota/i.test(String(e.message ?? ""))
+  )
+}
+
 export async function saveIncrementalAutosaveToIdb(
   objects: SceneObject[],
   gridSizeCm: number,
@@ -874,7 +886,8 @@ export async function saveIncrementalAutosaveToIdb(
   measurements: SavedMeasurement[] = [],
   gridDepthCm?: number,
   printerLabel?: string
-): Promise<void> {
+): Promise<"ok" | "quota" | "error"> {
+  let db: IDBDatabase | null = null
   try {
     const { manifest, geometriesByUuid } = buildIncrementalAutosaveManifest(
       objects,
@@ -891,11 +904,11 @@ export async function saveIncrementalAutosaveToIdb(
       activeIdbKeys.add(geomIdbKey(uuid))
     }
 
-    const db = await openIdb()
+    db = await openIdb()
     const newlyPersisted: string[] = []
     const removedKeys: string[] = []
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, "readwrite")
+      const tx = db!.transaction(IDB_STORE, "readwrite")
       const store = tx.objectStore(IDB_STORE)
 
       const keysReq = store.getAllKeys()
@@ -933,9 +946,11 @@ export async function saveIncrementalAutosaveToIdb(
     })
     for (const key of newlyPersisted) persistedIdbGeomKeys.add(key)
     for (const key of removedKeys) persistedIdbGeomKeys.delete(key)
-    db.close()
-  } catch {
-    // Ignore storage quota or private mode failures
+    return "ok"
+  } catch (err) {
+    return isQuotaExceededError(err) ? "quota" : "error"
+  } finally {
+    db?.close()
   }
 }
 

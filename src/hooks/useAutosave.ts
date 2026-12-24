@@ -36,6 +36,8 @@ interface UseAutosaveOptions {
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
   measurements?: SavedMeasurement[]
   setMeasurements?: React.Dispatch<React.SetStateAction<SavedMeasurement[]>>
+  onQuotaExceeded?: () => void
+  onSaveSuccess?: () => void
 }
 
 export function useAutosave({
@@ -63,7 +65,11 @@ export function useAutosave({
   setSelectedIds,
   measurements = [],
   setMeasurements,
+  onQuotaExceeded,
+  onSaveSuccess,
 }: UseAutosaveOptions) {
+  const callbacksRef = React.useRef({ onQuotaExceeded, onSaveSuccess })
+  callbacksRef.current = { onQuotaExceeded, onSaveSuccess }
   // Restore autosaved project from IndexedDB
   React.useEffect(() => {
     if (hydratedRef.current) return
@@ -133,7 +139,13 @@ export function useAutosave({
           measurements,
           gridDepthCm,
           printerLabel
-        )
+        ).then((status) => {
+          if (status === "quota") {
+            callbacksRef.current.onQuotaExceeded?.()
+          } else if (status === "ok") {
+            callbacksRef.current.onSaveSuccess?.()
+          }
+        })
       }
       if (typeof ric === "function") {
         idleHandle = ric(runSave, { timeout: 1500 })

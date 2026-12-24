@@ -1,7 +1,6 @@
 import * as THREE from "three"
-import * as opentype from "opentype.js"
-import Module from "manifold-3d"
-import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
+import type * as OpentypeNS from "opentype.js"
+import { ensureManifoldReady, getManifoldApi } from "./manifoldRuntime"
 import {
   ALL_TEXT_FONTS,
   DEFAULT_TEXT_SHAPE_DATA,
@@ -13,32 +12,41 @@ import {
 
 const TEXT_CURVE_SEGMENTS = 10
 
-type ManifoldModule = Awaited<ReturnType<typeof Module>>
-let manifoldInstance: ManifoldModule | null = null
-let manifoldPromise: Promise<ManifoldModule | null> | null = null
+type OpentypeModule = typeof OpentypeNS
+let opentypeMod: OpentypeModule | null = null
+let opentypePromise: Promise<OpentypeModule> | null = null
 
-function ensureTextManifold(): Promise<ManifoldModule | null> {
-  if (manifoldInstance) return Promise.resolve(manifoldInstance)
-  if (manifoldPromise) return manifoldPromise
-  manifoldPromise = Module({ locateFile: () => manifoldWasmUrl })
-    .then((m) => {
-      m.setup()
-      manifoldInstance = m
+function loadOpentype(): Promise<OpentypeModule> {
+  if (opentypeMod) return Promise.resolve(opentypeMod)
+  if (!opentypePromise) {
+    opentypePromise = import("opentype.js")
+      .then((mod) => {
+        opentypeMod = mod
+        return mod
+      })
+      .catch((err) => {
+        opentypePromise = null
+        throw err
+      })
+  }
+  return opentypePromise
+}
+
+let notifiedTextManifold = false
+
+function ensureTextManifold(): Promise<void> {
+  return ensureManifoldReady().then((m) => {
+    if (m && !notifiedTextManifold) {
+      notifiedTextManifold = true
       for (const fontId of fontCache.keys()) {
         for (const listener of fontListeners) listener(fontId)
       }
-      return m
-    })
-    .catch((err) => {
-      manifoldPromise = null
-      console.warn("Failed to initialize manifold-3d for text:", err)
-      return null
-    })
-  return manifoldPromise
+    }
+  })
 }
 
-const fontCache = new Map<TextFontId, opentype.Font>()
-const fontPromises = new Map<TextFontId, Promise<opentype.Font | null>>()
+const fontCache = new Map<TextFontId, OpentypeNS.Font>()
+const fontPromises = new Map<TextFontId, Promise<OpentypeNS.Font | null>>()
 const customFontMetas = new Map<TextFontId, TextFontMeta>()
 const fontListeners = new Set<(fontId: TextFontId) => void>()
 let fontFacesInjected = false
@@ -57,6 +65,7 @@ export async function registerCustomTextFont(
 ): Promise<TextFontMeta | null> {
   void ensureTextManifold()
   try {
+    const opentype = await loadOpentype()
     const font = opentype.parse(buffer.slice(0))
     const rawName =
       font.names?.fontFamily?.en ||
@@ -119,7 +128,7 @@ export function injectFontFaces(): void {
   document.head.appendChild(style)
 }
 
-export function loadTextFont(fontId: TextFontId): Promise<opentype.Font | null> {
+export function loadTextFont(fontId: TextFontId): Promise<OpentypeNS.Font | null> {
   void ensureTextManifold()
   const cached = fontCache.get(fontId)
   if (cached) return Promise.resolve(cached)
@@ -130,14 +139,16 @@ export function loadTextFont(fontId: TextFontId): Promise<opentype.Font | null> 
   if (existing) return existing
 
   const meta = resolveTextFontMeta(fontId)
-  const promise = fetch(meta.file)
-    .then((response) => {
+  const promise = Promise.all([
+    loadOpentype(),
+    fetch(meta.file).then((response) => {
       if (!response.ok) {
         throw new Error(`HTTP ${response.status} loading ${meta.file}`)
       }
       return response.arrayBuffer()
-    })
-    .then((buffer) => {
+    }),
+  ])
+    .then(([opentype, buffer]) => {
       const font = opentype.parse(buffer)
       fontCache.set(fontId, font)
       for (const listener of fontListeners) listener(fontId)
@@ -153,11 +164,11 @@ export function loadTextFont(fontId: TextFontId): Promise<opentype.Font | null> 
 }
 
 function getFontPathSafe(
-  font: opentype.Font,
+  font: OpentypeNS.Font,
   content: string,
   sizeMm: number,
   letterSpacing = 0
-): opentype.Path {
+): OpentypeNS.Path {
   try {
     return font.getPath(
       content,
@@ -167,11 +178,12 @@ function getFontPathSafe(
       letterSpacing ? { letterSpacing } : undefined
     )
   } catch {
+    if (!opentypeMod) throw new Error("opentype.js not loaded")
     // opentype.js 2.0 throws on GSUB lookupType 6 substFormat 2 in some fonts; fall back to direct glyph + kerning lookup
-    const fullPath = new opentype.Path()
+    const fullPath = new opentypeMod.Path()
     const scale = sizeMm / font.unitsPerEm
     let x = 0
-    let prevGlyph: opentype.Glyph | null = null
+    let prevGlyph: OpentypeNS.Glyph | null = null
     for (const ch of Array.from(content)) {
       const glyph = font.charToGlyph(ch)
       if (prevGlyph) {
@@ -188,7 +200,7 @@ function getFontPathSafe(
   }
 }
 
-function opentypePathToShapes(path: opentype.Path): THREE.Shape[] {
+function opentypePathToShapes(path: OpentypeNS.Path): THREE.Shape[] {
   const shapePath = new THREE.ShapePath()
   for (const cmd of path.commands) {
     if (cmd.type === "M") {
@@ -207,7 +219,7 @@ function opentypePathToShapes(path: opentype.Path): THREE.Shape[] {
 }
 
 function cleanShapesWithManifold(shapePath: THREE.ShapePath): THREE.Shape[] | null {
-  const CrossSection = manifoldInstance?.CrossSection
+  const CrossSection = getManifoldApi()?.CrossSection
   if (!CrossSection || !shapePath.subPaths.length) return null
 
   const contours: [number, number][][] = []

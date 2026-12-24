@@ -123,11 +123,107 @@ function appearancePaletteSwatchButtonStyle(
   }
 }
 
+function SolidMaterialIcon({
+  size = 24,
+  color,
+  materialType,
+}: {
+  size?: number
+  color: string
+  materialType: "wood" | "metal"
+}) {
+  const clipId = React.useId().replace(/:/g, "")
+  const sheenId = `${clipId}-sheen`
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      style={{ display: "block" }}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <circle cx="12" cy="12" r="8" />
+        </clipPath>
+        {materialType === "metal" && (
+          <linearGradient id={sheenId} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="rgba(255,255,255,0.42)" />
+            <stop offset="32%" stopColor="rgba(255,255,255,0.06)" />
+            <stop offset="52%" stopColor="rgba(0,0,0,0.22)" />
+            <stop offset="76%" stopColor="rgba(255,255,255,0.3)" />
+            <stop offset="100%" stopColor="rgba(0,0,0,0.18)" />
+          </linearGradient>
+        )}
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <circle cx="12" cy="12" r="8" fill={color} />
+        {materialType === "wood" ? (
+          <>
+            <path
+              d="M2 7.2 Q8 5.4, 14 7.8 T22 6.8"
+              fill="none"
+              stroke="rgba(45,25,8,0.34)"
+              strokeWidth="1.2"
+            />
+            <path
+              d="M2 10.6 Q9 8.6, 15 11.2 T22 10.2"
+              fill="none"
+              stroke="rgba(45,25,8,0.42)"
+              strokeWidth="1.1"
+            />
+            <path
+              d="M2 14.0 Q8 12.2, 13 14.4 T22 13.6"
+              fill="none"
+              stroke="rgba(45,25,8,0.38)"
+              strokeWidth="1.2"
+            />
+            <path
+              d="M2 17.4 Q9 15.8, 15 18.0 T22 17.0"
+              fill="none"
+              stroke="rgba(45,25,8,0.32)"
+              strokeWidth="1.1"
+            />
+            <path
+              d="M2 9.0 Q8.5 7.4, 14.5 9.6 T22 8.6"
+              fill="none"
+              stroke="rgba(255,235,200,0.16)"
+              strokeWidth="0.7"
+            />
+            <path
+              d="M2 15.6 Q8.5 14.0, 14.5 16.2 T22 15.2"
+              fill="none"
+              stroke="rgba(255,235,200,0.14)"
+              strokeWidth="0.7"
+            />
+          </>
+        ) : (
+          <>
+            <circle cx="12" cy="12" r="8" fill={`url(#${sheenId})`} />
+            <g stroke="rgba(255,255,255,0.2)" strokeWidth="0.65">
+              <line x1="3" y1="7" x2="21" y2="7" />
+              <line x1="3" y1="10.2" x2="21" y2="10.2" />
+              <line x1="3" y1="13.4" x2="21" y2="13.4" />
+              <line x1="3" y1="16.6" x2="21" y2="16.6" />
+            </g>
+            <g stroke="rgba(0,0,0,0.18)" strokeWidth="0.55">
+              <line x1="3" y1="8.6" x2="21" y2="8.6" />
+              <line x1="3" y1="11.8" x2="21" y2="11.8" />
+              <line x1="3" y1="15.0" x2="21" y2="15.0" />
+            </g>
+          </>
+        )}
+      </g>
+    </svg>
+  )
+}
+
 export function AppearanceModeIcon({
   kind,
   active,
   accentBorder,
   color,
+  materialType,
   isAssembly,
   isHole,
   onClick,
@@ -137,6 +233,7 @@ export function AppearanceModeIcon({
   active: boolean
   accentBorder: string
   color: string
+  materialType?: MaterialType
   isAssembly?: boolean
   isHole: boolean
   onClick?: React.MouseEventHandler<HTMLSpanElement>
@@ -147,6 +244,14 @@ export function AppearanceModeIcon({
     Boolean(isAssembly) &&
     isGroupColorTransparent(color) &&
     !isHole
+  const normalizedMaterial = normalizeMaterialType(materialType)
+  const effectiveSolidColor = isGroupColorTransparent(color)
+    ? "#E2E8F0"
+    : color || "#E2E8F0"
+  const showMaterialTexture =
+    kind === "solid" &&
+    !showChecker &&
+    (normalizedMaterial === "wood" || normalizedMaterial === "metal")
   const outerSize = compact ? 24 : 26
   const iconSize = compact ? 22 : 24
   return (
@@ -169,16 +274,17 @@ export function AppearanceModeIcon({
         justifyContent: "center",
         lineHeight: 0,
         flexShrink: 0,
-        color:
-          kind === "hole"
-            ? "#F87171"
-            : isGroupColorTransparent(color)
-              ? "#E2E8F0"
-              : color || "#E2E8F0",
+        color: kind === "hole" ? "#F87171" : effectiveSolidColor,
       }}
     >
       {showChecker ? (
         <SolidCheckerIcon size={iconSize} />
+      ) : showMaterialTexture ? (
+        <SolidMaterialIcon
+          size={iconSize}
+          color={effectiveSolidColor}
+          materialType={normalizedMaterial}
+        />
       ) : (
         <Icon
           name={kind === "solid" ? "solidIcon" : "holeIcon"}
@@ -229,6 +335,7 @@ export function AppearanceAddHoleRow({
   rSm,
   accentBorder,
   appearanceColor,
+  appearanceMaterialType,
   isAssembly,
   isHole,
   onSelectKind,
@@ -239,6 +346,7 @@ export function AppearanceAddHoleRow({
   rSm: number
   accentBorder: string
   appearanceColor: string
+  appearanceMaterialType?: MaterialType
   isAssembly?: boolean
   isHole: boolean
   onSelectKind: (kind: "solid" | "hole") => void
@@ -309,6 +417,7 @@ export function AppearanceAddHoleRow({
               active={active}
               accentBorder={accentBorder}
               color={appearanceColor}
+              materialType={appearanceMaterialType}
               isAssembly={isAssembly}
               isHole={isHole}
               compact={compact}
@@ -842,6 +951,7 @@ export function ObjectsListAppearancePopover({
             rSm={rSm}
             accentBorder={accentBorder}
             appearanceColor={appearanceColor}
+            appearanceMaterialType={object.materialType}
             isAssembly={object.isAssembly}
             isHole={object.isHole}
             onSelectKind={(kind) => {

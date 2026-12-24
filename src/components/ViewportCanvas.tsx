@@ -4,6 +4,8 @@ import { disposeRefGroupChildren } from "./viewport/scaleRefHelpers"
 
 const _marqueeBox3 = new THREE.Box3()
 const _marqueeCorners = Array.from({ length: 8 }, () => new THREE.Vector3())
+const _textSnapBox3 = new THREE.Box3()
+const _textSnapCenter = new THREE.Vector3()
 import { useT } from "../i18n/LanguageContext"
 import {
   captureWebGLInfo,
@@ -12,7 +14,6 @@ import {
 } from "../utils/diagnostics"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js"
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js"
 import {
   EditingGroupState,
   EditorSnapshot,
@@ -141,7 +142,6 @@ import {
   TRANSFORM_AXIS_CSS,
   type TransformBoxRig,
 } from "../three/transformBoxRig"
-import { parse3mfToGeometry, parseStepToGeometry } from "../utils/fileLoaders"
 import { fmtTransform } from "../utils/format"
 import {
   gizmoSnapEnabled,
@@ -1082,6 +1082,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     renderer.localClippingEnabled = true
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFShadowMap
+    renderer.shadowMap.autoUpdate = false
+    renderer.shadowMap.needsUpdate = true
     captureWebGLInfo(renderer.getContext())
     const onWebglContextLost = (event: Event) => {
       event.preventDefault()
@@ -1091,6 +1093,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const onWebglContextRestored = () => {
       setWebglLost(false)
       recordDiagnosticEvent("webgl.contextrestored")
+      rebuildEnvironment()
+      renderer.shadowMap.needsUpdate = true
       requestViewportRender()
     }
     renderer.domElement.addEventListener("webglcontextlost", onWebglContextLost)
@@ -1098,10 +1102,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     container.innerHTML = ""
     container.appendChild(renderer.domElement)
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer)
-    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04)
-    scene.environment = envTarget.texture
-    pmremGenerator.dispose()
+    let envTarget: THREE.WebGLRenderTarget | null = null
+    const rebuildEnvironment = () => {
+      const prevEnv = envTarget
+      const pmremGenerator = new THREE.PMREMGenerator(renderer)
+      const roomEnv = new RoomEnvironment()
+      envTarget = pmremGenerator.fromScene(roomEnv, 0.04)
+      scene.environment = envTarget.texture
+      roomEnv.dispose()
+      pmremGenerator.dispose()
+      prevEnv?.dispose()
+    }
+    rebuildEnvironment()
 
     const controls = new OrbitControls(activeCam, renderer.domElement)
     measureCameraRef.current = { getCamera: () => activeCam, controls }
@@ -5412,12 +5424,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           const selMesh = selObj ? meshMap.get(selObj.id) : undefined
           if (selObj && isTextSceneObject(selObj) && selObj.visible && selMesh) {
             selMesh.updateMatrixWorld(true)
-            const box = new THREE.Box3().setFromObject(selMesh)
-            if (!box.isEmpty()) {
-              const center = box.getCenter(new THREE.Vector3())
-              textSnapCubeMesh.position.copy(center)
+            _textSnapBox3.setFromObject(selMesh)
+            if (!_textSnapBox3.isEmpty()) {
+              _textSnapBox3.getCenter(_textSnapCenter)
+              textSnapCubeMesh.position.copy(_textSnapCenter)
               textSnapCubeMesh.quaternion.copy(selMesh.quaternion)
-              const dist = activeCam.position.distanceTo(center)
+              const dist = activeCam.position.distanceTo(_textSnapCenter)
               const cubeSize = Math.max(1.6, Math.min(200, dist * 0.016))
               textSnapCubeMesh.scale.setScalar(cubeSize)
               textSnapCubeMesh.visible = true
@@ -5430,6 +5442,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       }
       if (needsRender) {
+        if (sceneChanged || dragActive || placementActive || renderedRevision === -1) {
+          renderer.shadowMap.needsUpdate = true
+        }
         renderer.render(scene, activeCam)
         if (sceneChanged) renderedRevision = sceneRevision
       }
@@ -5638,6 +5653,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         transformRig.root.visible = false
         faceHighlightMesh.visible = false
         textSnapCubeMesh.visible = false
+        renderer.shadowMap.needsUpdate = true
         renderer.render(scene, activeCam)
         const blob = await webglRendererToPngBlob(renderer)
 
@@ -5977,6 +5993,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       window.removeEventListener("pointercancel", onTouchPinchGuardEnd, { capture: true })
       dom.removeEventListener("webglcontextlost", onWebglContextLost)
       dom.removeEventListener("webglcontextrestored", onWebglContextRestored)
+      envTarget?.dispose()
+      envTarget = null
       renderer.dispose()
     }
   }, [bananaCm, flushDragCommit])

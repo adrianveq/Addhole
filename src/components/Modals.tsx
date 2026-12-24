@@ -8,8 +8,11 @@ import {
   SnapAction,
   SvgModalState,
 } from "../types/editor"
-import { AddShapeModal } from "./modals/AddShapeModal"
 import { ConfirmModal } from "./modals/ConfirmModal"
+
+const AddShapeModal = React.lazy(() =>
+  import("./modals/AddShapeModal").then((m) => ({ default: m.AddShapeModal }))
+)
 
 const AboutModal = React.lazy(() =>
   import("./modals/AboutModal").then((m) => ({ default: m.AboutModal }))
@@ -172,6 +175,11 @@ export function EditorModals({
   setSvgModal: React.Dispatch<React.SetStateAction<SvgModalState | null>>
   confirmSvgImport: () => void
 }) {
+  const [hasOpenedAddMenu, setHasOpenedAddMenu] = React.useState(addMenuOpen)
+  React.useEffect(() => {
+    if (addMenuOpen) setHasOpenedAddMenu(true)
+  }, [addMenuOpen])
+
   return (
     <>
       {(aboutModalOpen || changelogModalOpen) && (
@@ -191,21 +199,25 @@ export function EditorModals({
         </React.Suspense>
       )}
 
-      <AddShapeModal
-        glass={glass}
-        radius={radius}
-        rSm={rSm}
-        accentBorder={accentBorder}
-        addMenuOpen={addMenuOpen}
-        setAddMenuOpen={setAddMenuOpen}
-        handleAddPrimitive={handleAddPrimitive}
-        onPrimitiveDragStart={onPrimitiveDragStart}
-        onPrimitiveDragMove={onPrimitiveDragMove}
-        onPrimitiveDragEnd={onPrimitiveDragEnd}
-        onPrimitiveDragCancel={onPrimitiveDragCancel}
-        onTriggerFileInput={onTriggerFileInput}
-        onTriggerSvgInput={onTriggerSvgInput}
-      />
+      {hasOpenedAddMenu && (
+        <React.Suspense fallback={null}>
+          <AddShapeModal
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accentBorder={accentBorder}
+            addMenuOpen={addMenuOpen}
+            setAddMenuOpen={setAddMenuOpen}
+            handleAddPrimitive={handleAddPrimitive}
+            onPrimitiveDragStart={onPrimitiveDragStart}
+            onPrimitiveDragMove={onPrimitiveDragMove}
+            onPrimitiveDragEnd={onPrimitiveDragEnd}
+            onPrimitiveDragCancel={onPrimitiveDragCancel}
+            onTriggerFileInput={onTriggerFileInput}
+            onTriggerSvgInput={onTriggerSvgInput}
+          />
+        </React.Suspense>
+      )}
 
       {roundedBoxModalOpen && (
         <React.Suspense fallback={null}>

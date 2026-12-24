@@ -28,10 +28,54 @@ const RATE_WINDOW_MS = 10 * 60 * 1000
 const RATE_MAX_REQUESTS = 5
 const rateBuckets = new Map<string, number[]>()
 
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  "https://addhole.adivi.pl",
+  "https://addhole.vercel.app",
+  "https://addhole.com",
+  "https://www.addhole.com",
+])
+
+function headerString(
+  headers: Record<string, string | string[] | undefined> | undefined,
+  name: string
+): string {
+  const raw = headers?.[name]
+  return (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? ""
+}
+
 function clientKey(req: VercelReq): string {
-  const fwd = req.headers?.["x-forwarded-for"]
-  const raw = Array.isArray(fwd) ? fwd[0] : fwd
-  return (raw?.split(",")[0] ?? "").trim() || "unknown"
+  const realIp = headerString(req.headers, "x-real-ip")
+  if (realIp) return realIp
+  const vercelFwd = headerString(req.headers, "x-vercel-forwarded-for")
+  if (vercelFwd) return vercelFwd.split(",")[0].trim() || "unknown"
+  const fwd = headerString(req.headers, "x-forwarded-for")
+  return fwd.split(",")[0].trim() || "unknown"
+}
+
+function isAllowedOrigin(req: VercelReq): boolean {
+  const origin = headerString(req.headers, "origin")
+  if (!origin) return true
+  let parsed: URL
+  try {
+    parsed = new URL(origin)
+  } catch {
+    return false
+  }
+  const host = headerString(req.headers, "host")
+  if (host && parsed.host.toLowerCase() === host.toLowerCase()) return true
+  const normalized = parsed.origin.toLowerCase()
+  if (DEFAULT_ALLOWED_ORIGINS.has(normalized)) return true
+  if (/^https:\/\/addhole-[a-z0-9-]+\.vercel\.app$/i.test(normalized)) return true
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(normalized)) return true
+  const extra = process.env.FEEDBACK_ALLOWED_ORIGINS
+  if (extra) {
+    const allowed = extra
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+    if (allowed.includes(normalized)) return true
+  }
+  return false
 }
 
 function isRateLimited(key: string, now = Date.now()): boolean {
@@ -80,6 +124,11 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     return
   }
 
+  if (!isAllowedOrigin(req)) {
+    res.status(403).json({ error: "Forbidden origin" })
+    return
+  }
+
   const body = parseBody(req.body)
   if (asTrimmedString(body._honey, 100)) {
     res.status(200).json({ ok: true })
@@ -117,15 +166,22 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       sections.push(`**Diagnostics:**\n\`\`\`\n${neutralizeCodeFences(report.slice(0, 1500))}\n\`\`\``)
     }
 
-    const discordResp = await fetch(discordUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        content: sections.join("\n\n").slice(0, 1990),
-        // Never let user-supplied text ping @everyone / @here / roles / users.
-        allowed_mentions: { parse: [] },
-      }),
-    })
+    let discordResp: Response
+    try {
+      discordResp = await fetch(discordUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({
+          content: sections.join("\n\n").slice(0, 1990),
+          // Never let user-supplied text ping @everyone / @here / roles / users.
+          allowed_mentions: { parse: [] },
+        }),
+      })
+    } catch {
+      res.status(502).json({ error: "Failed to deliver feedback" })
+      return
+    }
 
     if (!discordResp.ok) {
       res.status(502).json({ error: "Failed to deliver feedback" })
@@ -145,20 +201,27 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       report ? `\n---\n${report}` : "",
     ].join("\n")
 
-    const emailResp = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: fromEmail,
-        to: [toEmail],
-        reply_to: email || undefined,
-        subject: "Addhole Bug Report / Feedback",
-        text,
-      }),
-    })
+    let emailResp: Response
+    try {
+      emailResp = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [toEmail],
+          reply_to: email || undefined,
+          subject: "Addhole Bug Report / Feedback",
+          text,
+        }),
+      })
+    } catch {
+      res.status(502).json({ error: "Failed to send feedback email" })
+      return
+    }
 
     if (!emailResp.ok) {
       res.status(502).json({ error: "Failed to send feedback email" })

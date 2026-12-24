@@ -17,3 +17,11 @@ export function downloadBlob(blob: Blob, filename: string): void {
   document.body.removeChild(a)
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+/** Formats an integer with a non-breaking space as the thousands separator (e.g. 1 234 567). Locale independent. */
+export function formatInt(value: number): string {
+  if (!Number.isFinite(value)) return String(value)
+  return Math.round(value)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0")
+}

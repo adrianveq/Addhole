@@ -7,11 +7,13 @@ import {
   toCreasedNormals,
 } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { SUBTRACTION, ADDITION, INTERSECTION, Brush, Evaluator } from "three-bvh-csg"
-import Module from "manifold-3d"
-import manifoldWasmUrl from "manifold-3d/manifold.wasm?url"
+import {
+  ensureManifoldReady,
+  getManifoldApi,
+  getManifoldLoadError,
+} from "./manifoldRuntime"
 import type {
   DeletableManifold,
-  ManifoldApi,
   ManifoldInstance,
 } from "./manifoldTypes"
 import { unshrinkWeldedVertices } from "./hardEdgeUnshrink"
@@ -280,7 +282,7 @@ export function evaluateCsgGroup(
     let partGeom: THREE.BufferGeometry
     if (holes.length === 0) {
       partGeom = s.geometry.index ? s.geometry.toNonIndexed() : s.geometry.clone()
-    } else if (manifoldApi) {
+    } else if (getManifoldApi()) {
       try {
         partGeom = evaluateManifoldUnion([{ geometry: s.geometry }], holes)
       } catch (error) {
@@ -322,7 +324,7 @@ export function evaluateCsgGroup(
   }
 
   if (!coloredGeoms.length) {
-    if (manifoldApi && solids.length) {
+    if (getManifoldApi() && solids.length) {
       try {
         return evaluateManifoldUnion(solids, holes)
       } catch {
@@ -364,37 +366,17 @@ export function evaluateCsgGroup(
   return out
 }
 
-let manifoldApi: ManifoldApi | null = null
-let manifoldLoadError: unknown = null
-export function getManifoldApi(): ManifoldApi | null {
-  return manifoldApi
-}
-export function getManifoldLoadError(): unknown {
-  return manifoldLoadError
-}
-export const manifoldReady: Promise<void> = Module({
-  locateFile: () => manifoldWasmUrl,
-})
-  .then((api) => {
-    api.setup()
-    manifoldApi = api
-    manifoldLoadError = null
-  })
-  .catch((err: unknown) => {
-    manifoldLoadError = err
-    if (typeof window !== "undefined") {
-      console.warn("AddHole: failed to initialize manifold-3d WASM:", err)
-    }
-  })
+export { ensureManifoldReady, getManifoldApi, getManifoldLoadError }
 
 function evaluateManifoldUnion(
   solids: Array<{ geometry: THREE.BufferGeometry }>,
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
-  if (!manifoldApi) {
+  const api = getManifoldApi()
+  if (!api) {
     throw new Error("Manifold CSG engine is not ready yet.")
   }
-  const { Manifold, Mesh } = manifoldApi
+  const { Manifold, Mesh } = api
   const created: DeletableManifold[] = []
   const track = <T extends DeletableManifold>(item: T): T => {
     created.push(item)
@@ -563,7 +545,7 @@ export function evaluateCsgUnion(
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
   if (!solids.length) throw new Error("Cannot unify without solid geometry.")
-  if (manifoldApi) {
+  if (getManifoldApi()) {
     try {
       return evaluateManifoldUnion(solids, holes)
     } catch (error) {
@@ -684,8 +666,9 @@ export function subtractKeepingVoids(
   solid: THREE.BufferGeometry,
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
-  if (manifoldApi) {
-    const { Manifold, Mesh } = manifoldApi
+  const api = getManifoldApi()
+  if (api) {
+    const { Manifold, Mesh } = api
     const created: DeletableManifold[] = []
     const build = (source: THREE.BufferGeometry, weldTolerance: number) => {
       const g = repairGeometryForCsg(source, weldTolerance)
@@ -790,7 +773,7 @@ export function subtractKeepingVoids(
     accBrush = evaluator.evaluate(accBrush, holeBrush, SUBTRACTION)
   }
   const out = accBrush.geometry
-  const repaired = tryFastWatertightRepair(out, { manifoldApi })
+  const repaired = tryFastWatertightRepair(out, { manifoldApi: getManifoldApi() })
   if (repaired.repaired && repaired.geometry !== out) {
     out.dispose()
     return repaired.geometry
@@ -1043,7 +1026,7 @@ export function buildCleanSolidGeometry(
   }
   if (!geometry) throw new Error("Group has no visible solid geometry.")
 
-  if (manifoldApi) {
+  if (getManifoldApi()) {
     const parts = splitGeometryIntoParts(geometry)
     if (parts.length > 1) {
       try {
