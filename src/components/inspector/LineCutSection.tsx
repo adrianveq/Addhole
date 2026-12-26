@@ -2,6 +2,7 @@ import * as React from "react"
 import type { LineCutState } from "../../types/editor"
 import { ACCENT_GRADIENT, inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
+import { fmt } from "../../utils/format"
 import { useT } from "../../i18n/LanguageContext"
 import { hasLineBlade } from "../../three/lineCutOps"
 import { RESET_ORANGE, miniChip, sectionHead, sectionTitle } from "./shared"
@@ -102,7 +103,7 @@ export function LineCutSection({
               fontVariantNumeric: "tabular-nums",
             }}
           >
-            {lineCutState.marginMm.toFixed(1)} mm
+            {fmt(lineCutState.marginMm)} mm
           </span>
         </div>
         <input

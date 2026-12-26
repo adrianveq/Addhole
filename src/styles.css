@@ -768,3 +768,19 @@ button:not(:disabled):active {
 .adivi-text-font-picker-menu {
   background-color: #121923;
 }
+
+@keyframes adivi-indeterminate-bar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.adivi-progress-indeterminate {
+  width: 38%;
+  height: 100%;
+  border-radius: 999px;
+  animation: adivi-indeterminate-bar 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}

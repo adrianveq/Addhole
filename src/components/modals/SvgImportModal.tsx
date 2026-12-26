@@ -103,6 +103,7 @@ export function SvgImportModal({
                 ][idx]}
               </span>
               <StepperNumberInput
+                decimals={2}
                 className="adivi-num-input"
                 type="number"
                 step={lengthStep(lengthUnit)}

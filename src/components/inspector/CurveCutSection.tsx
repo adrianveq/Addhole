@@ -7,6 +7,7 @@ import {
   rangePctStyle,
 } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
+import { fmt } from "../../utils/format"
 import { useT } from "../../i18n/LanguageContext"
 import {
   computeBestFitFrame,
@@ -68,7 +69,7 @@ export function CurveCutSection({
   const displayedPtCount = ptCount >= 3 ? ptCount : organicCutState.autoLoopPoints
 
   const applyPointCount = (target: number) => {
-    const clamped = Math.max(4, Math.min(24, Math.round(target)))
+    const clamped = Math.max(4, Math.min(32, Math.round(target)))
     if (organicCutState.points.length >= 3 && onResampleCurvePoints) {
       onResampleCurvePoints(clamped)
       return
@@ -190,9 +191,9 @@ export function CurveCutSection({
         <input
           type="range"
           min={4}
-          max={24}
+          max={32}
           step={2}
-          value={Math.max(4, Math.min(24, displayedPtCount))}
+          value={Math.max(4, Math.min(32, displayedPtCount))}
           onChange={(e) => {
             const v = Number(e.target.value)
             if (Number.isFinite(v)) applyPointCount(v)
@@ -202,7 +203,7 @@ export function CurveCutSection({
             accentColor: accent,
             cursor: "pointer",
             margin: 0,
-            ...rangePctStyle(Math.max(4, Math.min(24, displayedPtCount)), 4, 24),
+            ...rangePctStyle(Math.max(4, Math.min(32, displayedPtCount)), 4, 32),
           }}
         />
       </div>
@@ -240,7 +241,7 @@ export function CurveCutSection({
               fontVariantNumeric: "tabular-nums",
             }}
           >
-            {organicCutState.marginMm.toFixed(1)} mm
+            {fmt(organicCutState.marginMm)} mm
           </span>
         </div>
         <input
@@ -296,7 +297,7 @@ export function CurveCutSection({
             }}
           >
             {edgeBendMm > 0 ? "+" : ""}
-            {edgeBendMm.toFixed(1)} mm
+            {fmt(edgeBendMm)} mm
           </span>
         </div>
         <input

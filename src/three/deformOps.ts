@@ -12,6 +12,655 @@ import { baseDimCmFromGeometry } from "./geometryUtils"
 const MAX_DEFORM_SLICES = 64
 const PLANE_EPS = 1e-5
 const MERGE_TOLERANCE = 1e-5
+const EDGE_KEY_STRIDE = 33554432
+
+function firstPlaneIdx(planes: number[], minExclusive: number): number {
+  let lo = 0
+  let hi = planes.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (planes[mid] <= minExclusive) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+function lastPlaneIdx(planes: number[], maxExclusive: number): number {
+  let lo = 0
+  let hi = planes.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (planes[mid] < maxExclusive) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+interface EdgePairRecord {
+  count: number
+  t1: number
+  a1: number
+  b1: number
+  opp1: number
+  t2: number
+  a2: number
+  b2: number
+  opp2: number
+}
+
+interface QuadCandidate {
+  t1: number
+  t2: number
+  q0: number
+  q1: number
+  q2: number
+  q3: number
+  score: number
+}
+
+/**
+ * Checks directly on raw sourceGeometry buffers whether each candidate slice plane
+ * actually crosses at least one triangle taller than its threshold. Planes that only
+ * touch fine triangles are pruned cleanly (all-or-nothing per plane -> 100% watertight).
+ */
+function pruneUnneededPlanes(
+  posAttr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
+  indexAttr: THREE.BufferAttribute | null,
+  axIdx: 0 | 1 | 2,
+  scaleAxis: number,
+  planes: number[],
+  planeThresholds: Float64Array
+): number[] {
+  const planeCount = planes.length
+  if (planeCount === 0) return planes
+
+  let minThreshold = Infinity
+  for (let k = 0; k < planeCount; k++) {
+    if (planeThresholds[k] < minThreshold) minThreshold = planeThresholds[k]
+  }
+  const firstP = planes[0]
+  const lastP = planes[planeCount - 1]
+  const firstCheck = firstP + PLANE_EPS
+  const lastCheck = lastP - PLANE_EPS
+
+  const keepPlane = new Uint8Array(planeCount)
+  let keptCount = 0
+
+  const markTri = (u0: number, u1: number, u2: number): boolean => {
+    const uMin = u0 < u1 ? (u0 < u2 ? u0 : u2) : u1 < u2 ? u1 : u2
+    const uMax = u0 > u1 ? (u0 > u2 ? u0 : u2) : u1 > u2 ? u1 : u2
+    const triSpan = uMax - uMin
+    if (triSpan <= minThreshold) return false
+    if (uMax <= firstCheck || uMin >= lastCheck) return false
+
+    const pStart = firstPlaneIdx(planes, uMin + PLANE_EPS)
+    const pEnd = lastPlaneIdx(planes, uMax - PLANE_EPS)
+    for (let k = pStart; k < pEnd; k++) {
+      if (!keepPlane[k] && triSpan > planeThresholds[k]) {
+        keepPlane[k] = 1
+        keptCount++
+        if (keptCount === planeCount) return true
+      }
+    }
+    return false
+  }
+
+  const isInterleaved = Boolean(
+    (posAttr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
+  )
+  const triCount = indexAttr
+    ? Math.floor(indexAttr.count / 3)
+    : Math.floor(posAttr.count / 3)
+
+  if (!isInterleaved) {
+    const rawPos = posAttr.array as ArrayLike<number>
+    if (indexAttr) {
+      const rawIdx = indexAttr.array as ArrayLike<number>
+      const count = triCount * 3
+      for (let i = 0; i < count; i += 3) {
+        const u0 = rawPos[rawIdx[i] * 3 + axIdx] * scaleAxis
+        const u1 = rawPos[rawIdx[i + 1] * 3 + axIdx] * scaleAxis
+        const u2 = rawPos[rawIdx[i + 2] * 3 + axIdx] * scaleAxis
+        if (markTri(u0, u1, u2)) break
+      }
+    } else {
+      const count = triCount * 9
+      for (let i = axIdx; i < count; i += 9) {
+        const u0 = rawPos[i] * scaleAxis
+        const u1 = rawPos[i + 3] * scaleAxis
+        const u2 = rawPos[i + 6] * scaleAxis
+        if (markTri(u0, u1, u2)) break
+      }
+    }
+  } else {
+    const readAxis = (v: number): number =>
+      (axIdx === 0 ? posAttr.getX(v) : axIdx === 1 ? posAttr.getY(v) : posAttr.getZ(v)) *
+      scaleAxis
+    if (indexAttr) {
+      const count = triCount * 3
+      for (let i = 0; i < count; i += 3) {
+        const u0 = readAxis(indexAttr.getX(i))
+        const u1 = readAxis(indexAttr.getX(i + 1))
+        const u2 = readAxis(indexAttr.getX(i + 2))
+        if (markTri(u0, u1, u2)) break
+      }
+    } else {
+      const count = triCount * 3
+      for (let i = 0; i < count; i += 3) {
+        const u0 = readAxis(i)
+        const u1 = readAxis(i + 1)
+        const u2 = readAxis(i + 2)
+        if (markTri(u0, u1, u2)) break
+      }
+    }
+  }
+
+  if (keptCount === 0) return []
+  if (keptCount === planeCount) return planes
+
+  const active: number[] = []
+  for (let k = 0; k < planeCount; k++) {
+    if (keepPlane[k]) active.push(planes[k])
+  }
+  return active
+}
+
+/**
+ * Pairs coplanar adjacent triangles into convex quads (for plane-crossing edges only)
+ * and slices each polygon against all crossing planes in a single pass. Adjacent faces
+ * share the exact same split vertices via a per-(edge, plane) cache so the resulting
+ * mesh stays watertight with linear O(N) triangle bands instead of O(N^2) corner fans.
+ */
+function sliceMeshAtPlanes(
+  positions: number[],
+  colors: number[] | null,
+  indices: number[],
+  axIdx: 0 | 1 | 2,
+  planes: number[]
+): number[] {
+  if (planes.length === 0 || indices.length === 0) return indices
+
+  const triCount = (indices.length / 3) | 0
+  const triRangeStart = new Int32Array(triCount)
+  const triRangeEnd = new Int32Array(triCount)
+  const edgeMap = new Map<number, EdgePairRecord>()
+  const firstCheck = planes[0] + PLANE_EPS
+  const lastCheck = planes[planes.length - 1] - PLANE_EPS
+
+  // Pass 1: find plane ranges per triangle and collect only plane-crossing edges.
+  for (let t = 0; t < triCount; t++) {
+    const base = t * 3
+    const i0 = indices[base]
+    const i1 = indices[base + 1]
+    const i2 = indices[base + 2]
+    const u0 = positions[i0 * 3 + axIdx]
+    const u1 = positions[i1 * 3 + axIdx]
+    const u2 = positions[i2 * 3 + axIdx]
+    const uMin = Math.min(u0, u1, u2)
+    const uMax = Math.max(u0, u1, u2)
+    if (uMax <= firstCheck || uMin >= lastCheck) continue
+    const pStart = firstPlaneIdx(planes, uMin + PLANE_EPS)
+    const pEnd = lastPlaneIdx(planes, uMax - PLANE_EPS)
+    triRangeStart[t] = pStart
+    triRangeEnd[t] = pEnd
+    if (pStart >= pEnd) continue
+
+    const edges: [number, number, number, number, number][] = [
+      [i0, i1, i2, u0, u1],
+      [i1, i2, i0, u1, u2],
+      [i2, i0, i1, u2, u0],
+    ]
+    for (let e = 0; e < 3; e++) {
+      const [a, b, opp, ua, ub] = edges[e]
+      const eMin = ua < ub ? ua : ub
+      const eMax = ua < ub ? ub : ua
+      if (
+        firstPlaneIdx(planes, eMin + PLANE_EPS) >=
+        lastPlaneIdx(planes, eMax - PLANE_EPS)
+      ) {
+        continue
+      }
+      const lo = a < b ? a : b
+      const hi = a < b ? b : a
+      const key = lo * EDGE_KEY_STRIDE + hi
+      const rec = edgeMap.get(key)
+      if (!rec) {
+        edgeMap.set(key, {
+          count: 1,
+          t1: t,
+          a1: a,
+          b1: b,
+          opp1: opp,
+          t2: -1,
+          a2: -1,
+          b2: -1,
+          opp2: -1,
+        })
+      } else if (rec.count === 1) {
+        rec.count = 2
+        rec.t2 = t
+        rec.a2 = a
+        rec.b2 = b
+        rec.opp2 = opp
+      } else {
+        rec.count++
+      }
+    }
+  }
+
+  // Pass 2: validate coplanar, strictly convex, matching-winding quad candidates.
+  const candidates: QuadCandidate[] = []
+  for (const rec of edgeMap.values()) {
+    if (rec.count !== 2) continue
+    if (rec.a1 !== rec.b2 || rec.b1 !== rec.a2) continue
+
+    const q0 = rec.opp1
+    const q1 = rec.a1
+    const q2 = rec.opp2
+    const q3 = rec.b1
+    if (
+      q0 === q1 || q0 === q2 || q0 === q3 ||
+      q1 === q2 || q1 === q3 || q2 === q3
+    ) {
+      continue
+    }
+
+    const q0b = q0 * 3
+    const q1b = q1 * 3
+    const q2b = q2 * 3
+    const q3b = q3 * 3
+
+    // T1 normal: (b1 - a1) x (opp1 - a1) = (q3 - q1) x (q0 - q1)
+    const e1x = positions[q3b] - positions[q1b]
+    const e1y = positions[q3b + 1] - positions[q1b + 1]
+    const e1z = positions[q3b + 2] - positions[q1b + 2]
+    const f1x = positions[q0b] - positions[q1b]
+    const f1y = positions[q0b + 1] - positions[q1b + 1]
+    const f1z = positions[q0b + 2] - positions[q1b + 2]
+    let n1x = e1y * f1z - e1z * f1y
+    let n1y = e1z * f1x - e1x * f1z
+    let n1z = e1x * f1y - e1y * f1x
+    const len1Sq = n1x * n1x + n1y * n1y + n1z * n1z
+    if (len1Sq < 1e-12) continue
+
+    // T2 normal: (a1 - b1) x (opp2 - b1) = (q1 - q3) x (q2 - q3)
+    const e2x = -e1x
+    const e2y = -e1y
+    const e2z = -e1z
+    const f2x = positions[q2b] - positions[q3b]
+    const f2y = positions[q2b + 1] - positions[q3b + 1]
+    const f2z = positions[q2b + 2] - positions[q3b + 2]
+    let n2x = e2y * f2z - e2z * f2y
+    let n2y = e2z * f2x - e2x * f2z
+    let n2z = e2x * f2y - e2y * f2x
+    const len2Sq = n2x * n2x + n2y * n2y + n2z * n2z
+    if (len2Sq < 1e-12) continue
+
+    const inv1 = 1 / Math.sqrt(len1Sq)
+    n1x *= inv1; n1y *= inv1; n1z *= inv1
+    const inv2 = 1 / Math.sqrt(len2Sq)
+    n2x *= inv2; n2y *= inv2; n2z *= inv2
+
+    if (n1x * n2x + n1y * n2y + n1z * n2z < 0.99995) continue
+
+    const offDist = Math.abs(
+      (positions[q2b] - positions[q1b]) * n1x +
+      (positions[q2b + 1] - positions[q1b + 1]) * n1y +
+      (positions[q2b + 2] - positions[q1b + 2]) * n1z
+    )
+    if (offDist > 1e-3) continue
+
+    let nx = n1x + n2x
+    let ny = n1y + n2y
+    let nz = n1z + n2z
+    const nLen = Math.sqrt(nx * nx + ny * ny + nz * nz)
+    if (nLen < 1e-6) continue
+    nx /= nLen; ny /= nLen; nz /= nLen
+
+    // Strict convexity test at all 4 corners relative to averaged normal.
+    const qBases = [q0b, q1b, q2b, q3b]
+    let convex = true
+    let minSin = 1
+    for (let k = 0; k < 4; k++) {
+      const prevB = qBases[(k + 3) & 3]
+      const curB = qBases[k]
+      const nextB = qBases[(k + 1) & 3]
+      const px = positions[curB] - positions[prevB]
+      const py = positions[curB + 1] - positions[prevB + 1]
+      const pz = positions[curB + 2] - positions[prevB + 2]
+      const vx = positions[nextB] - positions[curB]
+      const vy = positions[nextB + 1] - positions[curB + 1]
+      const vz = positions[nextB + 2] - positions[curB + 2]
+      const pLen = Math.sqrt(px * px + py * py + pz * pz)
+      const vLen = Math.sqrt(vx * vx + vy * vy + vz * vz)
+      if (pLen < 1e-6 || vLen < 1e-6) {
+        convex = false
+        break
+      }
+      const cx = py * vz - pz * vy
+      const cy = pz * vx - px * vz
+      const cz = px * vy - py * vx
+      const sinVal = (cx * nx + cy * ny + cz * nz) / (pLen * vLen)
+      if (sinVal <= 0.02) {
+        convex = false
+        break
+      }
+      if (sinVal < minSin) minSin = sinVal
+    }
+    if (!convex) continue
+
+    if (colors) {
+      let colorMismatch = false
+      for (let c = 0; c < 3; c++) {
+        if (
+          Math.abs(
+            colors[q0b + c] + colors[q2b + c] - colors[q1b + c] - colors[q3b + c]
+          ) > 1e-3
+        ) {
+          colorMismatch = true
+          break
+        }
+      }
+      if (colorMismatch) continue
+    }
+
+    let horizEdges = 0
+    for (let k = 0; k < 4; k++) {
+      const uCurr = positions[qBases[k] + axIdx]
+      const uNext = positions[qBases[(k + 1) & 3] + axIdx]
+      if (Math.abs(uNext - uCurr) <= PLANE_EPS) horizEdges++
+    }
+
+    candidates.push({
+      t1: rec.t1,
+      t2: rec.t2,
+      q0,
+      q1,
+      q2,
+      q3,
+      score: horizEdges * 2 + minSin,
+    })
+  }
+
+  candidates.sort((a, b) => b.score - a.score)
+  const triPaired = new Uint8Array(triCount)
+  const pairedQuads: QuadCandidate[] = []
+  for (let i = 0; i < candidates.length; i++) {
+    const cand = candidates[i]
+    if (triPaired[cand.t1] || triPaired[cand.t2]) continue
+    triPaired[cand.t1] = 1
+    triPaired[cand.t2] = 1
+    pairedQuads.push(cand)
+  }
+
+  // Per-plane shared edge split cache: (origEdgeKey -> vertexIdx).
+  const planeCaches: Array<Map<number, number> | undefined> = new Array(planes.length)
+  const getSplitVertex = (origA: number, origB: number, planeIdx: number): number => {
+    const lo = origA < origB ? origA : origB
+    const hi = origA < origB ? origB : origA
+    const key = lo * EDGE_KEY_STRIDE + hi
+    let cache = planeCaches[planeIdx]
+    if (!cache) {
+      cache = new Map<number, number>()
+      planeCaches[planeIdx] = cache
+    }
+    const cached = cache.get(key)
+    if (cached !== undefined) return cached
+
+    const planeVal = planes[planeIdx]
+    const aBase = origA * 3
+    const bBase = origB * 3
+    const uA = positions[aBase + axIdx]
+    const uB = positions[bBase + axIdx]
+    const denom = uB - uA
+    const t =
+      Math.abs(denom) > 1e-12
+        ? THREE.MathUtils.clamp((planeVal - uA) / denom, 0, 1)
+        : 0.5
+
+    const newIdx = positions.length / 3
+    for (let k = 0; k < 3; k++) {
+      positions.push(
+        k === axIdx
+          ? planeVal
+          : positions[aBase + k] + (positions[bBase + k] - positions[aBase + k]) * t
+      )
+    }
+    if (colors) {
+      for (let k = 0; k < 3; k++) {
+        colors.push(colors[aBase + k] + (colors[bBase + k] - colors[aBase + k]) * t)
+      }
+    }
+    cache.set(key, newIdx)
+    return newIdx
+  }
+
+  const nextIndices: number[] = []
+
+  const distSq = (ia: number, ib: number): number => {
+    const ab = ia * 3
+    const bb = ib * 3
+    const dx = positions[ab] - positions[bb]
+    const dy = positions[ab + 1] - positions[bb + 1]
+    const dz = positions[ab + 2] - positions[bb + 2]
+    return dx * dx + dy * dy + dz * dz
+  }
+
+  const emitConvexPolygon = (rawPoly: number[]) => {
+    const poly: number[] = []
+    for (let i = 0; i < rawPoly.length; i++) {
+      const v = rawPoly[i]
+      if (poly.length === 0 || poly[poly.length - 1] !== v) poly.push(v)
+    }
+    while (poly.length > 1 && poly[poly.length - 1] === poly[0]) poly.pop()
+
+    const len = poly.length
+    if (len < 3) return
+    if (len === 3) {
+      nextIndices.push(poly[0], poly[1], poly[2])
+      return
+    }
+    if (len === 4) {
+      const v0 = poly[0]
+      const v1 = poly[1]
+      const v2 = poly[2]
+      const v3 = poly[3]
+      const d02 = distSq(v0, v2)
+      const d13 = distSq(v1, v3)
+      if (d02 < d13 * 0.9999) {
+        nextIndices.push(v0, v1, v2, v0, v2, v3)
+      } else if (d13 < d02 * 0.9999) {
+        nextIndices.push(v0, v1, v3, v1, v2, v3)
+      } else {
+        // Equal diagonals (rectangle): anchor diagonal to lowest horizontal edge for uniform bands.
+        const u0 = positions[v0 * 3 + axIdx]
+        const u1 = positions[v1 * 3 + axIdx]
+        const u2 = positions[v2 * 3 + axIdx]
+        const u3 = positions[v3 * 3 + axIdx]
+        const uMin = Math.min(u0, u1, u2, u3)
+        const us = [u0, u1, u2, u3]
+        let b0 = 0
+        for (let k = 0; k < 4; k++) {
+          if (
+            Math.abs(us[k] - uMin) <= PLANE_EPS &&
+            Math.abs(us[(k + 1) & 3] - uMin) <= PLANE_EPS
+          ) {
+            b0 = k
+            break
+          }
+        }
+        const b1 = (b0 + 1) & 3
+        const b2 = (b0 + 2) & 3
+        const b3 = (b0 + 3) & 3
+        nextIndices.push(
+          poly[b0], poly[b1], poly[b2],
+          poly[b0], poly[b2], poly[b3]
+        )
+      }
+      return
+    }
+
+    // For convex polygons with 5+ vertices, pick pivot minimizing the longest fan diagonal.
+    let bestPivot = 0
+    let bestMaxDiag = Infinity
+    for (let p = 0; p < len; p++) {
+      let maxDiag = 0
+      const pv = poly[p]
+      for (let j = 2; j <= len - 2; j++) {
+        const d = distSq(pv, poly[(p + j) % len])
+        if (d > maxDiag) maxDiag = d
+      }
+      if (maxDiag < bestMaxDiag) {
+        bestMaxDiag = maxDiag
+        bestPivot = p
+      }
+    }
+    const pv = poly[bestPivot]
+    for (let j = 1; j <= len - 2; j++) {
+      nextIndices.push(pv, poly[(bestPivot + j) % len], poly[(bestPivot + j + 1) % len])
+    }
+  }
+
+  const pushUnique = (arr: number[], v: number) => {
+    if (arr.length === 0 || arr[arr.length - 1] !== v) arr.push(v)
+  }
+
+  const pushAbove = (
+    aVerts: number[],
+    aOrigA: number[],
+    aOrigB: number[],
+    v: number,
+    oa: number,
+    ob: number
+  ) => {
+    if (aVerts.length > 0 && aVerts[aVerts.length - 1] === v) {
+      aOrigA[aOrigA.length - 1] = oa
+      aOrigB[aOrigB.length - 1] = ob
+      return
+    }
+    aVerts.push(v)
+    aOrigA.push(oa)
+    aOrigB.push(ob)
+  }
+
+  const sliceConvexPolyByPlanes = (
+    initialVerts: number[],
+    pStart: number,
+    pEnd: number
+  ) => {
+    let verts = initialVerts
+    let origA = initialVerts.slice()
+    let origB = initialVerts.map((_, idx) => initialVerts[(idx + 1) % initialVerts.length])
+
+    for (let k = pStart; k < pEnd; k++) {
+      const m = verts.length
+      if (m < 3) return
+      const planeVal = planes[k]
+      const sides = new Int8Array(m)
+      let hasNeg = false
+      let hasPos = false
+      for (let i = 0; i < m; i++) {
+        const d = positions[verts[i] * 3 + axIdx] - planeVal
+        if (d > PLANE_EPS) {
+          sides[i] = 1
+          hasPos = true
+        } else if (d < -PLANE_EPS) {
+          sides[i] = -1
+          hasNeg = true
+        }
+      }
+
+      if (!hasPos) {
+        emitConvexPolygon(verts)
+        return
+      }
+      if (!hasNeg) continue
+
+      const below: number[] = []
+      const aboveVerts: number[] = []
+      const aboveOrigA: number[] = []
+      const aboveOrigB: number[] = []
+
+      for (let i = 0; i < m; i++) {
+        const nextI = (i + 1) % m
+        const a = verts[i]
+        const b = verts[nextI]
+        const sa = sides[i]
+        const sb = sides[nextI]
+        const oa = origA[i]
+        const ob = origB[i]
+
+        const crosses = (sa < 0 && sb > 0) || (sa > 0 && sb < 0)
+        const p = crosses
+          ? oa >= 0 && ob >= 0
+            ? getSplitVertex(oa, ob, k)
+            : getSplitVertex(a, b, k)
+          : -1
+
+        if (sa <= 0) pushUnique(below, a)
+        if (crosses) pushUnique(below, p)
+
+        if (sa >= 0 && sb >= 0) {
+          pushAbove(aboveVerts, aboveOrigA, aboveOrigB, a, oa, ob)
+        } else if (sa > 0 && sb < 0) {
+          pushAbove(aboveVerts, aboveOrigA, aboveOrigB, a, oa, ob)
+          pushAbove(aboveVerts, aboveOrigA, aboveOrigB, p, -1, -1)
+        } else if (sa === 0 && sb < 0) {
+          pushAbove(aboveVerts, aboveOrigA, aboveOrigB, a, -1, -1)
+        } else if (sa < 0 && sb > 0) {
+          pushAbove(aboveVerts, aboveOrigA, aboveOrigB, p, oa, ob)
+        }
+      }
+
+      while (below.length > 1 && below[below.length - 1] === below[0]) below.pop()
+      while (
+        aboveVerts.length > 1 &&
+        aboveVerts[aboveVerts.length - 1] === aboveVerts[0]
+      ) {
+        aboveVerts.pop()
+        aboveOrigA.pop()
+        aboveOrigB.pop()
+      }
+
+      emitConvexPolygon(below)
+      verts = aboveVerts
+      origA = aboveOrigA
+      origB = aboveOrigB
+      if (verts.length < 3) return
+    }
+
+    if (verts.length >= 3) emitConvexPolygon(verts)
+  }
+
+  // Emit untouched triangles that do not strictly cross any plane.
+  for (let t = 0; t < triCount; t++) {
+    if (triRangeStart[t] >= triRangeEnd[t]) {
+      const base = t * 3
+      nextIndices.push(indices[base], indices[base + 1], indices[base + 2])
+    }
+  }
+
+  // Slice paired coplanar convex quads.
+  for (let i = 0; i < pairedQuads.length; i++) {
+    const q = pairedQuads[i]
+    const pStart = Math.min(triRangeStart[q.t1], triRangeStart[q.t2])
+    const pEnd = Math.max(triRangeEnd[q.t1], triRangeEnd[q.t2])
+    sliceConvexPolyByPlanes([q.q0, q.q1, q.q2, q.q3], pStart, pEnd)
+  }
+
+  // Slice remaining unpaired plane-crossing triangles.
+  for (let t = 0; t < triCount; t++) {
+    if (triPaired[t] || triRangeStart[t] >= triRangeEnd[t]) continue
+    const base = t * 3
+    sliceConvexPolyByPlanes(
+      [indices[base], indices[base + 1], indices[base + 2]],
+      triRangeStart[t],
+      triRangeEnd[t]
+    )
+  }
+
+  return nextIndices
+}
 
 export function sanitizeDeformParams(
   params?: Partial<DeformParams> | null
@@ -69,126 +718,6 @@ function perpAxes(axis: DeformAxis): [0 | 1 | 2, 0 | 1 | 2] {
   if (axis === "x") return [1, 2]
   if (axis === "y") return [2, 0]
   return [0, 1]
-}
-
-/**
- * Slices an indexed triangle mesh cleanly with a single plane perpendicular to `axIdx`
- * at `planeVal`. Uses an edge-split cache so adjacent triangles share the exact same
- * new vertices (watertight / manifold) and handles exact vertex hits without creating
- * zero-area degenerate triangles.
- */
-function sliceMeshAtPlane(
-  positions: number[],
-  colors: number[] | null,
-  indices: number[],
-  axIdx: 0 | 1 | 2,
-  planeVal: number
-): number[] {
-  const edgeCache = new Map<number, number>()
-  const nextIndices: number[] = []
-
-  const getSplitVertex = (iA: number, iB: number): number => {
-    const lo = iA < iB ? iA : iB
-    const hi = iA < iB ? iB : iA
-    const key = lo * 16777216 + hi
-    const cached = edgeCache.get(key)
-    if (cached !== undefined) return cached
-
-    const aBase = iA * 3
-    const bBase = iB * 3
-    const uA = positions[aBase + axIdx]
-    const uB = positions[bBase + axIdx]
-    const denom = uB - uA
-    const t = Math.abs(denom) > 1e-12 ? THREE.MathUtils.clamp((planeVal - uA) / denom, 0, 1) : 0.5
-
-    const newIdx = positions.length / 3
-    for (let k = 0; k < 3; k++) {
-      positions.push(
-        k === axIdx
-          ? planeVal
-          : positions[aBase + k] + (positions[bBase + k] - positions[aBase + k]) * t
-      )
-    }
-    if (colors) {
-      for (let k = 0; k < 3; k++) {
-        colors.push(colors[aBase + k] + (colors[bBase + k] - colors[aBase + k]) * t)
-      }
-    }
-    edgeCache.set(key, newIdx)
-    return newIdx
-  }
-
-  const sideOf = (vIdx: number): -1 | 0 | 1 => {
-    const d = positions[vIdx * 3 + axIdx] - planeVal
-    if (d > PLANE_EPS) return 1
-    if (d < -PLANE_EPS) return -1
-    return 0
-  }
-
-  for (let i = 0; i < indices.length; i += 3) {
-    const i0 = indices[i]
-    const i1 = indices[i + 1]
-    const i2 = indices[i + 2]
-    const d0 = positions[i0 * 3 + axIdx] - planeVal
-    const d1 = positions[i1 * 3 + axIdx] - planeVal
-    const d2 = positions[i2 * 3 + axIdx] - planeVal
-    if (
-      (d0 >= -PLANE_EPS && d1 >= -PLANE_EPS && d2 >= -PLANE_EPS) ||
-      (d0 <= PLANE_EPS && d1 <= PLANE_EPS && d2 <= PLANE_EPS)
-    ) {
-      nextIndices.push(i0, i1, i2)
-      continue
-    }
-    const s0 = sideOf(i0)
-    const s1 = sideOf(i1)
-    const s2 = sideOf(i2)
-
-    // Rotate triangle so `a` is the lone vertex on its strict side.
-    let a = i0
-    let b = i1
-    let c = i2
-    let sa = s0
-    let sb = s1
-    let sc = s2
-    const posCount = (s0 > 0 ? 1 : 0) + (s1 > 0 ? 1 : 0) + (s2 > 0 ? 1 : 0)
-    const negCount = (s0 < 0 ? 1 : 0) + (s1 < 0 ? 1 : 0) + (s2 < 0 ? 1 : 0)
-
-    if (posCount === 1) {
-      if (s1 > 0) {
-        a = i1; b = i2; c = i0
-        sa = s1; sb = s2; sc = s0
-      } else if (s2 > 0) {
-        a = i2; b = i0; c = i1
-        sa = s2; sb = s0; sc = s1
-      }
-    } else if (negCount === 1) {
-      if (s1 < 0) {
-        a = i1; b = i2; c = i0
-        sa = s1; sb = s2; sc = s0
-      } else if (s2 < 0) {
-        a = i2; b = i0; c = i1
-        sa = s2; sb = s0; sc = s1
-      }
-    }
-
-    void sa
-    if (sb === 0) {
-      // Only edge (a, c) crosses the plane.
-      const pAC = getSplitVertex(a, c)
-      nextIndices.push(a, b, pAC, b, c, pAC)
-    } else if (sc === 0) {
-      // Only edge (a, b) crosses the plane.
-      const pAB = getSplitVertex(a, b)
-      nextIndices.push(a, pAB, c, pAB, b, c)
-    } else {
-      // Both edges (a, b) and (a, c) cross the plane.
-      const pAB = getSplitVertex(a, b)
-      const pAC = getSplitVertex(a, c)
-      nextIndices.push(a, pAB, pAC, pAB, b, c, pAB, c, pAC)
-    }
-  }
-
-  return nextIndices
 }
 
 function bendAxesFor(
@@ -258,7 +787,7 @@ interface SlicedDeformCache {
   key: string
   positions: Float32Array
   colors: Float32Array | null
-  indices: Uint32Array
+  indices: Uint32Array | null
   minCoords: [number, number, number]
   maxCoords: [number, number, number]
   spans: [number, number, number]
@@ -296,31 +825,30 @@ function getOrBuildSlicedBase(
     return slicedDeformCache
   }
 
-  // Weld coincident vertices first so edge-splits stay watertight on non-indexed/CSG meshes.
-  const stripped = sourceGeometry.clone()
-  const hasColor = Boolean(stripped.getAttribute("color"))
-  for (const attrKey of Object.keys(stripped.attributes)) {
-    if (attrKey !== "position" && !(hasColor && attrKey === "color")) {
-      stripped.deleteAttribute(attrKey)
-    }
-  }
-  if (preScale) {
-    stripped.scale(preScale.x, preScale.y, preScale.z)
-  }
-  const welded = mergeVertices(stripped, MERGE_TOLERANCE)
-  if (welded !== stripped) stripped.dispose()
-
-  welded.computeBoundingBox()
-  const bb = welded.boundingBox
-  if (!bb || bb.isEmpty()) {
-    welded.dispose()
+  const srcPosAttr = sourceGeometry.getAttribute("position")
+  if (!srcPosAttr || srcPosAttr.count === 0) {
     return null
   }
 
-  const axIdx = axisIndex(sliceAxis)
-  const [pA, pB] = perpAxes(sliceAxis)
-  const minCoords: [number, number, number] = [bb.min.x, bb.min.y, bb.min.z]
-  const maxCoords: [number, number, number] = [bb.max.x, bb.max.y, bb.max.z]
+  if (!sourceGeometry.boundingBox) sourceGeometry.computeBoundingBox()
+  const srcBb = sourceGeometry.boundingBox
+  if (!srcBb || srcBb.isEmpty()) {
+    return null
+  }
+
+  const sx = preScale?.x ?? 1
+  const sy = preScale?.y ?? 1
+  const sz = preScale?.z ?? 1
+  const minCoords: [number, number, number] = [
+    Math.min(srcBb.min.x * sx, srcBb.max.x * sx),
+    Math.min(srcBb.min.y * sy, srcBb.max.y * sy),
+    Math.min(srcBb.min.z * sz, srcBb.max.z * sz),
+  ]
+  const maxCoords: [number, number, number] = [
+    Math.max(srcBb.min.x * sx, srcBb.max.x * sx),
+    Math.max(srcBb.min.y * sy, srcBb.max.y * sy),
+    Math.max(srcBb.min.z * sz, srcBb.max.z * sz),
+  ]
   const spans: [number, number, number] = [
     maxCoords[0] - minCoords[0],
     maxCoords[1] - minCoords[1],
@@ -331,16 +859,140 @@ function getOrBuildSlicedBase(
     (minCoords[1] + maxCoords[1]) * 0.5,
     (minCoords[2] + maxCoords[2]) * 0.5,
   ]
+
+  const axIdx = axisIndex(sliceAxis)
+  const [pA, pB] = perpAxes(sliceAxis)
   const minCoord = minCoords[axIdx]
   const maxCoord = maxCoords[axIdx]
   const span = spans[axIdx]
   if (span <= 1e-6) {
-    welded.dispose()
     return null
   }
 
   const centerA = centers[pA]
   const centerB = centers[pB]
+  const scaleAxis = axIdx === 0 ? sx : axIdx === 1 ? sy : sz
+
+  const planes = buildSlicePlanes(minCoord, maxCoord, rangeMin, rangeMax, segments)
+  let activePlanes = planes
+  if (planes.length > 0) {
+    const zoneStart = minCoord + rangeMin * span
+    const zoneEnd = minCoord + rangeMax * span
+    const zoneSpan = zoneEnd - zoneStart
+    const boundaryEps = span * 1e-4
+    const boundaryBase = span * 0.04
+    const interiorThresh =
+      segments > 1 && zoneSpan > boundaryEps
+        ? (zoneSpan / segments) * 1.25
+        : boundaryBase
+    const boundaryThresh =
+      segments > 1 && zoneSpan > boundaryEps
+        ? Math.min(interiorThresh, boundaryBase)
+        : boundaryBase
+
+    const planeThresholds = new Float64Array(planes.length)
+    const hasMinBound = rangeMin > 1e-4
+    const hasMaxBound = rangeMax < 1 - 1e-4
+    for (let k = 0; k < planes.length; k++) {
+      const p = planes[k]
+      const isBoundary =
+        (hasMinBound && Math.abs(p - zoneStart) <= boundaryEps) ||
+        (hasMaxBound && Math.abs(p - zoneEnd) <= boundaryEps)
+      planeThresholds[k] = isBoundary ? boundaryThresh : interiorThresh
+    }
+
+    activePlanes = pruneUnneededPlanes(
+      srcPosAttr,
+      sourceGeometry.index,
+      axIdx,
+      scaleAxis,
+      planes,
+      planeThresholds
+    )
+  }
+
+  // Fast path: no plane needs slicing -> skip clone, mergeVertices, and sliceMeshAtPlanes completely.
+  if (activePlanes.length === 0) {
+    const vCount = srcPosAttr.count
+    const posOut = new Float32Array(vCount * 3)
+    const isPosInterleaved = Boolean(
+      (srcPosAttr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
+    )
+    if (!isPosInterleaved) {
+      const rawPos = srcPosAttr.array as ArrayLike<number>
+      if (!preScale) {
+        posOut.set(rawPos as Float32Array)
+      } else {
+        for (let i = 0; i < vCount * 3; i += 3) {
+          posOut[i] = rawPos[i] * sx
+          posOut[i + 1] = rawPos[i + 1] * sy
+          posOut[i + 2] = rawPos[i + 2] * sz
+        }
+      }
+    } else {
+      for (let i = 0; i < vCount; i++) {
+        const base = i * 3
+        posOut[base] = srcPosAttr.getX(i) * sx
+        posOut[base + 1] = srcPosAttr.getY(i) * sy
+        posOut[base + 2] = srcPosAttr.getZ(i) * sz
+      }
+    }
+
+    const srcColorAttr = sourceGeometry.getAttribute("color")
+    let colorsOut: Float32Array | null = null
+    if (srcColorAttr) {
+      const cCount = srcColorAttr.count
+      colorsOut = new Float32Array(cCount * 3)
+      const isColorInterleaved = Boolean(
+        (srcColorAttr as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute
+      )
+      if (!isColorInterleaved) {
+        colorsOut.set((srcColorAttr.array as Float32Array).subarray(0, cCount * 3))
+      } else {
+        for (let i = 0; i < cCount; i++) {
+          const base = i * 3
+          colorsOut[base] = srcColorAttr.getX(i)
+          colorsOut[base + 1] = srcColorAttr.getY(i)
+          colorsOut[base + 2] = srcColorAttr.getZ(i)
+        }
+      }
+    }
+
+    const indicesOut = sourceGeometry.index
+      ? new Uint32Array(sourceGeometry.index.array)
+      : null
+
+    const entry: SlicedDeformCache = {
+      key,
+      positions: posOut,
+      colors: colorsOut,
+      indices: indicesOut,
+      minCoords,
+      maxCoords,
+      spans,
+      centers,
+      minCoord,
+      span,
+      centerA,
+      centerB,
+    }
+    slicedDeformCache = entry
+    return entry
+  }
+
+  // Weld coincident vertices first so edge-splits stay watertight on non-indexed/CSG meshes.
+  const stripped = sourceGeometry.clone()
+  const hasColor = Boolean(stripped.getAttribute("color"))
+  for (const attrKey of Object.keys(stripped.attributes)) {
+    if (attrKey !== "position" && !(hasColor && attrKey === "color")) {
+      stripped.deleteAttribute(attrKey)
+    }
+  }
+  if (preScale) {
+    stripped.scale(sx, sy, sz)
+  }
+  const welded = mergeVertices(stripped, MERGE_TOLERANCE)
+  if (welded !== stripped) stripped.dispose()
 
   const posAttr = welded.getAttribute("position")
   const colorAttr = welded.getAttribute("color")
@@ -352,10 +1004,7 @@ function getOrBuildSlicedBase(
 
   welded.dispose()
 
-  const planes = buildSlicePlanes(minCoord, maxCoord, rangeMin, rangeMax, segments)
-  for (const planeVal of planes) {
-    indices = sliceMeshAtPlane(positions, colors, indices, axIdx, planeVal)
-  }
+  indices = sliceMeshAtPlanes(positions, colors, indices, axIdx, activePlanes)
 
   const entry: SlicedDeformCache = {
     key,
@@ -537,7 +1186,9 @@ export function deformGeometry(
   if (cached.colors) {
     out.setAttribute("color", new THREE.BufferAttribute(new Float32Array(cached.colors), 3))
   }
-  out.setIndex(new THREE.BufferAttribute(cached.indices, 1))
+  if (cached.indices) {
+    out.setIndex(new THREE.BufferAttribute(cached.indices, 1))
+  }
   if (postScale) {
     out.scale(postScale.x, postScale.y, postScale.z)
   }

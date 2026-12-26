@@ -602,6 +602,7 @@ export function PlateSettingsModal({
                 <label style={lbl}>
                   <span>X {unitToggleSpan}</span>
                   <StepperNumberInput
+                    decimals={2}
                     className="adivi-num-input"
                     type="number"
                     min={5 * mult}
@@ -623,6 +624,7 @@ export function PlateSettingsModal({
                 <label style={lbl}>
                   <span>Y {unitToggleSpan}</span>
                   <StepperNumberInput
+                    decimals={2}
                     className="adivi-num-input"
                     type="number"
                     min={5 * mult}
@@ -647,6 +649,7 @@ export function PlateSettingsModal({
                     {unitToggleSpan}
                   </span>
                   <StepperNumberInput
+                    decimals={2}
                     className="adivi-num-input"
                     type="number"
                     min={1 * mult}
@@ -737,6 +740,7 @@ export function PlateSettingsModal({
               }}
             />
             <StepperNumberInput
+              decimals={2}
               className="adivi-num-input"
               type="number"
               min={0.01}

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ToolMode } from "../types/editor"
+import { ArrayToolMode, ToolMode } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
 import { axisInk } from "./inspector/shared"
@@ -46,6 +46,13 @@ export const TransformBar = React.memo(function TransformBar({
   textToolActive,
   onTextTool,
   unbakedTools,
+  objectsPanelWidth,
+  inspectorPanelWidth,
+  arrayMode = "off",
+  onToggleArray,
+  onApplyArray,
+  onResetArray,
+  canApplyArray = false,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -88,8 +95,44 @@ export const TransformBar = React.memo(function TransformBar({
   textToolActive: boolean
   onTextTool: () => void
   unbakedTools?: Partial<Record<"deform" | "bevel" | "hollow" | "inflate" | "cut", boolean>>
+  objectsPanelWidth?: number
+  inspectorPanelWidth?: number
+  arrayMode?: ArrayToolMode
+  onToggleArray?: () => void
+  onApplyArray?: () => void
+  onResetArray?: () => void
+  canApplyArray?: boolean
 }) {
   const t = useT()
+  const [moreOpen, setMoreOpen] = React.useState(false)
+  const moreRef = React.useRef<HTMLDivElement | null>(null)
+  const [viewportWidth, setViewportWidth] = React.useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1280
+  )
+
+  React.useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth)
+    window.addEventListener("resize", onResize)
+    return () => window.removeEventListener("resize", onResize)
+  }, [])
+
+  React.useEffect(() => {
+    if (!moreOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (!moreRef.current?.contains(e.target as Node)) {
+        setMoreOpen(false)
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false)
+    }
+    window.addEventListener("pointerdown", onPointerDown)
+    window.addEventListener("keydown", onKeyDown)
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown)
+      window.removeEventListener("keydown", onKeyDown)
+    }
+  }, [moreOpen])
   const toolBtnStyle = (
     active: boolean,
     activeBg: string,
@@ -126,6 +169,120 @@ export const TransformBar = React.memo(function TransformBar({
         }}
       />
     ) : null
+  const secondaryTools: Array<{
+    id: string
+    icon: string
+    label: string
+    title: string
+    shortcut?: string
+    active: boolean
+    activeBg: string
+    unbaked?: boolean
+    onClick: () => void
+  }> = [
+    {
+      id: "measure",
+      icon: "measure",
+      label: t("transform.measure"),
+      title: t("transform.measureTitle"),
+      shortcut: "U",
+      active: toolMode === "measure" && !textToolActive,
+      activeBg: MEASURE_COLOR_CSS,
+      onClick: () => setToolMode("measure"),
+    },
+    {
+      id: "bevel",
+      icon: "bevel",
+      label: t("transform.bevel"),
+      title: t("transform.bevelTitle"),
+      shortcut: "B",
+      active: toolMode === "bevel" && !textToolActive,
+      activeBg: SPECIAL_TOOL_COLOR,
+      unbaked: unbakedTools?.bevel,
+      onClick: () => setToolMode("bevel"),
+    },
+    {
+      id: "hollow",
+      icon: "hollow",
+      label: t("transform.hollow"),
+      title: t("transform.hollow"),
+      active: toolMode === "hollow" && !textToolActive,
+      activeBg: SPECIAL_TOOL_COLOR,
+      unbaked: unbakedTools?.hollow,
+      onClick: () => setToolMode("hollow"),
+    },
+    {
+      id: "cut",
+      icon: "planeCut",
+      label: t("transform.cut"),
+      title: t("transform.cutTitle"),
+      shortcut: "C",
+      active: toolMode === "cut" && !textToolActive,
+      activeBg: SPECIAL_TOOL_COLOR,
+      unbaked: unbakedTools?.cut,
+      onClick: () => setToolMode("cut"),
+    },
+    {
+      id: "deform",
+      icon: "deform",
+      label: t("transform.deform"),
+      title: t("transform.deformTitle"),
+      active: toolMode === "deform" && !textToolActive,
+      activeBg: SPECIAL_TOOL_COLOR,
+      unbaked: unbakedTools?.deform,
+      onClick: () => setToolMode("deform"),
+    },
+    {
+      id: "inflate",
+      icon: "inflate",
+      label: t("transform.inflate"),
+      title: t("transform.inflateTitle"),
+      shortcut: "I",
+      active: toolMode === "inflate" && !textToolActive,
+      activeBg: SPECIAL_TOOL_COLOR,
+      unbaked: unbakedTools?.inflate,
+      onClick: () => setToolMode("inflate"),
+    },
+  ]
+  if (showTextTool) {
+    secondaryTools.push({
+      id: "text",
+      icon: "textShape",
+      label: t("transform.text"),
+      title: t("transform.textTitle"),
+      active: textToolActive,
+      activeBg: SPECIAL_TOOL_COLOR,
+      onClick: onTextTool,
+    })
+  }
+
+  const leftBound = 14 + 298 + 12
+  const rightBound = inspectorCollapsed
+    ? 14 + 160 + 12
+    : 14 + (inspectorPanelWidth ?? objectsPanelWidth ?? 308) + 12
+  const availableBarWidth =
+    viewportWidth <= 700
+      ? viewportWidth - 16
+      : Math.max(200, viewportWidth - 2 * Math.max(leftBound, rightBound))
+  const rightBudgetPx = availableBarWidth - 144
+  const maxSlots = Math.max(1, Math.floor((rightBudgetPx - 4) / 34))
+
+  let visibleTools = secondaryTools
+  let overflowTools: typeof secondaryTools = []
+  if (secondaryTools.length > maxSlots) {
+    const visibleCount = Math.max(1, maxSlots - 1)
+    visibleTools = secondaryTools.slice(0, visibleCount)
+    overflowTools = secondaryTools.slice(visibleCount)
+    const activeOverflowIdx = overflowTools.findIndex((item) => item.active)
+    if (activeOverflowIdx >= 0) {
+      const [activeItem] = overflowTools.splice(activeOverflowIdx, 1)
+      const displaced = visibleTools[visibleTools.length - 1]
+      visibleTools[visibleTools.length - 1] = activeItem
+      if (displaced) overflowTools.unshift(displaced)
+    }
+  }
+  const hasOverflowUnbaked = overflowTools.some((item) => item.unbaked)
+
   return (
     <div
       className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}${inspectorCollapsed ? "" : " adivi-transform-bar-below-inspector"}`}
@@ -141,7 +298,7 @@ export const TransformBar = React.memo(function TransformBar({
         zIndex: 14,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, position: "relative", zIndex: 30 }}>
         <div
           style={{
             ...glass,
@@ -150,6 +307,7 @@ export const TransformBar = React.memo(function TransformBar({
             padding: 2,
             display: "flex",
             gap: 2,
+            flexShrink: 0,
           }}
         >
           {[
@@ -173,98 +331,126 @@ export const TransformBar = React.memo(function TransformBar({
           })}
         </div>
 
-        <div
-          style={{
-            ...glass,
-            height: 36,
-            borderRadius: rSm,
-            padding: 2,
-            display: "flex",
-            gap: 2,
-          }}
-        >
-          <button
-            type="button"
-            title={t("transform.measureTitle")}
-            aria-label={t("transform.measure")}
-            aria-pressed={toolMode === "measure" && !textToolActive}
-            onClick={() => setToolMode("measure")}
-            style={toolBtnStyle(toolMode === "measure" && !textToolActive, MEASURE_COLOR_CSS)}
+        <div ref={moreRef} style={{ position: "relative", flexShrink: 0 }}>
+          <div
+            style={{
+              ...glass,
+              height: 36,
+              borderRadius: rSm,
+              padding: 2,
+              display: "flex",
+              gap: 2,
+            }}
           >
-            <Icon name="measure" size={18} />
-          </button>
-          <button
-            type="button"
-            title={t("transform.bevelTitle")}
-            aria-label={t("transform.bevel")}
-            aria-pressed={toolMode === "bevel" && !textToolActive}
-            onClick={() => setToolMode("bevel")}
-            style={toolBtnStyle(toolMode === "bevel" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
-          >
-            <Icon name="bevel" size={18} />
-            {renderUnbakedDot(unbakedTools?.bevel)}
-          </button>
-          <button
-            type="button"
-            title={t("transform.hollow")}
-            aria-label={t("transform.hollow")}
-            aria-pressed={toolMode === "hollow" && !textToolActive}
-            onClick={() => setToolMode("hollow")}
-            style={toolBtnStyle(toolMode === "hollow" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
-          >
-            <Icon name="hollow" size={18} />
-            {renderUnbakedDot(unbakedTools?.hollow)}
-          </button>
-          <button
-            type="button"
-            title={t("transform.deformTitle")}
-            aria-label={t("transform.deform")}
-            aria-pressed={toolMode === "deform" && !textToolActive}
-            onClick={() => setToolMode("deform")}
-            style={toolBtnStyle(toolMode === "deform" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
-          >
-            <Icon name="deform" size={18} />
-            {renderUnbakedDot(unbakedTools?.deform)}
-          </button>
-          <button
-            type="button"
-            title={t("transform.inflateTitle")}
-            aria-label={t("transform.inflate")}
-            aria-pressed={toolMode === "inflate" && !textToolActive}
-            onClick={() => setToolMode("inflate")}
-            style={toolBtnStyle(toolMode === "inflate" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
-          >
-            <Icon name="inflate" size={18} />
-            {renderUnbakedDot(unbakedTools?.inflate)}
-          </button>
-          <button
-            type="button"
-            title={t("transform.cutTitle")}
-            aria-label={t("transform.cut")}
-            aria-pressed={toolMode === "cut" && !textToolActive}
-            onClick={() => setToolMode("cut")}
-            style={toolBtnStyle(toolMode === "cut" && !textToolActive, SPECIAL_TOOL_COLOR, true)}
-          >
-            <Icon name="planeCut" size={18} />
-            {renderUnbakedDot(unbakedTools?.cut)}
-          </button>
-          {showTextTool && (
-            <button
-              type="button"
-              title={t("transform.textTitle")}
-              aria-label={t("transform.text")}
-              aria-pressed={textToolActive}
-              onClick={onTextTool}
-              style={toolBtnStyle(textToolActive, SPECIAL_TOOL_COLOR)}
+            {visibleTools.map((tool) => (
+              <button
+                key={tool.id}
+                type="button"
+                title={tool.title}
+                aria-label={tool.label}
+                aria-pressed={tool.active}
+                onClick={tool.onClick}
+                style={toolBtnStyle(tool.active, tool.activeBg, tool.unbaked !== undefined)}
+              >
+                <Icon name={tool.icon} size={18} />
+                {renderUnbakedDot(tool.unbaked)}
+              </button>
+            ))}
+            {overflowTools.length > 0 && (
+              <button
+                type="button"
+                title={t("transform.moreTools")}
+                aria-label={t("transform.moreTools")}
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                onClick={() => setMoreOpen((v) => !v)}
+                style={{
+                  ...toolBtnStyle(moreOpen, "rgba(255,255,255,0.12)", true),
+                  outline: "none",
+                }}
+              >
+                <Icon name="more" size={18} />
+                {renderUnbakedDot(hasOverflowUnbaked)}
+              </button>
+            )}
+          </div>
+          {overflowTools.length > 0 && moreOpen && (
+            <div
+              role="menu"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                ...glass,
+                position: "absolute",
+                top: 40,
+                right: 0,
+                minWidth: 176,
+                borderRadius: rSm,
+                padding: 4,
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+                zIndex: 60,
+                boxShadow: "0 10px 28px rgba(0,0,0,0.38)",
+              }}
             >
-              <Icon name="textShape" size={18} />
-            </button>
+              {overflowTools.map((tool) => (
+                <button
+                  key={tool.id}
+                  type="button"
+                  role="menuitem"
+                  className="adivi-ctx-btn"
+                  onClick={() => {
+                    setMoreOpen(false)
+                    tool.onClick()
+                  }}
+                  style={{
+                    height: 30,
+                    padding: "0 8px",
+                    border: "none",
+                    borderRadius: Math.max(2, rSm - 2),
+                    backgroundColor: tool.active ? tool.activeBg : "transparent",
+                    color: tool.active ? "#FFFFFF" : "#E2E8F0",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 10,
+                    cursor: "pointer",
+                    textAlign: "left",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <Icon name={tool.icon} size={15} />
+                    <span>{tool.label}</span>
+                    {tool.unbaked && (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 6,
+                          height: 6,
+                          borderRadius: "50%",
+                          backgroundColor: "#F97316",
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                  </span>
+                  {tool.shortcut && (
+                    <span style={{ fontSize: 11, color: tool.active ? "#E2E8F0" : "#94A3B8" }}>
+                      {tool.shortcut}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       </div>
 
       {toolMode === "cut" && !textToolActive && cutToolMode === "curve" && onApplyCurveCut && (
-        <div style={{ display: "flex", gap: 5 }}>
+        <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
           <button
             type="button"
             disabled={!canApplyCurveCut}
@@ -328,7 +514,7 @@ export const TransformBar = React.memo(function TransformBar({
       )}
 
       {toolMode === "cut" && !textToolActive && cutToolMode !== "curve" && cutToolMode !== "section" && onApplyCut && (
-        <div style={{ display: "flex", gap: 5 }}>
+        <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
           <button
             type="button"
             title={t("inspector.cut.apply")}
@@ -380,13 +566,43 @@ export const TransformBar = React.memo(function TransformBar({
         </div>
       )}
 
-      {(toolMode === "transform" ||
+      {toolMode === "move" && arrayMode !== "off" && (onApplyArray || onResetArray) ? (
+        <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
+          {onApplyArray && (
+            <button
+              type="button"
+              disabled={!canApplyArray}
+              onClick={onApplyArray}
+              style={{
+                ...contextualBtnStyle(false),
+                opacity: canApplyArray ? 1 : 0.45,
+                cursor: canApplyArray ? "pointer" : "default",
+              }}
+            >
+              <span>{t("inspector.array.apply")}</span>
+            </button>
+          )}
+          {onResetArray && (
+            <button
+              type="button"
+              title={t("inspector.array.reset")}
+              aria-label={t("inspector.array.reset")}
+              onClick={onResetArray}
+              style={contextualBtnStyle(false)}
+            >
+              <Icon name="reset" size={14} />
+              <span>{t("menu.reset")}</span>
+            </button>
+          )}
+        </div>
+      ) : (toolMode === "transform" ||
         toolMode === "move" ||
         toolMode === "rotate") &&
         (showDropButton ||
           (showCenterButton &&
-            (toolMode === "transform" || toolMode === "move"))) && (
-          <div style={{ display: "flex", gap: 5 }}>
+            (toolMode === "transform" || toolMode === "move")) ||
+          (toolMode === "move" && Boolean(onToggleArray))) && (
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1 }}>
             {showDropButton && (
               <button
                 type="button"
@@ -410,13 +626,25 @@ export const TransformBar = React.memo(function TransformBar({
                   <span>{t("transform.center")}</span>
                 </button>
               )}
+            {toolMode === "move" && onToggleArray && (
+              <button
+                type="button"
+                title={t("transform.arrayTitle")}
+                aria-pressed={arrayMode !== "off"}
+                onClick={onToggleArray}
+                style={contextualBtnStyle(false)}
+              >
+                <Icon name="array" size={14} />
+                <span>{t("transform.array")}</span>
+              </button>
+            )}
           </div>
         )}
 
       {toolMode === "bevel" &&
         !textToolActive &&
         (onBevelResetActiveEntry || onBevelAddEntry) && (
-          <div style={{ display: "flex", gap: 5 }}>
+          <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
             {onBevelAddEntry && (
               <button
                 type="button"
@@ -455,7 +683,7 @@ export const TransformBar = React.memo(function TransformBar({
         )}
 
       {toolMode === "scale" && showResetScaleButton && handleResetScale && (
-        <div style={{ display: "flex", gap: 5 }}>
+        <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
           <button
             type="button"
             title={t("transform.resetScaleTitle")}
@@ -476,6 +704,8 @@ export const TransformBar = React.memo(function TransformBar({
             alignItems: "center",
             justifyContent: "center",
             gap: 5,
+            position: "relative",
+            zIndex: 1,
           }}
         >
           {(

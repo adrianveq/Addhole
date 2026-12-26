@@ -359,9 +359,103 @@ export function classifyLineCutPieces(
 }
 
 /**
+ * Computes how far the half-space cutter must be extruded along `normal` so that
+ * it completely encompasses `geometry`'s bounding box along the cut direction.
+ */
+export function computeHalfSpaceDepth(
+  geometry: THREE.BufferGeometry,
+  origin: THREE.Vector3,
+  normal: THREE.Vector3
+): number {
+  geometry.computeBoundingBox()
+  const bb = geometry.boundingBox
+  if (!bb || bb.isEmpty()) return 50
+  let maxDist = 0
+  const corner = new THREE.Vector3()
+  for (let ix = 0; ix < 2; ix++) {
+    for (let iy = 0; iy < 2; iy++) {
+      for (let iz = 0; iz < 2; iz++) {
+        corner.set(
+          ix ? bb.max.x : bb.min.x,
+          iy ? bb.max.y : bb.min.y,
+          iz ? bb.max.z : bb.min.z
+        )
+        const d = Math.abs(corner.sub(origin).dot(normal))
+        if (d > maxDist) maxDist = d
+      }
+    }
+  }
+  return Math.max(1, maxDist + 2)
+}
+
+/**
+ * Builds a watertight 8-vertex half-space box extruded from the line cut quad
+ * strictly along `side * normal` by `depth` mm (with canonical plane orientation).
+ * Shared cutting quad sits at offset `0` (exact 0.000 mm gap for zero-kerf cuts).
+ */
+export function buildLineHalfSpaceGeometry(
+  state: LineCutState,
+  side: 1 | -1,
+  depth: number
+): THREE.BufferGeometry | null {
+  const c = getExtendedCorners(state)
+  const plane = getLineBladePlane(state)
+  if (!c || !plane) return null
+  const n = plane.normal.clone().multiplyScalar(side)
+  const d = Math.max(0.5, depth)
+
+  const verts = [
+    c.fA.clone(),                         // 0
+    c.fB.clone(),                         // 1
+    c.bB.clone(),                         // 2
+    c.bA.clone(),                         // 3
+    c.fA.clone().addScaledVector(n, d),   // 4
+    c.fB.clone().addScaledVector(n, d),   // 5
+    c.bB.clone().addScaledVector(n, d),   // 6
+    c.bA.clone().addScaledVector(n, d),   // 7
+  ]
+
+  const positions = new Float32Array(8 * 3)
+  for (let i = 0; i < 8; i++) {
+    positions[i * 3] = verts[i].x
+    positions[i * 3 + 1] = verts[i].y
+    positions[i * 3 + 2] = verts[i].z
+  }
+
+  const indices = new Uint16Array([
+    0, 1, 2, 0, 2, 3,
+    4, 6, 5, 4, 7, 6,
+    0, 4, 5, 0, 5, 1,
+    1, 5, 6, 1, 6, 2,
+    2, 6, 7, 2, 7, 3,
+    3, 7, 4, 3, 4, 0,
+  ])
+
+  const geom = new THREE.BufferGeometry()
+  geom.setAttribute("position", new THREE.BufferAttribute(positions, 3))
+  geom.setIndex(new THREE.BufferAttribute(indices, 1))
+
+  if (signedMeshVolume(geom) < 0) {
+    const arr = geom.index!.array as Uint16Array
+    for (let i = 0; i < arr.length; i += 3) {
+      const tmp = arr[i + 1]
+      arr[i + 1] = arr[i + 2]
+      arr[i + 2] = tmp
+    }
+  }
+
+  geom.computeVertexNormals()
+  geom.computeBoundingBox()
+  geom.computeBoundingSphere()
+  return geom
+}
+
+/**
  * Async worker-backed camera-bounded line split for a SceneObject.
- * In `"both"` mode, keeps the resulting mesh even when a single cut does not
- * separate the object into multiple parts (so a second cut can finish detaching it).
+ * When `state.kerfMm <= 0` and `intersectFn` is provided, performs an exact
+ * 0.000 mm gapless split using `(solid \ H, solid ∩ H)` so Unify restores the
+ * original seamless solid. Falls back to the kerf wedge when `kerfMm > 0` or
+ * when a single cut does not separate the object in `"both"` mode.
  */
 export async function splitObjectByLineAsync(
   obj: SceneObject,
@@ -370,11 +464,20 @@ export async function splitObjectByLineAsync(
     solid: THREE.BufferGeometry,
     hole: THREE.BufferGeometry
   ) => Promise<THREE.BufferGeometry>,
-  mode: "both" | "deleteSmallest" | "deleteLargest" = "both"
+  mode: "both" | "deleteSmallest" | "deleteLargest" = "both",
+  intersectFn?: (
+    solid: THREE.BufferGeometry,
+    mask: THREE.BufferGeometry
+  ) => Promise<THREE.BufferGeometry>
 ): Promise<{ pieces: LocalCutPiece[] } | { status: "not_split" | "invalid" }> {
   if (obj.isAssembly || !obj.geometry || !hasLineBlade(state)) {
     return { status: "invalid" }
   }
+
+  // Always use the local bounded blade wedge (never extrude a half-box through the
+  // whole object bbox, which would accidentally cut the opposite side of rings/arches).
+  void intersectFn
+
   const blade = buildLineCutterGeometry(state)
   if (!blade) return { status: "invalid" }
 

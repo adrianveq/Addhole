@@ -4,6 +4,25 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [Unreleased]
 
+## [0.2.6-alpha] - 2026-12-26
+### Dodano
+- **Narzędzie Szyk — Liniowy, Siatka i Kołowy (`ArraySection`, `useViewportArrayPreview`, `arrayOps.ts`)**: Dodano nieniszczący podgląd szyku 3D na żywo w narzędziu **Przesuń i Szyk** (również z menu kontekstowego **Szyk...** oraz paska `TransformBar`) z trybami **Liniowy** (krok/całość), **Siatka** (szczelina/zakres X/Y/Z z przesunięciem co drugiego rzędu o 50%) oraz **Kołowy** (promień, kąt, skok spirali, środek obrotu przy promieniu lub na środku stołu `0,0`, obracanie kopii), interaktywnymi kapsułkami liczby kopii w 3D (`−` / `+` / scroll) i etykietami przeciągania, opcjami **Połącz jako instancje** i **Grupuj wynik** przy zatwierdzaniu, limitem kopii oraz osobną historią Cofnij/Ponów dla zmian szyku (z testami jednostkowymi w `arrayOps.test.ts`).
+- **Responsywne menu przepełnienia w `TransformBar`**: Dodano menu **Więcej narzędzi** na węższych ekranach i przy szerokich panelach, aby narzędzia drugorzędne pozostawały łatwo dostępne bez nachodzenia na boczne panele.
+- **Blokada poziomego przekroju w cięciu krzywą (`autoLoopCut.ts`, `useViewportOrganicCut.ts`)**: Przytrzymanie `Shift` podczas podglądu/przesuwania pętli Auto-Loop blokuje płaszczyznę cięcia w poziomie (oś świata Z, `forcedNormalLocal`).
+
+### Zmieniono
+- **Rzeczywisty postęp upraszczania siatki i pasek nieokreślony (`meshSimplify.ts`, `groupCsg.worker.ts`, `App.tsx`, `styles.css`)**: Zastąpiono symulowany licznik postępu prawdziwym raportowaniem etapów (`Welding vertices`, `Building quadrics`, `Indexing edges`, `Collapsing edges`, `Rebuilding mesh`, `Checking manifold`) dla upraszczania siatki oraz animowanym paskiem nieokreślonym z nazwą etapu i czasem trwania dla pozostałych operacji w tle.
+- **Limit punktów w cięciu krzywą (`CurveCutSection.tsx`)**: Zwiększono maksymalną wartość suwaka **Punkty** z `24` do `32`.
+- **Stałe 2 miejsca po przecinku w `StepperNumberInput` i spójne odczyty długości**: Dodano prop `decimals` z lokalnym buforem edycji podczas fokusu i `tabular-nums` w `StepperNumberInput` we wszystkich sekcjach inspektora i oknach dialogowych (`Bevel`, `Edge Bevel`, `Cut`, `Hollow`, `Inflate`, `Position`, `Scale`, `Primitive Dimensions`, `Snapping`, `PlateSettingsModal`, `RoundedBoxModal`, `SvgImportModal`), a odczyty w `CurveCutSection`, `LineCutSection` i `HollowSection` przełączono na `fmt()`, eliminując drgania zaokrągleń.
+- **Rozszerzony zakres wygięcia Deform (`±360°`) i lepsze cięcie hybrydowych siatek (`deformOps.ts`)**: Zwiększono zakres suwaka Bend z `±180°` do `±360°`, dodano `pruneUnneededPlanes()` i `sliceMeshAtPlanes()`, dzięki czemu płaskie podstawy zachowują czyste cięcia, a gęste organiczne obszary pomijają zbędne cięcie (rozbudowano testy w `deformOps.test.ts`).
+- **Porządek narzędzi i czytelniejszy inspektor (`TransformBar`, `InspectorPanel`, `ContextMenu`)**: Zmieniono nazwy **Przesuń** na **Przesuń i Szyk** oraz **Obróć** na **Obróć i Lustro**, dodano ikonę i nazwę `measure` w nagłówku inspektora, ukryto sekcje **Skala** i **Obrót** w trybie **Przesuń i Szyk** oraz dodano kontekstowe przyciski **Zastosuj** / **Reset** podczas aktywnego podglądu szyku.
+- **Tłumaczenia (`translations.ts`)**: Dodano 40 kluczy EN/PL dla narzędzia Szyk, menu **Więcej narzędzi** i menu kontekstowego (525 kluczy w każdym języku, pełna zgodność).
+
+### Poprawiono
+- **Auto-Loop i bezpieczeństwo cięcia przy zerowej szczelinie (`useViewportOrganicCut.ts`, `organicCutOps.ts`, `lineCutOps.ts`, `cutPlaneOps.ts`)**: Skwantowano cache trafień kursora (`0.5 mm`) i zawężono promień przyciągania do ostrych krawędzi (`8 px → 4 px`) dla płynniejszej pracy pętli na płaskich ścianach low-poly; zabezpieczono `buildOrganicCutterGeometry` dla `kerfMm = 0` (`|| 0.04`); utrzymano lokalne ograniczone ostrza/wstęgi zamiast półprzestrzeni na cały bbox, aby nie nacinać przypadkiem przeciwnej strony pierścieni/łuków (dodając jednocześnie pomocnicze `intersectKeepingVoids` i generatory półprzestrzeni); zwiększono też precyzję pozycji fragmentów po cięciu w `applyCutPiecesToInstances` z `2` do `4` miejsc po przecinku.
+- **Niezawodność skrótów Cofnij/Ponów (`useKeyboardShortcuts.ts`, `useUndoRedo.ts`)**: Przeniesiono obsługę `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` do fazy capture z fallbackiem `e.code` (`KeyZ` / `KeyY`) dla innych układów klawiatury oraz dodano znaczniki czasu `lastPastTs` / `lastFutureTs`, aby historia Cofnij/Ponów poprawnie przeplatała się z historią podglądu szyku.
+- **Odbudowa tekstur stołu roboczego po utracie WebGL (`sceneHelpers.ts`, `ViewportCanvas.tsx`)**: Dodano `configurePlateCanvasTexture()`, wywołanie `refreshTextures()` przy `webglcontextrestored`, fallback dla braku `CanvasRenderingContext2D.roundRect` oraz `renderOrder = -8` dla etykiety i ikony ustawień stołu.
+
 ## [0.2.5-alpha] - 2026-12-24
 ### Dodano
 - **Baner ostrzeżenia o gęstej siatce (`HighPolyBanner`)**: Wyświetla ostrzeżenie dla bardzo gęstych modeli wraz z przyciskiem szybkiego uproszczenia siatki.

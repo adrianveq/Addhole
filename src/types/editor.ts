@@ -106,6 +106,62 @@ export const DEFAULT_DEFORM_PARAMS: DeformParams = {
   rangeMin: 0,
   rangeMax: 1,
 }
+
+export type ArrayToolMode = "off" | "linear" | "grid" | "radial"
+export type ArraySpacingMode = "gap" | "step" | "total"
+export type ArrayAxis = "x" | "y" | "z"
+export type ArrayPivotMode = "radius" | "plateCenter"
+
+export interface ArrayParams {
+  mode: ArrayToolMode
+  // Linear (simple free/diagonal 3D line)
+  linearCount: number
+  linearSpacingMode: "total" | "step"
+  linearOffsetMm: Vec3
+  // Grid (orthogonal 2D/3D matrix)
+  countX: number
+  countY: number
+  countZ: number
+  spacingMode: ArraySpacingMode
+  offsetMm: Vec3
+  stagger: boolean
+  space: "global" | "local"
+  // Radial
+  radialCount: number
+  radialAxis: ArrayAxis
+  radialRadiusMm: number
+  radialAngleDeg: number
+  radialRotateItems: boolean
+  radialPivot: ArrayPivotMode
+  radialDirDeg?: number
+  radialHelixMm: number
+  linkInstances: boolean
+  groupResult: boolean
+}
+
+export const DEFAULT_ARRAY_PARAMS: ArrayParams = {
+  mode: "off",
+  linearCount: 4,
+  linearSpacingMode: "total",
+  linearOffsetMm: { x: 60, y: 0, z: 0 },
+  countX: 3,
+  countY: 2,
+  countZ: 1,
+  spacingMode: "total",
+  offsetMm: { x: 60, y: 30, z: 30 },
+  stagger: false,
+  space: "global",
+  radialCount: 6,
+  radialAxis: "z",
+  radialRadiusMm: 25,
+  radialAngleDeg: 360,
+  radialRotateItems: true,
+  radialPivot: "radius",
+  radialDirDeg: 0,
+  radialHelixMm: 0,
+  linkInstances: true,
+  groupResult: true,
+}
 export type LengthUnit = "cm" | "mm"
 export type ScaleDimUnit = LengthUnit | "%"
 /** Scale can use %; position and mesh size use {@link LengthUnit}. */

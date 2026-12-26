@@ -226,6 +226,7 @@ export function useViewportOrganicCut({
     Array<{ points: OrganicCutPoint[]; closed: boolean }>
   >([])
   const lastHoverMoveRef = React.useRef(0)
+  const lastPointerClientRef = React.useRef<{ x: number; y: number } | null>(null)
   const lastSnapMoveRef = React.useRef(0)
   const slideRafRef = React.useRef<number | null>(null)
   const pendingSlidePtRef = React.useRef<{ x: number; y: number } | null>(null)
@@ -928,7 +929,8 @@ export function useViewportOrganicCut({
     const updateAutoLoopHover = (
       clientX: number,
       clientY: number,
-      force = false
+      force = false,
+      lockHorizontal = false
     ) => {
       const targetMesh = getTargetMesh()
       const triCount = targetMesh?.geometry.index
@@ -950,7 +952,12 @@ export function useViewportOrganicCut({
 
       const tiltKey = Math.round(tiltAngleRef.current / TILT_STEP_RAD)
       const ptCount = stateRef.current.autoLoopPoints
-      const cacheKey = `${hit.mesh.uuid}:${hit.faceIndex}:${tiltKey}:${ptCount}`
+      // Quantize hit position (0.5 mm) so moving along large low-poly triangles updates the loop smoothly
+      const qx = Math.round(hit.localPos.x * 2)
+      const qy = Math.round(hit.localPos.y * 2)
+      const qz = Math.round(hit.localPos.z * 2)
+      const lockKey = lockHorizontal ? "H" : "A"
+      const cacheKey = `${hit.mesh.uuid}:${hit.faceIndex}:${qx},${qy},${qz}:${tiltKey}:${ptCount}:${lockKey}`
       if (!force && autoLoopCacheRef.current?.key === cacheKey) {
         if (autoLoopPreviewRef.current !== autoLoopCacheRef.current.result) {
           autoLoopPreviewRef.current = autoLoopCacheRef.current.result
@@ -959,14 +966,24 @@ export function useViewportOrganicCut({
         return
       }
 
-      // 1. If hovering right near a sharp 90° crease (like a neck/collar seam) and not manually tilted,
+      // Compute world-Z horizontal axis in mesh local space when Shift is held
+      let forcedNormalLocal: THREE.Vector3 | undefined
+      if (lockHorizontal) {
+        const invRot = new THREE.Quaternion()
+        hit.mesh.matrixWorld.decompose(new THREE.Vector3(), invRot, new THREE.Vector3())
+        invRot.invert()
+        forcedNormalLocal = new THREE.Vector3(0, 0, 1).applyQuaternion(invRot).normalize()
+      }
+
+      // 1. If hovering right near a sharp crease (like a neck/collar seam) and not manually tilted/locked,
       //    trace the exact dihedral-aware sharp-edge loop in 1 click!
+      //    Use a tight 4 px radius so low-poly flat faces prefer cross-section auto-loop over side creases.
       let detected: AutoLoopResult | null = null
-      if (tiltKey === 0) {
+      if (tiltKey === 0 && !lockHorizontal) {
         const cam = cameraRef.current?.getCamera() ?? null
         const vh = dom.getBoundingClientRect().height || 800
         const worldHit = hit.localPos.clone().applyMatrix4(hit.mesh.matrixWorld)
-        const snapWorld = computePixelWorldRadius(worldHit, cam, vh, 8)
+        const snapWorld = computePixelWorldRadius(worldHit, cam, vh, 4)
         const s = new THREE.Vector3()
         hit.mesh.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), s)
         const avgScale = Math.max(
@@ -1028,6 +1045,7 @@ export function useViewportOrganicCut({
           {
             targetPoints: ptCount,
             tiltAngleRad: tiltAngleRef.current,
+            forcedNormalLocal,
           }
         )
       }
@@ -1175,7 +1193,7 @@ export function useViewportOrganicCut({
             wasControlsEnabled: controls ? controls.enabled : true,
           }
           if (controls) controls.enabled = false
-          updateAutoLoopHover(e.clientX, e.clientY, true)
+          updateAutoLoopHover(e.clientX, e.clientY, true, e.shiftKey)
           e.stopPropagation()
         }
       }
@@ -1271,7 +1289,7 @@ export function useViewportOrganicCut({
 
       if (altSlidingRef.current) {
         if (e.pointerId !== altSlidingRef.current.pointerId) return
-        updateAutoLoopHover(e.clientX, e.clientY)
+        updateAutoLoopHover(e.clientX, e.clientY, false, e.shiftKey)
         e.stopPropagation()
         return
       }
@@ -1300,6 +1318,7 @@ export function useViewportOrganicCut({
       }
 
       if (isTouch) return
+      lastPointerClientRef.current = { x: e.clientX, y: e.clientY }
 
       const hIdxForLoop = findNearestPointIdx(e.clientX, e.clientY)
       const hasPlacedLoop =
@@ -1311,7 +1330,7 @@ export function useViewportOrganicCut({
           hIdxForLoop === null)
       ) {
         if (snapHoverRef.current) snapHoverRef.current = null
-        updateAutoLoopHover(e.clientX, e.clientY)
+        updateAutoLoopHover(e.clientX, e.clientY, false, e.shiftKey)
         return
       }
 
@@ -1522,7 +1541,7 @@ export function useViewportOrganicCut({
         const delta = e.deltaY < 0 ? 2 : -2
         const meshForSnap = getTargetMesh()
         onChangeRef.current?.((prev) => {
-          const nextCount = Math.max(4, Math.min(24, prev.points.length + delta))
+          const nextCount = Math.max(4, Math.min(32, prev.points.length + delta))
           if (nextCount === prev.points.length) return prev
           const snappedPoints = resampleAndSnapClosedLoop(
             prev.points,
@@ -1573,6 +1592,17 @@ export function useViewportOrganicCut({
           e.preventDefault()
           onChangeRef.current?.((prev) => ({ ...prev, closed: true }))
         }
+      } else if (e.key === "Shift" && lastPointerClientRef.current) {
+        const hasPlacedLoop =
+          stateRef.current.closed && stateRef.current.points.length >= 3
+        if (stateRef.current.selectionMode === "loop" && !hasPlacedLoop) {
+          updateAutoLoopHover(
+            lastPointerClientRef.current.x,
+            lastPointerClientRef.current.y,
+            true,
+            true
+          )
+        }
       } else if (e.key === "Escape") {
         releaseControls()
         if (autoLoopPreviewRef.current) {
@@ -1583,6 +1613,19 @@ export function useViewportOrganicCut({
     }
 
     const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Shift" && lastPointerClientRef.current) {
+        const hasPlacedLoop =
+          stateRef.current.closed && stateRef.current.points.length >= 3
+        if (stateRef.current.selectionMode === "loop" && !hasPlacedLoop) {
+          updateAutoLoopHover(
+            lastPointerClientRef.current.x,
+            lastPointerClientRef.current.y,
+            true,
+            false
+          )
+        }
+        return
+      }
       if (e.key === "Alt" && !altSlidingRef.current && autoLoopPreviewRef.current) {
         autoLoopPreviewRef.current = null
         rebuildVisuals()

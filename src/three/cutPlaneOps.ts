@@ -406,9 +406,9 @@ export function applyCutPiecesToInstances(
         baseDim: baseDimCmFromGeometry(piece.geometry),
         partCount: Math.max(1, findConnectedComponents(piece.geometry).length),
         pos: {
-          x: Number((o.pos.x + parentDeltaMm.x / 10).toFixed(2)),
-          y: Number((o.pos.y + parentDeltaMm.y / 10).toFixed(2)),
-          z: Number((o.pos.z + parentDeltaMm.z / 10).toFixed(2)),
+          x: Number((o.pos.x + parentDeltaMm.x / 10).toFixed(4)),
+          y: Number((o.pos.y + parentDeltaMm.y / 10).toFixed(4)),
+          z: Number((o.pos.z + parentDeltaMm.z / 10).toFixed(4)),
         },
         instanceGroupId: pieceGroupIds[idx],
         primitiveKind: undefined,

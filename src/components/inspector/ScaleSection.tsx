@@ -143,6 +143,7 @@ export function ScaleSection({
               </span>
             </span>
             <StepperNumberInput
+              decimals={2}
               className="adivi-num-input"
               type="number"
               data-transform-kind="scale"

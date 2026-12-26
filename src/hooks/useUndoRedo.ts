@@ -25,6 +25,8 @@ export function useUndoRedo({
     past: EditorSnapshot[]
     future: EditorSnapshot[]
   }>({ past: [], future: [] })
+  const lastPastTsRef = React.useRef(0)
+  const lastFutureTsRef = React.useRef(0)
 
   const captureSnapshotRef = React.useRef(captureSnapshot)
   captureSnapshotRef.current = captureSnapshot
@@ -44,9 +46,11 @@ export function useUndoRedo({
   const pushPast = React.useCallback(
     (snapshot: EditorSnapshot) => {
       historyRef.current.past.push(snapshot)
+      lastPastTsRef.current = Date.now()
       evictPastOverCap(historyRef.current.past, historyCap)
       disposeFutureStack(historyRef.current.future)
       historyRef.current.future = []
+      lastFutureTsRef.current = 0
       setTimeout(syncHistFlags, 0)
     },
     [historyCap, syncHistFlags]
@@ -60,6 +64,10 @@ export function useUndoRedo({
     if (!historyRef.current.past.length) return
     const previous = historyRef.current.past.pop()!
     historyRef.current.future.push(captureSnapshotRef.current())
+    lastFutureTsRef.current = Date.now()
+    if (!historyRef.current.past.length) {
+      lastPastTsRef.current = 0
+    }
     applySnapshot(previous)
     recordDiagnosticEvent("undo")
     disposeEditorSnapshot(previous)
@@ -70,6 +78,10 @@ export function useUndoRedo({
     if (!historyRef.current.future.length) return
     const next = historyRef.current.future.pop()!
     historyRef.current.past.push(captureSnapshotRef.current())
+    lastPastTsRef.current = Date.now()
+    if (!historyRef.current.future.length) {
+      lastFutureTsRef.current = 0
+    }
     evictPastOverCap(historyRef.current.past, historyCap)
     applySnapshot(next)
     recordDiagnosticEvent("redo")
@@ -81,8 +93,13 @@ export function useUndoRedo({
     disposeFutureStack(historyRef.current.past)
     disposeFutureStack(historyRef.current.future)
     historyRef.current = { past: [], future: [] }
+    lastPastTsRef.current = 0
+    lastFutureTsRef.current = 0
     syncHistFlags()
   }, [syncHistFlags])
+
+  const getLastPastTs = React.useCallback(() => lastPastTsRef.current, [])
+  const getLastFutureTs = React.useCallback(() => lastFutureTsRef.current, [])
 
   return {
     historyRef,
@@ -93,5 +110,7 @@ export function useUndoRedo({
     handleUndo,
     handleRedo,
     clearHistory,
+    getLastPastTs,
+    getLastFutureTs,
   }
 }

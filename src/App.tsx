@@ -27,6 +27,12 @@ import { AutosaveQuotaBanner } from "./components/app/AutosaveQuotaBanner"
 import { HiddenFileInputs } from "./components/app/HiddenFileInputs"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import {
+  computeArrayTransforms,
+  computeSelectionBoundsMm,
+} from "./three/arrayOps"
+import {
+  ArrayParams,
+  DEFAULT_ARRAY_PARAMS,
   BevelEdgeDescriptor,
   BevelMode,
   BevelModifierEntry,
@@ -585,9 +591,13 @@ export function Adivi3DModelViewer() {
     space?: "local" | "global"
   } | null>(null)
   const [mirrorSpace, setMirrorSpace] = React.useState<"local" | "global">("local")
+  const [arrayParams, setArrayParams] = React.useState<ArrayParams>(DEFAULT_ARRAY_PARAMS)
   const [loadingText, setLoadingText] = React.useState("")
   const [showLoadingOverlay, setShowLoadingOverlay] = React.useState(false)
   const [loadingProgress, setLoadingProgress] = React.useState<number | null>(null)
+  const [loadingStage, setLoadingStage] = React.useState("")
+  const [loadingElapsedSec, setLoadingElapsedSec] = React.useState(0)
+  const loadingStartedAtRef = React.useRef<number>(0)
   const [canCancelCsgTask, setCanCancelCsgTask] = React.useState(false)
   const [canCancelImportTask, setCanCancelImportTask] = React.useState(false)
   const activeImportAbortRef = React.useRef<AbortController | null>(null)
@@ -628,29 +638,36 @@ export function Adivi3DModelViewer() {
     if (!loadingText) {
       setShowLoadingOverlay(false)
       setLoadingProgress(null)
+      setLoadingStage("")
+      setLoadingElapsedSec(0)
+      loadingStartedAtRef.current = 0
       return
+    }
+    if (!loadingStartedAtRef.current) {
+      loadingStartedAtRef.current = performance.now()
     }
     const showTimer = window.setTimeout(() => {
       setShowLoadingOverlay(true)
     }, 180)
-    setLoadingProgress((prev) => (prev === null ? 6 : prev))
-    const timer = window.setInterval(() => {
-      setLoadingProgress((prev) => {
-        if (prev === null) return 6
-        if (prev >= 88) return prev
-        return Math.min(88, prev + Math.max(0.4, (88 - prev) * 0.08))
-      })
-    }, 180)
+    const elapsedTimer = window.setInterval(() => {
+      if (!loadingStartedAtRef.current) return
+      setLoadingElapsedSec((performance.now() - loadingStartedAtRef.current) / 1000)
+    }, 200)
     return () => {
       window.clearTimeout(showTimer)
-      window.clearInterval(timer)
+      window.clearInterval(elapsedTimer)
     }
   }, [loadingText])
 
-  const advanceLoadingProgress = React.useCallback((fraction: number) => {
-    const pct = Math.max(0, Math.min(99, Math.round(fraction * 100)))
-    setLoadingProgress((prev) => (prev === null ? pct : Math.max(prev, pct)))
-  }, [])
+  const advanceLoadingProgress = React.useCallback(
+    (fraction: number, stage?: string, exact?: boolean) => {
+      if (stage) setLoadingStage(stage)
+      if (!exact) return
+      const pct = Math.max(0, Math.min(99, Math.round(fraction * 100)))
+      setLoadingProgress((prev) => (prev === null ? pct : Math.max(prev, pct)))
+    },
+    []
+  )
 
   const runCsgTask = async (
     request: Parameters<typeof createGroupCsgTask>[0]
@@ -660,7 +677,7 @@ export function Adivi3DModelViewer() {
     setCanCancelCsgTask(true)
     try {
       const result = await task.promise
-      setLoadingProgress(100)
+      setLoadingProgress((prev) => (prev === null ? null : 100))
       return result
     } finally {
       if (activeCsgTaskRef.current === task) activeCsgTaskRef.current = null
@@ -676,7 +693,7 @@ export function Adivi3DModelViewer() {
     setCanCancelCsgTask(true)
     try {
       const result = await task.promise
-      setLoadingProgress(100)
+      setLoadingProgress((prev) => (prev === null ? null : 100))
       return result
     } finally {
       if (activeCsgTaskRef.current === task) activeCsgTaskRef.current = null
@@ -986,6 +1003,8 @@ export function Adivi3DModelViewer() {
     handleUndo,
     handleRedo,
     clearHistory,
+    getLastPastTs,
+    getLastFutureTs,
   } = useUndoRedo({
     historyCap: HISTORY_CAP,
     captureSnapshot: () => captureHistoryRef.current(),
@@ -1871,6 +1890,229 @@ export function Adivi3DModelViewer() {
     }
   }, [editingTextId, selectedIds])
 
+  const arrayParamsRef = React.useRef<ArrayParams>(arrayParams)
+  arrayParamsRef.current = arrayParams
+  const arrayHistoryRef = React.useRef<{
+    past: Array<{ params: ArrayParams; ts: number }>
+    future: Array<{ params: ArrayParams; ts: number }>
+    lastEditTs: number
+  }>({ past: [], future: [], lastEditTs: 0 })
+  const [arrayHistFlags, setArrayHistFlags] = React.useState({
+    canUndo: false,
+    canRedo: false,
+  })
+  const syncArrayHistFlags = React.useCallback(() => {
+    setArrayHistFlags({
+      canUndo: arrayHistoryRef.current.past.length > 0,
+      canRedo: arrayHistoryRef.current.future.length > 0,
+    })
+  }, [])
+  const clearArrayHistory = React.useCallback(() => {
+    if (
+      arrayHistoryRef.current.past.length === 0 &&
+      arrayHistoryRef.current.future.length === 0 &&
+      arrayHistoryRef.current.lastEditTs === 0
+    ) {
+      return
+    }
+    arrayHistoryRef.current = { past: [], future: [], lastEditTs: 0 }
+    setArrayHistFlags({ canUndo: false, canRedo: false })
+  }, [])
+
+  React.useEffect(() => {
+    if (toolMode !== "move" || selectedIds.length === 0) {
+      clearArrayHistory()
+      setArrayParams((prev) => (prev.mode === "off" ? prev : { ...prev, mode: "off" }))
+    }
+  }, [toolMode, selectedIds.length, clearArrayHistory])
+
+  React.useEffect(() => {
+    if (arrayParams.mode === "off") {
+      clearArrayHistory()
+    }
+  }, [arrayParams.mode, clearArrayHistory])
+
+  const setArrayParamsWithHistory = React.useCallback<
+    React.Dispatch<React.SetStateAction<ArrayParams>>
+  >(
+    (updater) => {
+      setArrayParams((prev) => {
+        const next = typeof updater === "function" ? updater(prev) : updater
+        if (next === prev) return prev
+        if (next.mode === "off") {
+          arrayHistoryRef.current = { past: [], future: [], lastEditTs: 0 }
+          setTimeout(syncArrayHistFlags, 0)
+          arrayParamsRef.current = next
+          return next
+        }
+        if (prev.mode !== "off" && JSON.stringify(prev) !== JSON.stringify(next)) {
+          const now = Date.now()
+          if (
+            now - arrayHistoryRef.current.lastEditTs > 350 ||
+            prev.mode !== next.mode
+          ) {
+            arrayHistoryRef.current.past.push({ params: prev, ts: now })
+            if (arrayHistoryRef.current.past.length > 50) {
+              arrayHistoryRef.current.past.shift()
+            }
+            arrayHistoryRef.current.future = []
+            setTimeout(syncArrayHistFlags, 0)
+          }
+          arrayHistoryRef.current.lastEditTs = now
+        }
+        arrayParamsRef.current = next
+        return next
+      })
+    },
+    [syncArrayHistFlags]
+  )
+
+  const arrayCopyInfo = React.useMemo(() => {
+    if (toolMode !== "move" || arrayParams.mode === "off" || selectedIds.length === 0) {
+      return {
+        copies: 0,
+        total: 0,
+        capped: false,
+        effectiveRadiusMm: arrayParams.radialRadiusMm,
+        selectionSizeMm: undefined as Vec3 | undefined,
+      }
+    }
+    const roots = selectionRoots(objects, selectedIds).filter((r) => !r.isGhostContext)
+    if (!roots.length) {
+      return {
+        copies: 0,
+        total: 0,
+        capped: false,
+        effectiveRadiusMm: arrayParams.radialRadiusMm,
+        selectionSizeMm: undefined as Vec3 | undefined,
+      }
+    }
+    const bounds = computeSelectionBoundsMm(
+      objects,
+      roots.map((r) => r.id)
+    )
+    if (!bounds) {
+      return {
+        copies: 0,
+        total: 0,
+        capped: false,
+        effectiveRadiusMm: arrayParams.radialRadiusMm,
+        selectionSizeMm: undefined as Vec3 | undefined,
+      }
+    }
+    const res = computeArrayTransforms({
+      boundsCenterWorldMm: bounds.centerMm,
+      boundsSizeWorldMm: bounds.sizeMm,
+      localSizeMm: bounds.localSizeMm,
+      sourceWorldQuaternion: bounds.singleWorldQuat,
+      params: arrayParams,
+    })
+    return {
+      copies: res.copies.length,
+      total: res.totalRequestedCopies,
+      capped: res.capped,
+      effectiveRadiusMm: res.radiusMm ?? arrayParams.radialRadiusMm,
+      selectionSizeMm: {
+        x: bounds.sizeMm.x,
+        y: bounds.sizeMm.y,
+        z: bounds.sizeMm.z,
+      },
+    }
+  }, [toolMode, arrayParams, selectedIds, objects])
+
+  const handleOpenArray = React.useCallback(() => {
+    if (selectedIds.length === 0) return
+    setEditingTextId(null)
+    setToolMode("move")
+    setInspectorCollapsed(false)
+    setArrayParams((prev) => (prev.mode === "off" ? { ...prev, mode: "linear" } : prev))
+  }, [selectedIds.length])
+
+  const handleToggleArray = React.useCallback(() => {
+    setArrayParams((prev) => {
+      if (prev.mode === "off") {
+        setInspectorCollapsed(false)
+        return { ...prev, mode: "linear" }
+      }
+      return { ...prev, mode: "off" }
+    })
+  }, [])
+
+  const handleResetArray = React.useCallback(() => {
+    setArrayParams((prev) => {
+      if (prev.mode === "off") return prev
+      const next = { ...DEFAULT_ARRAY_PARAMS, mode: prev.mode }
+      if (JSON.stringify(prev) !== JSON.stringify(next)) {
+        const now = Date.now()
+        arrayHistoryRef.current.past.push({ params: prev, ts: now })
+        if (arrayHistoryRef.current.past.length > 50) {
+          arrayHistoryRef.current.past.shift()
+        }
+        arrayHistoryRef.current.future = []
+        arrayHistoryRef.current.lastEditTs = 0
+        setTimeout(syncArrayHistFlags, 0)
+      }
+      arrayParamsRef.current = next
+      return next
+    })
+  }, [syncArrayHistFlags])
+
+  const effectiveHandleUndo = React.useCallback(() => {
+    const arrPast = arrayHistoryRef.current.past
+    if (
+      arrayParamsRef.current.mode !== "off" &&
+      arrPast.length > 0 &&
+      arrPast[arrPast.length - 1].ts >= getLastPastTs()
+    ) {
+      const entry = arrPast.pop()!
+      const next = entry.params
+      arrayHistoryRef.current.future.push({
+        params: arrayParamsRef.current,
+        ts: Date.now(),
+      })
+      arrayHistoryRef.current.lastEditTs = 0
+      arrayParamsRef.current = next
+      setArrayParams(next)
+      syncArrayHistFlags()
+      return
+    }
+    handleUndo()
+  }, [getLastPastTs, handleUndo, syncArrayHistFlags])
+
+  const effectiveHandleRedo = React.useCallback(() => {
+    const arrFuture = arrayHistoryRef.current.future
+    if (
+      arrayParamsRef.current.mode !== "off" &&
+      arrFuture.length > 0 &&
+      arrFuture[arrFuture.length - 1].ts >= getLastFutureTs()
+    ) {
+      const entry = arrFuture.pop()!
+      const next = entry.params
+      arrayHistoryRef.current.past.push({
+        params: arrayParamsRef.current,
+        ts: Date.now(),
+      })
+      arrayHistoryRef.current.lastEditTs = 0
+      arrayParamsRef.current = next
+      setArrayParams(next)
+      syncArrayHistFlags()
+      return
+    }
+    handleRedo()
+  }, [getLastFutureTs, handleRedo, syncArrayHistFlags])
+
+  const effectiveHistFlags = React.useMemo(
+    () => ({
+      canUndo:
+        histFlags.canUndo ||
+        (arrayParams.mode !== "off" && arrayHistFlags.canUndo),
+      canRedo:
+        histFlags.canRedo ||
+        (arrayParams.mode !== "off" && arrayHistFlags.canRedo),
+    }),
+    [histFlags.canUndo, histFlags.canRedo, arrayParams.mode, arrayHistFlags.canUndo, arrayHistFlags.canRedo]
+  )
+
   const acceptTransform = React.useCallback(
     (accept: (o: SceneObject) => SceneObject) => {
       if (!selectedObj) return
@@ -2513,6 +2755,269 @@ export function Adivi3DModelViewer() {
     revealClonedRoots,
   ])
 
+  const handleApplyArray = React.useCallback(() => {
+    if (arrayParams.mode === "off" || !selectedIds.length) return
+    const inGroup = Boolean(editingGroupState)
+
+    if (!inGroup) {
+      const roots = selectionRoots(objects, selectedIds).filter((r) => !r.isGhostContext)
+      if (!roots.length) return
+      const rootIds = roots.map((r) => r.id)
+      const bounds = computeSelectionBoundsMm(objects, rootIds)
+      if (!bounds) return
+      const result = computeArrayTransforms({
+        boundsCenterWorldMm: bounds.centerMm,
+        boundsSizeWorldMm: bounds.sizeMm,
+        localSizeMm: bounds.localSizeMm,
+        sourceWorldQuaternion: bounds.singleWorldQuat,
+        params: arrayParams,
+      })
+      if (!result.copies.length) return
+
+      const linkedIdBySourceId = new Map<string, string>()
+      if (arrayParams.linkInstances) {
+        for (const r of roots) {
+          linkedIdBySourceId.set(r.id, r.instanceGroupId ?? uid("inst"))
+        }
+      }
+
+      const updatedSources = objects.map((o) => {
+        const nextInst = linkedIdBySourceId.get(o.id)
+        if (!nextInst || o.instanceGroupId === nextInst) return o
+        return { ...o, instanceGroupId: nextInst }
+      })
+
+      const namePool: SceneObject[] = [...updatedSources]
+      const allClones: SceneObject[] = []
+      const allClonedRootIds: string[] = []
+      const allSourceIdByCloneId = new Map<string, string>()
+
+      for (const copy of result.copies) {
+        const { clones, rootCloneIds, sourceIdByCloneId } = duplicateSelectionTree(
+          updatedSources,
+          rootIds,
+          currentFolderId,
+          uid,
+          { x: 0, y: 0 },
+          namePool
+        )
+        const cloneRootSet = new Set(rootCloneIds)
+        const transformedClones = clones.map((clone) => {
+          const srcId = sourceIdByCloneId.get(clone.id)
+          if (srcId) allSourceIdByCloneId.set(clone.id, srcId)
+          if (!cloneRootSet.has(clone.id) || !srcId) return clone
+          const srcRoot = updatedSources.find((o) => o.id === srcId)
+          if (!srcRoot) return clone
+          const targetWorld = copy.deltaMatrix
+            .clone()
+            .multiply(worldMatrixOf(updatedSources, srcRoot))
+          const moved = applyWorldMatrixToObject(updatedSources, clone, targetWorld)
+          return {
+            ...moved,
+            instanceGroupId: arrayParams.linkInstances
+              ? linkedIdBySourceId.get(srcId)
+              : undefined,
+          }
+        })
+        allClones.push(...transformedClones)
+        allClonedRootIds.push(...rootCloneIds)
+        namePool.push(...transformedClones)
+      }
+
+      if (!allClones.length) return
+
+      const combinedObjects = [...updatedSources, ...allClones]
+      const allRootIds = [...rootIds, ...allClonedRootIds]
+      const shouldGroup =
+        arrayParams.groupResult &&
+        allRootIds.length >= 2 &&
+        canGroupSelection(combinedObjects, allRootIds, currentFolderId)
+
+      const groupId = shouldGroup ? uid("grp") : null
+      const groupName = shouldGroup ? nextGroupName(combinedObjects) : ""
+      const centerMm = shouldGroup
+        ? selectionBBoxCenterInParent(combinedObjects, allRootIds, currentFolderId)
+        : null
+      const finalPreviewObjects =
+        shouldGroup && groupId && centerMm
+          ? groupSelectionAtCenter(
+              combinedObjects,
+              allRootIds,
+              currentFolderId,
+              groupId,
+              groupName,
+              centerMm
+            )
+          : combinedObjects
+
+      const missingCsg: Array<{ asm: SceneObject; sig: string }> = []
+      for (const asm of allClones) {
+        if (!asm.isAssembly || !assemblyShowsUnifiedPreview(finalPreviewObjects, asm)) {
+          continue
+        }
+        const sig = assemblyCsgSignature(finalPreviewObjects, asm)
+        const srcId = allSourceIdByCloneId.get(asm.id)
+        const srcAsm = srcId ? updatedSources.find((o) => o.id === srcId && o.isAssembly) : undefined
+        const cached = srcId ? assemblyCsgCacheRef.current.get(srcId) : undefined
+        if (
+          cached &&
+          srcAsm &&
+          cached.sig === assemblyCsgSignature(updatedSources, srcAsm)
+        ) {
+          assemblyCsgCacheRef.current.set(asm.id, {
+            sig,
+            geometry: cached.geometry.clone(),
+            partCount: cached.partCount,
+          })
+          cancelledAssemblyCsgRef.current.delete(asm.id)
+        } else {
+          missingCsg.push({ asm, sig })
+        }
+      }
+
+      if (shouldGroup && groupId) {
+        const newGroup = finalPreviewObjects.find((o) => o.id === groupId)
+        if (newGroup && assemblyHasVisibleHole(finalPreviewObjects, groupId)) {
+          const hasVisibleSolids = descendantsOf(finalPreviewObjects, groupId).some(
+            (child) =>
+              !child.isAssembly &&
+              !child.isGhostContext &&
+              isVisibleWithinAssembly(finalPreviewObjects, child, groupId) &&
+              !isHoleWithinAssembly(finalPreviewObjects, child, groupId)
+          )
+          if (hasVisibleSolids) {
+            missingCsg.push({
+              asm: newGroup,
+              sig: assemblyCsgSignature(finalPreviewObjects, newGroup),
+            })
+          }
+        }
+      }
+
+      const finishCommit = () => {
+        commitObjects(() => finalPreviewObjects)
+        if (shouldGroup && groupId) {
+          setSelectedIds([groupId])
+        } else {
+          setSelectedIds(allRootIds)
+          revealClonedRoots(allClonedRootIds)
+        }
+        setArrayParams((prev) => ({ ...prev, mode: "off" }))
+      }
+
+      if (!missingCsg.length) {
+        finishCommit()
+        return
+      }
+
+      void (async () => {
+        setLoadingText("Updating group...")
+        try {
+          for (const { asm, sig } of missingCsg) {
+            const subset = [asm, ...descendantsOf(finalPreviewObjects, asm.id)]
+            const { geometry, partCount } = await runCsgTask({
+              type: "assembly",
+              objects: subset.map(packSceneObject),
+              groupId: asm.id,
+            })
+            assemblyCsgCacheRef.current.set(asm.id, {
+              sig,
+              geometry,
+              partCount,
+            })
+            cancelledAssemblyCsgRef.current.delete(asm.id)
+          }
+          finishCommit()
+        } catch (error) {
+          if (error instanceof Error && error.name === "AbortError") {
+            for (const clone of allClones) {
+              releaseSceneObjectGeometrySlots(clone)
+            }
+            return
+          }
+          console.error(error)
+          finishCommit()
+        } finally {
+          setLoadingText("")
+        }
+      })()
+      return
+    }
+
+    // Inside group isolation
+    const sources = objects.filter((o) => selectedIds.includes(o.id) && !o.isGhostContext)
+    if (!sources.length) return
+    const sourceIds = sources.map((o) => o.id)
+    const bounds = computeSelectionBoundsMm(objects, sourceIds)
+    if (!bounds) return
+    const result = computeArrayTransforms({
+      boundsCenterWorldMm: bounds.centerMm,
+      boundsSizeWorldMm: bounds.sizeMm,
+      localSizeMm: bounds.localSizeMm,
+      sourceWorldQuaternion: bounds.singleWorldQuat,
+      params: arrayParams,
+    })
+    if (!result.copies.length) return
+
+    const linkedIdBySourceId = new Map<string, string>()
+    if (arrayParams.linkInstances) {
+      for (const s of sources) {
+        linkedIdBySourceId.set(s.id, s.instanceGroupId ?? uid("inst"))
+      }
+    }
+    const updatedSources = objects.map((o) => {
+      const nextInst = linkedIdBySourceId.get(o.id)
+      if (!nextInst || o.instanceGroupId === nextInst) return o
+      return { ...o, instanceGroupId: nextInst }
+    })
+
+    const namePool = [...updatedSources]
+    const allClones: SceneObject[] = []
+    for (let cIdx = 0; cIdx < result.copies.length; cIdx++) {
+      const copy = result.copies[cIdx]
+      for (let i = 0; i < sources.length; i++) {
+        const src = sources[i]
+        const nextName = nextCopyName(src.name, namePool)
+        const baseClone: SceneObject = {
+          ...src,
+          id: uid(`arr_${cIdx}_${i}`),
+          name: nextName,
+          geometry: src.geometry.clone(),
+          scale: { ...src.scale },
+          pos: { ...src.pos },
+          rot: { ...src.rot },
+          baseDim: { ...src.baseDim },
+          isGroupMember: true,
+          isGhostContext: false,
+          groupChildren: undefined,
+          instanceGroupId: arrayParams.linkInstances
+            ? linkedIdBySourceId.get(src.id)
+            : undefined,
+        }
+        const targetWorld = copy.deltaMatrix
+          .clone()
+          .multiply(worldMatrixOf(updatedSources, src))
+        const moved = applyWorldMatrixToObject(updatedSources, baseClone, targetWorld)
+        allClones.push(moved)
+        namePool.push(moved)
+      }
+    }
+    if (!allClones.length) return
+    const cloneIds = allClones.map((c) => c.id)
+    commitObjects(() => [...updatedSources, ...allClones])
+    setSelectedIds([...sourceIds, ...cloneIds])
+    revealClonedRoots(cloneIds)
+    setArrayParams((prev) => ({ ...prev, mode: "off" }))
+  }, [
+    arrayParams,
+    selectedIds,
+    editingGroupState,
+    objects,
+    currentFolderId,
+    commitObjects,
+    revealClonedRoots,
+  ])
+
   const copySelected = React.useCallback(() => {
     if (!selectedIds.length) return
     const copyIds = new Set(idsForDelete(objects, selectedIds))
@@ -2869,8 +3374,8 @@ export function Adivi3DModelViewer() {
     copySelected,
     cutSelected,
     pasteSelected,
-    handleUndo,
-    handleRedo,
+    handleUndo: effectiveHandleUndo,
+    handleRedo: effectiveHandleRedo,
     duplicateSelected,
     requestDeleteObjects,
     handleDropToPlate,
@@ -3397,6 +3902,17 @@ export function Adivi3DModelViewer() {
         })
         return res.geometry
       }
+      const intersectFn = async (
+        solid: THREE.BufferGeometry,
+        mask: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "intersect",
+          solid: packGeometry(solid),
+          hole: packGeometry(mask),
+        })
+        return res.geometry
+      }
 
       try {
         const effectiveMode =
@@ -3407,7 +3923,8 @@ export function Adivi3DModelViewer() {
           selectedObj,
           effectiveState,
           subtractFn,
-          effectiveMode
+          effectiveMode,
+          intersectFn
         )
         if ("status" in result) {
           setCutError(
@@ -3455,7 +3972,7 @@ export function Adivi3DModelViewer() {
 
   const handleResampleCurvePoints = React.useCallback(
     (targetCount: number) => {
-      const clamped = Math.max(4, Math.min(24, Math.round(targetCount)))
+      const clamped = Math.max(4, Math.min(32, Math.round(targetCount)))
       const mesh = selectedObj
         ? sceneRef.current?.meshMap.get(selectedObj.id)
         : undefined
@@ -3508,13 +4025,25 @@ export function Adivi3DModelViewer() {
         })
         return res.geometry
       }
+      const intersectFn = async (
+        solid: THREE.BufferGeometry,
+        mask: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "intersect",
+          solid: packGeometry(solid),
+          hole: packGeometry(mask),
+        })
+        return res.geometry
+      }
 
       try {
         const result = await splitObjectByLineAsync(
           selectedObj,
           lineCutState,
           subtractFn,
-          effectiveMode
+          effectiveMode,
+          intersectFn
         )
         if ("status" in result) {
           setCutError(
@@ -6105,6 +6634,8 @@ export function Adivi3DModelViewer() {
         onRequestAssemblyCsg={requestAssemblyCsg}
         clippingPreview={clippingPreview}
         cutToolMode={cutToolMode}
+        arrayParams={arrayParams}
+        onArrayParamsChange={setArrayParamsWithHistory}
         cutPlaneState={cutPlaneState}
         cutDeleteHover={cutDeleteHover}
         onCutPlaneChange={setCutPlaneState}
@@ -6146,6 +6677,7 @@ export function Adivi3DModelViewer() {
           handleUngroupSelected={handleUngroupSelected}
           handleSplitSelected={handleSplitSelected}
           duplicateSelected={duplicateSelected}
+          onOpenArray={handleOpenArray}
           copySelected={copySelected}
           cutSelected={cutSelected}
           pasteSelected={pasteSelected}
@@ -6793,6 +7325,13 @@ export function Adivi3DModelViewer() {
               enterTextEditor(selectedObj.id)
             }
           }}
+          objectsPanelWidth={objectsPanelWidth}
+          inspectorPanelWidth={inspectorPanelWidth}
+          arrayMode={arrayParams.mode}
+          onToggleArray={handleToggleArray}
+          onApplyArray={handleApplyArray}
+          onResetArray={handleResetArray}
+          canApplyArray={arrayCopyInfo.copies > 0}
           unbakedTools={{
             deform: objects.some(
               (o) =>
@@ -7063,9 +7602,9 @@ export function Adivi3DModelViewer() {
         canGroupSelected={canGroupSelected}
         editingGroupState={editingGroupState}
         exitGroupIsolation={exitGroupIsolation}
-        histFlags={histFlags}
-        handleUndo={handleUndo}
-        handleRedo={handleRedo}
+        histFlags={effectiveHistFlags}
+        handleUndo={effectiveHandleUndo}
+        handleRedo={effectiveHandleRedo}
         copySelected={copySelected}
         cutSelected={cutSelected}
         pasteSelected={pasteSelected}
@@ -7237,6 +7776,12 @@ export function Adivi3DModelViewer() {
             onBake: handleBakeBevel,
             onReset: handleResetBevel,
           }}
+          arrayParams={arrayParams}
+          setArrayParams={setArrayParamsWithHistory}
+          onApplyArray={handleApplyArray}
+          onResetArray={handleResetArray}
+          canGroupArray={!editingGroupState}
+          arrayCopyInfo={arrayCopyInfo}
         />
       )}
 
@@ -7315,47 +7860,63 @@ export function Adivi3DModelViewer() {
           }}
         >
           <div>{loadingText}</div>
-          {loadingProgress !== null && (
+          <div
+            style={{
+              width: 240,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
             <div
               style={{
-                width: 240,
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: 6,
+                width: "100%",
+                height: 6,
+                borderRadius: 999,
+                backgroundColor: "rgba(255,255,255,0.14)",
+                overflow: "hidden",
               }}
             >
-              <div
-                style={{
-                  width: "100%",
-                  height: 6,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(255,255,255,0.14)",
-                  overflow: "hidden",
-                }}
-              >
+              {loadingProgress !== null ? (
                 <div
                   style={{
                     width: `${Math.min(100, Math.max(0, Math.round(loadingProgress)))}%`,
                     height: "100%",
                     borderRadius: 999,
                     backgroundColor: accentBorder,
-                    transition: "width 160ms ease-out",
+                    transition: "width 120ms ease-out",
                   }}
                 />
-              </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: "#94A3B8",
-                  fontVariantNumeric: "tabular-nums",
-                }}
-              >
-                {Math.min(100, Math.max(0, Math.round(loadingProgress)))}%
-              </div>
+              ) : (
+                <div
+                  className="adivi-progress-indeterminate"
+                  style={{ backgroundColor: accentBorder }}
+                />
+              )}
             </div>
-          )}
+            <div
+              style={{
+                fontSize: 12,
+                fontWeight: 600,
+                color: "#94A3B8",
+                fontVariantNumeric: "tabular-nums",
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              {loadingProgress !== null && (
+                <span>{Math.min(100, Math.max(0, Math.round(loadingProgress)))}%</span>
+              )}
+              {loadingStage && (
+                <span style={{ opacity: 0.9 }}>{loadingStage}</span>
+              )}
+              {loadingElapsedSec >= 0.4 && (
+                <span style={{ opacity: 0.7 }}>{loadingElapsedSec.toFixed(1)}s</span>
+              )}
+            </div>
+          </div>
           {(canCancelCsgTask || canCancelImportTask) && (
             <button
               type="button"

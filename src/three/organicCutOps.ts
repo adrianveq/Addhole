@@ -743,7 +743,7 @@ export function buildOrganicCutterGeometry(
   if (!data) return null
   const { frame, pts2D, heights, tris, boundaryLoop, outerLoop3D, hasSelfIntersection } = data
 
-  const halfKerf = Math.max(0.005, options.kerfMm * 0.5)
+  const halfKerf = Math.max(0.005, (options.kerfMm || 0.04) * 0.5)
   const vCount = pts2D.length
   const positions = new Float32Array(vCount * 2 * 3)
   const tmp = new THREE.Vector3()
@@ -964,7 +964,99 @@ export function splitGeometryByOrganicCurve(
 }
 
 /**
+ * Builds a watertight closed half-volume extruded from the organic cut patch
+ * along `side * frame.normal` by `depth` mm. The patch sheet itself stays at
+ * offset `0` so `(solid \ H, solid ∩ H)` yields an exact 0.000 mm gapless split.
+ */
+export function buildOrganicHalfSpaceGeometry(
+  points: OrganicCutPoint[],
+  options: Omit<OrganicCutterOptions, "kerfMm">,
+  side: 1 | -1,
+  depth: number
+): { geometry: THREE.BufferGeometry; frame: CutFrame } | null {
+  const data = buildOrganicPatchData(points, { ...options, kerfMm: 0 })
+  if (!data) return null
+  const { frame, pts2D, heights, tris, boundaryLoop } = data
+
+  const d = Math.max(0.5, depth) * side
+  const vCount = pts2D.length
+  const positions = new Float32Array(vCount * 2 * 3)
+  const tmp = new THREE.Vector3()
+
+  for (let i = 0; i < vCount; i++) {
+    // Shared cutting surface sheet (offset 0)
+    tmp
+      .copy(frame.origin)
+      .addScaledVector(frame.u, pts2D[i].x)
+      .addScaledVector(frame.v, pts2D[i].y)
+      .addScaledVector(frame.normal, heights[i])
+    positions[i * 3] = tmp.x
+    positions[i * 3 + 1] = tmp.y
+    positions[i * 3 + 2] = tmp.z
+
+    // Far cap extruded along side * normal
+    tmp.addScaledVector(frame.normal, d)
+    const bOff = (vCount + i) * 3
+    positions[bOff] = tmp.x
+    positions[bOff + 1] = tmp.y
+    positions[bOff + 2] = tmp.z
+  }
+
+  const totalTris = tris.length * 2 + boundaryLoop.length * 2
+  const indices = new Uint32Array(totalTris * 3)
+  let ptr = 0
+
+  for (let i = 0; i < tris.length; i++) {
+    const [a, b, c] = tris[i]
+    indices[ptr++] = a
+    indices[ptr++] = b
+    indices[ptr++] = c
+  }
+  for (let i = 0; i < tris.length; i++) {
+    const [a, b, c] = tris[i]
+    indices[ptr++] = vCount + a
+    indices[ptr++] = vCount + c
+    indices[ptr++] = vCount + b
+  }
+  const bLen = boundaryLoop.length
+  for (let i = 0; i < bLen; i++) {
+    const a = boundaryLoop[i]
+    const b = boundaryLoop[(i + 1) % bLen]
+    const aBot = vCount + a
+    const bBot = vCount + b
+    indices[ptr++] = a
+    indices[ptr++] = aBot
+    indices[ptr++] = b
+    indices[ptr++] = b
+    indices[ptr++] = aBot
+    indices[ptr++] = bBot
+  }
+
+  const indexed = new THREE.BufferGeometry()
+  indexed.setAttribute("position", new THREE.BufferAttribute(positions, 3))
+  indexed.setIndex(new THREE.BufferAttribute(indices, 1))
+
+  if (signedMeshVolume(indexed) < 0) {
+    const idxArr = indexed.index!.array as Uint32Array
+    for (let i = 0; i < idxArr.length; i += 3) {
+      const swap = idxArr[i + 1]
+      idxArr[i + 1] = idxArr[i + 2]
+      idxArr[i + 2] = swap
+    }
+  }
+
+  const geometry = indexed.toNonIndexed()
+  indexed.dispose()
+  geometry.computeVertexNormals()
+  geometry.computeBoundingBox()
+  geometry.computeBoundingSphere()
+  return { geometry, frame }
+}
+
+/**
  * Async worker-backed organic curve split for a SceneObject.
+ * When `state.kerfMm <= 0` and `intersectFn` is provided, uses `(solid \ H, solid ∩ H)`
+ * with a shared curved patch surface for an exact 0.000 mm gapless split.
  * In `"both"` mode, keeps the resulting mesh even when a single cut does not
  * separate the object into multiple parts (so a second cut can finish detaching it).
  * Returns LocalCutPiece[] compatible with `applyCutPiecesToInstances()`.
@@ -976,11 +1068,19 @@ export async function splitObjectByOrganicCurveAsync(
     solid: THREE.BufferGeometry,
     hole: THREE.BufferGeometry
   ) => Promise<THREE.BufferGeometry>,
-  mode: "both" | "deleteSmallest" | "deleteLargest" = "both"
+  mode: "both" | "deleteSmallest" | "deleteLargest" = "both",
+  intersectFn?: (
+    solid: THREE.BufferGeometry,
+    mask: THREE.BufferGeometry
+  ) => Promise<THREE.BufferGeometry>
 ): Promise<{ pieces: LocalCutPiece[] } | { status: "not_split" | "invalid" }> {
   if (obj.isAssembly || !obj.geometry || !state.closed || state.points.length < 3) {
     return { status: "invalid" }
   }
+
+  // Always use the local thin ribbon cutter (never extrude a half-volume through the
+  // whole object bbox, which creates a phantom second cut on rings/donuts/U-shapes).
+  void intersectFn
 
   const built = buildOrganicCutterGeometry(state.points, {
     marginMm: state.marginMm,

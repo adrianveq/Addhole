@@ -128,6 +128,20 @@ export function buildBottomContactGeometry(
   return g
 }
 
+function configurePlateCanvasTexture(
+  canvas: HTMLCanvasElement
+): THREE.CanvasTexture {
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.generateMipmaps = false
+  texture.minFilter = THREE.LinearFilter
+  texture.magFilter = THREE.LinearFilter
+  texture.wrapS = THREE.ClampToEdgeWrapping
+  texture.wrapT = THREE.ClampToEdgeWrapping
+  texture.anisotropy = 1
+  texture.needsUpdate = true
+  return texture
+}
+
 function createPlateGearTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas")
   c.width = 128
@@ -137,7 +151,11 @@ function createPlateGearTexture(): THREE.CanvasTexture {
   ctx.strokeStyle = "rgba(148, 163, 184, 0.35)"
   ctx.lineWidth = 3
   ctx.beginPath()
-  ctx.roundRect(14, 14, 100, 100, 16)
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(14, 14, 100, 100, 16)
+  } else {
+    ctx.rect(14, 14, 100, 100)
+  }
   ctx.fill()
   ctx.stroke()
 
@@ -156,9 +174,7 @@ function createPlateGearTexture(): THREE.CanvasTexture {
   ctx.arc(0, 0, 10, 0, Math.PI * 2)
   ctx.stroke()
 
-  const tex = new THREE.CanvasTexture(c)
-  tex.anisotropy = 4
-  return tex
+  return configurePlateCanvasTexture(c)
 }
 
 function buildPlateGeometries(
@@ -262,9 +278,7 @@ function createPlateNameTexture(name: string): THREE.CanvasTexture {
   context.textBaseline = "middle"
   context.fillText(name, 24, canvas.height / 2, canvas.width - 48)
 
-  const texture = new THREE.CanvasTexture(canvas)
-  texture.anisotropy = 4
-  return texture
+  return configurePlateCanvasTexture(canvas)
 }
 
 function createPrinterLabelTexture(label: string): THREE.CanvasTexture {
@@ -281,9 +295,7 @@ function createPrinterLabelTexture(label: string): THREE.CanvasTexture {
     context.fillText(label.trim(), canvas.width - 16, canvas.height / 2, canvas.width - 32)
   }
 
-  const texture = new THREE.CanvasTexture(canvas)
-  texture.anisotropy = 4
-  return texture
+  return configurePlateCanvasTexture(canvas)
 }
 
 export function createBuildPlate(
@@ -303,6 +315,7 @@ export function createBuildPlate(
   let currentHalf = half
   let currentHalfX = halfX
   let currentHalfY = halfY
+  let currentName = name
   let currentPrinterLabel = printerLabel
 
   const minorLines = new THREE.LineSegments(
@@ -453,18 +466,20 @@ export function createBuildPlate(
   updateAxes()
 
   const tabSize = 14
+  const gearMaterial = new THREE.MeshBasicMaterial({
+    map: createPlateGearTexture(),
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  })
   const gearTab = new THREE.Mesh(
     new THREE.PlaneGeometry(tabSize, tabSize),
-    new THREE.MeshBasicMaterial({
-      map: createPlateGearTexture(),
-      transparent: true,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    })
+    gearMaterial
   )
+  gearTab.renderOrder = -8
   const positionGearTab = () => {
     const scale = THREE.MathUtils.clamp(currentHalf / 100, 0.75, 60)
     const effectiveTab = tabSize * scale
@@ -486,6 +501,7 @@ export function createBuildPlate(
     new THREE.PlaneGeometry(1, 1),
     nameMaterial
   )
+  nameLabel.renderOrder = -8
   const positionName = () => {
     const width = Math.max(40, currentHalfX * 0.6)
     const height = width * (112 / 512)
@@ -497,6 +513,7 @@ export function createBuildPlate(
     )
   }
   const updateName = (nextName: string) => {
+    currentName = nextName
     const texture = createPlateNameTexture(nextName)
     nameMaterial.map?.dispose()
     nameMaterial.map = texture
@@ -605,6 +622,22 @@ export function createBuildPlate(
     },
     updateName,
     updatePrinterLabel,
+    refreshTextures: () => {
+      const nextGearTex = createPlateGearTexture()
+      gearMaterial.map?.dispose()
+      gearMaterial.map = nextGearTex
+      gearMaterial.needsUpdate = true
+
+      const nextNameTex = createPlateNameTexture(currentName)
+      nameMaterial.map?.dispose()
+      nameMaterial.map = nextNameTex
+      nameMaterial.needsUpdate = true
+
+      const nextPrinterTex = createPrinterLabelTexture(currentPrinterLabel)
+      printerLabelMaterial.map?.dispose()
+      printerLabelMaterial.map = nextPrinterTex
+      printerLabelMaterial.needsUpdate = true
+    },
   }
 }
 

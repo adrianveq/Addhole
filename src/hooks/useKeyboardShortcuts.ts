@@ -94,6 +94,35 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
   } = opts
 
   React.useEffect(() => {
+    const onUndoRedoCapture = (e: KeyboardEvent) => {
+      if (isModalOpen) return
+      const ctrl = e.ctrlKey || e.metaKey
+      if (!ctrl || e.altKey) return
+      const target = e.target as HTMLElement | null
+      const tag = target?.tagName
+      const inputType =
+        tag === "INPUT" ? ((target as HTMLInputElement).type || "").toLowerCase() : ""
+      const isTextEditing =
+        tag === "TEXTAREA" ||
+        Boolean(target?.isContentEditable) ||
+        (tag === "INPUT" &&
+          ["text", "search", "email", "password", "url"].includes(inputType))
+      if (isTextEditing) return
+
+      const key = e.key.toLowerCase()
+      const isZ = key === "z" || (!/^[a-z]$/.test(key) && e.code === "KeyZ")
+      const isY = key === "y" || (!/^[a-z]$/.test(key) && e.code === "KeyY")
+      if (!e.shiftKey && isZ) {
+        e.preventDefault()
+        e.stopPropagation()
+        handleUndo()
+      } else if ((isY && !e.shiftKey) || (isZ && e.shiftKey)) {
+        e.preventDefault()
+        e.stopPropagation()
+        handleRedo()
+      }
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null
       const tag = target?.tagName
@@ -110,13 +139,6 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         return
       }
       if (isRangeInput) {
-        if (ctrl && key === "z" && !e.shiftKey) {
-          e.preventDefault()
-          handleUndo()
-        } else if ((ctrl && key === "y") || (ctrl && e.shiftKey && key === "z")) {
-          e.preventDefault()
-          handleRedo()
-        }
         return
       }
 
@@ -151,16 +173,6 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
       if (ctrl && key === "v" && clipboardCount > 0) {
         e.preventDefault()
         pasteSelected()
-        return
-      }
-      if (ctrl && key === "z" && !e.shiftKey) {
-        e.preventDefault()
-        handleUndo()
-        return
-      }
-      if ((ctrl && key === "y") || (ctrl && e.shiftKey && key === "z")) {
-        e.preventDefault()
-        handleRedo()
         return
       }
       if (!ctrl && key === "a" && selectedIds.length > 0) {
@@ -261,8 +273,12 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
       }
     }
 
+    window.addEventListener("keydown", onUndoRedoCapture, true)
     window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
+    return () => {
+      window.removeEventListener("keydown", onUndoRedoCapture, true)
+      window.removeEventListener("keydown", onKeyDown)
+    }
   }, [
     objects,
     selectedIds,

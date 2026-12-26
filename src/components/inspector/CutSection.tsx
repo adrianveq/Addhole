@@ -351,6 +351,7 @@ export function CutSection({
               <span style={{ color: axisInk("z") }}>Z</span> ({lengthUnit})
             </span>
             <StepperNumberInput
+              decimals={2}
               className="adivi-num-input"
               type="number"
               value={lengthToDisplay(offsetCm, lengthUnit).toFixed(2)}
@@ -371,6 +372,7 @@ export function CutSection({
               <span style={{ color: axisInk("z") }}>Z</span> (%)
             </span>
             <StepperNumberInput
+              decimals={2}
               className="adivi-num-input"
               type="number"
               value={posPct.toFixed(2)}

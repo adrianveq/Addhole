@@ -21,6 +21,8 @@ export interface AutoLoopOptions {
   tiltAngleRad?: number
   /** Number of coarse angles scanned in [0, π). */
   coarseSteps?: number
+  /** When set, slices strictly with this local-space plane normal (e.g. Shift horizontal lock). */
+  forcedNormalLocal?: THREE.Vector3
 }
 
 interface Segment2Vertex {
@@ -492,6 +494,22 @@ export function detectAutoLoopOnMesh(
     if (!slice || !slice.isClosed || slice.distToOrigin > maxHitDist) return null
     if (!isSimpleCompactLoop(slice.points, n, slice.perimeter)) return null
     return { angle, normal: n, slice }
+  }
+
+  // Optional strict plane normal lock (e.g. Shift = horizontal world-Z cross-section)
+  if (options.forcedNormalLocal && options.forcedNormalLocal.lengthSq() > 1e-6) {
+    const forced = options.forcedNormalLocal.clone().normalize()
+    const slice = sliceMeshLoopClosestToPoint(geometry, hitPointLocal, forced)
+    if (!slice || !slice.isClosed || slice.distToOrigin > maxHitDist) return null
+    const points = resampleClosedPolyline(slice.points, targetPoints, forced)
+    return {
+      points,
+      rawLoop: slice.points,
+      perimeterMm: slice.perimeter,
+      bestAngleRad: 0,
+      planeNormal: forced,
+      isClosed: slice.isClosed,
+    }
   }
 
   const evaluateAngle = (angle: number) => evaluateNormal(planeNormalAt(angle), angle)

@@ -24,6 +24,7 @@ import {
   SceneControllerHandle,
   SceneObject,
   ToolMode,
+  ArrayParams,
   ClippingPreviewState,
   CutToolMode,
   CutPlaneState,
@@ -89,6 +90,7 @@ import {
 } from "./inspector/shared"
 import { AlignSection } from "./inspector/AlignSection"
 import { FlipMirrorSection } from "./inspector/FlipMirrorSection"
+import { ArraySection } from "./inspector/ArraySection"
 import { ScaleSection } from "./inspector/ScaleSection"
 import { PositionSection } from "./inspector/PositionSection"
 import { RotationSection, rotateObjectAroundCenter } from "./inspector/RotationSection"
@@ -131,6 +133,8 @@ function inspectorPanelToolIcon(toolMode: ToolMode): string {
       return "planeCut"
     case "bevel":
       return "bevel"
+    case "measure":
+      return "measure"
     case "pen":
       return "vector"
     default:
@@ -249,6 +253,12 @@ export function InspectorPanel({
   onDeleteCutHoverChange,
   cutError,
   bevelProps,
+  arrayParams,
+  setArrayParams,
+  onApplyArray,
+  onResetArray,
+  canGroupArray = false,
+  arrayCopyInfo,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -352,6 +362,18 @@ export function InspectorPanel({
     BevelSectionProps,
     "selectedObj" | "isSingleMeshSelected" | "lengthUnit" | "rSm" | "accent" | "accentBorder"
   >
+  arrayParams?: ArrayParams
+  setArrayParams?: React.Dispatch<React.SetStateAction<ArrayParams>>
+  onApplyArray?: () => void
+  onResetArray?: () => void
+  canGroupArray?: boolean
+  arrayCopyInfo?: {
+    copies: number
+    total: number
+    capped: boolean
+    effectiveRadiusMm?: number
+    selectionSizeMm?: Vec3
+  }
 }) {
   const t = useT()
   const [appearanceOpen, setAppearanceOpen] = React.useState(false)
@@ -1413,17 +1435,25 @@ export function InspectorPanel({
            >
              {isEditingText
                ? t("transform.text")
-               : toolMode === "inflate"
-                 ? t("transform.inflate")
-                 : toolMode === "hollow"
-                   ? t("transform.hollow")
-                   : toolMode === "deform"
-                     ? t("transform.deform")
-                     : toolMode === "cut"
-                       ? t("transform.cut")
-                       : toolMode === "bevel"
-                         ? t("transform.bevel")
-                         : t("transform.transform")}
+               : toolMode === "move"
+                 ? t("transform.move")
+                 : toolMode === "rotate"
+                   ? t("transform.rotate")
+                   : toolMode === "scale"
+                     ? t("transform.scale")
+                     : toolMode === "measure"
+                       ? t("transform.measure")
+                       : toolMode === "inflate"
+                         ? t("transform.inflate")
+                         : toolMode === "hollow"
+                           ? t("transform.hollow")
+                           : toolMode === "deform"
+                             ? t("transform.deform")
+                             : toolMode === "cut"
+                               ? t("transform.cut")
+                               : toolMode === "bevel"
+                                 ? t("transform.bevel")
+                                 : t("transform.transform")}
           </span>
           <span style={{ display: "inline-flex", flexShrink: 0 }}>
             <Icon
@@ -1864,7 +1894,7 @@ export function InspectorPanel({
             />
           )}
 
-          {toolMode !== "rotate" && (
+          {toolMode !== "rotate" && toolMode !== "move" && (
             <ScaleSection
               selectedObj={selectedObj}
               lockProp={lockProp}
@@ -1898,21 +1928,48 @@ export function InspectorPanel({
                   onAcceptPos={onAcceptPos}
                   commitPosAxis={commitPosAxis}
                   finePosCommitRef={finePosCommitRef}
+                  hideTopBorder={toolMode === "move" && selectedIds.length < 2}
                   patchObject={patchObject}
                 />
               )}
-              <RotationSection
-                selectedObj={selectedObj}
-                rotInputs={rotInputs}
-                setRotInputs={setRotInputs}
-                isRotModified={isRotModified}
-                onAcceptRot={onAcceptRot}
-                commitRotAxis={commitRotAxis}
-                patchObject={patchObject}
-                hideTopBorder={toolMode === "rotate"}
-              />
+              {toolMode !== "move" && (
+                <RotationSection
+                  selectedObj={selectedObj}
+                  rotInputs={rotInputs}
+                  setRotInputs={setRotInputs}
+                  isRotModified={isRotModified}
+                  onAcceptRot={onAcceptRot}
+                  commitRotAxis={commitRotAxis}
+                  patchObject={patchObject}
+                  hideTopBorder={toolMode === "rotate"}
+                />
+              )}
             </>
           )}
+
+          {toolMode === "move" &&
+            arrayParams &&
+            setArrayParams &&
+            onApplyArray &&
+            onResetArray && (
+              <ArraySection
+                arrayParams={arrayParams}
+                setArrayParams={setArrayParams}
+                onApplyArray={onApplyArray}
+                onResetArray={onResetArray}
+                lengthUnit={lengthUnit}
+                setLengthUnit={setLengthUnit}
+                snapEnabled={snapEnabled}
+                snapStepMm={snapStepMm}
+                rSm={rSm}
+                accent={accent}
+                accentBorder={accentBorder}
+                canGroup={canGroupArray}
+                copyCountInfo={arrayCopyInfo ?? { copies: 0, total: 0, capped: false }}
+                effectiveRadiusMm={arrayCopyInfo?.effectiveRadiusMm}
+                selectionSizeMm={arrayCopyInfo?.selectionSizeMm}
+              />
+            )}
 
           {toolMode === "rotate" && handleMirrorAxis && handleSymmetrizeAxis && (
             <FlipMirrorSection
@@ -2001,6 +2058,7 @@ export function InspectorPanel({
 
       {!inspectorCollapsed &&
         !isEditingText &&
+        toolMode !== "move" &&
         toolMode !== "inflate" &&
         toolMode !== "hollow" &&
         toolMode !== "deform" &&

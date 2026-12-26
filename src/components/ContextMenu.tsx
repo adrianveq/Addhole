@@ -21,6 +21,7 @@ export function ContextMenu({
   handleUngroupSelected,
   handleSplitSelected,
   duplicateSelected,
+  onOpenArray,
   copySelected,
   cutSelected,
   pasteSelected,
@@ -54,6 +55,7 @@ export function ContextMenu({
   handleUngroupSelected: () => void
   handleSplitSelected: () => void
   duplicateSelected: () => void
+  onOpenArray?: () => void
   copySelected: () => void
   cutSelected: () => void
   pasteSelected: () => void
@@ -278,6 +280,22 @@ export function ContextMenu({
             </span>
             <span style={{ fontSize: 11, color: "#94A3B8" }}>Ctrl+D</span>
           </button>
+          {selectedIds.length > 0 && onOpenArray && (
+            <button
+              type="button"
+              className="adivi-ctx-btn"
+              onClick={() => {
+                setContextMenu(null)
+                onOpenArray()
+              }}
+              style={ctxMenuItemStyle}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <Icon name="array" size={13} />
+                <span>{t("ctx.array")}</span>
+              </span>
+            </button>
+          )}
           {selectedIds.length > 0 && !selectedObj?.instanceGroupId && (
             <button
               type="button"

@@ -1,27 +1,70 @@
 import * as React from "react"
 
+function formatFixedValue(
+  value: React.InputHTMLAttributes<HTMLInputElement>["value"],
+  decimals: number
+): string {
+  if (value === undefined || value === null || value === "") return ""
+  const n =
+    typeof value === "number"
+      ? value
+      : parseFloat(String(value).replace(",", "."))
+  return Number.isFinite(n) ? n.toFixed(decimals) : String(value)
+}
+
 export function StepperNumberInput({
   stepBy,
   segmented,
+  decimals,
   style,
   className,
+  onFocus,
+  onChange,
+  onBlur,
+  onInput,
+  value,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & {
   stepBy?: number
   segmented?: boolean
+  decimals?: number
 }) {
   const inputRef = React.useRef<HTMLInputElement>(null)
   const [hoveredBtn, setHoveredBtn] = React.useState<"dec" | "inc" | null>(
     null
   )
+  const [isFocused, setIsFocused] = React.useState(false)
+  const [draft, setDraft] = React.useState("")
+  const lastValuePropRef = React.useRef(value)
+  const emittedBySelfRef = React.useRef(false)
+
+  React.useEffect(() => {
+    if (
+      decimals !== undefined &&
+      isFocused &&
+      value !== lastValuePropRef.current &&
+      !emittedBySelfRef.current
+    ) {
+      setDraft(formatFixedValue(value, decimals))
+    }
+    emittedBySelfRef.current = false
+    lastValuePropRef.current = value
+  }, [value, decimals, isFocused])
 
   const stepBtnClass = (side: "dec" | "inc") =>
     hoveredBtn === side ? " adivi-stepper-btn--hot" : ""
 
+  const displayedValue =
+    decimals === undefined
+      ? value
+      : isFocused
+        ? draft
+        : formatFixedValue(value, decimals)
+
   const step = (direction: -1 | 1) => {
     const input = inputRef.current
     if (!input) return
-    const current = parseFloat(input.value)
+    const current = parseFloat(input.value.replace(",", "."))
     const amount =
       stepBy ??
       (typeof props.step === "number"
@@ -37,10 +80,17 @@ export function StepperNumberInput({
       Number.isFinite(min) ? min : -Infinity,
       Math.min(Number.isFinite(max) ? max : Infinity, next)
     )
-    const decimals =
+    const stepDec =
       amount >= 1 ? 0 : Math.max(0, (String(amount).split(".")[1]?.length ?? 0))
+    const curDec = input.value.includes(".") ? input.value.split(".")[1].length : 0
+    const effectiveDecimals =
+      decimals !== undefined ? decimals : Math.max(stepDec, curDec)
     const nextValue =
-      decimals > 0 ? clamped.toFixed(decimals) : String(clamped)
+      effectiveDecimals > 0 ? clamped.toFixed(effectiveDecimals) : String(clamped)
+    if (decimals !== undefined && isFocused) {
+      emittedBySelfRef.current = true
+      setDraft(nextValue)
+    }
     const setter = Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value"
@@ -50,8 +100,8 @@ export function StepperNumberInput({
       currentTarget: input,
       target: input,
     } as unknown as React.ChangeEvent<HTMLInputElement>
-    props.onChange?.(syntheticEvent)
-    props.onInput?.(
+    onChange?.(syntheticEvent)
+    onInput?.(
       syntheticEvent as unknown as React.FormEvent<HTMLInputElement>
     )
   }
@@ -77,7 +127,29 @@ export function StepperNumberInput({
         ref={inputRef}
         className={`adivi-num-input${className ? ` ${className}` : ""}`}
         type="number"
-        style={style}
+        value={displayedValue}
+        onFocus={(e) => {
+          if (decimals !== undefined) {
+            setDraft(formatFixedValue(value, decimals))
+            setIsFocused(true)
+          }
+          onFocus?.(e)
+        }}
+        onChange={(e) => {
+          emittedBySelfRef.current = true
+          onChange?.(e)
+          if (decimals !== undefined) {
+            setDraft(e.currentTarget.value)
+          }
+        }}
+        onBlur={(e) => {
+          onBlur?.(e)
+          if (decimals !== undefined) {
+            setIsFocused(false)
+          }
+        }}
+        onInput={onInput}
+        style={{ fontVariantNumeric: "tabular-nums", ...style }}
       />
       <button
         type="button"

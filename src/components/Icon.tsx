@@ -5,7 +5,7 @@ import { isGroupColorTransparent } from "../constants/editorConfig"
 export function Icon({
   name,
   size = 14,
-  strokeWidth = 2,
+  strokeWidth = 2.4,
   accent = "#10727F",
 }: {
   name: string
@@ -251,6 +251,51 @@ export function Icon({
       <>
         <rect x="4" y="4" width="12" height="12" rx="2" />
         <rect x="8" y="8" width="12" height="12" rx="2" />
+      </>
+    ),
+    array: (
+      <>
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </>
+    ),
+    arrayGrid: (
+      <>
+        <rect x="3" y="3" width="7.5" height="7.5" rx="1.8" fill="currentColor" stroke="none" />
+        <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.8" fill="currentColor" stroke="none" />
+        <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.8" fill="currentColor" stroke="none" />
+        <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.8" fill="currentColor" stroke="none" />
+      </>
+    ),
+    arrayLinear: (
+      <>
+        <rect x="1" y="8.9" width="6.2" height="6.2" rx="1" fill="currentColor" stroke="none" />
+        <rect x="8.9" y="8.9" width="6.2" height="6.2" rx="1" fill="currentColor" stroke="none" />
+        <rect x="16.8" y="8.9" width="6.2" height="6.2" rx="1" fill="currentColor" stroke="none" />
+      </>
+    ),
+    arrayRadial: (
+      <>
+        <circle cx="12" cy="12" r="7.5" strokeOpacity="0.55" />
+        <circle cx="12" cy="4.5" r="2.6" fill="currentColor" stroke="none" />
+        <circle cx="19.5" cy="12" r="2.6" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="19.5" r="2.6" fill="currentColor" stroke="none" />
+        <circle cx="4.5" cy="12" r="2.6" fill="currentColor" stroke="none" />
+      </>
+    ),
+    ban: (
+      <>
+        <circle cx="12" cy="12" r="8" />
+        <line x1="6.34" y1="6.34" x2="17.66" y2="17.66" />
+      </>
+    ),
+    more: (
+      <>
+        <circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none" />
+        <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+        <circle cx="19" cy="12" r="1.5" fill="currentColor" stroke="none" />
       </>
     ),
     drop: (

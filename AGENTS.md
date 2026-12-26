@@ -21,7 +21,8 @@ Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vit
 - **Do not alter** core grouping, boolean CSG, or existing tool behaviors unless explicitly asked.
 - **Prefer splitting over appending**: When adding features or fixing bugs in large files (`src/App.tsx`, `src/components/ViewportCanvas.tsx`, `src/components/toolbar/ObjectsTreePanel.tsx`, `src/components/InspectorPanel.tsx`), extract cohesive hooks (`src/hooks/`), helpers (`src/utils/`, `src/components/viewport/`), or sub-components instead of appending more code to the monolith.
 - **Vector Pen** is scheduled for a full future rewrite — avoid small patches to it.
-- Use `StepperNumberInput` for numeric inputs in modals/panels.
+- Use `StepperNumberInput` for numeric inputs in modals/panels (always with `decimals={2}` and `fmt()` for length `mm`/`cm` inputs and readouts so values always display 2 decimal places without jitter).
+- **Viewport overlay layering**: All in-viewport callouts, pills, and drag overlays (like `TransformAxisValueLabel`, `BevelValueLabel`, `arrayHandlePills`, `arrayDragOverlay`) MUST use `position: "absolute"` inside the viewport container with `zIndex <= 6` (never `position: "fixed"` with high `zIndex`) so they always stay strictly behind floating panels (`Objects`, `Inspector`, `TopToolbar`, `TransformBar`, `BottomBar`).
 - **Build Verification (Vercel safety)**: Always run `npm run build` (`tsc && vite build`) after code edits and verify it passes (exit code 0) before finishing a task or pushing.
 
 ## Versioning & Changelog

@@ -15,6 +15,7 @@ import {
   findConnectedComponents,
   getManifoldApi,
   ensureManifoldReady,
+  intersectKeepingVoids,
   mirrorBufferGeometry,
   remeshObject,
   simplifyBufferGeometry,
@@ -35,7 +36,7 @@ type GroupCsgResponse =
       }>
     }
   | { id: number; error: string }
-  | { id: number; progress: number; stage?: string }
+  | { id: number; progress: number; stage?: string; exact?: boolean }
 
 const workerScope = self as unknown as {
   onmessage: ((event: MessageEvent<GroupCsgWorkerMessage>) => void) | null
@@ -88,8 +89,8 @@ function packGeometry(geometry: THREE.BufferGeometry): GeometryData {
   }
 }
 
-function postProgress(id: number, progress: number, stage?: string): void {
-  workerScope.postMessage({ id, progress, stage }, [])
+function postProgress(id: number, progress: number, stage?: string, exact?: boolean): void {
+  workerScope.postMessage({ id, progress, stage, exact }, [])
 }
 
 function postGeometry(id: number, geometry: THREE.BufferGeometry): void {
@@ -115,11 +116,13 @@ workerScope.onmessage = async (event) => {
     postProgress(id, 0.08)
     await ensureManifoldReady()
     if (request.type === "simplify") {
-      postProgress(id, 0.25)
+      postProgress(id, 0.08, "Preparing mesh", true)
       const unpacked = unpackGeometry(request.geometry)
-      const simplified = simplifyBufferGeometry(unpacked, request.ratio)
+      const simplified = simplifyBufferGeometry(unpacked, request.ratio, (p, stage) => {
+        postProgress(id, 0.08 + p * 0.87, stage, true)
+      })
       unpacked.dispose()
-      postProgress(id, 0.9)
+      postProgress(id, 0.96, "Finalizing", true)
       postGeometry(id, simplified)
       simplified.dispose()
       return
@@ -269,12 +272,15 @@ workerScope.onmessage = async (event) => {
       }
       return
     }
-    if (request.type === "subtract") {
+    if (request.type === "subtract" || request.type === "intersect") {
       postProgress(id, 0.25)
       const solid = unpackGeometry(request.solid)
       const hole = unpackGeometry(request.hole)
       try {
-        const result = subtractKeepingVoids(solid, [{ geometry: hole }])
+        const result =
+          request.type === "intersect"
+            ? intersectKeepingVoids(solid, hole)
+            : subtractKeepingVoids(solid, [{ geometry: hole }])
         postProgress(id, 0.9)
         postGeometry(id, result)
         result.dispose()

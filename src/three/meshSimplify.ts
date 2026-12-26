@@ -205,8 +205,21 @@ class MinHeap {
  */
 export function simplifyMeshQEM(
   rawGeom: THREE.BufferGeometry,
-  reductionRatio: number
+  reductionRatio: number,
+  onProgress?: (fraction: number, stage?: string) => void
 ): THREE.BufferGeometry {
+  let lastReportAt = 0
+  let lastStage = ""
+  const report = (fraction: number, stage?: string, force = false) => {
+    if (!onProgress) return
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now()
+    if (!force && stage === lastStage && now - lastReportAt < 90) return
+    lastReportAt = now
+    lastStage = stage ?? ""
+    onProgress(Math.max(0, Math.min(1, fraction)), stage)
+  }
+
+  report(0.02, "Welding vertices", true)
   let welded = rawGeom.clone()
   for (const key of Object.keys(welded.attributes)) {
     if (key !== "position") welded.deleteAttribute(key)
@@ -228,6 +241,7 @@ export function simplifyMeshQEM(
   }
 
   const targetTris = Math.max(12, Math.floor(numTris * (1 - reductionRatio)))
+  report(0.1, "Building quadrics", true)
 
   const pos = new Float64Array(numVerts * 3)
   for (let i = 0; i < numVerts; i++) {
@@ -334,6 +348,7 @@ export function simplifyMeshQEM(
   const heap = new MinHeap()
   const tmpPos: [number, number, number] = [0, 0, 0]
 
+  report(0.2, "Indexing edges", true)
   for (const key of edgeCount.keys()) {
     const v0 = Math.floor(key / 4294967296)
     const v1 = key - v0 * 4294967296
@@ -374,6 +389,8 @@ export function simplifyMeshQEM(
     return false
   }
 
+  const totalToRemove = Math.max(1, numTris - targetTris)
+  report(0.25, "Collapsing edges", true)
   while (currentTris > targetTris && heap.size > 0) {
     const entry = heap.pop()!
     const { v0, v1, gen0, gen1 } = entry
@@ -437,8 +454,12 @@ export function simplifyMeshQEM(
       const cost = computeOptimalCollapse(quadrics, pos, a, b, tmpPos)
       heap.push({ cost, v0: a, v1: b, gen0: vertGen[a], gen1: vertGen[b] })
     }
+
+    const done = (numTris - currentTris) / totalToRemove
+    report(0.25 + Math.max(0, Math.min(1, done)) * 0.65, "Collapsing edges")
   }
 
+  report(0.92, "Rebuilding mesh", true)
   // Build non-indexed output BufferGeometry
   const outPositions = new Float32Array(currentTris * 9)
   let ptr = 0

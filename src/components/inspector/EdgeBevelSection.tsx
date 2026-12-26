@@ -116,6 +116,7 @@ export function EdgeBevelSection({
           <span>{t("inspector.edges.size", { unit: lengthUnit })}</span>
           <StepperNumberInput
             segmented
+            decimals={2}
             className="adivi-num-input"
             type="number"
             aria-label={t("inspector.edges.size", { unit: lengthUnit })}

@@ -3,6 +3,7 @@ import { SceneObject } from "../../types/editor"
 import { applyHollowModifier, bakeHollowModifier } from "../../three/geometryOps"
 import { ACCENT_GRADIENT, inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
+import { fmt } from "../../utils/format"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { MeshOpRestore, disposeMeshOpRestore } from "./meshOpRestore"
 import {
@@ -588,6 +589,7 @@ export function HollowSection({
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <StepperNumberInput
                     segmented
+                    decimals={2}
                     className="adivi-num-input"
                     type="number"
                     aria-label="Open Top cut depth (mm)"
@@ -596,7 +598,7 @@ export function HollowSection({
                     max={10}
                     step={0.1}
                     stepBy={0.1}
-                    value={openTopMm.toFixed(1)}
+                    value={fmt(openTopMm)}
                     onFocus={() => {
                       hollowEditSessionRef.current = selectedObj.id
                     }}
@@ -605,7 +607,7 @@ export function HollowSection({
                       if (!Number.isFinite(parsed)) return
                       const nextDepth = Math.min(
                         10,
-                        Math.max(0, Math.round(parsed * 10) / 10)
+                        Math.max(0, Math.round(parsed * 100) / 100)
                       )
                       setOpenTopMm(nextDepth)
                       if (hollowPreviewThickness < 0.05) return
@@ -769,6 +771,7 @@ export function HollowSection({
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                   <StepperNumberInput
                     segmented
+                    decimals={2}
                     className="adivi-num-input"
                     type="number"
                     aria-label="Open Bottom cut depth (mm)"
@@ -777,7 +780,7 @@ export function HollowSection({
                     max={10}
                     step={0.1}
                     stepBy={0.1}
-                    value={openBottomMm.toFixed(1)}
+                    value={fmt(openBottomMm)}
                     onFocus={() => {
                       hollowEditSessionRef.current = selectedObj.id
                     }}
@@ -786,7 +789,7 @@ export function HollowSection({
                       if (!Number.isFinite(parsed)) return
                       const nextDepth = Math.min(
                         10,
-                        Math.max(0, Math.round(parsed * 10) / 10)
+                        Math.max(0, Math.round(parsed * 100) / 100)
                       )
                       setOpenBottomMm(nextDepth)
                       if (hollowPreviewThickness < 0.05) return

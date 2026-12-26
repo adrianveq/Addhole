@@ -169,6 +169,7 @@ export function PrimitiveDimensionsSection({
                     {label} ({lengthUnit})
                   </span>
                   <StepperNumberInput
+                    decimals={2}
                     className="adivi-num-input"
                     type="number"
                     aria-label={`${label} (${lengthUnit})`}

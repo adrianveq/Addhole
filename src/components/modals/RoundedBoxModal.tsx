@@ -138,6 +138,7 @@ export function RoundedBoxModal({
                     {ax.toUpperCase()} ({lengthUnit})
                   </span>
                   <StepperNumberInput
+                    decimals={2}
                     className="adivi-num-input"
                     type="number"
                     step={lengthStep(lengthUnit)}
@@ -235,6 +236,7 @@ export function RoundedBoxModal({
               </span>
               <StepperNumberInput
                 segmented
+                decimals={2}
                 className="adivi-num-input"
                 type="number"
                 min={lengthUnit === "mm" ? 0.5 : 0.05}

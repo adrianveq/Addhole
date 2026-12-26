@@ -86,9 +86,16 @@ export function getTriangleCount(geom: THREE.BufferGeometry): number {
 
 export function simplifyBufferGeometry(
   rawGeom: THREE.BufferGeometry,
-  reductionRatio: number
+  reductionRatio: number,
+  onProgress?: (fraction: number, stage?: string) => void
 ): THREE.BufferGeometry {
-  return preserveWatertight(rawGeom, simplifyMeshQEM(rawGeom, reductionRatio))
+  const simplified = simplifyMeshQEM(
+    rawGeom,
+    reductionRatio,
+    onProgress ? (p, stage) => onProgress(p * 0.9, stage) : undefined
+  )
+  onProgress?.(0.92, "Checking manifold")
+  return preserveWatertight(rawGeom, simplified)
 }
 
 function withNonIndexedGeometry<T>(
@@ -662,9 +669,10 @@ function repairGeometryForCsg(
  * into connected components, so an inverted inner shell stays a void instead
  * of being flipped and merged back into the outer shell.
  */
-export function subtractKeepingVoids(
+function booleanKeepingVoids(
   solid: THREE.BufferGeometry,
-  holes: Array<{ geometry: THREE.BufferGeometry }>
+  holes: Array<{ geometry: THREE.BufferGeometry }>,
+  mode: "difference" | "intersection"
 ): THREE.BufferGeometry {
   const api = getManifoldApi()
   if (api) {
@@ -735,7 +743,11 @@ export function subtractKeepingVoids(
       try {
         let result = build(solid, tol)
         for (const hole of holes) {
-          result = Manifold.difference(result, build(hole.geometry, tol))
+          const operand = build(hole.geometry, tol)
+          result =
+            mode === "intersection"
+              ? Manifold.intersection(result, operand)
+              : Manifold.difference(result, operand)
           created.push(result)
         }
         const mesh = result.getMesh()
@@ -768,9 +780,10 @@ export function subtractKeepingVoids(
   const evaluator = new Evaluator()
   evaluator.useGroups = false
   let accBrush = buildValidCsgBrush(solid)
+  const op = mode === "intersection" ? INTERSECTION : SUBTRACTION
   for (const hole of holes) {
     const holeBrush = buildValidCsgBrush(hole.geometry)
-    accBrush = evaluator.evaluate(accBrush, holeBrush, SUBTRACTION)
+    accBrush = evaluator.evaluate(accBrush, holeBrush, op)
   }
   const out = accBrush.geometry
   const repaired = tryFastWatertightRepair(out, { manifoldApi: getManifoldApi() })
@@ -780,6 +793,20 @@ export function subtractKeepingVoids(
   }
   out.computeVertexNormals()
   return out
+}
+
+export function subtractKeepingVoids(
+  solid: THREE.BufferGeometry,
+  holes: Array<{ geometry: THREE.BufferGeometry }>
+): THREE.BufferGeometry {
+  return booleanKeepingVoids(solid, holes, "difference")
+}
+
+export function intersectKeepingVoids(
+  solid: THREE.BufferGeometry,
+  mask: THREE.BufferGeometry
+): THREE.BufferGeometry {
+  return booleanKeepingVoids(solid, [{ geometry: mask }], "intersection")
 }
 
 export function evaluateAssemblyCsg(

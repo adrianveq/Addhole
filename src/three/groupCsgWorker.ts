@@ -62,6 +62,11 @@ export type GroupCsgRequest =
       hole: GeometryData
     }
   | {
+      type: "intersect"
+      solid: GeometryData
+      hole: GeometryData
+    }
+  | {
       type: "remesh"
       geometry: GeometryData
       scale: { sx: number; sy: number; sz: number }
@@ -126,6 +131,7 @@ type GroupCsgProgressResponse = {
   id: number
   progress: number
   stage?: string
+  exact?: boolean
 }
 
 type GroupCsgWorkerResponse =
@@ -150,13 +156,13 @@ type PendingTask =
       kind: "geometry"
       resolve: (value: GeometryTaskResult) => void
       reject: (error: Error) => void
-      onProgress?: (progress: number, stage?: string) => void
+      onProgress?: (progress: number, stage?: string, exact?: boolean) => void
     }
   | {
       kind: "export"
       resolve: (value: ExportTaskResult) => void
       reject: (error: Error) => void
-      onProgress?: (progress: number, stage?: string) => void
+      onProgress?: (progress: number, stage?: string, exact?: boolean) => void
     }
 
 type QueuedTask = {
@@ -181,7 +187,7 @@ function ensureGroupCsgWorker(): Worker {
   worker.onmessage = (event: MessageEvent<GroupCsgWorkerResponse>) => {
     const { id } = event.data
     if ("progress" in event.data) {
-      pendingTasks.get(id)?.onProgress?.(event.data.progress, event.data.stage)
+      pendingTasks.get(id)?.onProgress?.(event.data.progress, event.data.stage, event.data.exact)
       return
     }
     inFlightId = null
@@ -282,7 +288,7 @@ function cancelGroupCsgTask(id: number): void {
 function scheduleTask<T extends PendingTask["kind"]>(
   request: GroupCsgRequest,
   kind: T,
-  onProgress?: (progress: number, stage?: string) => void
+  onProgress?: (progress: number, stage?: string, exact?: boolean) => void
 ): {
   promise: Promise<T extends "export" ? ExportTaskResult : GeometryTaskResult>
   cancel: () => void
@@ -406,7 +412,7 @@ function transferables(request: GroupCsgRequest): Transferable[] {
 
 export function createGroupCsgTask(
   request: Exclude<GroupCsgRequest, { type: "export" }>,
-  onProgress?: (progress: number, stage?: string) => void
+  onProgress?: (progress: number, stage?: string, exact?: boolean) => void
 ): {
   promise: Promise<GeometryTaskResult>
   cancel: () => void
@@ -416,7 +422,7 @@ export function createGroupCsgTask(
 
 export function createGroupCsgExportTask(
   request: Extract<GroupCsgRequest, { type: "export" }>,
-  onProgress?: (progress: number, stage?: string) => void
+  onProgress?: (progress: number, stage?: string, exact?: boolean) => void
 ): {
   promise: Promise<ExportTaskResult>
   cancel: () => void

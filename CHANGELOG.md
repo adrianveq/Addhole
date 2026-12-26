@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.6-alpha] - 2026-12-26
+### Added
+- **Array Tool — Linear, Grid & Radial (`ArraySection`, `useViewportArrayPreview`, `arrayOps.ts`)**: Added non-destructive live 3D array preview inside the **Move & Array** tool (also accessible from the context menu **Array...** and `TransformBar`) supporting **Linear** (step/total), **Grid** (X/Y/Z gap/span with 50% alternate-row stagger), and **Radial** (radius, angle, helix step, pivot at radius or plate center `0,0`, rotate copies) modes, plus interactive 3D count pills (`−` / `+` / scroll) and drag overlays, optional **Link as instances** and **Group result** on apply, max copy cap, and dedicated Undo/Redo history for array edits (with unit tests in `arrayOps.test.ts`).
+- **Responsive Overflow Menu in `TransformBar`**: Added a **More tools** overflow menu on narrow screens/panels so secondary tools stay accessible without clipping or overlapping floating sidebars.
+- **Horizontal Cross-Section Lock in Curve Cut (`autoLoopCut.ts`, `useViewportOrganicCut.ts`)**: Holding `Shift` during Auto-Loop hover/slide now locks the slice plane to a horizontal world-Z cross-section (`forcedNormalLocal`).
+
+### Changed
+- **Real Simplification Progress & Indeterminate Loading Bar (`meshSimplify.ts`, `groupCsg.worker.ts`, `App.tsx`, `styles.css`)**: Replaced the simulated progress timer with exact stage-based progress reporting (`Welding vertices`, `Building quadrics`, `Indexing edges`, `Collapsing edges`, `Rebuilding mesh`, `Checking manifold`) during mesh simplification, and an animated indeterminate progress bar with stage label and elapsed time for other background operations.
+- **Curve Cut Points Limit (`CurveCutSection.tsx`)**: Increased the maximum **Points** slider value from `24` to `32`.
+- **Fixed 2-Decimal `StepperNumberInput` & Consistent Length Readouts**: Added a `decimals` prop with focused draft tracking and `tabular-nums` to `StepperNumberInput` across inspector sections and modals (`Bevel`, `Edge Bevel`, `Cut`, `Hollow`, `Inflate`, `Position`, `Scale`, `Primitive Dimensions`, `Snapping`, `PlateSettingsModal`, `RoundedBoxModal`, `SvgImportModal`), and formatted `CurveCutSection` / `LineCutSection` / `HollowSection` length readouts via `fmt()` to avoid rounding jitter.
+- **Expanded Deform Bend Range (`±360°`) & Smarter Hybrid Slicing (`deformOps.ts`)**: Extended the Bend slider range from `±180°` to `±360°`, added `pruneUnneededPlanes()` and `sliceMeshAtPlanes()` so coarse flat regions stay cleanly sliced while dense organic areas skip unnecessary slicing (with expanded tests in `deformOps.test.ts`).
+- **Tool Grouping & Inspector Clarity (`TransformBar`, `InspectorPanel`, `ContextMenu`)**: Renamed **Move** to **Move & Array** and **Rotate** to **Rotate & Mirror**, added the `measure` icon/label to the inspector header, moved **Scale** / **Rotation** out of the **Move & Array** inspector panel to keep it focused on Position & Array, and added contextual **Apply** / **Reset** buttons when an array preview is active.
+- **Localization (`translations.ts`)**: Added 40 EN/PL translation keys for the Array tool, overflow menu, and context menu (525 keys each, exact parity).
+
+### Fixed
+- **Curve Cut Auto-Loop & Zero-Kerf Safety (`useViewportOrganicCut.ts`, `organicCutOps.ts`, `lineCutOps.ts`, `cutPlaneOps.ts`)**: Quantized hover hit caching (`0.5 mm`) and tightened the sharp-edge snap radius (`8 px → 4 px`) for smoother loop updates on low-poly flat faces; safeguarded `buildOrganicCutterGeometry` when `kerfMm` is `0` (`|| 0.04`); kept local bounded blade/ribbon cutters active instead of full-bbox half-space extrusions to avoid phantom opposite-side cuts on rings/arches/U-shapes (while adding reusable `intersectKeepingVoids` / half-space helpers); and increased cut-piece position precision in `applyCutPiecesToInstances` from `2` to `4` decimals.
+- **Undo/Redo Shortcut Reliability (`useKeyboardShortcuts.ts`, `useUndoRedo.ts`)**: Moved `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z` to a capture-phase listener with `e.code` fallback (`KeyZ` / `KeyY`) for non-Latin layouts, and tracked `lastPastTs` / `lastFutureTs` timestamps so Undo/Redo cleanly interleaves with array preview history.
+- **Build Plate Texture Recovery (`sceneHelpers.ts`, `ViewportCanvas.tsx`)**: Added `configurePlateCanvasTexture()`, `refreshTextures()` on `webglcontextrestored`, a fallback for missing `CanvasRenderingContext2D.roundRect`, and explicit `renderOrder = -8` for the plate gear tab and name label.
+
 ## [0.2.5-alpha] - 2026-12-24
 ### Added
 - **High-Poly Mesh Warning Banner (`HighPolyBanner`)**: Displays a warning when a very dense mesh is active with a one-click simplify action.

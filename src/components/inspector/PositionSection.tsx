@@ -21,6 +21,7 @@ export interface PositionSectionProps {
   onAcceptPos: () => void
   commitPosAxis: (ax: "x" | "y" | "z", raw: string, fine: boolean) => void
   finePosCommitRef: React.MutableRefObject<boolean>
+  hideTopBorder?: boolean
   patchObject: (
     id: string,
     fn: (o: SceneObject) => SceneObject,
@@ -37,6 +38,7 @@ export function PositionSection({
   onAcceptPos,
   commitPosAxis,
   finePosCommitRef,
+  hideTopBorder = false,
   patchObject,
 }: PositionSectionProps) {
   const t = useT()
@@ -46,8 +48,12 @@ export function PositionSection({
         display: "flex",
         flexDirection: "column",
         gap: 6,
-        paddingTop: 10,
-        borderTop: "1px solid rgba(255,255,255,0.12)",
+        ...(hideTopBorder
+          ? {}
+          : {
+              paddingTop: 10,
+              borderTop: "1px solid rgba(255,255,255,0.12)",
+            }),
       }}
     >
       <div style={sectionHead}>
@@ -79,6 +85,7 @@ export function PositionSection({
               {lengthUnit})
             </span>
             <StepperNumberInput
+              decimals={2}
               className="adivi-num-input"
               type="number"
               data-transform-kind="position"

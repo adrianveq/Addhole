@@ -1052,14 +1052,14 @@ export function DeformSection({
               <input
                 type="range"
                 aria-label={t("inspector.deform.bend")}
-                min={-180}
-                max={180}
+                min={-360}
+                max={360}
                 step={5}
                 value={(() => {
                   const p = parseFloat(bendInput.replace(",", "."))
                   return Number.isFinite(p)
-                    ? Math.max(-180, Math.min(180, Math.round(p)))
-                    : Math.max(-180, Math.min(180, Math.round(current.bendDeg ?? 0)))
+                    ? Math.max(-360, Math.min(360, Math.round(p)))
+                    : Math.max(-360, Math.min(360, Math.round(current.bendDeg ?? 0)))
                 })()}
                 onPointerDown={() => {
                   editSessionRef.current = selectedObj.id
@@ -1091,11 +1091,11 @@ export function DeformSection({
                     (() => {
                       const p = parseFloat(bendInput.replace(",", "."))
                       return Number.isFinite(p)
-                        ? Math.max(-180, Math.min(180, Math.round(p)))
-                        : Math.max(-180, Math.min(180, Math.round(current.bendDeg ?? 0)))
+                        ? Math.max(-360, Math.min(360, Math.round(p)))
+                        : Math.max(-360, Math.min(360, Math.round(current.bendDeg ?? 0)))
                     })(),
-                    -180,
-                    180
+                    -360,
+                    360
                   ),
                 }}
               />
