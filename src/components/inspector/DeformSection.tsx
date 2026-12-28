@@ -3,6 +3,7 @@ import * as THREE from "three"
 import {
   DEFAULT_DEFORM_PARAMS,
   DeformAxis,
+  DeformMode,
   DeformParams,
   LengthUnit,
   SceneObject,
@@ -87,6 +88,8 @@ export function DeformSection({
   patchObject,
 }: DeformSectionProps) {
   const t = useT()
+  type DeformTab = "taper" | "twist" | "bend"
+  const [activeTab, setActiveTab] = React.useState<DeformTab>("taper")
   const editSessionRef = React.useRef<string | null>(null)
   const debounceTimerRef = React.useRef<number | null>(null)
   const pendingPatchRef = React.useRef<Partial<DeformParams> | null>(null)
@@ -180,12 +183,37 @@ export function DeformSection({
   }, [
     selectedObj.id,
     selectedObj.deform?.axis,
+    selectedObj.deform?.taperAxis,
+    selectedObj.deform?.twistAxis,
+    selectedObj.deform?.bendAxis,
+    selectedObj.deform?.taperMode,
+    selectedObj.deform?.twistMode,
+    selectedObj.deform?.bendMode,
     selectedObj.deform?.taper,
     selectedObj.deform?.twistDeg,
     selectedObj.deform?.bendDeg,
     selectedObj.deform?.rangeMin,
     selectedObj.deform?.rangeMax,
   ])
+
+  const activeAxisKey: "taperAxis" | "twistAxis" | "bendAxis" =
+    activeTab === "taper"
+      ? "taperAxis"
+      : activeTab === "twist"
+        ? "twistAxis"
+        : "bendAxis"
+  const activeAxis: DeformAxis = current[activeAxisKey] ?? current.axis
+  const activeModeKey: "taperMode" | "twistMode" | "bendMode" =
+    activeTab === "taper"
+      ? "taperMode"
+      : activeTab === "twist"
+        ? "twistMode"
+        : "bendMode"
+  const activeMode: DeformMode =
+    current[activeModeKey] ?? (activeTab === "bend" ? "both" : "top")
+  const hasTaperChange = Math.abs(current.taper) > 1e-4
+  const hasTwistChange = Math.abs(current.twistDeg) > 1e-3
+  const hasBendChange = Math.abs(current.bendDeg ?? 0) > 1e-3
 
   const deformDisabled =
     !isSingleMeshSelected ||
@@ -427,152 +455,86 @@ export function DeformSection({
           </div>
         ) : (
           <>
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div style={sectionHead}>
-                <span style={subLabelStyle}>{t("inspector.deform.axis")}</span>
-              </div>
-              <div style={{ display: "flex", gap: 5 }}>
-                {(["x", "y", "z"] as DeformAxis[]).map((axis) => {
-                  const active = current.axis === axis
-                  const color = axisInk(axis)
-                  return (
-                    <button
-                      key={axis}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        editSessionRef.current = null
-                        applyDeformPatch({ axis }, true)
-                      }}
-                      style={{
-                        ...neutralChipBtn(active),
-                        height: 28,
-                        flex: 1,
-                        fontSize: 12,
-                        fontWeight: 700,
-                        color,
-                      }}
+            <div style={{ display: "flex", gap: 5 }}>
+              {(["taper", "twist", "bend"] as const).map((tab) => {
+                const active = activeTab === tab
+                const hasChanges =
+                  tab === "taper"
+                    ? hasTaperChange
+                    : tab === "twist"
+                      ? hasTwistChange
+                      : hasBendChange
+                const label =
+                  tab === "taper"
+                    ? t("inspector.deform.taper")
+                    : tab === "twist"
+                      ? t("inspector.deform.twist")
+                      : t("inspector.deform.bend")
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    aria-pressed={active}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => setActiveTab(tab)}
+                    style={{
+                      ...neutralChipBtn(active),
+                      position: "relative",
+                      height: 30,
+                      flex: 1,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: "0 4px",
+                    }}
+                  >
+                    {hasChanges && (
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          position: "absolute",
+                          top: 3,
+                          right: 3,
+                          width: 6,
+                          height: 6,
+                          borderRadius: "50%",
+                          background: "#F59E0B",
+                          boxShadow: "0 0 0 1px rgba(15, 23, 42, 0.7)",
+                        }}
+                      />
+                    )}
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      style={{ flexShrink: 0 }}
                     >
-                      {axis.toUpperCase()}
-                    </button>
-                  )
-                })}
-              </div>
+                      {tab === "taper" ? (
+                        <path d="M5 20L8.5 4h7L19 20H5Z" />
+                      ) : tab === "twist" ? (
+                        <>
+                          <line x1="6.5" y1="4" x2="17.5" y2="4" />
+                          <line x1="6.5" y1="20" x2="17.5" y2="20" />
+                          <path d="M7 4c0 6 10 10 10 16" />
+                          <path d="M17 4c0 6-10 10-10 16" />
+                        </>
+                      ) : (
+                        <path d="M5.5 20C5.5 11.5 10.5 6 19 6v6c-5 0-7.5 3-7.5 8Z" />
+                      )}
+                    </svg>
+                  </button>
+                )
+              })}
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span style={subLabelStyle}>{t("inspector.deform.zoneMin")}</span>
-                <StepperNumberInput
-                  className="adivi-num-input"
-                  type="number"
-                  aria-label={t("inspector.deform.zoneMin")}
-                  step={5}
-                  stepBy={5}
-                  min={0}
-                  max={100}
-                  value={minInput}
-                  onFocus={() => {
-                    editSessionRef.current = selectedObj.id
-                  }}
-                  onChange={(event) => {
-                    const raw = event.currentTarget.value
-                    setMinInput(raw)
-                    const parsed = parseFloat(raw.replace(",", "."))
-                    if (!Number.isFinite(parsed)) return
-                    const clamped = Math.max(0, Math.min(100, parsed)) / 100
-                    const nextMax = Math.max(clamped, current.rangeMax)
-                    if (nextMax !== current.rangeMax) {
-                      setMaxInput(Math.round(nextMax * 100).toString())
-                    }
-                    commitStepped({ rangeMin: clamped, rangeMax: nextMax })
-                  }}
-                  onBlur={(event) => {
-                    clearPendingDebounce()
-                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
-                    const pct = Number.isFinite(parsed)
-                      ? Math.max(0, Math.min(100, Math.round(parsed)))
-                      : Math.round(current.rangeMin * 100)
-                    const nextMin = pct / 100
-                    const nextMax = Math.max(nextMin, current.rangeMax)
-                    const firstInSession =
-                      editSessionRef.current !== `${selectedObj.id}:active`
-                    editSessionRef.current = null
-                    setMinInput(String(pct))
-                    setMaxInput(Math.round(nextMax * 100).toString())
-                    if (Math.abs(nextMin - current.rangeMin) > 1e-4) {
-                      applyDeformPatch(
-                        { rangeMin: nextMin, rangeMax: nextMax },
-                        firstInSession
-                      )
-                    }
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault()
-                      event.currentTarget.blur()
-                    }
-                  }}
-                  style={inp}
-                />
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                <span style={subLabelStyle}>{t("inspector.deform.zoneMax")}</span>
-                <StepperNumberInput
-                  className="adivi-num-input"
-                  type="number"
-                  aria-label={t("inspector.deform.zoneMax")}
-                  step={5}
-                  stepBy={5}
-                  min={0}
-                  max={100}
-                  value={maxInput}
-                  onFocus={() => {
-                    editSessionRef.current = selectedObj.id
-                  }}
-                  onChange={(event) => {
-                    const raw = event.currentTarget.value
-                    setMaxInput(raw)
-                    const parsed = parseFloat(raw.replace(",", "."))
-                    if (!Number.isFinite(parsed)) return
-                    const clamped = Math.max(0, Math.min(100, parsed)) / 100
-                    const nextMin = Math.min(clamped, current.rangeMin)
-                    if (nextMin !== current.rangeMin) {
-                      setMinInput(Math.round(nextMin * 100).toString())
-                    }
-                    commitStepped({ rangeMin: nextMin, rangeMax: clamped })
-                  }}
-                  onBlur={(event) => {
-                    clearPendingDebounce()
-                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
-                    const pct = Number.isFinite(parsed)
-                      ? Math.max(0, Math.min(100, Math.round(parsed)))
-                      : Math.round(current.rangeMax * 100)
-                    const nextMax = pct / 100
-                    const nextMin = Math.min(nextMax, current.rangeMin)
-                    const firstInSession =
-                      editSessionRef.current !== `${selectedObj.id}:active`
-                    editSessionRef.current = null
-                    setMaxInput(String(pct))
-                    setMinInput(Math.round(nextMin * 100).toString())
-                    if (Math.abs(nextMax - current.rangeMax) > 1e-4) {
-                      applyDeformPatch(
-                        { rangeMin: nextMin, rangeMax: nextMax },
-                        firstInSession
-                      )
-                    }
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault()
-                      event.currentTarget.blur()
-                    }
-                  }}
-                  style={inp}
-                />
-              </div>
-            </div>
-
+            {activeTab === "taper" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.taper")} (%)</span>
@@ -748,7 +710,9 @@ export function DeformSection({
                 }}
               />
             </div>
+            )}
 
+            {activeTab === "twist" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.twist")} (°)</span>
@@ -924,7 +888,9 @@ export function DeformSection({
                 }}
               />
             </div>
+            )}
 
+            {activeTab === "bend" && (
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.bend")} (°)</span>
@@ -1100,8 +1066,226 @@ export function DeformSection({
                 }}
               />
             </div>
+            )}
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={sectionHead}>
+                <span style={subLabelStyle}>{t("inspector.deform.axis")}</span>
+              </div>
+              <div style={{ display: "flex", gap: 5 }}>
+                {(["x", "y", "z"] as DeformAxis[]).map((axis) => {
+                  const active = activeAxis === axis
+                  const color = axisInk(axis)
+                  return (
+                    <button
+                      key={axis}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        editSessionRef.current = null
+                        applyDeformPatch({ [activeAxisKey]: axis }, true)
+                      }}
+                      style={{
+                        ...neutralChipBtn(active),
+                        height: 28,
+                        flex: 1,
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color,
+                      }}
+                    >
+                      {axis.toUpperCase()}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={sectionHead}>
+                <span style={subLabelStyle}>{t("inspector.deform.mode")}</span>
+              </div>
+              <div style={{ display: "flex", gap: 5 }}>
+                {((activeTab === "twist"
+                  ? ["top", "bottom", "middle"]
+                  : ["top", "bottom", "middle", "both"]) as DeformMode[]
+                ).map((mode) => {
+                  const active = activeMode === mode
+                  const label =
+                    mode === "top"
+                      ? t("inspector.deform.modeTop")
+                      : mode === "bottom"
+                        ? t("inspector.deform.modeBottom")
+                        : mode === "middle"
+                          ? t("inspector.deform.modeMiddle")
+                          : t("inspector.deform.modeBoth")
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={label}
+                      title={label}
+                      onClick={() => {
+                        editSessionRef.current = null
+                        applyDeformPatch({ [activeModeKey]: mode }, true)
+                      }}
+                      style={{
+                        ...neutralChipBtn(active),
+                        height: 28,
+                        flex: 1,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: "0 4px",
+                      }}
+                    >
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                        style={{ flexShrink: 0 }}
+                      >
+                        <rect x="6" y="4" width="12" height="16" rx="1.5" opacity="0.5" />
+                        {mode === "bottom" ? (
+                          <rect x="6" y="12" width="12" height="8" rx="1" fill="currentColor" stroke="none" />
+                        ) : mode === "middle" ? (
+                          <rect x="6" y="9" width="12" height="6" fill="currentColor" stroke="none" />
+                        ) : mode === "top" ? (
+                          <rect x="6" y="4" width="12" height="8" rx="1" fill="currentColor" stroke="none" />
+                        ) : (
+                          <>
+                            <rect x="6" y="4" width="12" height="5" rx="1" fill="currentColor" stroke="none" />
+                            <rect x="6" y="15" width="12" height="5" rx="1" fill="currentColor" stroke="none" />
+                          </>
+                        )}
+                      </svg>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={subLabelStyle}>{t("inspector.deform.zoneMin")}</span>
+                <StepperNumberInput
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label={t("inspector.deform.zoneMin")}
+                  step={5}
+                  stepBy={5}
+                  min={0}
+                  max={100}
+                  value={minInput}
+                  onFocus={() => {
+                    editSessionRef.current = selectedObj.id
+                  }}
+                  onChange={(event) => {
+                    const raw = event.currentTarget.value
+                    setMinInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed)) return
+                    const clamped = Math.max(0, Math.min(100, parsed)) / 100
+                    const nextMax = Math.max(clamped, current.rangeMax)
+                    if (nextMax !== current.rangeMax) {
+                      setMaxInput(Math.round(nextMax * 100).toString())
+                    }
+                    commitStepped({ rangeMin: clamped, rangeMax: nextMax })
+                  }}
+                  onBlur={(event) => {
+                    clearPendingDebounce()
+                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                    const pct = Number.isFinite(parsed)
+                      ? Math.max(0, Math.min(100, Math.round(parsed)))
+                      : Math.round(current.rangeMin * 100)
+                    const nextMin = pct / 100
+                    const nextMax = Math.max(nextMin, current.rangeMax)
+                    const firstInSession =
+                      editSessionRef.current !== `${selectedObj.id}:active`
+                    editSessionRef.current = null
+                    setMinInput(String(pct))
+                    setMaxInput(Math.round(nextMax * 100).toString())
+                    if (Math.abs(nextMin - current.rangeMin) > 1e-4) {
+                      applyDeformPatch(
+                        { rangeMin: nextMin, rangeMax: nextMax },
+                        firstInSession
+                      )
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={inp}
+                />
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <span style={subLabelStyle}>{t("inspector.deform.zoneMax")}</span>
+                <StepperNumberInput
+                  className="adivi-num-input"
+                  type="number"
+                  aria-label={t("inspector.deform.zoneMax")}
+                  step={5}
+                  stepBy={5}
+                  min={0}
+                  max={100}
+                  value={maxInput}
+                  onFocus={() => {
+                    editSessionRef.current = selectedObj.id
+                  }}
+                  onChange={(event) => {
+                    const raw = event.currentTarget.value
+                    setMaxInput(raw)
+                    const parsed = parseFloat(raw.replace(",", "."))
+                    if (!Number.isFinite(parsed)) return
+                    const clamped = Math.max(0, Math.min(100, parsed)) / 100
+                    const nextMin = Math.min(clamped, current.rangeMin)
+                    if (nextMin !== current.rangeMin) {
+                      setMinInput(Math.round(nextMin * 100).toString())
+                    }
+                    commitStepped({ rangeMin: nextMin, rangeMax: clamped })
+                  }}
+                  onBlur={(event) => {
+                    clearPendingDebounce()
+                    const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
+                    const pct = Number.isFinite(parsed)
+                      ? Math.max(0, Math.min(100, Math.round(parsed)))
+                      : Math.round(current.rangeMax * 100)
+                    const nextMax = pct / 100
+                    const nextMin = Math.min(nextMax, current.rangeMin)
+                    const firstInSession =
+                      editSessionRef.current !== `${selectedObj.id}:active`
+                    editSessionRef.current = null
+                    setMaxInput(String(pct))
+                    setMinInput(Math.round(nextMin * 100).toString())
+                    if (Math.abs(nextMax - current.rangeMax) > 1e-4) {
+                      applyDeformPatch(
+                        { rangeMin: nextMin, rangeMax: nextMax },
+                        firstInSession
+                      )
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
+                  style={inp}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.12)" }}>
               <div style={subLabelStyle}>
                 <span>{t("inspector.deform.height", { unit: lengthUnit })}</span>
                 <button

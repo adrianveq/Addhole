@@ -537,4 +537,160 @@ describe("deformOps", () => {
     box.dispose()
     bent.dispose()
   })
+
+  it("defaults per-transform axes from legacy axis and respects explicit overrides", () => {
+    const legacy = sanitizeDeformParams({
+      axis: "x",
+      taper: 0.2,
+      twistDeg: 45,
+      bendDeg: 30,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    expect(legacy.taperAxis).toBe("x")
+    expect(legacy.twistAxis).toBe("x")
+    expect(legacy.bendAxis).toBe("x")
+
+    const custom = sanitizeDeformParams({
+      axis: "z",
+      taperAxis: "x",
+      twistAxis: "y",
+      bendAxis: "z",
+      taper: 0.2,
+      twistDeg: 45,
+      bendDeg: 30,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    expect(custom.taperAxis).toBe("x")
+    expect(custom.twistAxis).toBe("y")
+    expect(custom.bendAxis).toBe("z")
+  })
+
+  it("applies taper, twist, and bend on distinct axes watertightly", () => {
+    const box = new THREE.BoxGeometry(10, 10, 30)
+    const deformed = deformGeometry(box, {
+      axis: "z",
+      taperAxis: "z",
+      twistAxis: "x",
+      bendAxis: "y",
+      taper: -0.3,
+      twistDeg: 90,
+      bendDeg: 60,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+
+    expectAllFinitePositions(deformed)
+    expectNoDegenerateTriangles(deformed)
+    expect(countBoundaryEdges(deformed)).toBe(0)
+
+    box.dispose()
+    deformed.dispose()
+  })
+
+  it("supports bottom and middle taper modes while keeping the mesh watertight", () => {
+    const box = new THREE.BoxGeometry(10, 10, 40)
+
+    const bottomTaper = deformGeometry(box, {
+      axis: "z",
+      taperMode: "bottom",
+      taper: 1,
+      twistDeg: 0,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    const bPos = bottomTaper.getAttribute("position")
+    let maxXTop = 0
+    let maxXBottom = 0
+    for (let i = 0; i < bPos.count; i++) {
+      const x = Math.abs(bPos.getX(i))
+      const z = bPos.getZ(i)
+      if (z > 19) maxXTop = Math.max(maxXTop, x)
+      if (z < -19) maxXBottom = Math.max(maxXBottom, x)
+    }
+    expect(maxXTop).toBeCloseTo(5, 3)
+    expect(maxXBottom).toBeCloseTo(10, 3)
+    expect(countBoundaryEdges(bottomTaper)).toBe(0)
+    bottomTaper.dispose()
+
+    const middleTaper = deformGeometry(box, {
+      axis: "z",
+      taperMode: "middle",
+      taper: 0.5,
+      twistDeg: 0,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    const mPos = middleTaper.getAttribute("position")
+    let maxXEnds = 0
+    let maxXMid = 0
+    for (let i = 0; i < mPos.count; i++) {
+      const x = Math.abs(mPos.getX(i))
+      const z = Math.abs(mPos.getZ(i))
+      if (z > 19) maxXEnds = Math.max(maxXEnds, x)
+      if (z < 3) maxXMid = Math.max(maxXMid, x)
+    }
+    expect(maxXEnds).toBeCloseTo(5, 3)
+    expect(maxXMid).toBeGreaterThan(7)
+    expect(countBoundaryEdges(middleTaper)).toBe(0)
+    middleTaper.dispose()
+
+    box.dispose()
+  })
+
+  it("supports top and bottom anchored bend modes watertightly", () => {
+    const box = new THREE.BoxGeometry(6, 6, 40)
+
+    const bendTop = deformGeometry(box, {
+      axis: "y",
+      bendMode: "top",
+      taper: 0,
+      twistDeg: 0,
+      bendDeg: 90,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    const tPos = bendTop.getAttribute("position")
+    let minZ = Infinity
+    let maxXAtBottom = 0
+    let maxXAtTop = 0
+    for (let i = 0; i < tPos.count; i++) {
+      const x = tPos.getX(i)
+      const z = tPos.getZ(i)
+      minZ = Math.min(minZ, z)
+      if (z < -19.5) maxXAtBottom = Math.max(maxXAtBottom, Math.abs(x))
+      if (z > 0) maxXAtTop = Math.max(maxXAtTop, Math.abs(x))
+    }
+    expect(minZ).toBeCloseTo(-20, 2)
+    expect(maxXAtBottom).toBeCloseTo(3, 2)
+    expect(maxXAtTop).toBeGreaterThan(10)
+    expect(countBoundaryEdges(bendTop)).toBe(0)
+    bendTop.dispose()
+
+    const bendBottom = deformGeometry(box, {
+      axis: "y",
+      bendMode: "bottom",
+      taper: 0,
+      twistDeg: 0,
+      bendDeg: 90,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    const bPos = bendBottom.getAttribute("position")
+    let maxZ = -Infinity
+    let maxXTop = 0
+    for (let i = 0; i < bPos.count; i++) {
+      const x = bPos.getX(i)
+      const z = bPos.getZ(i)
+      maxZ = Math.max(maxZ, z)
+      if (z > 19.5) maxXTop = Math.max(maxXTop, Math.abs(x))
+    }
+    expect(maxZ).toBeCloseTo(20, 2)
+    expect(maxXTop).toBeCloseTo(3, 2)
+    expect(countBoundaryEdges(bendBottom)).toBe(0)
+    bendBottom.dispose()
+
+    box.dispose()
+  })
 })

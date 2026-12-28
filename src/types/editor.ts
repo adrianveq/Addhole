@@ -80,9 +80,23 @@ export const DEFAULT_ORGANIC_CUT_STATE: OrganicCutState = {
   edgeBendMm: 0,
 }
 export type DeformAxis = "x" | "y" | "z"
+export type DeformMode = "top" | "bottom" | "middle" | "both"
 
 export interface DeformParams {
+  /** Legacy/default local axis (used as fallback when per-transform axes are omitted). */
   axis: DeformAxis
+  /** Local axis for taper deformation. Falls back to `axis` when omitted. */
+  taperAxis?: DeformAxis
+  /** Local axis for twist deformation. Falls back to `axis` when omitted. */
+  twistAxis?: DeformAxis
+  /** Local axis for bend deformation. Falls back to `axis` when omitted. */
+  bendAxis?: DeformAxis
+  /** Affected region/anchor mode for taper. Defaults to "top". */
+  taperMode?: DeformMode
+  /** Affected region/anchor mode for twist. Defaults to "top". */
+  twistMode?: DeformMode
+  /** Affected region/anchor mode for bend. Defaults to "both". */
+  bendMode?: DeformMode
   /** Linear taper factor (-1 to +1, where 0 = no taper, +1 = 2x at max end, -1 = 0x at max end). */
   taper: number
   /** Twist angle in degrees across the active zone. */
@@ -99,6 +113,12 @@ export interface DeformParams {
 
 export const DEFAULT_DEFORM_PARAMS: DeformParams = {
   axis: "z",
+  taperAxis: "z",
+  twistAxis: "z",
+  bendAxis: "z",
+  taperMode: "top",
+  twistMode: "top",
+  bendMode: "both",
   taper: 0,
   twistDeg: 0,
   bendDeg: 0,

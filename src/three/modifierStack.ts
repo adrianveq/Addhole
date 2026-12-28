@@ -233,6 +233,12 @@ export function applyDeformWithStack(
     restored.computeBoundingSphere()
     const keepSettings =
       params.axis !== DEFAULT_DEFORM_PARAMS.axis ||
+      params.taperAxis !== DEFAULT_DEFORM_PARAMS.taperAxis ||
+      params.twistAxis !== DEFAULT_DEFORM_PARAMS.twistAxis ||
+      params.bendAxis !== DEFAULT_DEFORM_PARAMS.bendAxis ||
+      params.taperMode !== DEFAULT_DEFORM_PARAMS.taperMode ||
+      params.twistMode !== DEFAULT_DEFORM_PARAMS.twistMode ||
+      params.bendMode !== DEFAULT_DEFORM_PARAMS.bendMode ||
       params.rangeMin !== DEFAULT_DEFORM_PARAMS.rangeMin ||
       params.rangeMax !== DEFAULT_DEFORM_PARAMS.rangeMax
     const next: SceneObject = {

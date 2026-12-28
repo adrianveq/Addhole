@@ -189,7 +189,7 @@ export function CutSection({
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {setCutToolMode && (
         <div style={{ display: "flex", gap: 5 }}>
-          {(["section", "plane", "curve", "line"] as const).map((mode) => {
+          {(["plane", "section", "curve", "line"] as const).map((mode) => {
             const active = cutToolMode === mode
             const hasSectionClip =
               mode === "section" &&

@@ -526,7 +526,7 @@ export function Adivi3DModelViewer() {
   const [clippingPreview, setClippingPreview] = React.useState(
     DEFAULT_CLIPPING_PREVIEW
   )
-  const [cutToolMode, setCutToolMode] = React.useState<CutToolMode>("section")
+  const [cutToolMode, setCutToolMode] = React.useState<CutToolMode>("plane")
   const [cutPlaneState, setCutPlaneState] = React.useState<CutPlaneState>(
     DEFAULT_CUT_PLANE_STATE
   )
@@ -1919,12 +1919,54 @@ export function Adivi3DModelViewer() {
     setArrayHistFlags({ canUndo: false, canRedo: false })
   }, [])
 
+  const lastArrayModeRef = React.useRef<Exclude<ArrayParams["mode"], "off">>("linear")
+  if (arrayParams.mode !== "off") {
+    lastArrayModeRef.current = arrayParams.mode
+  }
+  const prevSelectedIdsRef = React.useRef<string[]>(selectedIds)
+  const suspendedArrayRef = React.useRef<{
+    ids: string[]
+    params: ArrayParams
+  } | null>(null)
+
   React.useEffect(() => {
-    if (toolMode !== "move" || selectedIds.length === 0) {
+    const prevIds = prevSelectedIdsRef.current
+    prevSelectedIdsRef.current = selectedIds
+
+    if (toolMode !== "move") {
+      suspendedArrayRef.current = null
       clearArrayHistory()
       setArrayParams((prev) => (prev.mode === "off" ? prev : { ...prev, mode: "off" }))
+      return
     }
-  }, [toolMode, selectedIds.length, clearArrayHistory])
+
+    if (selectedIds.length === 0) {
+      if (prevIds.length > 0 && arrayParamsRef.current.mode !== "off") {
+        suspendedArrayRef.current = {
+          ids: prevIds,
+          params: arrayParamsRef.current,
+        }
+      }
+      clearArrayHistory()
+      setArrayParams((prev) => (prev.mode === "off" ? prev : { ...prev, mode: "off" }))
+      return
+    }
+
+    if (prevIds.length === 0 && suspendedArrayRef.current) {
+      const suspended = suspendedArrayRef.current
+      suspendedArrayRef.current = null
+      const sameSelection =
+        suspended.ids.length === selectedIds.length &&
+        (() => {
+          const prevSet = new Set(suspended.ids)
+          return selectedIds.every((id) => prevSet.has(id))
+        })()
+      if (arrayParamsRef.current.mode === "off" && sameSelection) {
+        arrayParamsRef.current = suspended.params
+        setArrayParams(suspended.params)
+      }
+    }
+  }, [toolMode, selectedIds, clearArrayHistory])
 
   React.useEffect(() => {
     if (arrayParams.mode === "off") {
@@ -1940,6 +1982,7 @@ export function Adivi3DModelViewer() {
         const next = typeof updater === "function" ? updater(prev) : updater
         if (next === prev) return prev
         if (next.mode === "off") {
+          suspendedArrayRef.current = null
           arrayHistoryRef.current = { past: [], future: [], lastEditTs: 0 }
           setTimeout(syncArrayHistFlags, 0)
           arrayParamsRef.current = next
@@ -2025,37 +2068,30 @@ export function Adivi3DModelViewer() {
     setEditingTextId(null)
     setToolMode("move")
     setInspectorCollapsed(false)
-    setArrayParams((prev) => (prev.mode === "off" ? { ...prev, mode: "linear" } : prev))
+    setArrayParams((prev) =>
+      prev.mode === "off" ? { ...prev, mode: lastArrayModeRef.current } : prev
+    )
   }, [selectedIds.length])
 
   const handleToggleArray = React.useCallback(() => {
     setArrayParams((prev) => {
       if (prev.mode === "off") {
         setInspectorCollapsed(false)
-        return { ...prev, mode: "linear" }
+        return { ...prev, mode: lastArrayModeRef.current }
       }
+      suspendedArrayRef.current = null
       return { ...prev, mode: "off" }
     })
   }, [])
 
   const handleResetArray = React.useCallback(() => {
-    setArrayParams((prev) => {
-      if (prev.mode === "off") return prev
-      const next = { ...DEFAULT_ARRAY_PARAMS, mode: prev.mode }
-      if (JSON.stringify(prev) !== JSON.stringify(next)) {
-        const now = Date.now()
-        arrayHistoryRef.current.past.push({ params: prev, ts: now })
-        if (arrayHistoryRef.current.past.length > 50) {
-          arrayHistoryRef.current.past.shift()
-        }
-        arrayHistoryRef.current.future = []
-        arrayHistoryRef.current.lastEditTs = 0
-        setTimeout(syncArrayHistFlags, 0)
-      }
-      arrayParamsRef.current = next
-      return next
-    })
-  }, [syncArrayHistFlags])
+    suspendedArrayRef.current = null
+    lastArrayModeRef.current = "linear"
+    arrayHistoryRef.current = { past: [], future: [], lastEditTs: 0 }
+    setArrayHistFlags({ canUndo: false, canRedo: false })
+    arrayParamsRef.current = DEFAULT_ARRAY_PARAMS
+    setArrayParams(DEFAULT_ARRAY_PARAMS)
+  }, [])
 
   const effectiveHandleUndo = React.useCallback(() => {
     const arrPast = arrayHistoryRef.current.past
@@ -2902,6 +2938,7 @@ export function Adivi3DModelViewer() {
           setSelectedIds(allRootIds)
           revealClonedRoots(allClonedRootIds)
         }
+        suspendedArrayRef.current = null
         setArrayParams((prev) => ({ ...prev, mode: "off" }))
       }
 
@@ -3007,6 +3044,7 @@ export function Adivi3DModelViewer() {
     commitObjects(() => [...updatedSources, ...allClones])
     setSelectedIds([...sourceIds, ...cloneIds])
     revealClonedRoots(cloneIds)
+    suspendedArrayRef.current = null
     setArrayParams((prev) => ({ ...prev, mode: "off" }))
   }, [
     arrayParams,
