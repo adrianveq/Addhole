@@ -27,7 +27,7 @@ npm run dev
 npm run build
 ```
 
-Upload the generated `dist/` folder to Vercel, Netlify, Cloudflare Pages, or any static hosting (e.g. `studio.adivi.pl`).
+Upload the generated `dist/` folder to Vercel, Netlify, Cloudflare Pages, or any static hosting (e.g. `addhole.adivi.pl`).
 
 ### Optional URL Query Parameters
 - `?lang=pl` / `?lang=en` — force the UI language

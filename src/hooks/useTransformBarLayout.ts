@@ -1,12 +1,17 @@
 import * as React from "react"
 
-export const LANDSCAPE_SAFE_GAP = 8
+export const LANDSCAPE_SAFE_GAP = 16
+export const LANDSCAPE_MAX_SECONDARY_SLOTS = 4
 export const LANDSCAPE_TRANSFORM_GROUP_W = 132
 export const LANDSCAPE_GROUP_GAP = 6
 export const LANDSCAPE_SLOT_STEP = 32
 export const LANDSCAPE_SECONDARY_BTN_W = 30
 export const LANDSCAPE_SECONDARY_CHROME = 6
 export const LANDSCAPE_ROW2_OFFSET_Y = 5
+
+export function estimateExpandedInspectorWidth(viewportWidth: number): number {
+  return Math.max(205, Math.min(252, Math.round(viewportWidth * 0.36)))
+}
 
 export interface RectLike {
   left: number
@@ -89,13 +94,16 @@ export function computeTransformBarLandscapeLayout({
 
   const edgeLeft = Math.max(10, safeInsetLeft)
   const edgeRight = viewportWidth - Math.max(10, safeInsetRight)
+  const expandedInspectorW = estimateExpandedInspectorWidth(viewportWidth)
+  const hasInspector = hasVisibleRect(inspectorRect)
+  const stableInspectorLeft = hasInspector
+    ? Math.min(inspectorRect.left, inspectorRect.right - expandedInspectorW)
+    : edgeRight - expandedInspectorW
 
   const row1Left = hasVisibleRect(topBarRect)
     ? topBarRect.right + LANDSCAPE_SAFE_GAP
     : edgeLeft + 256
-  const row1Right = hasVisibleRect(inspectorRect)
-    ? inspectorRect.left - LANDSCAPE_SAFE_GAP
-    : edgeRight - 196
+  const row1Right = stableInspectorLeft - LANDSCAPE_SAFE_GAP
   const row1Free = row1Right - row1Left
 
   const row2Top = (hasVisibleRect(topBarRect) ? topBarRect.bottom : 40) + LANDSCAPE_ROW2_OFFSET_Y
@@ -103,10 +111,9 @@ export function computeTransformBarLandscapeLayout({
     hasVisibleRect(objectsRect) && objectsRect.bottom > row2Top - 2
       ? objectsRect.right + LANDSCAPE_SAFE_GAP
       : edgeLeft
-  const row2Right =
-    hasVisibleRect(inspectorRect) && inspectorRect.bottom > row2Top - 2
-      ? inspectorRect.left - LANDSCAPE_SAFE_GAP
-      : edgeRight
+  const row2Right = hasInspector
+    ? stableInspectorLeft - LANDSCAPE_SAFE_GAP
+    : edgeRight
 
   const useSecondRow = row1Free < minBarWidth
   const freeLeft = useSecondRow ? row2Left : row1Left
@@ -118,7 +125,11 @@ export function computeTransformBarLandscapeLayout({
     LANDSCAPE_TRANSFORM_GROUP_W -
     LANDSCAPE_GROUP_GAP -
     LANDSCAPE_SECONDARY_CHROME
-  const maxSlots = Math.max(1, Math.floor((secondaryBudget + 2) / LANDSCAPE_SLOT_STEP))
+  const rawMaxSlots = Math.max(1, Math.floor((secondaryBudget + 2) / LANDSCAPE_SLOT_STEP))
+  const maxSlots =
+    rawMaxSlots >= secondaryCount
+      ? secondaryCount
+      : Math.min(LANDSCAPE_MAX_SECONDARY_SLOTS, rawMaxSlots)
   const actualBarWidth = computeTransformBarLandscapeWidth(secondaryCount, maxSlots)
 
   const minCenter = freeLeft + actualBarWidth / 2
@@ -185,9 +196,9 @@ export function useTransformBarLayout({
       return
     }
 
-    const topBarEl = document.querySelector(".adivi-top-toolbar > div:first-child")
-    const inspectorEl = document.querySelector(".adivi-inspector-panel")
-    const objectsEl = document.querySelector(".adivi-objects-panel")
+    const topBarEl = document.querySelector(".addhole-top-toolbar > div:first-child")
+    const inspectorEl = document.querySelector(".addhole-inspector-panel")
+    const objectsEl = document.querySelector(".addhole-objects-panel")
 
     const measure = () => {
       const next = computeTransformBarLandscapeLayout({

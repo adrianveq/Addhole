@@ -2,7 +2,7 @@ import * as React from "react"
 
 export const PHONE_LANDSCAPE_MAX_HEIGHT = 520
 export const PHONE_LANDSCAPE_MIN_WIDTH = 540
-export const DUAL_PANEL_LANDSCAPE_MIN_WIDTH = 780
+export const DUAL_PANEL_LANDSCAPE_MIN_WIDTH = 800
 
 export function isPhoneLandscapeViewport(width: number, height: number): boolean {
   return width >= PHONE_LANDSCAPE_MIN_WIDTH && height <= PHONE_LANDSCAPE_MAX_HEIGHT && width > height

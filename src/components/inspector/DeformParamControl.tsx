@@ -91,7 +91,7 @@ export const DeformParamControl = React.memo(function DeformParamControl({
       <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <StepperNumberInput
           segmented
-          className="adivi-num-input"
+          className="addhole-num-input"
           type="number"
           aria-label={`${label} (${unit})`}
           step={step}

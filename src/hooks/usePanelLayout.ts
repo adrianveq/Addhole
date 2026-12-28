@@ -1,5 +1,5 @@
 import * as React from "react"
-import { safeGetItem, safeSetItem } from "../utils/safeStorage"
+import { safeGetItemWithLegacy, safeSetItem } from "../utils/safeStorage"
 
 const clampWidth = (raw: string | null, fallback = 308): number => {
   const stored = raw === null ? NaN : Number(raw)
@@ -8,29 +8,31 @@ const clampWidth = (raw: string | null, fallback = 308): number => {
 
 export function usePanelLayout() {
   const [objectsListHeight, setObjectsListHeight] = React.useState<number>(() => {
-    const saved = Number(safeGetItem("adivi-objects-panel-height"))
+    const saved = Number(
+      safeGetItemWithLegacy("addhole-objects-panel-height", "adivi-objects-panel-height")
+    )
     return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
   })
   React.useEffect(() => {
-    safeSetItem("adivi-objects-panel-height", String(objectsListHeight))
+    safeSetItem("addhole-objects-panel-height", String(objectsListHeight))
     document.documentElement.style.setProperty(
-      "--adivi-mobile-objects-height",
+      "--addhole-mobile-objects-height",
       `${objectsListHeight}px`
     )
   }, [objectsListHeight])
 
   const [objectsPanelWidth, setObjectsPanelWidth] = React.useState<number>(() =>
-    clampWidth(safeGetItem("adivi.objectsPanelWidth"))
+    clampWidth(safeGetItemWithLegacy("addhole.objectsPanelWidth", "adivi.objectsPanelWidth"))
   )
   const [inspectorPanelWidth, setInspectorPanelWidth] = React.useState<number>(() =>
-    clampWidth(safeGetItem("adivi.inspectorPanelWidth"))
+    clampWidth(safeGetItemWithLegacy("addhole.inspectorPanelWidth", "adivi.inspectorPanelWidth"))
   )
 
   React.useEffect(() => {
-    safeSetItem("adivi.objectsPanelWidth", String(objectsPanelWidth))
+    safeSetItem("addhole.objectsPanelWidth", String(objectsPanelWidth))
   }, [objectsPanelWidth])
   React.useEffect(() => {
-    safeSetItem("adivi.inspectorPanelWidth", String(inspectorPanelWidth))
+    safeSetItem("addhole.inspectorPanelWidth", String(inspectorPanelWidth))
   }, [inspectorPanelWidth])
 
   return {

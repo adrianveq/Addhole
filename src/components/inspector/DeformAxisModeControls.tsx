@@ -200,7 +200,7 @@ export const DeformAxisModeControls = React.memo(function DeformAxisModeControls
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span style={subLabelStyle}>{t("inspector.deform.zoneMin")}</span>
           <StepperNumberInput
-            className="adivi-num-input"
+            className="addhole-num-input"
             type="number"
             aria-label={t("inspector.deform.zoneMin")}
             step={5}
@@ -223,7 +223,7 @@ export const DeformAxisModeControls = React.memo(function DeformAxisModeControls
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <span style={subLabelStyle}>{t("inspector.deform.zoneMax")}</span>
           <StepperNumberInput
-            className="adivi-num-input"
+            className="addhole-num-input"
             type="number"
             aria-label={t("inspector.deform.zoneMax")}
             step={5}

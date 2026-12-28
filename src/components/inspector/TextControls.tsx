@@ -61,10 +61,10 @@ export function TextMmField({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       <span style={textFieldTitle}>{label}</span>
-      <div className="adivi-stepper-input adivi-stepper-input--segmented">
+      <div className="addhole-stepper-input addhole-stepper-input--segmented">
         <button
           type="button"
-          className="adivi-stepper-btn"
+          className="addhole-stepper-btn"
           title={t("inspector.text.decrease", { label })}
           aria-label={t("inspector.text.decrease", { label })}
           onClick={() => bump(-1)}
@@ -72,7 +72,7 @@ export function TextMmField({
           −
         </button>
         <input
-          className="adivi-num-input"
+          className="addhole-num-input"
           type="number"
           aria-label={label}
           min={lengthToDisplay(minMm / 10, lengthUnit)}
@@ -94,7 +94,7 @@ export function TextMmField({
         />
         <button
           type="button"
-          className="adivi-stepper-btn"
+          className="addhole-stepper-btn"
           title={t("inspector.text.increase", { label })}
           aria-label={t("inspector.text.increase", { label })}
           onClick={() => bump(1)}
@@ -224,7 +224,7 @@ function renderFontLabel(
       {font.variantCount > 1 && (
         <span
           style={{
-            fontFamily: "var(--adivi-font-sans)",
+            fontFamily: "var(--addhole-font-sans)",
             fontWeight: 400,
             fontSize: 11.5,
             opacity: 0.65,
@@ -347,7 +347,7 @@ export function TextFontPicker({
   return (
     <div
       ref={rootRef}
-      className="adivi-text-font-picker"
+      className="addhole-text-font-picker"
       style={{ position: "relative", width: "100%" }}
     >
       <input
@@ -363,7 +363,7 @@ export function TextFontPicker({
       />
       <button
         type="button"
-        className="adivi-text-font-picker-trigger"
+        className="addhole-text-font-picker-trigger"
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => {
@@ -397,7 +397,7 @@ export function TextFontPicker({
           <div
             ref={menuRef}
             role="listbox"
-            className="adivi-text-font-picker-menu"
+            className="addhole-text-font-picker-menu"
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
@@ -425,7 +425,7 @@ export function TextFontPicker({
                 <button
                   key={font.id}
                   type="button"
-                  className="adivi-text-font-picker-option"
+                  className="addhole-text-font-picker-option"
                   role="option"
                   aria-selected={active}
                   onClick={() => {

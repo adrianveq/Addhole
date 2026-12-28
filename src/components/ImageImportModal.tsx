@@ -574,9 +574,9 @@ export function ImageImportModal({
   const unitLabel = lengthUnit
 
   return (
-    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
+    <div className="addhole-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
-        className="adivi-modal-card"
+        className="addhole-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
@@ -762,7 +762,7 @@ export function ImageImportModal({
 
           {/* Controls */}
           <div
-            className={isPhoneLandscape ? "adivi-inspector-scroll" : undefined}
+            className={isPhoneLandscape ? "addhole-inspector-scroll" : undefined}
             style={{
               display: "flex",
               flexDirection: "column",

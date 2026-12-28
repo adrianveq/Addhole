@@ -73,7 +73,7 @@ export const BottomBar = React.memo(function BottomBar({
       : t("bottom.wireframe")
   return (
     <div
-      className="adivi-bottom-bar"
+      className="addhole-bottom-bar"
       style={{
         position: "absolute",
         bottom: 14,
@@ -89,7 +89,7 @@ export const BottomBar = React.memo(function BottomBar({
     >
       {/* BOTTOM-LEFT: DISPLAY TOGGLES */}
       <div
-        className="adivi-bottom-display"
+        className="addhole-bottom-display"
         style={{
           display: "flex",
           flexDirection: "column",
@@ -98,7 +98,7 @@ export const BottomBar = React.memo(function BottomBar({
           pointerEvents: "auto",
         }}
       >
-        <div className="adivi-display-toggles" style={{ display: "flex", alignItems: "center", gap: 5 }}>
+        <div className="addhole-display-toggles" style={{ display: "flex", alignItems: "center", gap: 5 }}>
           <button
             type="button"
             title={
@@ -146,7 +146,7 @@ export const BottomBar = React.memo(function BottomBar({
           </button>
         </div>
 
-        <div className="adivi-view-presets" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        <div className="addhole-view-presets" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           {[
             { l: t("bottom.view.front"), p: [0, -1, 0] },
             { l: t("bottom.view.left"), p: [-1, 0, 0] },
@@ -204,7 +204,7 @@ export const BottomBar = React.memo(function BottomBar({
 
           <button
             type="button"
-            className="adivi-bottom-focus-btn"
+            className="addhole-bottom-focus-btn"
             title={t("bottom.focus")}
             onClick={() => sceneRef.current?.focusObject(primarySelectedId)}
             style={{
@@ -226,7 +226,7 @@ export const BottomBar = React.memo(function BottomBar({
 
       {/* BOTTOM-RIGHT: SNAPSHOT + SAVE .AHO + EXPORT STL */}
       <div
-        className="adivi-bottom-actions"
+        className="addhole-bottom-actions"
         style={{
           display: "flex",
           alignItems: "center",
@@ -235,7 +235,7 @@ export const BottomBar = React.memo(function BottomBar({
         }}
       >
         <div
-          className="adivi-bottom-snapshot-group"
+          className="addhole-bottom-snapshot-group"
           style={{
             ...glass,
             height: 32,
@@ -294,7 +294,7 @@ export const BottomBar = React.memo(function BottomBar({
 
         <button
           type="button"
-          className="adivi-bottom-save-btn"
+          className="addhole-bottom-save-btn"
           title={t("bottom.saveTitle")}
           disabled={objects.length === 0}
           onClick={handleSaveProjectFile}
@@ -318,7 +318,7 @@ export const BottomBar = React.memo(function BottomBar({
 
         <button
           type="button"
-          className="adivi-bottom-export-btn"
+          className="addhole-bottom-export-btn"
           title={t("bottom.exportStlTitle")}
           disabled={objects.length === 0}
           onClick={onOpenExportModal}
@@ -342,7 +342,7 @@ export const BottomBar = React.memo(function BottomBar({
           }}
         >
           <Icon name="download" size={18} />
-          <span className="adivi-bottom-export-label">
+          <span className="addhole-bottom-export-label">
             {selectedIds.length > 0
               ? t("bottom.exportSelected", { count: selectedIds.length })
               : t("bottom.exportLabel")}

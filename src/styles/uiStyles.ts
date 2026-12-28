@@ -1,5 +1,5 @@
 import * as React from "react"
-import { safeGetItem, safeRemoveItem, safeSetItem } from "../utils/safeStorage"
+import { safeGetItemWithLegacy, safeRemoveItem, safeSetItem } from "../utils/safeStorage"
 
 export function rangePctStyle(
   value: number,
@@ -31,10 +31,10 @@ export const neutralChipBtn = (active: boolean): React.CSSProperties => ({
   padding: "0 6px",
   borderRadius: 5,
   border: active
-    ? "1px solid var(--adivi-accent-border, #5399A2)"
+    ? "1px solid var(--addhole-accent-border, #5399A2)"
     : "1px solid rgba(255,255,255,0.16)",
   backgroundColor: active
-    ? "var(--adivi-accent-soft, rgba(13,148,136,0.22))"
+    ? "var(--addhole-accent-soft, rgba(13,148,136,0.22))"
     : "rgba(255,255,255,0.06)",
   color: active ? "#F8FAFC" : "#CBD5E1",
   display: "inline-flex",
@@ -94,7 +94,8 @@ export type UiTheme = {
   surface: string
 }
 
-const THEME_STORAGE_KEY = "adivi-ui-colors"
+const THEME_STORAGE_KEY = "addhole-ui-colors"
+const LEGACY_THEME_STORAGE_KEY = "adivi-ui-colors"
 
 function expandHex(hex: string): string | null {
   const n = hex.trim().replace("#", "")
@@ -124,7 +125,7 @@ export function lightenHex(hex: string, amount: number): string {
 
 export function readStoredUiTheme(): Partial<UiTheme> {
   try {
-    const raw = safeGetItem(THEME_STORAGE_KEY)
+    const raw = safeGetItemWithLegacy(THEME_STORAGE_KEY, LEGACY_THEME_STORAGE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw) as Partial<UiTheme>
     const next: Partial<UiTheme> = {}
@@ -145,6 +146,7 @@ export function writeStoredUiTheme(theme: UiTheme): void {
 
 export function clearStoredUiTheme(): void {
   safeRemoveItem(THEME_STORAGE_KEY)
+safeRemoveItem(LEGACY_THEME_STORAGE_KEY)
 }
 
 export const ACCENT_GRADIENT =

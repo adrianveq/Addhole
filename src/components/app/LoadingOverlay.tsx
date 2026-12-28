@@ -92,7 +92,7 @@ export const LoadingOverlay = React.memo(function LoadingOverlay({
             />
           ) : (
             <div
-              className="adivi-progress-indeterminate"
+              className="addhole-progress-indeterminate"
               style={{ backgroundColor: accentBorder }}
             />
           )}

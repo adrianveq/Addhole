@@ -40,9 +40,9 @@ export function SnapshotModal({
   const isPhoneLandscape = useIsPhoneLandscape()
 
   return (
-    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
+    <div className="addhole-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
-        className="adivi-modal-card"
+        className="addhole-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
@@ -70,7 +70,7 @@ export function SnapshotModal({
           </button>
         </div>
         <div
-          className="adivi-modal-body"
+          className="addhole-modal-body"
           style={
             isPhoneLandscape
               ? {

@@ -144,7 +144,7 @@ export function ScaleSection({
             </span>
             <StepperNumberInput
               decimals={2}
-              className="adivi-num-input"
+              className="addhole-num-input"
               type="number"
               data-transform-kind="scale"
               data-transform-axis={ax}

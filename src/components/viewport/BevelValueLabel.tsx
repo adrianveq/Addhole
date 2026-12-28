@@ -174,7 +174,7 @@ export function BevelValueLabel({
       </button>
       <input
         ref={inputRef}
-        className="adivi-num-input"
+        className="addhole-num-input"
         type="text"
         inputMode="decimal"
         data-allow-global-undo={draft === undefined ? "true" : undefined}

@@ -433,7 +433,7 @@ export function MeasureOverlay({
             {isEditingThis ? (
               <input
                 ref={savedInputRef}
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="text"
                 inputMode="decimal"
                 value={savedDraft}
@@ -551,7 +551,7 @@ export function MeasureOverlay({
           {editing ? (
             <input
               ref={inputRef}
-              className="adivi-num-input"
+              className="addhole-num-input"
               type="text"
               inputMode="decimal"
               value={draft}

@@ -55,9 +55,9 @@ export function RoundedBoxModal({
   const isPhoneLandscape = useIsPhoneLandscape()
 
   return (
-    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
+    <div className="addhole-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
-        className="adivi-modal-card"
+        className="addhole-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
@@ -85,7 +85,7 @@ export function RoundedBoxModal({
           </button>
         </div>
         <div
-          className="adivi-modal-body"
+          className="addhole-modal-body"
           style={{
             display: "grid",
             gridTemplateColumns: "150px 1fr",
@@ -145,7 +145,7 @@ export function RoundedBoxModal({
                   </span>
                   <StepperNumberInput
                     decimals={2}
-                    className="adivi-num-input"
+                    className="addhole-num-input"
                     type="number"
                     step={lengthStep(lengthUnit)}
                     stepBy={lengthStep(lengthUnit)}
@@ -243,7 +243,7 @@ export function RoundedBoxModal({
               <StepperNumberInput
                 segmented
                 decimals={2}
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="number"
                 min={lengthUnit === "mm" ? 0.5 : 0.05}
                 max={lengthUnit === "mm" ? 25 : 2.5}

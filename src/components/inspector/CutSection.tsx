@@ -352,7 +352,7 @@ export function CutSection({
             </span>
             <StepperNumberInput
               decimals={2}
-              className="adivi-num-input"
+              className="addhole-num-input"
               type="number"
               value={lengthToDisplay(offsetCm, lengthUnit).toFixed(2)}
               stepBy={lengthUnit === "mm" ? 1 : 0.1}
@@ -373,7 +373,7 @@ export function CutSection({
             </span>
             <StepperNumberInput
               decimals={2}
-              className="adivi-num-input"
+              className="addhole-num-input"
               type="number"
               value={posPct.toFixed(2)}
               stepBy={1}
@@ -431,7 +431,7 @@ export function CutSection({
                 <span style={{ color: axisInk(axis) }}>{axis.toUpperCase()}</span> (°)
               </span>
               <StepperNumberInput
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="number"
                 value={Number(cutPlaneState.rot[axis].toFixed(1))}
                 stepBy={5}

@@ -78,7 +78,7 @@ export const ModeBanners = React.memo(function ModeBanners({
     <>
       {editingVectorId && (
         <div
-          className="adivi-mode-banner"
+          className="addhole-mode-banner"
           style={{
             ...baseBannerStyle,
             gap: 8,
@@ -129,7 +129,7 @@ export const ModeBanners = React.memo(function ModeBanners({
       {/* GROUP ISOLATION BANNER */}
       {currentFolderId && !editingGroupState && (
         <div
-          className="adivi-mode-banner"
+          className="addhole-mode-banner"
           style={{
             ...baseBannerStyle,
             gap: 10,
@@ -217,7 +217,7 @@ export const ModeBanners = React.memo(function ModeBanners({
 
       {editingGroupState && (
         <div
-          className="adivi-mode-banner"
+          className="addhole-mode-banner"
           style={{
             ...baseBannerStyle,
             gap: 10,
@@ -275,7 +275,7 @@ export const ModeBanners = React.memo(function ModeBanners({
         !editingGroupState &&
         !layOnFaceMode && (
           <div
-            className="adivi-mode-banner"
+            className="addhole-mode-banner"
             style={{
               ...baseBannerStyle,
               gap: 10,
@@ -323,7 +323,7 @@ export const ModeBanners = React.memo(function ModeBanners({
       {/* LAY ON FACE PROMPT BANNER */}
       {layOnFaceMode && (
         <div
-          className="adivi-mode-banner"
+          className="addhole-mode-banner"
           style={{
             ...baseBannerStyle,
             padding: "7px 14px",

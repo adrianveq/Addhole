@@ -220,12 +220,12 @@ export function RemeshAndMeshSection({
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <div
-              className="adivi-stepper-input adivi-stepper-input--segmented"
+              className="addhole-stepper-input addhole-stepper-input--segmented"
               style={{ flex: 1, minWidth: 0, width: "auto" }}
             >
               <button
                 type="button"
-                className="adivi-stepper-btn"
+                className="addhole-stepper-btn"
                 title={t("inspector.remesh.dec")}
                 onClick={() =>
                   setRemeshInput(String(getNextRemeshPreset(remeshValue, "down")))
@@ -234,7 +234,7 @@ export function RemeshAndMeshSection({
                 −
               </button>
               <input
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="number"
                 aria-label="Remesh resolution"
                 min={1}
@@ -263,7 +263,7 @@ export function RemeshAndMeshSection({
               />
               <button
                 type="button"
-                className="adivi-stepper-btn"
+                className="addhole-stepper-btn"
                 title={t("inspector.remesh.inc")}
                 onClick={() =>
                   setRemeshInput(String(getNextRemeshPreset(remeshValue, "up")))
@@ -408,12 +408,12 @@ export function RemeshAndMeshSection({
           </div>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <div
-              className="adivi-stepper-input adivi-stepper-input--segmented"
+              className="addhole-stepper-input addhole-stepper-input--segmented"
               style={{ flex: 1, minWidth: 0, width: "auto" }}
             >
               <button
                 type="button"
-                className="adivi-stepper-btn"
+                className="addhole-stepper-btn"
                 title={t("inspector.polish.dec")}
                 onClick={() =>
                   setPolishInput(String(getNextPolishPreset(polishValue, "down")))
@@ -422,7 +422,7 @@ export function RemeshAndMeshSection({
                 −
               </button>
               <input
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="number"
                 aria-label="Clay Polish level"
                 min={1}
@@ -451,7 +451,7 @@ export function RemeshAndMeshSection({
               />
               <button
                 type="button"
-                className="adivi-stepper-btn"
+                className="addhole-stepper-btn"
                 title={t("inspector.polish.inc")}
                 onClick={() =>
                   setPolishInput(String(getNextPolishPreset(polishValue, "up")))

@@ -128,7 +128,7 @@ export function ContextMenu({
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <button
           type="button"
-          className="adivi-ctx-btn"
+          className="addhole-ctx-btn"
           onClick={() => {
             setContextMenu(null)
             setAddMenuOpen(true)
@@ -143,7 +143,7 @@ export function ContextMenu({
         {selectedIds.length > 0 && (
           <button
             type="button"
-            className="adivi-ctx-btn"
+            className="addhole-ctx-btn"
             onClick={() => {
               setContextMenu(null)
               onExportModel()
@@ -162,7 +162,7 @@ export function ContextMenu({
           !(selectedObj.groupChildren && selectedObj.groupChildren.length > 1) && (
           <button
             type="button"
-            className="adivi-ctx-btn"
+            className="addhole-ctx-btn"
             onClick={() => {
               setContextMenu(null)
               onReplaceModel(selectedObj.id)
@@ -186,7 +186,7 @@ export function ContextMenu({
       {canGroupSelected && (
         <button
           type="button"
-          className="adivi-ctx-btn"
+          className="addhole-ctx-btn"
           onClick={() => {
             setContextMenu(null)
             handleGroupSelected()
@@ -202,7 +202,7 @@ export function ContextMenu({
       {canUngroupSelected && (
         <button
           type="button"
-          className="adivi-ctx-btn"
+          className="addhole-ctx-btn"
           onClick={() => {
             setContextMenu(null)
             handleUngroupSelected()
@@ -218,7 +218,7 @@ export function ContextMenu({
       {canSplitSelected && selectedObj && (
         <button
           type="button"
-          className="adivi-ctx-btn"
+          className="addhole-ctx-btn"
           onClick={() => {
             setContextMenu(null)
             handleSplitSelected()
@@ -235,7 +235,7 @@ export function ContextMenu({
         <>
           <button
             type="button"
-            className="adivi-ctx-btn"
+            className="addhole-ctx-btn"
             disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
@@ -251,7 +251,7 @@ export function ContextMenu({
           </button>
           <button
             type="button"
-            className="adivi-ctx-btn"
+            className="addhole-ctx-btn"
             disabled={!hasClipboard}
             onClick={() => {
               setContextMenu(null)
@@ -267,7 +267,7 @@ export function ContextMenu({
           </button>
           <button
             type="button"
-            className="adivi-ctx-btn"
+            className="addhole-ctx-btn"
             disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
@@ -284,7 +284,7 @@ export function ContextMenu({
           {selectedIds.length > 0 && onOpenArray && (
             <button
               type="button"
-              className="adivi-ctx-btn"
+              className="addhole-ctx-btn"
               onClick={() => {
                 setContextMenu(null)
                 onOpenArray()
@@ -300,7 +300,7 @@ export function ContextMenu({
           {selectedIds.length > 0 && !selectedObj?.instanceGroupId && (
             <button
               type="button"
-              className="adivi-ctx-btn"
+              className="addhole-ctx-btn"
               onClick={() => {
                 setContextMenu(null)
                 if (onLinkInstances) {
@@ -321,7 +321,7 @@ export function ContextMenu({
           {selectedIds.length > 0 && Boolean(selectedObj?.instanceGroupId) && (
             <button
               type="button"
-              className="adivi-ctx-btn"
+              className="addhole-ctx-btn"
               onClick={() => {
                 setContextMenu(null)
                 if (selectedObj?.id && onRequestUnlinkInstance) {
@@ -340,7 +340,7 @@ export function ContextMenu({
           )}
           <button
             type="button"
-            className="adivi-ctx-btn"
+            className="addhole-ctx-btn"
             disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
@@ -357,7 +357,7 @@ export function ContextMenu({
           {showDropButton && (
             <button
               type="button"
-              className="adivi-ctx-btn"
+              className="addhole-ctx-btn"
               onClick={() => {
                 setContextMenu(null)
                 handleDropToPlate()
@@ -374,7 +374,7 @@ export function ContextMenu({
           {showCenterButton && (
             <button
               type="button"
-              className="adivi-ctx-btn"
+              className="addhole-ctx-btn"
               onClick={() => {
                 setContextMenu(null)
                 handleCenterOnPlate()
@@ -389,7 +389,7 @@ export function ContextMenu({
           )}
           <button
             type="button"
-            className="adivi-ctx-btn"
+            className="addhole-ctx-btn"
             disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)
@@ -422,7 +422,7 @@ export function ContextMenu({
           />
           <button
             type="button"
-            className="adivi-ctx-btn"
+            className="addhole-ctx-btn"
             disabled={selectedIds.length === 0}
             onClick={() => {
               setContextMenu(null)

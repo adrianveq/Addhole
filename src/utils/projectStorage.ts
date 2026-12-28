@@ -259,7 +259,7 @@ export function serializeProjectPayload(
 ) {
   const depthCm = gridDepthCm ?? gridSizeCm
   return {
-    format: "adivi-3d-project",
+    format: "addhole-3d-project",
     version: 2,
     savedAt: new Date().toISOString(),
     plate: {
@@ -750,7 +750,7 @@ export function buildIncrementalAutosaveManifest(
 
   const depthCm = gridDepthCm ?? gridSizeCm
   const manifest = {
-    format: "adivi-3d-project",
+    format: "addhole-3d-project",
     version: 2,
     incrementalGeometries: true,
     savedAt: new Date().toISOString(),

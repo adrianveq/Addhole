@@ -115,8 +115,8 @@ function HollowBusyIndicator({
       }}
     >
       <style>{`
-        @keyframes adivi-hollow-shimmer { 0% { transform: translateX(-100%) } 100% { transform: translateX(250%) } }
-        @keyframes adivi-hollow-spin { to { transform: rotate(360deg) } }
+        @keyframes addhole-hollow-shimmer { 0% { transform: translateX(-100%) } 100% { transform: translateX(250%) } }
+        @keyframes addhole-hollow-spin { to { transform: rotate(360deg) } }
       `}</style>
       <div
         style={{
@@ -136,7 +136,7 @@ function HollowBusyIndicator({
               borderRadius: "50%",
               border: `2px solid ${accentBorder}`,
               borderTopColor: "transparent",
-              animation: "adivi-hollow-spin 0.8s linear infinite",
+              animation: "addhole-hollow-spin 0.8s linear infinite",
             }}
           />
           {t("inspector.hollow.computing")}
@@ -172,7 +172,7 @@ function HollowBusyIndicator({
             height: "100%",
             background:
               "linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent)",
-            animation: "adivi-hollow-shimmer 1.2s ease-in-out infinite",
+            animation: "addhole-hollow-shimmer 1.2s ease-in-out infinite",
           }}
         />
       </div>
@@ -308,12 +308,12 @@ export function HollowSection({
         <>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             <div
-              className="adivi-stepper-input adivi-stepper-input--segmented"
+              className="addhole-stepper-input addhole-stepper-input--segmented"
               style={{ flex: 1, minWidth: 0, width: "auto" }}
             >
               <button
                 type="button"
-                className="adivi-stepper-btn"
+                className="addhole-stepper-btn"
                 title={t("inspector.hollow.dec")}
                 aria-label={t("inspector.hollow.dec")}
                 onClick={() => {
@@ -337,7 +337,7 @@ export function HollowSection({
                 −
               </button>
               <input
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="number"
                 aria-label="Wall Thickness (mm)"
                 min={0}
@@ -377,7 +377,7 @@ export function HollowSection({
               />
               <button
                 type="button"
-                className="adivi-stepper-btn"
+                className="addhole-stepper-btn"
                 title={t("inspector.hollow.inc")}
                 aria-label={t("inspector.hollow.inc")}
                 onClick={() => {
@@ -590,7 +590,7 @@ export function HollowSection({
                   <StepperNumberInput
                     segmented
                     decimals={2}
-                    className="adivi-num-input"
+                    className="addhole-num-input"
                     type="number"
                     aria-label="Open Top cut depth (mm)"
                     title={t("inspector.hollow.openTopDepthTitle")}
@@ -772,7 +772,7 @@ export function HollowSection({
                   <StepperNumberInput
                     segmented
                     decimals={2}
-                    className="adivi-num-input"
+                    className="addhole-num-input"
                     type="number"
                     aria-label="Open Bottom cut depth (mm)"
                     title={t("inspector.hollow.openBottomDepthTitle")}

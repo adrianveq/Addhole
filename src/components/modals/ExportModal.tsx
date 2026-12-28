@@ -8,26 +8,28 @@ import {
   ExportMaterialId,
   computeExportVolumeStats,
 } from "../../utils/exportVolume"
-import { safeGetItem, safeSetItem } from "../../utils/safeStorage"
+import { safeGetItemWithLegacy, safeSetItem } from "../../utils/safeStorage"
 import { modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
-const STORAGE_FORMAT_KEY = "adivi.exportFormat"
-const STORAGE_MATERIAL_KEY = "adivi.exportMaterial"
+const STORAGE_FORMAT_KEY = "addhole.exportFormat"
+const LEGACY_STORAGE_FORMAT_KEY = "adivi.exportFormat"
+const STORAGE_MATERIAL_KEY = "addhole.exportMaterial"
+const LEGACY_STORAGE_MATERIAL_KEY = "adivi.exportMaterial"
 const SHOW_EXPORT_VOLUME_PANEL = false
 
 function readStoredFormat(): ExportFormat {
-  const raw = safeGetItem(STORAGE_FORMAT_KEY)
+  const raw = safeGetItemWithLegacy(STORAGE_FORMAT_KEY, LEGACY_STORAGE_FORMAT_KEY)
   return raw === "3mf" || raw === "zip" || raw === "obj" || raw === "glb"
     ? raw
     : "stl"
 }
 
 function readStoredMaterial(): ExportMaterialId {
-  const raw = safeGetItem(STORAGE_MATERIAL_KEY)
+  const raw = safeGetItemWithLegacy(STORAGE_MATERIAL_KEY, LEGACY_STORAGE_MATERIAL_KEY)
   return EXPORT_MATERIALS.some((m) => m.id === raw)
     ? (raw as ExportMaterialId)
     : "plastic"
@@ -117,7 +119,7 @@ function ExportMaterialPicker({
       <button
         id="export-material-select"
         type="button"
-        className="adivi-text-font-picker-trigger"
+        className="addhole-text-font-picker-trigger"
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => {
@@ -163,7 +165,7 @@ function ExportMaterialPicker({
           <div
             ref={menuRef}
             role="listbox"
-            className="adivi-text-font-picker-menu"
+            className="addhole-text-font-picker-menu"
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
@@ -191,7 +193,7 @@ function ExportMaterialPicker({
                 <button
                   key={mat.id}
                   type="button"
-                  className="adivi-text-font-picker-option"
+                  className="addhole-text-font-picker-option"
                   role="option"
                   aria-selected={isSelected}
                   onClick={() => {
@@ -408,11 +410,11 @@ export function ExportModal({
   }
 
   return (
-    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
+    <div className="addhole-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
         role="dialog"
         aria-modal="true"
-        className="adivi-modal-card"
+        className="addhole-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
@@ -456,7 +458,7 @@ export function ExportModal({
         </div>
 
         <div
-          className="adivi-modal-body"
+          className="addhole-modal-body"
           style={
             SHOW_EXPORT_VOLUME_PANEL && isPhoneLandscape
               ? {

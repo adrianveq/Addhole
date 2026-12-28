@@ -154,7 +154,7 @@ function PrinterPresetPicker({
       <button
         key={preset.id}
         type="button"
-        className="adivi-text-font-picker-option"
+        className="addhole-text-font-picker-option"
         role="option"
         aria-selected={active}
         title={`${preset.models} (${formatPlateMm(preset.widthCm, preset.depthCm)})`}
@@ -220,7 +220,7 @@ function PrinterPresetPicker({
       <button
         key={kind}
         type="button"
-        className="adivi-text-font-picker-option"
+        className="addhole-text-font-picker-option"
         role="option"
         aria-selected={active}
         onClick={() => {
@@ -256,7 +256,7 @@ function PrinterPresetPicker({
     <div ref={rootRef} style={{ position: "relative", width: "100%" }}>
       <button
         type="button"
-        className="adivi-text-font-picker-trigger"
+        className="addhole-text-font-picker-trigger"
         aria-expanded={open}
         aria-haspopup="listbox"
         onClick={() => {
@@ -293,7 +293,7 @@ function PrinterPresetPicker({
           <div
             ref={menuRef}
             role="listbox"
-            className="adivi-text-font-picker-menu"
+            className="addhole-text-font-picker-menu"
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             style={{
@@ -317,7 +317,7 @@ function PrinterPresetPicker({
           >
             <button
               type="button"
-              className="adivi-text-font-picker-option"
+              className="addhole-text-font-picker-option"
               role="option"
               aria-selected={isCustomMode && !matchedPreset && !specialPlate}
               onClick={() => {
@@ -540,9 +540,9 @@ export function PlateSettingsModal({
   }
 
   return (
-    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
+    <div className="addhole-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
-        className="adivi-modal-card"
+        className="addhole-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
@@ -573,7 +573,7 @@ export function PlateSettingsModal({
         </div>
 
         <div
-          className="adivi-modal-body"
+          className="addhole-modal-body"
           style={
             isPhoneLandscape
               ? {
@@ -653,7 +653,7 @@ export function PlateSettingsModal({
                   <span>X {unitToggleSpan}</span>
                   <StepperNumberInput
                     decimals={2}
-                    className="adivi-num-input"
+                    className="addhole-num-input"
                     type="number"
                     min={5 * mult}
                     max={1000 * mult}
@@ -675,7 +675,7 @@ export function PlateSettingsModal({
                   <span>Y {unitToggleSpan}</span>
                   <StepperNumberInput
                     decimals={2}
-                    className="adivi-num-input"
+                    className="addhole-num-input"
                     type="number"
                     min={5 * mult}
                     max={1000 * mult}
@@ -700,7 +700,7 @@ export function PlateSettingsModal({
                   </span>
                   <StepperNumberInput
                     decimals={2}
-                    className="adivi-num-input"
+                    className="addhole-num-input"
                     type="number"
                     min={1 * mult}
                     max={100 * mult}
@@ -755,7 +755,7 @@ export function PlateSettingsModal({
                 onChange={(e) => setDraftSnapEnabled(e.target.checked)}
                 style={{
                   margin: 0,
-                  accentColor: "var(--adivi-accent-border, #5399A2)",
+                  accentColor: "var(--addhole-accent-border, #5399A2)",
                   cursor: "pointer",
                 }}
               />
@@ -766,7 +766,7 @@ export function PlateSettingsModal({
             <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}>
               <StepperNumberInput
                 decimals={2}
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="number"
                 min={0.01}
                 step={draftUnit === "mm" ? 0.5 : 0.1}
@@ -829,7 +829,7 @@ export function PlateSettingsModal({
               onChange={(e) => setDraftObjectSnapEnabled(e.target.checked)}
               style={{
                 margin: 0,
-                accentColor: "var(--adivi-accent-border, #5399A2)",
+                accentColor: "var(--addhole-accent-border, #5399A2)",
                 cursor: "pointer",
                 flexShrink: 0,
               }}
@@ -871,7 +871,7 @@ export function PlateSettingsModal({
               onChange={(e) => setDraftShowOverhangs(e.target.checked)}
               style={{
                 margin: 0,
-                accentColor: "var(--adivi-accent-border, #5399A2)",
+                accentColor: "var(--addhole-accent-border, #5399A2)",
                 cursor: "pointer",
                 flexShrink: 0,
               }}
@@ -891,7 +891,7 @@ export function PlateSettingsModal({
             }}
           >
             <StepperNumberInput
-              className="adivi-num-input"
+              className="addhole-num-input"
               type="number"
               aria-label={isPl ? "Kąt progu nawisów (°)" : "Overhang angle threshold (°)"}
               min={15}

@@ -300,7 +300,7 @@ export function TopToolbar({
         opacity: disabled ? 0.4 : 1,
         ...itemStyle,
       }}
-      className="adivi-ctx-btn"
+      className="addhole-ctx-btn"
     >
       <Icon name={icon} size={14} />
       <span>{label}</span>
@@ -309,7 +309,7 @@ export function TopToolbar({
 
   return (
     <div
-      className={`adivi-top-toolbar${objectsCollapsed ? "" : " adivi-top-toolbar-expanded"}${inspectorCollapsed ? "" : " adivi-mobile-inspector-open"}`}
+      className={`addhole-top-toolbar${objectsCollapsed ? "" : " addhole-top-toolbar-expanded"}${inspectorCollapsed ? "" : " addhole-mobile-inspector-open"}`}
       style={{
         position: "absolute",
         top: topOffset,
@@ -363,7 +363,7 @@ export function TopToolbar({
           </button>
           {mainMenuOpen && (
             <div
-              className="adivi-main-menu-dropdown adivi-inspector-scroll"
+              className="addhole-main-menu-dropdown addhole-inspector-scroll"
               onClick={(e) => e.stopPropagation()}
               style={{
                 ...glass,
@@ -408,7 +408,7 @@ export function TopToolbar({
                     justifyContent: "center",
                     cursor: "pointer",
                   }}
-                  className="adivi-ctx-btn"
+                  className="addhole-ctx-btn"
                 >
                   <Icon name="gear" size={14} />
                 </button>
@@ -483,7 +483,7 @@ export function TopToolbar({
                     fontWeight: 600,
                     cursor: "pointer",
                   }}
-                  className="adivi-ctx-btn"
+                  className="addhole-ctx-btn"
                 >
                   <span>{label}</span>
                   <span
@@ -653,7 +653,7 @@ export function TopToolbar({
                   title={t("menu.refreshApp")}
                   aria-label={t("menu.refreshApp")}
                   onClick={() => void handleHardRefresh()}
-                  className="adivi-ctx-btn"
+                  className="addhole-ctx-btn"
                   style={{
                     display: "inline-flex",
                     alignItems: "center",

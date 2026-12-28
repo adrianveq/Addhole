@@ -20,7 +20,7 @@ export const AutosaveQuotaBanner = React.memo(function AutosaveQuotaBanner({
   return (
     <div
       role="alert"
-      className="adivi-mode-banner"
+      className="addhole-mode-banner"
       style={{
         ...glass,
         position: "absolute",

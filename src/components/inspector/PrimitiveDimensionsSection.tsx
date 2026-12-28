@@ -63,10 +63,10 @@ export function PrimitiveDimensionsSection({
           <span style={sectionTitle}>{t("prim.prism")}</span>
           <label style={lbl}>
             <span>{t("inspector.prim.walls")}</span>
-            <div className="adivi-stepper-input adivi-stepper-input--segmented">
+            <div className="addhole-stepper-input addhole-stepper-input--segmented">
               <button
                 type="button"
-                className="adivi-stepper-btn"
+                className="addhole-stepper-btn"
                 title={t("inspector.prim.decreaseWalls")}
                 disabled={prismWalls <= 3}
                 onClick={() => updatePrismWalls(Math.max(3, prismWalls - 1))}
@@ -74,7 +74,7 @@ export function PrimitiveDimensionsSection({
                 −
               </button>
               <input
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="number"
                 aria-label={t("inspector.prim.walls")}
                 min={3}
@@ -104,7 +104,7 @@ export function PrimitiveDimensionsSection({
               />
               <button
                 type="button"
-                className="adivi-stepper-btn"
+                className="addhole-stepper-btn"
                 title={t("inspector.prim.increaseWalls")}
                 disabled={prismWalls >= 64}
                 onClick={() => updatePrismWalls(Math.min(64, prismWalls + 1))}
@@ -170,7 +170,7 @@ export function PrimitiveDimensionsSection({
                   </span>
                   <StepperNumberInput
                     decimals={2}
-                    className="adivi-num-input"
+                    className="addhole-num-input"
                     type="number"
                     aria-label={`${label} (${lengthUnit})`}
                     min={

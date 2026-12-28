@@ -25,7 +25,7 @@ export const HighPolyBanner = React.memo(function HighPolyBanner({
   return (
     <div
       role="status"
-      className="adivi-mode-banner"
+      className="addhole-mode-banner"
       style={{
         ...glass,
         position: "absolute",

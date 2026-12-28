@@ -31,9 +31,9 @@ export function SvgImportModal({
   const isPhoneLandscape = useIsPhoneLandscape()
 
   return (
-    <div className="adivi-modal-backdrop" onClick={() => setSvgModal(null)} style={modalBackdrop}>
+    <div className="addhole-modal-backdrop" onClick={() => setSvgModal(null)} style={modalBackdrop}>
       <div
-        className="adivi-modal-card"
+        className="addhole-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
@@ -75,7 +75,7 @@ export function SvgImportModal({
           </button>
         </div>
         <div
-          className="adivi-modal-body"
+          className="addhole-modal-body"
           style={
             isPhoneLandscape
               ? {
@@ -133,7 +133,7 @@ export function SvgImportModal({
               </span>
               <StepperNumberInput
                 decimals={2}
-                className="adivi-num-input"
+                className="addhole-num-input"
                 type="number"
                 step={lengthStep(lengthUnit)}
                 stepBy={lengthStep(lengthUnit)}
@@ -224,7 +224,7 @@ export function SvgImportModal({
         )}
         </div>
         <div
-          className="adivi-inspector-scroll"
+          className="addhole-inspector-scroll"
           style={{
             display: "flex",
             flexDirection: "column",

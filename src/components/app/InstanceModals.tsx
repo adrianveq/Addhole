@@ -41,7 +41,7 @@ export const InstanceModals = React.memo(function InstanceModals({
     <>
       {linkConfirmPrompt && (
         <div
-          className="adivi-modal-backdrop"
+          className="addhole-modal-backdrop"
           style={{
             ...modalBackdrop,
             position: "fixed",
@@ -51,7 +51,7 @@ export const InstanceModals = React.memo(function InstanceModals({
           onClick={onCancelLink}
         >
           <div
-            className="adivi-modal-card adivi-modal-card--scroll"
+            className="addhole-modal-card addhole-modal-card--scroll"
             onClick={(e) => e.stopPropagation()}
             style={{
               ...glass,
@@ -121,7 +121,7 @@ export const InstanceModals = React.memo(function InstanceModals({
 
       {unlinkPrompt && (
         <div
-          className="adivi-modal-backdrop"
+          className="addhole-modal-backdrop"
           style={{
             ...modalBackdrop,
             position: "fixed",
@@ -131,7 +131,7 @@ export const InstanceModals = React.memo(function InstanceModals({
           onClick={onCancelUnlink}
         >
           <div
-            className="adivi-modal-card adivi-modal-card--scroll"
+            className="addhole-modal-card addhole-modal-card--scroll"
             onClick={(e) => e.stopPropagation()}
             style={{
               ...glass,

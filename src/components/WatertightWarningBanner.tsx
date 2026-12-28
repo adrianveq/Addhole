@@ -33,7 +33,7 @@ export function WatertightWarningBanner({
   return (
     <div
       role="alert"
-      className={`adivi-mode-banner${hasOtherBottomBanner ? " adivi-mode-banner--stacked" : ""}`}
+      className={`addhole-mode-banner${hasOtherBottomBanner ? " addhole-mode-banner--stacked" : ""}`}
       title={`${objectName} — ${detail}`}
       style={{
         ...glass,

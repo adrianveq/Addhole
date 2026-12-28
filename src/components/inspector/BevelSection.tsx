@@ -722,7 +722,7 @@ export function BevelSection({
             <StepperNumberInput
               segmented
               decimals={2}
-              className="adivi-num-input"
+              className="addhole-num-input"
               type="number"
               aria-label={t("inspector.edges.size", { unit: lengthUnit })}
               min={0}

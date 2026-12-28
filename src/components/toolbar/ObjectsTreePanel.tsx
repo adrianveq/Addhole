@@ -1007,7 +1007,7 @@ export function ObjectsTreePanel({
 
   return (
     <div
-      className={`adivi-objects-panel${objectsCollapsed ? " adivi-objects-panel-collapsed" : ""}${objectsHintFlash ? " adivi-panel-hint-flash" : ""}`}
+      className={`addhole-objects-panel${objectsCollapsed ? " addhole-objects-panel-collapsed" : ""}${objectsHintFlash ? " addhole-panel-hint-flash" : ""}`}
       style={{
         ...glass,
         width: objectsCollapsed ? undefined : objectsPanelWidth,
@@ -1020,7 +1020,7 @@ export function ObjectsTreePanel({
         flexDirection: "column",
         gap: objectsCollapsed ? 0 : 6,
         pointerEvents: "auto",
-        "--adivi-mobile-panel-height": `${objectsListHeight}px`,
+        "--addhole-mobile-panel-height": `${objectsListHeight}px`,
       } as React.CSSProperties}
     >
       <div
@@ -1327,7 +1327,7 @@ export function ObjectsTreePanel({
           )}
           <div
             ref={objectsScrollRef}
-            className="adivi-objects-scroll"
+            className="addhole-objects-scroll"
             onPointerDown={(e) => {
               lastPointerTypeRef.current = e.pointerType
             }}
@@ -2298,7 +2298,7 @@ export function ObjectsTreePanel({
 
       {!objectsCollapsed && (
         <div
-          className="adivi-panel-width-resize-handle"
+          className="addhole-panel-width-resize-handle"
           title={t("objects.resizeHoriz")}
           onPointerDown={(event) => {
             event.stopPropagation()

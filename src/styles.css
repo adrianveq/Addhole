@@ -1,5 +1,5 @@
 :root {
-  --adivi-font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --addhole-font-sans: 'Inter', system-ui, -apple-system, sans-serif;
 }
 
 *, *::before, *::after {
@@ -14,7 +14,7 @@ html, body, #root {
   overflow: hidden;
   background-color: #1A2028;
   color-scheme: dark;
-  font-family: var(--adivi-font-sans);
+  font-family: var(--addhole-font-sans);
   letter-spacing: 0.01em;
   -webkit-font-smoothing: antialiased;
 }
@@ -69,8 +69,8 @@ input[type="range"]::-webkit-slider-runnable-track {
     ),
     linear-gradient(
       to right,
-      var(--adivi-accent, #10727F) 0%,
-      var(--adivi-accent, #10727F) var(--range-pct, 0%),
+      var(--addhole-accent, #10727F) 0%,
+      var(--addhole-accent, #10727F) var(--range-pct, 0%),
       rgba(148, 163, 184, 0.22) var(--range-pct, 0%),
       rgba(148, 163, 184, 0.22) 100%
     );
@@ -83,13 +83,13 @@ input[type="range"]::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background-color: var(--adivi-accent, #10727F);
+  background-color: var(--addhole-accent, #10727F);
   background-image: linear-gradient(
     to bottom,
     rgba(255, 255, 255, 0.09) 0%,
     rgba(255, 255, 255, 0) 100%
   );
-  border: 1px solid var(--adivi-accent-border, #38BDF8);
+  border: 1px solid var(--addhole-accent-border, #38BDF8);
   margin-top: -5px;
   transition: filter 120ms ease, transform 120ms ease;
 }
@@ -109,7 +109,7 @@ input[type="range"]::-moz-range-track {
 input[type="range"]::-moz-range-progress {
   height: 6px;
   border-radius: 999px;
-  background-color: var(--adivi-accent, #10727F);
+  background-color: var(--addhole-accent, #10727F);
   background-image: linear-gradient(
     to bottom,
     rgba(255, 255, 255, 0.07) 0%,
@@ -121,13 +121,13 @@ input[type="range"]::-moz-range-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background-color: var(--adivi-accent, #10727F);
+  background-color: var(--addhole-accent, #10727F);
   background-image: linear-gradient(
     to bottom,
     rgba(255, 255, 255, 0.09) 0%,
     rgba(255, 255, 255, 0) 100%
   );
-  border: 1px solid var(--adivi-accent-border, #38BDF8);
+  border: 1px solid var(--addhole-accent-border, #38BDF8);
   transition: filter 120ms ease, transform 120ms ease;
 }
 
@@ -151,45 +151,45 @@ button:not(:disabled):active {
   transition-duration: 50ms;
 }
 
-.adivi-objects-scroll::-webkit-scrollbar {
+.addhole-objects-scroll::-webkit-scrollbar {
   width: 5px;
 }
-.adivi-objects-scroll::-webkit-scrollbar-track {
+.addhole-objects-scroll::-webkit-scrollbar-track {
   background: rgba(26, 32, 40, 0.35);
   border-radius: 99px;
 }
-.adivi-objects-scroll::-webkit-scrollbar-thumb {
+.addhole-objects-scroll::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.28);
   border-radius: 99px;
 }
-.adivi-objects-scroll::-webkit-scrollbar-thumb:hover {
+.addhole-objects-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.5);
 }
 
-.adivi-num-input {
+.addhole-num-input {
   color-scheme: dark;
   -moz-appearance: textfield;
   appearance: textfield;
 }
-.adivi-num-input::-webkit-inner-spin-button,
-.adivi-num-input::-webkit-outer-spin-button {
+.addhole-num-input::-webkit-inner-spin-button,
+.addhole-num-input::-webkit-outer-spin-button {
   display: none;
   -webkit-appearance: none;
   margin: 0;
 }
 
-.adivi-stepper-input {
+.addhole-stepper-input {
   position: relative;
   width: 100%;
 }
 
-.adivi-stepper-input > .adivi-num-input {
+.addhole-stepper-input > .addhole-num-input {
   width: 100%;
   padding-left: 20px;
   padding-right: 20px;
 }
 
-.adivi-stepper-input > .adivi-stepper-btn {
+.addhole-stepper-input > .addhole-stepper-btn {
   position: absolute;
   z-index: 1;
   top: 0;
@@ -210,32 +210,32 @@ button:not(:disabled):active {
   cursor: pointer;
 }
 
-.adivi-stepper-input > .adivi-stepper-btn.adivi-stepper-btn--hot {
+.addhole-stepper-input > .addhole-stepper-btn.addhole-stepper-btn--hot {
   background: rgba(255, 255, 255, 0.1);
   color: #e2e8f0;
 }
 
-.adivi-stepper-input > .adivi-stepper-btn:active {
+.addhole-stepper-input > .addhole-stepper-btn:active {
   background: rgba(255, 255, 255, 0.07);
 }
 
-.adivi-stepper-input > .adivi-stepper-btn:first-of-type {
+.addhole-stepper-input > .addhole-stepper-btn:first-of-type {
   left: 0;
   border-radius: 4px 0 0 4px;
 }
 
-.adivi-stepper-input > .adivi-stepper-btn:last-of-type {
+.addhole-stepper-input > .addhole-stepper-btn:last-of-type {
   right: 0;
   border-radius: 0 4px 4px 0;
 }
 
-.adivi-stepper-input--segmented {
+.addhole-stepper-input--segmented {
   display: flex;
   align-items: stretch;
   gap: 5px;
 }
 
-.adivi-stepper-input--segmented > .adivi-num-input {
+.addhole-stepper-input--segmented > .addhole-num-input {
   flex: 1;
   min-width: 0;
   width: auto;
@@ -244,7 +244,7 @@ button:not(:disabled):active {
   border-radius: 0 !important;
 }
 
-.adivi-stepper-input--segmented > .adivi-stepper-btn {
+.addhole-stepper-input--segmented > .addhole-stepper-btn {
   position: static;
   flex-shrink: 0;
   width: 32px;
@@ -261,81 +261,81 @@ button:not(:disabled):active {
   justify-content: center;
 }
 
-.adivi-stepper-input--segmented > .adivi-stepper-btn:hover:not(:disabled),
-.adivi-stepper-input--segmented > .adivi-stepper-btn.adivi-stepper-btn--hot:not(:disabled) {
+.addhole-stepper-input--segmented > .addhole-stepper-btn:hover:not(:disabled),
+.addhole-stepper-input--segmented > .addhole-stepper-btn.addhole-stepper-btn--hot:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
   color: #f8fafc;
   border-color: rgba(255, 255, 255, 0.16);
 }
 
-.adivi-stepper-input--segmented > .adivi-stepper-btn:active:not(:disabled) {
+.addhole-stepper-input--segmented > .addhole-stepper-btn:active:not(:disabled) {
   background: rgba(255, 255, 255, 0.07);
 }
 
-.adivi-stepper-input--segmented > .adivi-stepper-btn:disabled {
+.addhole-stepper-input--segmented > .addhole-stepper-btn:disabled {
   opacity: 0.45;
   cursor: default;
 }
 
-.adivi-ctx-btn:hover {
+.addhole-ctx-btn:hover {
   background: rgba(255, 255, 255, 0.1) !important;
 }
 
-.adivi-top-toolbar > div:first-child {
+.addhole-top-toolbar > div:first-child {
   scrollbar-width: none;
 }
 
-.adivi-top-toolbar > div:first-child::-webkit-scrollbar {
+.addhole-top-toolbar > div:first-child::-webkit-scrollbar {
   display: none;
 }
 
-.adivi-bottom-export-count {
+.addhole-bottom-export-count {
   display: none;
 }
 
-.adivi-empty-scene-drop {
+.addhole-empty-scene-drop {
   box-sizing: border-box;
   max-width: 360px;
 }
 
 /* Tablets: only a touch wider than desktop, not edge-to-edge */
 @media (max-width: 900px) and (min-width: 601px) {
-  .adivi-empty-scene-drop {
+  .addhole-empty-scene-drop {
     max-width: 380px;
   }
 }
 
 /* Narrow phones: use a bit more horizontal space, capped */
 @media (max-width: 600px) {
-  .adivi-empty-scene-drop {
+  .addhole-empty-scene-drop {
     width: calc(100vw - 36px);
     max-width: 380px;
   }
 }
 
 @media (max-width: 539px), (max-width: 900px) and (min-height: 521px) {
-  .adivi-bottom-snapshot-group,
-  .adivi-bottom-save-btn,
-  .adivi-bottom-export-label {
+  .addhole-bottom-snapshot-group,
+  .addhole-bottom-save-btn,
+  .addhole-bottom-export-label {
     display: none !important;
   }
-  .adivi-bottom-export-count {
+  .addhole-bottom-export-count {
     display: inline !important;
   }
 }
 
-.adivi-objects-panel-collapsed {
+.addhole-objects-panel-collapsed {
   align-self: flex-start;
   width: max-content;
   max-width: 100%;
 }
 
-.adivi-inspector-panel-collapsed {
+.addhole-inspector-panel-collapsed {
   width: max-content !important;
   max-width: calc(100vw - 28px) !important;
 }
 
-@keyframes adivi-panel-hint-flash {
+@keyframes addhole-panel-hint-flash {
   0%,
   100% {
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
@@ -350,17 +350,17 @@ button:not(:disabled):active {
   }
 }
 
-.adivi-inspector-panel.adivi-inspector-panel-collapsed.adivi-panel-hint-flash,
-.adivi-objects-panel.adivi-objects-panel-collapsed.adivi-panel-hint-flash {
-  animation: adivi-panel-hint-flash 0.85s ease-out 1;
+.addhole-inspector-panel.addhole-inspector-panel-collapsed.addhole-panel-hint-flash,
+.addhole-objects-panel.addhole-objects-panel-collapsed.addhole-panel-hint-flash {
+  animation: addhole-panel-hint-flash 0.85s ease-out 1;
 }
 
-.adivi-panel-resize-handle {
+.addhole-panel-resize-handle {
   display: flex;
   flex-shrink: 0;
 }
 
-.adivi-panel-width-resize-handle {
+.addhole-panel-width-resize-handle {
   position: absolute;
   z-index: 20;
   top: 8px;
@@ -374,7 +374,7 @@ button:not(:disabled):active {
   touch-action: none;
 }
 
-.adivi-panel-width-resize-handle > div {
+.addhole-panel-width-resize-handle > div {
   width: 3px;
   height: 32px;
   border-radius: 99px;
@@ -383,74 +383,74 @@ button:not(:disabled):active {
   transition: opacity 100ms ease;
 }
 
-.adivi-panel-width-resize-handle:hover > div,
-.adivi-panel-width-resize-handle:active > div {
+.addhole-panel-width-resize-handle:hover > div,
+.addhole-panel-width-resize-handle:active > div {
   opacity: 1;
 }
 
-.adivi-objects-panel {
+.addhole-objects-panel {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
-.adivi-objects-panel::-webkit-scrollbar {
+.addhole-objects-panel::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
 }
 
-.adivi-objects-scroll,
-.adivi-inspector-scroll,
-.adivi-inspector-panel,
-.adivi-changelog-scroll,
-.adivi-text-font-picker-menu,
-.adivi-modal-body,
-.adivi-modal-card--scroll {
+.addhole-objects-scroll,
+.addhole-inspector-scroll,
+.addhole-inspector-panel,
+.addhole-changelog-scroll,
+.addhole-text-font-picker-menu,
+.addhole-modal-body,
+.addhole-modal-card--scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }
 
-.adivi-changelog-scroll {
+.addhole-changelog-scroll {
   scrollbar-gutter: stable;
 }
 
-.adivi-objects-scroll::-webkit-scrollbar,
-.adivi-inspector-scroll::-webkit-scrollbar,
-.adivi-inspector-panel::-webkit-scrollbar,
-.adivi-changelog-scroll::-webkit-scrollbar,
-.adivi-text-font-picker-menu::-webkit-scrollbar,
-.adivi-modal-body::-webkit-scrollbar,
-.adivi-modal-card--scroll::-webkit-scrollbar {
+.addhole-objects-scroll::-webkit-scrollbar,
+.addhole-inspector-scroll::-webkit-scrollbar,
+.addhole-inspector-panel::-webkit-scrollbar,
+.addhole-changelog-scroll::-webkit-scrollbar,
+.addhole-text-font-picker-menu::-webkit-scrollbar,
+.addhole-modal-body::-webkit-scrollbar,
+.addhole-modal-card--scroll::-webkit-scrollbar {
   width: 4px;
   height: 4px;
 }
 
-.adivi-objects-scroll::-webkit-scrollbar-track,
-.adivi-inspector-scroll::-webkit-scrollbar-track,
-.adivi-inspector-panel::-webkit-scrollbar-track,
-.adivi-changelog-scroll::-webkit-scrollbar-track,
-.adivi-text-font-picker-menu::-webkit-scrollbar-track,
-.adivi-modal-body::-webkit-scrollbar-track,
-.adivi-modal-card--scroll::-webkit-scrollbar-track {
+.addhole-objects-scroll::-webkit-scrollbar-track,
+.addhole-inspector-scroll::-webkit-scrollbar-track,
+.addhole-inspector-panel::-webkit-scrollbar-track,
+.addhole-changelog-scroll::-webkit-scrollbar-track,
+.addhole-text-font-picker-menu::-webkit-scrollbar-track,
+.addhole-modal-body::-webkit-scrollbar-track,
+.addhole-modal-card--scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.adivi-objects-scroll::-webkit-scrollbar-thumb,
-.adivi-inspector-scroll::-webkit-scrollbar-thumb,
-.adivi-inspector-panel::-webkit-scrollbar-thumb,
-.adivi-changelog-scroll::-webkit-scrollbar-thumb,
-.adivi-text-font-picker-menu::-webkit-scrollbar-thumb,
-.adivi-modal-body::-webkit-scrollbar-thumb,
-.adivi-modal-card--scroll::-webkit-scrollbar-thumb {
+.addhole-objects-scroll::-webkit-scrollbar-thumb,
+.addhole-inspector-scroll::-webkit-scrollbar-thumb,
+.addhole-inspector-panel::-webkit-scrollbar-thumb,
+.addhole-changelog-scroll::-webkit-scrollbar-thumb,
+.addhole-text-font-picker-menu::-webkit-scrollbar-thumb,
+.addhole-modal-body::-webkit-scrollbar-thumb,
+.addhole-modal-card--scroll::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.35);
   border-radius: 99px;
 }
 
-.adivi-changelog-scroll::-webkit-scrollbar-thumb:hover {
+.addhole-changelog-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.5);
 }
 
-.adivi-modal-backdrop {
+.addhole-modal-backdrop {
   box-sizing: border-box;
   padding:
     max(12px, env(safe-area-inset-top))
@@ -459,18 +459,18 @@ button:not(:disabled):active {
     max(12px, env(safe-area-inset-left)) !important;
 }
 
-.adivi-modal-card {
+.addhole-modal-card {
   box-sizing: border-box;
   max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
 }
 
-.adivi-modal-card--scroll {
+.addhole-modal-card--scroll {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-.adivi-modal-body {
+.addhole-modal-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -478,13 +478,13 @@ button:not(:disabled):active {
 }
 
 @media (max-width: 539px), (max-width: 900px) and (min-height: 521px) {
-  .adivi-panel-resize-handle {
+  .addhole-panel-resize-handle {
     display: flex !important;
   }
-  .adivi-panel-width-resize-handle {
+  .addhole-panel-width-resize-handle {
     display: none !important;
   }
-  .adivi-top-toolbar {
+  .addhole-top-toolbar {
     top: max(8px, env(safe-area-inset-top)) !important;
     left: 8px !important;
     right: 8px !important;
@@ -493,7 +493,7 @@ button:not(:disabled):active {
     gap: 5px !important;
   }
 
-  .adivi-top-toolbar > div:first-child {
+  .addhole-top-toolbar > div:first-child {
     width: 100%;
     max-width: 100%;
     flex-wrap: nowrap !important;
@@ -502,18 +502,18 @@ button:not(:disabled):active {
     padding-bottom: 2px;
   }
 
-  .adivi-top-toolbar > div:first-child::-webkit-scrollbar,
-  .adivi-bottom-display::-webkit-scrollbar {
+  .addhole-top-toolbar > div:first-child::-webkit-scrollbar,
+  .addhole-bottom-display::-webkit-scrollbar {
     display: none;
   }
 
-  .adivi-top-toolbar > div:first-child > button,
-  .adivi-top-toolbar > div:first-child > div > button {
+  .addhole-top-toolbar > div:first-child > button,
+  .addhole-top-toolbar > div:first-child > div > button {
     min-width: 40px;
     min-height: 40px;
   }
 
-  .adivi-objects-panel {
+  .addhole-objects-panel {
     width: calc(50% - 6px) !important;
     max-width: calc(50% - 6px) !important;
     height: 40px;
@@ -525,7 +525,7 @@ button:not(:disabled):active {
     overscroll-behavior: contain;
   }
 
-  .adivi-objects-panel.adivi-objects-panel-collapsed {
+  .addhole-objects-panel.addhole-objects-panel-collapsed {
     height: 40px !important;
     padding-top: 0 !important;
     padding-bottom: 0 !important;
@@ -533,21 +533,21 @@ button:not(:disabled):active {
     justify-content: flex-start !important;
   }
 
-  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) {
+  .addhole-objects-panel:not(.addhole-objects-panel-collapsed) {
     width: 100% !important;
     max-width: 100% !important;
-    height: min(var(--adivi-mobile-panel-height), 70dvh) !important;
+    height: min(var(--addhole-mobile-panel-height), 70dvh) !important;
     gap: 0 !important;
     justify-content: flex-start !important;
   }
 
-  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) > div:first-child {
+  .addhole-objects-panel:not(.addhole-objects-panel-collapsed) > div:first-child {
     position: relative;
     z-index: 2;
     padding-right: 0 !important;
   }
 
-  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) .adivi-objects-scroll {
+  .addhole-objects-panel:not(.addhole-objects-panel-collapsed) .addhole-objects-scroll {
     height: auto !important;
     min-height: 0;
     flex: 1 1 auto;
@@ -559,40 +559,40 @@ button:not(:disabled):active {
     mask-image: linear-gradient(to bottom, transparent 0, transparent 2px, black 16px, black calc(100% - 16px), transparent 100%);
   }
 
-  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) .adivi-panel-resize-handle {
+  .addhole-objects-panel:not(.addhole-objects-panel-collapsed) .addhole-panel-resize-handle {
     position: relative;
     z-index: 2;
     margin-bottom: -2px;
     transform: translateY(2px);
   }
 
-  .adivi-top-toolbar.adivi-mobile-inspector-open .adivi-objects-panel {
+  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel {
     display: none !important;
   }
 
-  .adivi-top-toolbar-expanded {
+  .addhole-top-toolbar-expanded {
     max-height: none;
     overflow: visible;
   }
 
-  .adivi-objects-panel > div:first-child {
+  .addhole-objects-panel > div:first-child {
     min-height: 38px !important;
     height: 38px !important;
     flex-shrink: 0 !important;
     align-items: center !important;
   }
 
-  .adivi-objects-panel > div:first-child > button {
+  .addhole-objects-panel > div:first-child > button {
     min-height: 38px;
     height: 38px;
     align-items: center !important;
   }
 
-  .adivi-objects-panel .adivi-objects-scroll {
+  .addhole-objects-panel .addhole-objects-scroll {
     max-height: 28dvh !important;
   }
 
-  .adivi-inspector-panel > div:first-child {
+  .addhole-inspector-panel > div:first-child {
     min-height: 38px !important;
     height: 38px !important;
     flex-shrink: 0 !important;
@@ -600,13 +600,13 @@ button:not(:disabled):active {
     padding-right: 0 !important;
   }
 
-  .adivi-inspector-panel > div:first-child > button {
+  .addhole-inspector-panel > div:first-child > button {
     min-height: 38px;
     height: 38px;
     align-items: center !important;
   }
 
-  .adivi-inspector-panel {
+  .addhole-inspector-panel {
     top: 55px !important;
     right: 8px !important;
     bottom: auto !important;
@@ -621,7 +621,7 @@ button:not(:disabled):active {
     overflow: hidden;
   }
 
-  .adivi-inspector-panel.adivi-inspector-panel-collapsed {
+  .addhole-inspector-panel.addhole-inspector-panel-collapsed {
     left: auto !important;
     height: 40px !important;
     padding-top: 0 !important;
@@ -632,22 +632,22 @@ button:not(:disabled):active {
     max-width: calc(50% - 6px) !important;
   }
 
-  .adivi-inspector-panel.adivi-inspector-panel-expanded {
+  .addhole-inspector-panel.addhole-inspector-panel-expanded {
     left: 8px !important;
     right: 8px !important;
     width: auto !important;
     max-width: none !important;
-    height: min(var(--adivi-mobile-panel-height), 70dvh) !important;
+    height: min(var(--addhole-mobile-panel-height), 70dvh) !important;
     gap: 0 !important;
     justify-content: flex-start !important;
   }
 
-  .adivi-inspector-panel.adivi-inspector-panel-expanded > div:first-child {
+  .addhole-inspector-panel.addhole-inspector-panel-expanded > div:first-child {
     position: relative;
     z-index: 2;
   }
 
-  .adivi-inspector-panel.adivi-inspector-panel-expanded .adivi-inspector-scroll {
+  .addhole-inspector-panel.addhole-inspector-panel-expanded .addhole-inspector-scroll {
     margin-top: 0;
     margin-bottom: 0;
     padding-top: 8px;
@@ -656,7 +656,7 @@ button:not(:disabled):active {
     mask-image: none;
   }
 
-  .adivi-inspector-panel.adivi-inspector-panel-expanded .adivi-panel-resize-handle {
+  .addhole-inspector-panel.addhole-inspector-panel-expanded .addhole-panel-resize-handle {
     position: relative;
     z-index: 2;
     margin-top: auto;
@@ -665,28 +665,28 @@ button:not(:disabled):active {
     flex-shrink: 0;
   }
 
-  .adivi-inspector-panel.adivi-mobile-objects-open {
+  .addhole-inspector-panel.addhole-mobile-objects-open {
     display: none !important;
   }
 
-  .adivi-transform-bar {
+  .addhole-transform-bar {
     top: calc(max(8px, env(safe-area-inset-top)) + 94px) !important;
     max-width: calc(100vw - 16px);
   }
 
-  .adivi-transform-bar-below-objects {
-    top: calc(max(8px, env(safe-area-inset-top)) + min(var(--adivi-mobile-objects-height, 235px), 70dvh) + 53px) !important;
+  .addhole-transform-bar-below-objects {
+    top: calc(max(8px, env(safe-area-inset-top)) + min(var(--addhole-mobile-objects-height, 235px), 70dvh) + 53px) !important;
   }
 
-  .adivi-transform-bar-below-inspector {
-    top: calc(max(8px, env(safe-area-inset-top)) + min(var(--adivi-mobile-inspector-height, 235px), 70dvh) + 53px) !important;
+  .addhole-transform-bar-below-inspector {
+    top: calc(max(8px, env(safe-area-inset-top)) + min(var(--addhole-mobile-inspector-height, 235px), 70dvh) + 53px) !important;
   }
 
-  .adivi-transform-bar > div {
+  .addhole-transform-bar > div {
     max-width: 100%;
   }
 
-  .adivi-bottom-bar {
+  .addhole-bottom-bar {
     left: 8px !important;
     right: 8px !important;
     bottom: calc(8px + env(safe-area-inset-bottom)) !important;
@@ -697,12 +697,12 @@ button:not(:disabled):active {
   }
 
   /* Folder / group / pen banners — sit above stacked mobile bottom controls */
-  .adivi-mode-banner {
+  .addhole-mode-banner {
     bottom: calc(112px + env(safe-area-inset-bottom)) !important;
     max-width: calc(100vw - 24px);
   }
 
-  .adivi-bottom-display {
+  .addhole-bottom-display {
     width: 100%;
     flex-direction: column !important;
     align-items: stretch !important;
@@ -713,24 +713,24 @@ button:not(:disabled):active {
     padding-bottom: 0;
   }
 
-  .adivi-display-toggles,
-  .adivi-view-presets {
+  .addhole-display-toggles,
+  .addhole-view-presets {
     flex-wrap: nowrap !important;
     flex-shrink: 0;
   }
 
-  .adivi-view-presets button {
+  .addhole-view-presets button {
     padding-right: 6px !important;
     padding-left: 6px !important;
   }
 
-  .adivi-display-toggles button,
-  .adivi-view-presets button {
+  .addhole-display-toggles button,
+  .addhole-view-presets button {
     min-width: 40px;
     height: 40px !important;
   }
 
-  .adivi-bottom-actions {
+  .addhole-bottom-actions {
     position: absolute;
     right: 0;
     bottom: 0;
@@ -739,52 +739,52 @@ button:not(:disabled):active {
     gap: 6px !important;
   }
 
-  .adivi-bottom-actions > button,
-  .adivi-bottom-actions > div > button {
+  .addhole-bottom-actions > button,
+  .addhole-bottom-actions > div > button {
     min-width: 42px;
     height: 40px !important;
     justify-content: center;
   }
 
-  .adivi-bottom-actions > button > span {
+  .addhole-bottom-actions > button > span {
     display: none;
   }
 
-  .adivi-bottom-actions > div > button:first-child {
+  .addhole-bottom-actions > div > button:first-child {
     width: 42px;
     padding: 0 !important;
   }
 
-  .adivi-bottom-actions > div > button:first-child > span {
+  .addhole-bottom-actions > div > button:first-child > span {
     display: none;
   }
 
-  .adivi-bottom-actions > div > button:last-child {
+  .addhole-bottom-actions > div > button:last-child {
     min-width: 34px;
     height: 40px !important;
   }
 }
 
 @media (max-width: 380px) {
-  .adivi-transform-bar {
+  .addhole-transform-bar {
     top: calc(max(8px, env(safe-area-inset-top)) + 94px) !important;
   }
 
-  .adivi-inspector-panel {
+  .addhole-inspector-panel {
     bottom: calc(144px + env(safe-area-inset-bottom)) !important;
   }
 }
 
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) {
   :root {
-    --adivi-land-top: max(8px, env(safe-area-inset-top));
-    --adivi-land-bottom: max(8px, env(safe-area-inset-bottom));
-    --adivi-land-left: max(10px, env(safe-area-inset-left));
-    --adivi-land-right: max(10px, env(safe-area-inset-right));
-    --adivi-land-safe-v: calc(var(--adivi-land-top) + var(--adivi-land-bottom));
+    --addhole-land-top: max(8px, env(safe-area-inset-top));
+    --addhole-land-bottom: max(8px, env(safe-area-inset-bottom));
+    --addhole-land-left: max(10px, env(safe-area-inset-left));
+    --addhole-land-right: max(10px, env(safe-area-inset-right));
+    --addhole-land-safe-v: calc(var(--addhole-land-top) + var(--addhole-land-bottom));
   }
 
-  .adivi-modal-backdrop {
+  .addhole-modal-backdrop {
     padding:
       max(8px, env(safe-area-inset-top))
       max(8px, env(safe-area-inset-right))
@@ -792,227 +792,231 @@ button:not(:disabled):active {
       max(8px, env(safe-area-inset-left)) !important;
   }
 
-  .adivi-modal-card {
+  .addhole-modal-card {
     max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
     max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)) !important;
   }
 
-  .adivi-top-toolbar {
-    top: var(--adivi-land-top) !important;
-    left: var(--adivi-land-left) !important;
+  .addhole-top-toolbar {
+    top: var(--addhole-land-top) !important;
+    left: var(--addhole-land-left) !important;
     width: auto !important;
-    max-width: calc(100vw - var(--adivi-land-left) - var(--adivi-land-right)) !important;
+    max-width: calc(100vw - var(--addhole-land-left) - var(--addhole-land-right)) !important;
     gap: 5px !important;
   }
 
-  .adivi-top-toolbar > div:first-child {
+  .addhole-top-toolbar > div:first-child {
     gap: 4px !important;
   }
 
-  .adivi-top-toolbar > div:first-child > button,
-  .adivi-top-toolbar > div:first-child > div > button {
+  .addhole-top-toolbar > div:first-child > button,
+  .addhole-top-toolbar > div:first-child > div > button {
     width: 32px !important;
     height: 32px !important;
     min-width: 32px;
     min-height: 32px;
   }
 
-  .adivi-main-menu-dropdown {
+  .addhole-main-menu-dropdown {
     top: 36px !important;
-    max-height: calc(100dvh - var(--adivi-land-safe-v) - 44px) !important;
+    max-height: calc(100dvh - var(--addhole-land-safe-v) - 44px) !important;
     overflow-y: auto !important;
     overscroll-behavior: contain;
   }
 
-  .adivi-objects-panel.adivi-objects-panel-collapsed {
+  .addhole-objects-panel.addhole-objects-panel-collapsed {
     width: max-content !important;
     max-width: 44vw !important;
-    padding: 5px 8px !important;
+    height: 32px !important;
+    padding: 0 8px !important;
+    justify-content: center !important;
   }
 
-  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) {
+  .addhole-objects-panel:not(.addhole-objects-panel-collapsed) {
     width: min(236px, 34vw) !important;
     min-width: 190px !important;
     max-width: 36vw !important;
-    max-height: calc(100dvh - var(--adivi-land-safe-v) - 108px) !important;
+    max-height: calc(100dvh - var(--addhole-land-safe-v) - 108px) !important;
     overflow: hidden;
   }
 
-  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) .adivi-objects-scroll {
-    height: min(var(--adivi-mobile-panel-height, 235px), calc(100dvh - var(--adivi-land-safe-v) - 172px)) !important;
-    max-height: calc(100dvh - var(--adivi-land-safe-v) - 172px) !important;
+  .addhole-objects-panel:not(.addhole-objects-panel-collapsed) .addhole-objects-scroll {
+    height: min(var(--addhole-mobile-panel-height, 235px), calc(100dvh - var(--addhole-land-safe-v) - 172px)) !important;
+    max-height: calc(100dvh - var(--addhole-land-safe-v) - 172px) !important;
     min-height: 48px;
   }
 
-  .adivi-panel-width-resize-handle {
+  .addhole-panel-width-resize-handle {
     display: none !important;
   }
 
-  .adivi-inspector-panel {
-    top: var(--adivi-land-top) !important;
-    right: var(--adivi-land-right) !important;
+  .addhole-inspector-panel {
+    top: var(--addhole-land-top) !important;
+    right: var(--addhole-land-right) !important;
     left: auto !important;
     bottom: auto !important;
   }
 
-  .adivi-inspector-panel.adivi-inspector-panel-collapsed {
+  .addhole-inspector-panel.addhole-inspector-panel-collapsed {
     width: max-content !important;
     max-width: 44vw !important;
-    padding: 6px 10px !important;
+    height: 32px !important;
+    padding: 0 10px !important;
+    justify-content: center !important;
   }
 
-  .adivi-inspector-panel.adivi-inspector-panel-expanded {
+  .addhole-inspector-panel.addhole-inspector-panel-expanded {
     width: min(252px, 36vw) !important;
     min-width: 205px !important;
     max-width: 38vw !important;
-    max-height: calc(100dvh - var(--adivi-land-safe-v) - 44px) !important;
+    max-height: calc(100dvh - var(--addhole-land-safe-v) - 44px) !important;
     padding: 8px 3px 4px 9px !important;
     gap: 6px !important;
   }
 
-  .adivi-transform-bar,
-  .adivi-transform-bar.adivi-transform-bar-below-objects,
-  .adivi-transform-bar.adivi-transform-bar-below-inspector {
-    top: var(--adivi-land-top) !important;
+  .addhole-transform-bar,
+  .addhole-transform-bar.addhole-transform-bar-below-objects,
+  .addhole-transform-bar.addhole-transform-bar-below-inspector {
+    top: var(--addhole-land-top) !important;
     gap: 4px !important;
   }
 
-  .adivi-transform-bar.adivi-transform-bar--land-row2,
-  .adivi-transform-bar.adivi-transform-bar--land-row2.adivi-transform-bar-below-objects,
-  .adivi-transform-bar.adivi-transform-bar--land-row2.adivi-transform-bar-below-inspector {
-    top: calc(var(--adivi-land-top) + 37px) !important;
+  .addhole-transform-bar.addhole-transform-bar--land-row2,
+  .addhole-transform-bar.addhole-transform-bar--land-row2.addhole-transform-bar-below-objects,
+  .addhole-transform-bar.addhole-transform-bar--land-row2.addhole-transform-bar-below-inspector {
+    top: calc(var(--addhole-land-top) + 37px) !important;
   }
 
-  .adivi-transform-bar > div:first-child > div,
-  .adivi-transform-bar > div:first-child > div > div:first-child {
+  .addhole-transform-bar > div:first-child > div,
+  .addhole-transform-bar > div:first-child > div > div:first-child {
     height: 32px !important;
   }
 
-  .adivi-transform-bar > div:first-child button[data-tool-id],
-  .adivi-transform-bar > div:first-child > div > div:first-child > button {
+  .addhole-transform-bar > div:first-child button[data-tool-id],
+  .addhole-transform-bar > div:first-child > div > div:first-child > button {
     height: 28px !important;
     width: 30px !important;
   }
 
-  .adivi-transform-contextual button,
-  .adivi-transform-contextual > div {
+  .addhole-transform-contextual button,
+  .addhole-transform-contextual > div {
     height: 26px !important;
     font-size: 11.5px !important;
   }
 
-  .adivi-bottom-bar {
-    left: var(--adivi-land-left) !important;
-    right: var(--adivi-land-right) !important;
-    bottom: var(--adivi-land-bottom) !important;
+  .addhole-bottom-bar {
+    left: var(--addhole-land-left) !important;
+    right: var(--addhole-land-right) !important;
+    bottom: var(--addhole-land-bottom) !important;
   }
 
-  .adivi-bottom-display {
+  .addhole-bottom-display {
     gap: 4px !important;
   }
 
-  .adivi-display-toggles {
+  .addhole-display-toggles {
     gap: 4px !important;
   }
 
-  .adivi-display-toggles button {
+  .addhole-display-toggles button {
     width: 28px !important;
     height: 28px !important;
   }
 
-  .adivi-view-presets {
+  .addhole-view-presets {
     gap: 3px !important;
   }
 
-  .adivi-view-presets button {
+  .addhole-view-presets button {
     height: 28px !important;
     font-size: 11.5px !important;
     padding: 0 7px !important;
   }
 
-  .adivi-view-presets button.adivi-bottom-focus-btn {
+  .addhole-view-presets button.addhole-bottom-focus-btn {
     width: 28px !important;
     padding: 0 !important;
   }
 
-  .adivi-bottom-actions {
+  .addhole-bottom-actions {
     gap: 5px !important;
   }
 
-  .adivi-bottom-snapshot-group,
-  .adivi-bottom-save-btn,
-  .adivi-bottom-export-btn {
+  .addhole-bottom-snapshot-group,
+  .addhole-bottom-save-btn,
+  .addhole-bottom-export-btn {
     height: 30px !important;
   }
 
-  .adivi-mode-banner {
-    bottom: calc(var(--adivi-land-bottom) + 42px) !important;
+  .addhole-mode-banner {
+    bottom: calc(var(--addhole-land-bottom) + 42px) !important;
     padding: 5px 10px !important;
     font-size: 12px !important;
-    max-width: calc(100vw - var(--adivi-land-left) - var(--adivi-land-right) - 16px) !important;
+    max-width: calc(100vw - var(--addhole-land-left) - var(--addhole-land-right) - 16px) !important;
   }
 
-  .adivi-mode-banner.adivi-mode-banner--stacked {
-    bottom: calc(var(--adivi-land-bottom) + 78px) !important;
+  .addhole-mode-banner.addhole-mode-banner--stacked {
+    bottom: calc(var(--addhole-land-bottom) + 78px) !important;
   }
 
-  .adivi-empty-scene-drop {
+  .addhole-empty-scene-drop {
     padding: 12px 22px 14px !important;
     max-height: calc(100dvh - 104px);
     overflow-y: auto;
   }
 }
 
-@media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) and (max-width: 779px) {
-  .adivi-top-toolbar.adivi-mobile-inspector-open .adivi-objects-panel {
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) and (max-width: 799px) {
+  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel {
     display: none !important;
   }
 
-  .adivi-inspector-panel.adivi-mobile-objects-open {
+  .addhole-inspector-panel.addhole-mobile-objects-open {
     display: none !important;
   }
 }
 
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) and (max-width: 859px) {
-  .adivi-bottom-snapshot-group > button:first-child > span,
-  .adivi-bottom-save-btn > span,
-  .adivi-bottom-export-label {
+  .addhole-bottom-snapshot-group > button:first-child > span,
+  .addhole-bottom-save-btn > span,
+  .addhole-bottom-export-label {
     display: none !important;
   }
 
-  .adivi-bottom-export-count {
+  .addhole-bottom-export-count {
     display: inline !important;
   }
 
-  .adivi-bottom-snapshot-group > button:first-child,
-  .adivi-bottom-save-btn,
-  .adivi-bottom-export-btn {
+  .addhole-bottom-snapshot-group > button:first-child,
+  .addhole-bottom-save-btn,
+  .addhole-bottom-export-btn {
     padding: 0 7px !important;
   }
 }
 
 @media (orientation: landscape) and (max-height: 520px) and (min-width: 860px) {
-  .adivi-bottom-snapshot-group > button:first-child,
-  .adivi-bottom-save-btn,
-  .adivi-bottom-export-btn {
+  .addhole-bottom-snapshot-group > button:first-child,
+  .addhole-bottom-save-btn,
+  .addhole-bottom-export-btn {
     font-size: 12px !important;
     padding: 0 9px !important;
   }
 }
 
-.adivi-text-font-picker-trigger,
-.adivi-text-font-picker-option {
+.addhole-text-font-picker-trigger,
+.addhole-text-font-picker-option {
   color: #f8fafc;
 }
 
-.adivi-text-font-picker-option:hover {
+.addhole-text-font-picker-option:hover {
   background: rgba(255, 255, 255, 0.1) !important;
 }
 
-.adivi-text-font-picker-menu {
+.addhole-text-font-picker-menu {
   background-color: #121923;
 }
 
-@keyframes adivi-indeterminate-bar {
+@keyframes addhole-indeterminate-bar {
   0% {
     transform: translateX(-100%);
   }
@@ -1021,9 +1025,9 @@ button:not(:disabled):active {
   }
 }
 
-.adivi-progress-indeterminate {
+.addhole-progress-indeterminate {
   width: 38%;
   height: 100%;
   border-radius: 999px;
-  animation: adivi-indeterminate-bar 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: addhole-indeterminate-bar 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }

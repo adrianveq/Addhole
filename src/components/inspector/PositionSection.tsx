@@ -86,7 +86,7 @@ export function PositionSection({
             </span>
             <StepperNumberInput
               decimals={2}
-              className="adivi-num-input"
+              className="addhole-num-input"
               type="number"
               data-transform-kind="position"
               data-transform-axis={ax}

@@ -15,7 +15,7 @@ import {
   recordDiagnosticEvent,
   setDiagnosticSceneStatsProvider,
 } from "./utils/diagnostics"
-import { safeGetItem, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
+import { safeGetItem, safeGetItemWithLegacy, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
 import { usePanelLayout } from "./hooks/usePanelLayout"
@@ -236,7 +236,7 @@ const SVG_HEIGHT_CM = 1
 const BANANA_LENGTH_CM = 18
 const DEFAULT_GRID_SIZE_CM = 20
 
-export function Adivi3DModelViewer() {
+export function AddHoleModelViewer() {
   const { lang, setLang, t } = useLanguage()
   const sceneRef = React.useRef<SceneControllerHandle | null>(null)
   const defaultModelHex = DEFAULT_MODEL_HEX
@@ -393,20 +393,22 @@ export function Adivi3DModelViewer() {
   const [showWireframe, setShowWireframe] = React.useState(false)
   const [showQuads, setShowQuads] = React.useState(false)
   const [showOverhangs, setShowOverhangs] = React.useState<boolean>(() => {
-    const saved = safeGetItem("adivi.showOverhangs")
+    const saved = safeGetItemWithLegacy("addhole.showOverhangs", "adivi.showOverhangs")
     return saved === null ? true : saved !== "0"
   })
   const [overhangAngleDeg, setOverhangAngleDeg] = React.useState<number>(() => {
-    const saved = Number(safeGetItem("adivi.overhangAngleDeg"))
+    const saved = Number(
+      safeGetItemWithLegacy("addhole.overhangAngleDeg", "adivi.overhangAngleDeg")
+    )
     return Number.isFinite(saved) && saved >= 15 && saved <= 80
       ? Math.round(saved)
       : 45
   })
   React.useEffect(() => {
-    safeSetItem("adivi.showOverhangs", showOverhangs ? "1" : "0")
+    safeSetItem("addhole.showOverhangs", showOverhangs ? "1" : "0")
   }, [showOverhangs])
   React.useEffect(() => {
-    safeSetItem("adivi.overhangAngleDeg", String(overhangAngleDeg))
+    safeSetItem("addhole.overhangAngleDeg", String(overhangAngleDeg))
   }, [overhangAngleDeg])
   const [exportModalOpen, setExportModalOpen] = React.useState(false)
 
@@ -6312,7 +6314,7 @@ export function Adivi3DModelViewer() {
     if (snapAction === "file") {
       downloadBlob(
         blob,
-        `adivi_snapshot_${new Date()
+        `addhole_snapshot_${new Date()
           .toISOString()
           .slice(0, 19)
           .replace(/[:T]/g, "-")}.png`
@@ -6614,7 +6616,7 @@ export function Adivi3DModelViewer() {
         e.preventDefault()
         if (
           Array.from(e.dataTransfer.types).includes(
-            "application/x-adivi-primitive"
+            "application/x-addhole-primitive"
           )
         ) {
           const position = sceneRef.current?.platePositionAt(
@@ -6640,7 +6642,7 @@ export function Adivi3DModelViewer() {
         e.preventDefault()
         setIsDragOver(false)
         const primitiveKind = e.dataTransfer.getData(
-          "application/x-adivi-primitive"
+          "application/x-addhole-primitive"
         )
         if (primitiveKind) {
           setAddMenuOpen(false)
@@ -7335,7 +7337,7 @@ export function Adivi3DModelViewer() {
         !editingVectorId &&
         !placementPreview && (
         <div
-          className="adivi-empty-scene-drop"
+          className="addhole-empty-scene-drop"
           onClick={() => setAddMenuOpen(true)}
           style={{
             position: "absolute",
@@ -7811,5 +7813,5 @@ export function Adivi3DModelViewer() {
   )
 }
 
-export default Adivi3DModelViewer
+export default AddHoleModelViewer
 

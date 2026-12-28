@@ -43,10 +43,10 @@ export function useUiTheme({
   const surfaceHex = uiTheme.surface
 
   React.useEffect(() => {
-    document.documentElement.style.setProperty("--adivi-accent", accent)
-    document.documentElement.style.setProperty("--adivi-accent-border", accentBorder)
+    document.documentElement.style.setProperty("--addhole-accent", accent)
+    document.documentElement.style.setProperty("--addhole-accent-border", accentBorder)
     document.documentElement.style.setProperty(
-      "--adivi-accent-soft",
+      "--addhole-accent-soft",
       hexToRgba(accent, 0.22)
     )
   }, [accent, accentBorder])
@@ -95,8 +95,11 @@ export function useUiTheme({
       accentBorder: lightenHex(baseTheme.accent, 0.28),
     })
     onResetLayout()
+    safeRemoveItem("addhole-objects-panel-height")
     safeRemoveItem("adivi-objects-panel-height")
+    safeRemoveItem("addhole.objectsPanelWidth")
     safeRemoveItem("adivi.objectsPanelWidth")
+    safeRemoveItem("addhole.inspectorPanelWidth")
     safeRemoveItem("adivi.inspectorPanelWidth")
   }, [baseTheme, onResetLayout, sceneRef])
 

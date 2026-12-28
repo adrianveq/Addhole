@@ -20,5 +20,6 @@ export const PALETTE = [
   "#94A3B8",
 ]
 
+// Kept as legacy DB name to avoid orphaning existing users' IndexedDB autosaves.
 export const IDB_NAME = "Adivi3DStudioDB"
 export const IDB_STORE = "autosave"

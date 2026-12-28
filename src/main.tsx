@@ -1,6 +1,6 @@
 import * as React from "react"
 import { createRoot } from "react-dom/client"
-import { Adivi3DModelViewer } from "./App"
+import { AddHoleModelViewer } from "./App"
 import { ErrorBoundary } from "./components/ErrorBoundary"
 import { LanguageProvider } from "./i18n/LanguageContext"
 import { installGlobalErrorListeners } from "./utils/diagnostics"
@@ -43,7 +43,7 @@ createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       <LanguageProvider>
-        <Adivi3DModelViewer />
+        <AddHoleModelViewer />
       </LanguageProvider>
     </ErrorBoundary>
   </React.StrictMode>

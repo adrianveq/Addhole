@@ -56,9 +56,9 @@ export function AboutModal({
   const [hoveredDiag, setHoveredDiag] = React.useState(false)
 
   return (
-    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
+    <div className="addhole-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
-        className="adivi-modal-card"
+        className="addhole-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
@@ -177,7 +177,7 @@ export function AboutModal({
         </div>
         {tab === "info" ? (
           <div
-            className="adivi-inspector-scroll"
+            className="addhole-inspector-scroll"
             style={{
               flex: 1,
               minHeight: 0,
@@ -250,7 +250,7 @@ export function AboutModal({
           />
         ) : (
           <div
-            className="adivi-inspector-scroll"
+            className="addhole-inspector-scroll"
             style={{
               flex: 1,
               minHeight: 0,
@@ -304,7 +304,7 @@ export function AboutModal({
                 background: "rgba(255,255,255,0.035)",
                 border: "1px solid rgba(255,255,255,0.08)",
                 whiteSpace: "pre-wrap",
-                fontFamily: "var(--adivi-font-sans)",
+                fontFamily: "var(--addhole-font-sans)",
                 fontSize: 11,
                 lineHeight: 1.45,
                 color: "#B4C0D0",

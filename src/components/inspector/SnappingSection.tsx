@@ -56,7 +56,7 @@ export function SnappingSection({
       />
       <StepperNumberInput
         decimals={2}
-        className="adivi-num-input"
+        className="addhole-num-input"
         type="number"
         min={lengthToDisplay(0.001, lengthUnit)}
         step={lengthToDisplay(0.05, lengthUnit)}

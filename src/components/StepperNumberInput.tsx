@@ -52,7 +52,7 @@ export function StepperNumberInput({
   }, [value, decimals, isFocused])
 
   const stepBtnClass = (side: "dec" | "inc") =>
-    hoveredBtn === side ? " adivi-stepper-btn--hot" : ""
+    hoveredBtn === side ? " addhole-stepper-btn--hot" : ""
 
   const displayedValue =
     decimals === undefined
@@ -108,13 +108,13 @@ export function StepperNumberInput({
 
   return (
     <div
-      className={`adivi-stepper-input${
-        segmented ? " adivi-stepper-input--segmented" : ""
+      className={`addhole-stepper-input${
+        segmented ? " addhole-stepper-input--segmented" : ""
       }`}
     >
       <button
         type="button"
-        className={`adivi-stepper-btn${stepBtnClass("dec")}`}
+        className={`addhole-stepper-btn${stepBtnClass("dec")}`}
         aria-label="Decrease"
         disabled={props.disabled}
         onMouseEnter={() => setHoveredBtn("dec")}
@@ -126,7 +126,7 @@ export function StepperNumberInput({
       <input
         {...props}
         ref={inputRef}
-        className={`adivi-num-input${className ? ` ${className}` : ""}`}
+        className={`addhole-num-input${className ? ` ${className}` : ""}`}
         type="number"
         value={displayedValue}
         onFocus={(e) => {
@@ -154,7 +154,7 @@ export function StepperNumberInput({
       />
       <button
         type="button"
-        className={`adivi-stepper-btn${stepBtnClass("inc")}`}
+        className={`addhole-stepper-btn${stepBtnClass("inc")}`}
         aria-label="Increase"
         disabled={props.disabled}
         onMouseEnter={() => setHoveredBtn("inc")}

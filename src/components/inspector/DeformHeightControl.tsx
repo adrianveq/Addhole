@@ -102,7 +102,7 @@ export const DeformHeightControl = React.memo(function DeformHeightControl({
         <StepperNumberInput
           segmented
           decimals={2}
-          className="adivi-num-input"
+          className="addhole-num-input"
           type="number"
           aria-label={label}
           step={lengthToDisplay(heightStepMm / 10, lengthUnit)}

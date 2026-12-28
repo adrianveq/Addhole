@@ -149,7 +149,7 @@ export function TransformAxisValueLabel({
     >
       <input
         ref={inputRef}
-        className="adivi-num-input"
+        className="addhole-num-input"
         type="text"
         inputMode="decimal"
         aria-label={
@@ -393,7 +393,7 @@ export function CornerDimensionCallout({
             ref={(el) => {
               inputRefs.current[edge.axis] = el
             }}
-            className="adivi-num-input"
+            className="addhole-num-input"
             type="text"
             inputMode="decimal"
             aria-label={`${edge.axis.toUpperCase()} dimension in ${lengthUnit}`}

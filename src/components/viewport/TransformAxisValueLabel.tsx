@@ -91,7 +91,7 @@ export function TransformAxisValueLabel({
     >
       <input
         ref={inputRef}
-        className="adivi-num-input"
+        className="addhole-num-input"
         type="text"
         inputMode="decimal"
         aria-label={

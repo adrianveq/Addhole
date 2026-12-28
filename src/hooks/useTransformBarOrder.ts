@@ -1,5 +1,5 @@
 import * as React from "react"
-import { safeGetItem, safeSetItem } from "../utils/safeStorage"
+import { safeGetItemWithLegacy, safeSetItem } from "../utils/safeStorage"
 
 export type ToolGroup = "transform" | "secondary"
 
@@ -13,7 +13,8 @@ export type SecondaryToolId = (typeof DEFAULTS.secondary)[number]
 
 type ToolOrders = { transform: TransformToolId[]; secondary: SecondaryToolId[] }
 
-const STORAGE_KEY = "adivi-toolbar-tool-order"
+const STORAGE_KEY = "addhole-toolbar-tool-order"
+const LEGACY_STORAGE_KEY = "adivi-toolbar-tool-order"
 const DRAG_THRESHOLD_PX = 5
 
 function sanitize<T extends string>(saved: unknown, defaults: readonly T[]): T[] {
@@ -26,7 +27,7 @@ function sanitize<T extends string>(saved: unknown, defaults: readonly T[]): T[]
 
 function loadOrders(): ToolOrders {
   try {
-    const parsed = JSON.parse(safeGetItem(STORAGE_KEY) || "null")
+    const parsed = JSON.parse(safeGetItemWithLegacy(STORAGE_KEY, LEGACY_STORAGE_KEY) || "null")
     return {
       transform: sanitize(parsed?.transform, DEFAULTS.transform),
       secondary: sanitize(parsed?.secondary, DEFAULTS.secondary),

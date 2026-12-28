@@ -334,7 +334,7 @@ export const TransformBar = React.memo(function TransformBar({
 
   return (
     <div
-      className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}${inspectorCollapsed ? "" : " adivi-transform-bar-below-inspector"}${landLayout.active && landLayout.useSecondRow ? " adivi-transform-bar--land-row2" : ""}`}
+      className={`addhole-transform-bar${objectsCollapsed ? "" : " addhole-transform-bar-below-objects"}${inspectorCollapsed ? "" : " addhole-transform-bar-below-inspector"}${landLayout.active && landLayout.useSecondRow ? " addhole-transform-bar--land-row2" : ""}`}
       style={{
         position: "absolute",
         top: topOffset,
@@ -446,7 +446,7 @@ export const TransformBar = React.memo(function TransformBar({
           {overflowTools.length > 0 && moreOpen && (
             <div
               role="menu"
-              className="adivi-inspector-scroll"
+              className="addhole-inspector-scroll"
               onClick={(e) => e.stopPropagation()}
               style={{
                 ...glass,
@@ -474,7 +474,7 @@ export const TransformBar = React.memo(function TransformBar({
                   key={tool.id}
                   type="button"
                   role="menuitem"
-                  className="adivi-ctx-btn"
+                  className="addhole-ctx-btn"
                   onClick={() => {
                     setMoreOpen(false)
                     tool.onClick()
@@ -526,7 +526,7 @@ export const TransformBar = React.memo(function TransformBar({
       </div>
 
       {toolMode === "cut" && !textToolActive && cutToolMode === "curve" && onApplyCurveCut && (
-        <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
+        <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           <button
             type="button"
             disabled={!canApplyCurveCut}
@@ -590,7 +590,7 @@ export const TransformBar = React.memo(function TransformBar({
       )}
 
       {toolMode === "cut" && !textToolActive && cutToolMode !== "curve" && cutToolMode !== "section" && onApplyCut && (
-        <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
+        <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           <button
             type="button"
             title={t("inspector.cut.apply")}
@@ -643,7 +643,7 @@ export const TransformBar = React.memo(function TransformBar({
       )}
 
       {toolMode === "move" && arrayMode !== "off" && (onApplyArray || onResetArray) ? (
-        <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
+        <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           {onApplyArray && (
             <button
               type="button"
@@ -678,7 +678,7 @@ export const TransformBar = React.memo(function TransformBar({
           (showCenterButton &&
             (toolMode === "transform" || toolMode === "move")) ||
           (toolMode === "move" && Boolean(onToggleArray))) && (
-          <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
+          <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
             {showDropButton && (
               <button
                 type="button"
@@ -720,7 +720,7 @@ export const TransformBar = React.memo(function TransformBar({
       {toolMode === "bevel" &&
         !textToolActive &&
         (onBevelResetActiveEntry || onBevelAddEntry) && (
-          <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
+          <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
             {onBevelAddEntry && (
               <button
                 type="button"
@@ -759,7 +759,7 @@ export const TransformBar = React.memo(function TransformBar({
         )}
 
       {toolMode === "scale" && showResetScaleButton && handleResetScale && (
-        <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
+        <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           <button
             type="button"
             title={t("transform.resetScaleTitle")}
@@ -774,7 +774,7 @@ export const TransformBar = React.memo(function TransformBar({
 
       {toolMode === "rotate" && (
         <div
-          className="adivi-transform-contextual"
+          className="addhole-transform-contextual"
           style={{
             display: "flex",
             flexWrap: "wrap",

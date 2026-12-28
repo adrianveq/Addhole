@@ -120,7 +120,7 @@ export function RotationSection({
               <span style={{ color: axisInk(ax) }}>{ax.toUpperCase()}</span> (°)
             </span>
             <StepperNumberInput
-              className="adivi-num-input"
+              className="addhole-num-input"
               type="number"
               data-transform-kind="rotation"
               data-transform-axis={ax}

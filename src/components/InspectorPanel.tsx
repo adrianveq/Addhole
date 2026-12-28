@@ -1,7 +1,7 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
 import * as THREE from "three"
-import { safeGetItem, safeSetItem } from "../utils/safeStorage"
+import { safeGetItemWithLegacy, safeSetItem } from "../utils/safeStorage"
 import { isPortraitMobileViewport } from "../hooks/useViewportLayout"
 import {
   DEFAULT_TEXT_SHAPE_DATA,
@@ -275,13 +275,15 @@ export const InspectorPanel = React.memo(function InspectorPanel({
 }) {
   const t = useT()
   const [inspectorListHeight, setInspectorListHeight] = React.useState<number>(() => {
-    const saved = Number(safeGetItem("adivi-inspector-panel-height"))
+    const saved = Number(
+      safeGetItemWithLegacy("addhole-inspector-panel-height", "adivi-inspector-panel-height")
+    )
     return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
   })
   const [inspectorDesktopHeight, setInspectorDesktopHeight] = React.useState<number | null>(null)
   React.useEffect(() => {
-    safeSetItem("adivi-inspector-panel-height", String(inspectorListHeight))
-    document.documentElement.style.setProperty("--adivi-mobile-inspector-height", `${inspectorListHeight}px`)
+    safeSetItem("addhole-inspector-panel-height", String(inspectorListHeight))
+    document.documentElement.style.setProperty("--addhole-mobile-inspector-height", `${inspectorListHeight}px`)
   }, [inspectorListHeight])
   const [snapStepInput, setSnapStepInput] = React.useState(
     fmt(lengthToDisplay(snapStepMm / 10, lengthUnit))
@@ -499,7 +501,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   return (
     <div
       ref={panelRef}
-      className={`adivi-inspector-panel${inspectorCollapsed ? " adivi-inspector-panel-collapsed" : " adivi-inspector-panel-expanded"}${inspectorHintFlash ? " adivi-panel-hint-flash" : ""}${objectsCollapsed ? "" : " adivi-mobile-objects-open"}`}
+      className={`addhole-inspector-panel${inspectorCollapsed ? " addhole-inspector-panel-collapsed" : " addhole-inspector-panel-expanded"}${inspectorHintFlash ? " addhole-panel-hint-flash" : ""}${objectsCollapsed ? "" : " addhole-mobile-objects-open"}`}
       style={{
         ...glass,
         position: "absolute",
@@ -517,7 +519,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         flexDirection: "column",
         gap: inspectorCollapsed ? 0 : 16,
         zIndex: 13,
-        "--adivi-mobile-panel-height": `${inspectorListHeight}px`,
+        "--addhole-mobile-panel-height": `${inspectorListHeight}px`,
       } as React.CSSProperties}
     >
       <InspectorHeader
@@ -569,7 +571,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
       {!inspectorCollapsed && (
         <div
           ref={scrollRef}
-          className="adivi-inspector-scroll"
+          className="addhole-inspector-scroll"
           style={{
             display: "flex",
             flexDirection: "column",
@@ -936,7 +938,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
 
       {!inspectorCollapsed && (
         <div
-          className="adivi-panel-resize-handle"
+          className="addhole-panel-resize-handle"
           title={t("inspector.panel.resizeVert")}
           onDoubleClick={(event) => {
             event.stopPropagation()
@@ -1031,7 +1033,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
 
       {!inspectorCollapsed && (
         <div
-          className="adivi-panel-width-resize-handle"
+          className="addhole-panel-width-resize-handle"
           title={t("inspector.panel.resizeHoriz")}
           style={{ left: -5, right: "auto" }}
           onPointerDown={(event) => {

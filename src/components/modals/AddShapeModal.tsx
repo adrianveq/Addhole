@@ -4,7 +4,7 @@ import { createPrimitiveGeometry } from "../../three/geometryOps"
 import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon, ObjectMiniature } from "../Icon"
-import { safeGetItem, safeSetItem } from "../../utils/safeStorage"
+import { safeGetItem, safeGetItemWithLegacy, safeSetItem } from "../../utils/safeStorage"
 import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
 function PrimitivePreview({
@@ -76,11 +76,11 @@ export function AddShapeModal({
   const t = useT()
   const isPhoneLandscape = useIsPhoneLandscape()
   const [isHole, setIsHole] = React.useState(
-    () => safeGetItem("adivi-add-shape-is-hole") === "1"
+    () => safeGetItemWithLegacy("addhole-add-shape-is-hole", "adivi-add-shape-is-hole") === "1"
   )
   const updateIsHole = React.useCallback((next: boolean) => {
     setIsHole(next)
-    safeSetItem("adivi-add-shape-is-hole", next ? "1" : "0")
+    safeSetItem("addhole-add-shape-is-hole", next ? "1" : "0")
   }, [])
   const isHoleRef = React.useRef(isHole)
   isHoleRef.current = isHole
@@ -174,7 +174,7 @@ export function AddShapeModal({
 
   return (
     <div
-      className="adivi-modal-backdrop"
+      className="addhole-modal-backdrop"
       onClick={() => setAddMenuOpen(false)}
       style={{
         ...modalBackdrop,
@@ -184,7 +184,7 @@ export function AddShapeModal({
       }}
     >
       <div
-        className="adivi-modal-card adivi-modal-card--scroll"
+        className="addhole-modal-card addhole-modal-card--scroll"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
