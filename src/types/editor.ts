@@ -81,6 +81,7 @@ export const DEFAULT_ORGANIC_CUT_STATE: OrganicCutState = {
 }
 export type DeformAxis = "x" | "y" | "z"
 export type DeformMode = "top" | "bottom" | "middle" | "both"
+export type DeformCurve = "linear" | "smooth"
 
 export interface DeformParams {
   /** Legacy/default local axis (used as fallback when per-transform axes are omitted). */
@@ -97,6 +98,8 @@ export interface DeformParams {
   twistMode?: DeformMode
   /** Affected region/anchor mode for bend. Defaults to "both". */
   bendMode?: DeformMode
+  /** Profile curve for taper middle / top-and-bottom modes (undefined = default: smooth for middle, linear for both). */
+  taperCurve?: DeformCurve
   /** Linear taper factor (-1 to +1, where 0 = no taper, +1 = 2x at max end, -1 = 0x at max end). */
   taper: number
   /** Twist angle in degrees across the active zone. */
@@ -105,17 +108,23 @@ export interface DeformParams {
   bendDeg?: number
   /** Perpendicular axis selector for bend direction (0 = first perp axis, 1 = second). */
   bendDir?: 0 | 1
-  /** Normalized start of deformation zone along local axis (0..1). */
+  /** Normalized start/end of deformation zone along local axis (0..1) — legacy shared fallback. */
   rangeMin: number
-  /** Normalized end of deformation zone along local axis (0..1). */
   rangeMax: number
+  /** Per-transform normalized start/end zones (0..1). Fall back to rangeMin/rangeMax when omitted. */
+  taperRangeMin?: number
+  taperRangeMax?: number
+  twistRangeMin?: number
+  twistRangeMax?: number
+  bendRangeMin?: number
+  bendRangeMax?: number
 }
 
 export const DEFAULT_DEFORM_PARAMS: DeformParams = {
   axis: "z",
   taperAxis: "z",
   twistAxis: "z",
-  bendAxis: "z",
+  bendAxis: "y",
   taperMode: "top",
   twistMode: "top",
   bendMode: "both",
@@ -125,6 +134,12 @@ export const DEFAULT_DEFORM_PARAMS: DeformParams = {
   bendDir: 0,
   rangeMin: 0,
   rangeMax: 1,
+  taperRangeMin: 0,
+  taperRangeMax: 1,
+  twistRangeMin: 0,
+  twistRangeMax: 1,
+  bendRangeMin: 0,
+  bendRangeMax: 1,
 }
 
 export type ArrayToolMode = "off" | "linear" | "grid" | "radial"

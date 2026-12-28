@@ -383,6 +383,8 @@ export function PlateSettingsModal({
   setLengthUnit,
   snapEnabled,
   setSnapEnabled,
+  objectSnapEnabled,
+  setObjectSnapEnabled,
   snapStepMm,
   setSnapStepMm,
   applyPlateSettings,
@@ -406,6 +408,8 @@ export function PlateSettingsModal({
   setLengthUnit: React.Dispatch<React.SetStateAction<LengthUnit>>
   snapEnabled: boolean
   setSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
+  objectSnapEnabled: boolean
+  setObjectSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
   snapStepMm: number
   setSnapStepMm: React.Dispatch<React.SetStateAction<number>>
   applyPlateSettings: () => void
@@ -436,6 +440,7 @@ export function PlateSettingsModal({
 
   const [draftUnit, setDraftUnit] = React.useState<LengthUnit>(lengthUnit)
   const [draftSnapEnabled, setDraftSnapEnabled] = React.useState(snapEnabled)
+  const [draftObjectSnapEnabled, setDraftObjectSnapEnabled] = React.useState(objectSnapEnabled)
   const [draftSnapText, setDraftSnapText] = React.useState(() =>
     fmt(lengthToDisplay(snapStepMm / 10, lengthUnit))
   )
@@ -508,6 +513,7 @@ export function PlateSettingsModal({
           : 0.5
     setLengthUnit(draftUnit)
     setSnapEnabled(draftSnapEnabled)
+    setObjectSnapEnabled(draftObjectSnapEnabled)
     setSnapStepMm(nextSnapMm)
     applyPlateSettings()
   }
@@ -727,7 +733,7 @@ export function PlateSettingsModal({
             }}
           >
             <span style={{ fontSize: 12.5, fontWeight: 700, color: "#94A3B8" }}>
-              {isPl ? "Przyciąganie:" : "Snap:"}
+              {isPl ? "Przyciąganie do siatki:" : "Grid snap:"}
             </span>
             <input
               type="checkbox"
@@ -782,6 +788,44 @@ export function PlateSettingsModal({
               {draftUnit}
             </span>
           </div>
+
+          <label
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 10,
+              width: "100%",
+              cursor: "pointer",
+              userSelect: "none",
+            }}
+            title={
+              isPl
+                ? "Delikatnie przyciąga modele do ścianek, krawędzi, środków, punktów i stołu"
+                : "Subtly snaps models to faces, edges, centers, points and the build plate"
+            }
+          >
+            <span style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#94A3B8" }}>
+                {isPl ? "Przyciąganie do obiektów" : "Object snap"}
+              </span>
+              <span style={{ fontSize: 11, color: "#64748B" }}>
+                {isPl
+                  ? "Ścianki, krawędzie, środki i punkty (niezależnie od siatki)"
+                  : "Faces, edges, centers and points (independent of grid)"}
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={draftObjectSnapEnabled}
+              onChange={(e) => setDraftObjectSnapEnabled(e.target.checked)}
+              style={{
+                margin: 0,
+                accentColor: "var(--adivi-accent-border, #5399A2)",
+                cursor: "pointer",
+              }}
+            />
+          </label>
         </div>
 
         <div

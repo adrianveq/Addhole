@@ -832,6 +832,7 @@ export function Adivi3DModelViewer() {
     setScaleUnit((prev) => (prev === "%" ? prev : lengthUnit))
   }, [lengthUnit])
   const [snapEnabled, setSnapEnabled] = React.useState(true)
+  const [objectSnapEnabled, setObjectSnapEnabled] = React.useState(true)
   const [snapStepMm, setSnapStepMm] = React.useState(0.5)
   const snapPositionValue = React.useCallback(
     (value: number) =>
@@ -6590,6 +6591,7 @@ export function Adivi3DModelViewer() {
         selectedIds={selectedIds}
         duplicatePulseNonce={duplicatePulseNonce}
         snapEnabled={snapEnabled}
+        objectSnapEnabled={objectSnapEnabled}
         snapStepMm={snapStepMm}
         setSelectedIds={setSelectedIds}
         toolMode={toolMode}
@@ -7253,6 +7255,8 @@ export function Adivi3DModelViewer() {
         setLengthUnit={setLengthUnit}
         snapEnabled={snapEnabled}
         setSnapEnabled={setSnapEnabled}
+        objectSnapEnabled={objectSnapEnabled}
+        setObjectSnapEnabled={setObjectSnapEnabled}
         snapStepMm={snapStepMm}
         setSnapStepMm={setSnapStepMm}
         applyPlateSettings={applyPlateSettings}

@@ -3,6 +3,7 @@ import * as THREE from "three"
 import {
   DEFAULT_DEFORM_PARAMS,
   DeformAxis,
+  DeformCurve,
   DeformMode,
   DeformParams,
   LengthUnit,
@@ -156,11 +157,47 @@ export function DeformSection({
     setHeightSliderMaxMm(computeHeightSliderMax(baseHeightMm, currentHeightMm))
   }, [selectedObj.id, baseHeightMm, currentHeightMm, lengthUnit])
 
+  const activeAxisKey: "taperAxis" | "twistAxis" | "bendAxis" =
+    activeTab === "taper"
+      ? "taperAxis"
+      : activeTab === "twist"
+        ? "twistAxis"
+        : "bendAxis"
+  const activeAxis: DeformAxis = current[activeAxisKey] ?? current.axis
+  const activeModeKey: "taperMode" | "twistMode" | "bendMode" =
+    activeTab === "taper"
+      ? "taperMode"
+      : activeTab === "twist"
+        ? "twistMode"
+        : "bendMode"
+  const activeMode: DeformMode =
+    current[activeModeKey] ?? (activeTab === "bend" ? "both" : "top")
+  const activeTaperCurve: DeformCurve =
+    current.taperCurve === "linear" || current.taperCurve === "smooth"
+      ? current.taperCurve
+      : activeMode === "middle"
+        ? "smooth"
+        : "linear"
+  const activeMinKey: "taperRangeMin" | "twistRangeMin" | "bendRangeMin" =
+    activeTab === "taper"
+      ? "taperRangeMin"
+      : activeTab === "twist"
+        ? "twistRangeMin"
+        : "bendRangeMin"
+  const activeMaxKey: "taperRangeMax" | "twistRangeMax" | "bendRangeMax" =
+    activeTab === "taper"
+      ? "taperRangeMax"
+      : activeTab === "twist"
+        ? "twistRangeMax"
+        : "bendRangeMax"
+  const activeRangeMin = current[activeMinKey] ?? current.rangeMin
+  const activeRangeMax = current[activeMaxKey] ?? current.rangeMax
+
   const [minInput, setMinInput] = React.useState(() =>
-    Math.round(current.rangeMin * 100).toString()
+    Math.round(activeRangeMin * 100).toString()
   )
   const [maxInput, setMaxInput] = React.useState(() =>
-    Math.round(current.rangeMax * 100).toString()
+    Math.round(activeRangeMax * 100).toString()
   )
 
   React.useEffect(() => {
@@ -178,9 +215,22 @@ export function DeformSection({
     setTaperInput(Math.round(p.taper * 100).toString())
     setTwistInput(Math.round(p.twistDeg).toString())
     setBendInput(Math.round(p.bendDeg ?? 0).toString())
-    setMinInput(Math.round(p.rangeMin * 100).toString())
-    setMaxInput(Math.round(p.rangeMax * 100).toString())
+    const rMin =
+      activeTab === "taper"
+        ? p.taperRangeMin ?? p.rangeMin
+        : activeTab === "twist"
+          ? p.twistRangeMin ?? p.rangeMin
+          : p.bendRangeMin ?? p.rangeMin
+    const rMax =
+      activeTab === "taper"
+        ? p.taperRangeMax ?? p.rangeMax
+        : activeTab === "twist"
+          ? p.twistRangeMax ?? p.rangeMax
+          : p.bendRangeMax ?? p.rangeMax
+    setMinInput(Math.round(rMin * 100).toString())
+    setMaxInput(Math.round(rMax * 100).toString())
   }, [
+    activeTab,
     selectedObj.id,
     selectedObj.deform?.axis,
     selectedObj.deform?.taperAxis,
@@ -194,23 +244,13 @@ export function DeformSection({
     selectedObj.deform?.bendDeg,
     selectedObj.deform?.rangeMin,
     selectedObj.deform?.rangeMax,
+    selectedObj.deform?.taperRangeMin,
+    selectedObj.deform?.taperRangeMax,
+    selectedObj.deform?.twistRangeMin,
+    selectedObj.deform?.twistRangeMax,
+    selectedObj.deform?.bendRangeMin,
+    selectedObj.deform?.bendRangeMax,
   ])
-
-  const activeAxisKey: "taperAxis" | "twistAxis" | "bendAxis" =
-    activeTab === "taper"
-      ? "taperAxis"
-      : activeTab === "twist"
-        ? "twistAxis"
-        : "bendAxis"
-  const activeAxis: DeformAxis = current[activeAxisKey] ?? current.axis
-  const activeModeKey: "taperMode" | "twistMode" | "bendMode" =
-    activeTab === "taper"
-      ? "taperMode"
-      : activeTab === "twist"
-        ? "twistMode"
-        : "bendMode"
-  const activeMode: DeformMode =
-    current[activeModeKey] ?? (activeTab === "bend" ? "both" : "top")
   const hasTaperChange = Math.abs(current.taper) > 1e-4
   const hasTwistChange = Math.abs(current.twistDeg) > 1e-3
   const hasBendChange = Math.abs(current.bendDeg ?? 0) > 1e-3
@@ -237,7 +277,7 @@ export function DeformSection({
     Math.abs(Math.abs(selectedObj.scale.sz) - 1) <= 1e-4
 
   const applyHeightMm = React.useCallback(
-    (targetMm: number, recordHistory: boolean) => {
+    (targetMm: number, recordHistory: boolean, preview = false) => {
       const clampedMm = Math.max(0.1, targetMm)
       patchObject(
         selectedObj.id,
@@ -261,7 +301,7 @@ export function DeformSection({
             )
           )
           const axisZ = new THREE.Vector3(0, 0, 1).applyQuaternion(quat)
-          return {
+          const nextObj: SceneObject = {
             ...o,
             pos: {
               x: o.pos.x + axisZ.x * deltaCm,
@@ -270,6 +310,13 @@ export function DeformSection({
             },
             scale: { ...o.scale, sz: nextSz },
           }
+          if (hasActiveDeform(o.deform) && o.deform) {
+            return applyDeformWithStack(nextObj, o.deform, {
+              skipHollow: true,
+              preview,
+            }).object
+          }
+          return nextObj
         },
         recordHistory
       )
@@ -321,7 +368,7 @@ export function DeformSection({
       if (firstInSession) {
         editSessionRef.current = `${selectedObj.id}:height-active`
       }
-      applyHeightMm(next, firstInSession)
+      applyHeightMm(next, firstInSession, true)
     })
   }
 
@@ -1068,37 +1115,32 @@ export function DeformSection({
             </div>
             )}
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div style={sectionHead}>
-                <span style={subLabelStyle}>{t("inspector.deform.axis")}</span>
-              </div>
-              <div style={{ display: "flex", gap: 5 }}>
-                {(["x", "y", "z"] as DeformAxis[]).map((axis) => {
-                  const active = activeAxis === axis
-                  const color = axisInk(axis)
-                  return (
-                    <button
-                      key={axis}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        editSessionRef.current = null
-                        applyDeformPatch({ [activeAxisKey]: axis }, true)
-                      }}
-                      style={{
-                        ...neutralChipBtn(active),
-                        height: 28,
-                        flex: 1,
-                        fontSize: 12,
-                        fontWeight: 700,
-                        color,
-                      }}
-                    >
-                      {axis.toUpperCase()}
-                    </button>
-                  )
-                })}
-              </div>
+            <div style={{ display: "flex", gap: 5 }}>
+              {(["x", "y", "z"] as DeformAxis[]).map((axis) => {
+                const active = activeAxis === axis
+                const color = axisInk(axis)
+                return (
+                  <button
+                    key={axis}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      editSessionRef.current = null
+                      applyDeformPatch({ [activeAxisKey]: axis }, true)
+                    }}
+                    style={{
+                      ...neutralChipBtn(active),
+                      height: 28,
+                      flex: 1,
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color,
+                    }}
+                  >
+                    {axis.toUpperCase()}
+                  </button>
+                )
+              })}
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -1170,6 +1212,62 @@ export function DeformSection({
                   )
                 })}
               </div>
+              {activeTab === "taper" && (
+                  <div style={{ display: "flex", gap: 5, marginTop: 2 }}>
+                    {(["linear", "smooth"] as DeformCurve[]).map((curve) => {
+                      const active = activeTaperCurve === curve
+                      const label =
+                        curve === "linear"
+                          ? t("inspector.deform.curveLinear")
+                          : t("inspector.deform.curveSmooth")
+                      return (
+                        <button
+                          key={curve}
+                          type="button"
+                          aria-pressed={active}
+                          aria-label={label}
+                          title={label}
+                          onClick={() => {
+                            editSessionRef.current = null
+                            applyDeformPatch({ taperCurve: curve }, true)
+                          }}
+                          style={{
+                            ...neutralChipBtn(active),
+                            height: 26,
+                            flex: 1,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: 5,
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            padding: "0 6px",
+                          }}
+                        >
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                            style={{ flexShrink: 0 }}
+                          >
+                            {curve === "linear" ? (
+                              <path d="M4 18L12 6l8 12" />
+                            ) : (
+                              <path d="M4 18c2-12 14-12 16 0" />
+                            )}
+                          </svg>
+                          <span>{label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
@@ -1193,28 +1291,28 @@ export function DeformSection({
                     const parsed = parseFloat(raw.replace(",", "."))
                     if (!Number.isFinite(parsed)) return
                     const clamped = Math.max(0, Math.min(100, parsed)) / 100
-                    const nextMax = Math.max(clamped, current.rangeMax)
-                    if (nextMax !== current.rangeMax) {
+                    const nextMax = Math.max(clamped, activeRangeMax)
+                    if (nextMax !== activeRangeMax) {
                       setMaxInput(Math.round(nextMax * 100).toString())
                     }
-                    commitStepped({ rangeMin: clamped, rangeMax: nextMax })
+                    commitStepped({ [activeMinKey]: clamped, [activeMaxKey]: nextMax })
                   }}
                   onBlur={(event) => {
                     clearPendingDebounce()
                     const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
                     const pct = Number.isFinite(parsed)
                       ? Math.max(0, Math.min(100, Math.round(parsed)))
-                      : Math.round(current.rangeMin * 100)
+                      : Math.round(activeRangeMin * 100)
                     const nextMin = pct / 100
-                    const nextMax = Math.max(nextMin, current.rangeMax)
+                    const nextMax = Math.max(nextMin, activeRangeMax)
                     const firstInSession =
                       editSessionRef.current !== `${selectedObj.id}:active`
                     editSessionRef.current = null
                     setMinInput(String(pct))
                     setMaxInput(Math.round(nextMax * 100).toString())
-                    if (Math.abs(nextMin - current.rangeMin) > 1e-4) {
+                    if (Math.abs(nextMin - activeRangeMin) > 1e-4) {
                       applyDeformPatch(
-                        { rangeMin: nextMin, rangeMax: nextMax },
+                        { [activeMinKey]: nextMin, [activeMaxKey]: nextMax },
                         firstInSession
                       )
                     }
@@ -1248,28 +1346,28 @@ export function DeformSection({
                     const parsed = parseFloat(raw.replace(",", "."))
                     if (!Number.isFinite(parsed)) return
                     const clamped = Math.max(0, Math.min(100, parsed)) / 100
-                    const nextMin = Math.min(clamped, current.rangeMin)
-                    if (nextMin !== current.rangeMin) {
+                    const nextMin = Math.min(clamped, activeRangeMin)
+                    if (nextMin !== activeRangeMin) {
                       setMinInput(Math.round(nextMin * 100).toString())
                     }
-                    commitStepped({ rangeMin: nextMin, rangeMax: clamped })
+                    commitStepped({ [activeMinKey]: nextMin, [activeMaxKey]: clamped })
                   }}
                   onBlur={(event) => {
                     clearPendingDebounce()
                     const parsed = parseFloat(event.currentTarget.value.replace(",", "."))
                     const pct = Number.isFinite(parsed)
                       ? Math.max(0, Math.min(100, Math.round(parsed)))
-                      : Math.round(current.rangeMax * 100)
+                      : Math.round(activeRangeMax * 100)
                     const nextMax = pct / 100
-                    const nextMin = Math.min(nextMax, current.rangeMin)
+                    const nextMin = Math.min(nextMax, activeRangeMin)
                     const firstInSession =
                       editSessionRef.current !== `${selectedObj.id}:active`
                     editSessionRef.current = null
                     setMaxInput(String(pct))
                     setMinInput(Math.round(nextMin * 100).toString())
-                    if (Math.abs(nextMax - current.rangeMax) > 1e-4) {
+                    if (Math.abs(nextMax - activeRangeMax) > 1e-4) {
                       applyDeformPatch(
-                        { rangeMin: nextMin, rangeMax: nextMax },
+                        { [activeMinKey]: nextMin, [activeMaxKey]: nextMax },
                         firstInSession
                       )
                     }

@@ -138,6 +138,13 @@ import {
 } from "./MeasureOverlay"
 import { Icon } from "./Icon"
 import {
+  captureMagneticSnapContext,
+  getAllowedWorldAxes,
+  MagneticSnapContext,
+  MagneticSnapGuideVisual,
+  resolveMagneticSnap,
+} from "../three/magneticSnap"
+import {
   createTransformBoxRig,
   dimensionEditScale,
   rigScaleFactors,
@@ -237,6 +244,7 @@ export interface ViewportCanvasProps {
   selectedIds: string[]
   duplicatePulseNonce: number
   snapEnabled: boolean
+  objectSnapEnabled?: boolean
   snapStepMm: number
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
   toolMode: ToolMode
@@ -383,6 +391,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     selectedIds,
     duplicatePulseNonce,
     snapEnabled,
+    objectSnapEnabled = true,
     snapStepMm,
     setSelectedIds,
     toolMode,
@@ -583,9 +592,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   onAlignHoverChangeRef.current = onAlignHoverChange
   const snapSettingsRef = React.useRef({
     enabled: snapEnabled,
+    objectSnapEnabled,
     stepCm: snapStepMm / 10,
   })
-  snapSettingsRef.current = { enabled: snapEnabled, stepCm: snapStepMm / 10 }
+  snapSettingsRef.current = {
+    enabled: snapEnabled,
+    objectSnapEnabled,
+    stepCm: snapStepMm / 10,
+  }
   const gridSizeRef = React.useRef(gridSizeCm)
   gridSizeRef.current = gridSizeCm
   const lengthUnitRef = React.useRef(lengthUnit)
@@ -1363,6 +1377,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const transformRig = createTransformBoxRig()
     transformRig.root.visible = false
     scene.add(transformRig.root)
+    const magneticSnapVisual = new MagneticSnapGuideVisual(
+      themeColorsRef.current.accentBorder
+    )
+    scene.add(magneticSnapVisual.group)
 
     const faceHighlightMesh = new THREE.Mesh(
       new THREE.BufferGeometry(),
@@ -1472,6 +1490,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       rotBasis: null | { axis: THREE.Vector3; xDir: THREE.Vector3; yDir: THREE.Vector3 }
       startCutPlane?: CutPlaneState | null
+      magneticSnap?: MagneticSnapContext | null
     } = null
     const applySceneObjectTransformToNode = (
       obj: SceneObject,
@@ -1716,6 +1735,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           restoreScaleBevelSwaps()
           activeDrag = null
           activeDragRef.current = null
+          magneticSnapVisual.clear()
           dragPreviewActiveRef.current = false
         }
         openContextMenuAt(start.x, start.y)
@@ -2319,6 +2339,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               ? Math.atan2(hitPt.x - pivot.x, hitPt.z - pivot.z)
               : Math.atan2(hitPt.y - pivot.y, hitPt.x - pivot.x)
         const startTransforms = captureStartTransforms(curSelIds)
+        const isCutPlaneDrag =
+          sceneRef.current?.toolMode === "cut" && Boolean(sceneRef.current?.cutPlaneState)
+        const isMoveDrag = Boolean(
+          opts?.moveAxis || opts?.movePlane || axis === "mxy_direct"
+        )
+        const magneticSnap =
+          isMoveDrag && !isCutPlaneDrag
+            ? captureMagneticSnapContext(
+                curSelIds,
+                sceneRef.current?.latestObjects || [],
+                objectMap,
+                meshMap
+              )
+            : null
         clearTouchLongPressTracking()
         touchLongPressFired = false
         activeDrag = {
@@ -2349,6 +2383,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   rot: { ...sceneRef.current.cutPlaneState.rot },
                 }
               : null,
+          magneticSnap,
         }
         dragPreviewActiveRef.current = false
         if (
@@ -2881,6 +2916,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
 
         if (dragIds.includes(clickedId) && sceneRef.current?.toolMode !== "cut") {
+          const magneticSnap = captureMagneticSnapContext(
+            dragIds,
+            sceneRef.current?.latestObjects || [],
+            objectMap,
+            meshMap
+          )
           activeDrag = {
             axis: "mxy_direct",
             ids: dragIds,
@@ -2897,6 +2938,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             moveAxis: null,
             movePlane: null,
             rotBasis: null,
+            magneticSnap,
           }
           activeDragRef.current = activeDrag
           dragPreviewActiveRef.current = false
@@ -3615,29 +3657,50 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           .clone()
           .multiplyScalar(deltaWorld.dot(axisA) / 10)
           .add(axisB.clone().multiplyScalar(deltaWorld.dot(axisB) / 10))
+        const allowedAxes = getAllowedWorldAxes([axisA, axisB])
+        const objSnapActive = snapSettings.objectSnapEnabled && snap
+        const magSnap =
+          objSnapActive && activeDrag.magneticSnap
+            ? resolveMagneticSnap(
+                activeDrag.magneticSnap,
+                { x: delta.x * 10, y: delta.y * 10, z: delta.z * 10 },
+                allowedAxes
+              )
+            : null
+        magneticSnapVisual.update(magSnap ? magSnap.guides : [])
+        if (magSnap && magSnap.guides.length > 0) requestSceneRender()
+        const anyMagSnapped = Boolean(
+          magSnap && (magSnap.snappedAxes.x || magSnap.snappedAxes.y || magSnap.snappedAxes.z)
+        )
         doCommit(
           (prev) =>
             prev.map((o) => {
               const st = startTransforms[o.id]
               if (!st) return o
-              const dxCm = snapDragPositionCm(
-                st.pos.x,
-                delta.x,
-                posSnap.enabled,
-                posSnap.stepCm
-              ) - st.pos.x
-              const dyCm = snapDragPositionCm(
-                st.pos.y,
-                delta.y,
-                posSnap.enabled,
-                posSnap.stepCm
-              ) - st.pos.y
-              const dzCm = snapDragPositionCm(
-                st.pos.z,
-                delta.z,
-                posSnap.enabled,
-                posSnap.stepCm
-              ) - st.pos.z
+              const dxCm = magSnap?.snappedAxes.x
+                ? magSnap.deltaMm.x / 10
+                : snapDragPositionCm(
+                    st.pos.x,
+                    delta.x,
+                    posSnap.enabled,
+                    posSnap.stepCm
+                  ) - st.pos.x
+              const dyCm = magSnap?.snappedAxes.y
+                ? magSnap.deltaMm.y / 10
+                : snapDragPositionCm(
+                    st.pos.y,
+                    delta.y,
+                    posSnap.enabled,
+                    posSnap.stepCm
+                  ) - st.pos.y
+              const dzCm = magSnap?.snappedAxes.z
+                ? magSnap.deltaMm.z / 10
+                : snapDragPositionCm(
+                    st.pos.z,
+                    delta.z,
+                    posSnap.enabled,
+                    posSnap.stepCm
+                  ) - st.pos.z
               if (!st.parentId) {
                 return {
                   ...o,
@@ -3656,11 +3719,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 st.parentWorldInv,
                 nextWorld
               )
-              return snapObjectPosition(
-                applyLocalMatrix(o, nextLocal),
-                posSnap.enabled,
-                posSnap.stepCm
-              )
+              return anyMagSnapped
+                ? applyLocalMatrix(o, nextLocal)
+                : snapObjectPosition(
+                    applyLocalMatrix(o, nextLocal),
+                    posSnap.enabled,
+                    posSnap.stepCm
+                  )
             }),
           false
         )
@@ -3717,14 +3782,35 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           requestSceneRender()
           return
         }
+        const allowedAxes = getAllowedWorldAxes([activeDrag.moveAxis])
+        const objSnapActive = snapSettings.objectSnapEnabled && snap
+        const magSnap =
+          objSnapActive && activeDrag.magneticSnap
+            ? resolveMagneticSnap(
+                activeDrag.magneticSnap,
+                { x: delta.x * 10, y: delta.y * 10, z: delta.z * 10 },
+                allowedAxes
+              )
+            : null
+        magneticSnapVisual.update(magSnap ? magSnap.guides : [])
+        if (magSnap && magSnap.guides.length > 0) requestSceneRender()
+        const anyMagSnapped = Boolean(
+          magSnap && (magSnap.snappedAxes.x || magSnap.snappedAxes.y || magSnap.snappedAxes.z)
+        )
         doCommit(
           (prev) =>
             prev.map((o) => {
               const st = startTransforms[o.id]
               if (!st) return o
-              const dxCm = snapDragPositionCm(st.pos.x, delta.x, posSnap.enabled, posSnap.stepCm) - st.pos.x
-              const dyCm = snapDragPositionCm(st.pos.y, delta.y, posSnap.enabled, posSnap.stepCm) - st.pos.y
-              const dzCm = snapDragPositionCm(st.pos.z, delta.z, posSnap.enabled, posSnap.stepCm) - st.pos.z
+              const dxCm = magSnap?.snappedAxes.x
+                ? magSnap.deltaMm.x / 10
+                : snapDragPositionCm(st.pos.x, delta.x, posSnap.enabled, posSnap.stepCm) - st.pos.x
+              const dyCm = magSnap?.snappedAxes.y
+                ? magSnap.deltaMm.y / 10
+                : snapDragPositionCm(st.pos.y, delta.y, posSnap.enabled, posSnap.stepCm) - st.pos.y
+              const dzCm = magSnap?.snappedAxes.z
+                ? magSnap.deltaMm.z / 10
+                : snapDragPositionCm(st.pos.z, delta.z, posSnap.enabled, posSnap.stepCm) - st.pos.z
               if (!st.parentId) {
                 return {
                   ...o,
@@ -3736,9 +3822,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 }
               }
               const worldDelta = new THREE.Vector3(
-                delta.x * 10,
-                delta.y * 10,
-                delta.z * 10
+                (magSnap?.snappedAxes.x ? magSnap.deltaMm.x : delta.x * 10),
+                (magSnap?.snappedAxes.y ? magSnap.deltaMm.y : delta.y * 10),
+                (magSnap?.snappedAxes.z ? magSnap.deltaMm.z : delta.z * 10)
               )
               const nextWorld = new THREE.Matrix4()
                 .makeTranslation(worldDelta.x, worldDelta.y, worldDelta.z)
@@ -3747,11 +3833,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 st.parentWorldInv,
                 nextWorld
               )
-              return snapObjectPosition(
-                applyLocalMatrix(o, nextLocal),
-                posSnap.enabled,
-                posSnap.stepCm
-              )
+              return anyMagSnapped
+                ? applyLocalMatrix(o, nextLocal)
+                : snapObjectPosition(
+                    applyLocalMatrix(o, nextLocal),
+                    posSnap.enabled,
+                    posSnap.stepCm
+                  )
             }),
           false
         )
@@ -3764,6 +3852,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const dx = ((hitPt.x - startHit.x) / 10) * moveDamping
         const dy = ((hitPt.y - startHit.y) / 10) * moveDamping
         if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return
+        const objSnapActive = snapSettings.objectSnapEnabled && snap
+        const magSnap =
+          objSnapActive && activeDrag.magneticSnap
+            ? resolveMagneticSnap(
+                activeDrag.magneticSnap,
+                { x: dx * 10, y: dy * 10, z: 0 },
+                ["x", "y"]
+              )
+            : null
+        magneticSnapVisual.update(magSnap ? magSnap.guides : [])
+        if (magSnap && magSnap.guides.length > 0) requestSceneRender()
+        const anyMagSnapped = Boolean(
+          magSnap && (magSnap.snappedAxes.x || magSnap.snappedAxes.y)
+        )
         doCommit(
           (prev) =>
             prev.map((o) => {
@@ -3774,33 +3876,43 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   ...o,
                   pos: {
                     ...o.pos,
-                    x: snapDragPositionCm(
-                      st.pos.x,
-                      dx,
-                      posSnap.enabled,
-                      posSnap.stepCm
-                    ),
-                    y: snapDragPositionCm(
-                      st.pos.y,
-                      dy,
-                      posSnap.enabled,
-                      posSnap.stepCm
-                    ),
+                    x: magSnap?.snappedAxes.x
+                      ? st.pos.x + magSnap.deltaMm.x / 10
+                      : snapDragPositionCm(
+                          st.pos.x,
+                          dx,
+                          posSnap.enabled,
+                          posSnap.stepCm
+                        ),
+                    y: magSnap?.snappedAxes.y
+                      ? st.pos.y + magSnap.deltaMm.y / 10
+                      : snapDragPositionCm(
+                          st.pos.y,
+                          dy,
+                          posSnap.enabled,
+                          posSnap.stepCm
+                        ),
                   },
                 }
               }
               const nextWorld = new THREE.Matrix4()
-                .makeTranslation(dx * 10, dy * 10, 0)
+                .makeTranslation(
+                  magSnap?.snappedAxes.x ? magSnap.deltaMm.x : dx * 10,
+                  magSnap?.snappedAxes.y ? magSnap.deltaMm.y : dy * 10,
+                  0
+                )
                 .multiply(st.worldMatrix)
               const nextLocal = new THREE.Matrix4().multiplyMatrices(
                 st.parentWorldInv,
                 nextWorld
               )
-              return snapObjectPosition(
-                applyLocalMatrix(o, nextLocal),
-                posSnap.enabled,
-                posSnap.stepCm
-              )
+              return anyMagSnapped
+                ? applyLocalMatrix(o, nextLocal)
+                : snapObjectPosition(
+                    applyLocalMatrix(o, nextLocal),
+                    posSnap.enabled,
+                    posSnap.stepCm
+                  )
             }),
           false
         )
@@ -3919,6 +4031,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           restoreScaleBevelSwaps()
           activeDrag = null
           activeDragRef.current = null
+          magneticSnapVisual.clear()
           dragPreviewActiveRef.current = false
         }
         emptyPointerDown = null
@@ -4199,6 +4312,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         const wasCornerClick = Boolean(finishedScaleDrag) && dragDistPx < 5
         activeDrag = null
         activeDragRef.current = null
+        magneticSnapVisual.clear()
         if (wasCornerClick) {
           const focusCornerInput = (attempt = 0) => {
             const callout = calloutGeomRef.current
@@ -5467,7 +5581,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           textSnapCubeMesh.visible = false
         }
       }
-      if (needsRender) {
+      const snapPulseActive = magneticSnapVisual.tick()
+      if (needsRender || snapPulseActive) {
         if (sceneChanged || dragActive || placementActive || renderedRevision === -1) {
           renderer.shadowMap.needsUpdate = true
         }
@@ -5480,6 +5595,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         controls.autoRotate ||
         dragActive ||
         placementActive ||
+        snapPulseActive ||
         sceneRevision !== renderedRevision
       if (keepAnimating) scheduleFrame()
     }
@@ -5511,6 +5627,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           placementGhostMaterial.color.set(accentBorder)
           placementGhostMaterial.emissive.set(accentBorder)
           faceHighlightMesh.material.color.set(accentBorder)
+          magneticSnapVisual.setColor(accentBorder)
           for (const mesh of meshMap.values()) {
             const bedContact = mesh.getObjectByName("bed_contact")
             if (
@@ -5675,10 +5792,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         refGroup.visible =
           opts.includeModel && Boolean(sceneRef.current?.showScaleRef)
         const prevTextSnapVis = textSnapCubeMesh.visible
+        const prevMagSnapVis = magneticSnapVisual.group.visible
         gizmoCtrl.root.visible = false
         transformRig.root.visible = false
         faceHighlightMesh.visible = false
         textSnapCubeMesh.visible = false
+        magneticSnapVisual.group.visible = false
         renderer.shadowMap.needsUpdate = true
         renderer.render(scene, activeCam)
         const blob = await webglRendererToPngBlob(renderer)
@@ -5691,6 +5810,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         transformRig.root.visible = prevTransformVis
         faceHighlightMesh.visible = prevHighlightVis
         textSnapCubeMesh.visible = prevTextSnapVis
+        magneticSnapVisual.group.visible = prevMagSnapVis
 
         for (const [id, st] of prevMeshStates.entries()) {
           const m = meshMap.get(id)
@@ -5944,6 +6064,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         vectorOverlayFrameRef.current = null
       }
       transformRig.dispose()
+      magneticSnapVisual.dispose()
       const protectedGeometries = new Set<THREE.BufferGeometry>()
       for (const object of sceneRef.current?.latestObjects ?? []) {
         collectSceneObjectGeometries(object, protectedGeometries)

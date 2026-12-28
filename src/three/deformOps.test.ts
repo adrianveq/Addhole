@@ -519,9 +519,8 @@ describe("deformOps", () => {
     const bent = deformGeometry(box, params)
     expectAllFinitePositions(bent)
     expectNoDegenerateTriangles(bent)
-    // At exactly 360° the two end caps coincide along the 4 outer seam edges, so
-    // post-hoc position welding joins those 4 edges into 4-triangle creases.
-    expect(countBoundaryEdges(bent)).toBe(4)
+    // At exactly 360° the internal end caps are dropped and the seam is welded watertightly.
+    expect(countBoundaryEdges(bent)).toBe(0)
 
     // With full 360° bend around Y, centerline radius = barLen / (2π),
     // outer radius = R + 3 -> diameter in X and Z ≈ 2 * (R + 3).
@@ -690,6 +689,109 @@ describe("deformOps", () => {
     expect(maxXTop).toBeCloseTo(3, 2)
     expect(countBoundaryEdges(bendBottom)).toBe(0)
     bendBottom.dispose()
+
+    box.dispose()
+  })
+
+  it("supports separate per-transform ranges with legacy fallback", () => {
+    const legacy = sanitizeDeformParams({
+      axis: "z",
+      taper: 0.2,
+      twistDeg: 45,
+      rangeMin: 0.2,
+      rangeMax: 0.8,
+    })
+    expect(legacy.taperRangeMin).toBe(0.2)
+    expect(legacy.taperRangeMax).toBe(0.8)
+    expect(legacy.twistRangeMin).toBe(0.2)
+    expect(legacy.twistRangeMax).toBe(0.8)
+    expect(legacy.bendRangeMin).toBe(0.2)
+    expect(legacy.bendRangeMax).toBe(0.8)
+
+    const box = new THREE.BoxGeometry(10, 10, 40)
+    const deformed = deformGeometry(box, {
+      axis: "z",
+      taper: 0.5,
+      twistDeg: 90,
+      rangeMin: 0,
+      rangeMax: 1,
+      taperRangeMin: 0,
+      taperRangeMax: 0.5,
+      twistRangeMin: 0.5,
+      twistRangeMax: 1,
+    })
+
+    expectAllFinitePositions(deformed)
+    expectNoDegenerateTriangles(deformed)
+    expect(countBoundaryEdges(deformed)).toBe(0)
+
+    box.dispose()
+    deformed.dispose()
+  })
+
+  it("supports linear and smooth taperCurve for middle and both modes", () => {
+    const box = new THREE.BoxGeometry(10, 10, 40)
+
+    const sampleMaxXAt = (geo: THREE.BufferGeometry, targetZ: number) => {
+      const pos = geo.getAttribute("position")
+      let maxX = 0
+      for (let i = 0; i < pos.count; i++) {
+        if (Math.abs(pos.getZ(i) - targetZ) < 1.5) {
+          maxX = Math.max(maxX, Math.abs(pos.getX(i)))
+        }
+      }
+      return maxX
+    }
+
+    const midLinear = deformGeometry(box, {
+      axis: "z",
+      taperMode: "middle",
+      taperCurve: "linear",
+      taper: 1,
+      twistDeg: 0,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    const midSmooth = deformGeometry(box, {
+      axis: "z",
+      taperMode: "middle",
+      taperCurve: "smooth",
+      taper: 1,
+      twistDeg: 0,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    // At quarter height (z = -10, s = 0.25): linear wt = 0.5 (x=7.5), sin(π/4) ≈ 0.707 (x≈8.54)
+    expect(sampleMaxXAt(midSmooth, -10)).toBeGreaterThan(sampleMaxXAt(midLinear, -10) + 0.5)
+    expect(countBoundaryEdges(midLinear)).toBe(0)
+    expect(countBoundaryEdges(midSmooth)).toBe(0)
+    midLinear.dispose()
+    midSmooth.dispose()
+
+    const bothLinear = deformGeometry(box, {
+      axis: "z",
+      taperMode: "both",
+      taperCurve: "linear",
+      taper: 1,
+      twistDeg: 0,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    const bothSmooth = deformGeometry(box, {
+      axis: "z",
+      taperMode: "both",
+      taperCurve: "smooth",
+      taper: 1,
+      twistDeg: 0,
+      rangeMin: 0,
+      rangeMax: 1,
+    })
+    // At quarter height (s = 0.25): linear wt = 0.5 (x=7.5), smooth wt = 1 - sin(π/4) ≈ 0.293 (x≈6.46)
+    expect(sampleMaxXAt(bothLinear, -10)).toBeGreaterThan(sampleMaxXAt(bothSmooth, -10) + 0.5)
+    expect(countBoundaryEdges(bothLinear)).toBe(0)
+    expect(countBoundaryEdges(bothSmooth)).toBe(0)
+    bothLinear.dispose()
+    bothSmooth.dispose()
 
     box.dispose()
   })

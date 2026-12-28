@@ -86,6 +86,8 @@ export function EditorModals({
   setLengthUnit,
   snapEnabled,
   setSnapEnabled,
+  objectSnapEnabled,
+  setObjectSnapEnabled,
   snapStepMm,
   setSnapStepMm,
   applyPlateSettings,
@@ -166,6 +168,8 @@ export function EditorModals({
   setLengthUnit: React.Dispatch<React.SetStateAction<import("../types/editor").LengthUnit>>
   snapEnabled: boolean
   setSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
+  objectSnapEnabled: boolean
+  setObjectSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
   snapStepMm: number
   setSnapStepMm: React.Dispatch<React.SetStateAction<number>>
   applyPlateSettings: () => void
@@ -285,6 +289,8 @@ export function EditorModals({
             setLengthUnit={setLengthUnit}
             snapEnabled={snapEnabled}
             setSnapEnabled={setSnapEnabled}
+            objectSnapEnabled={objectSnapEnabled}
+            setObjectSnapEnabled={setObjectSnapEnabled}
             snapStepMm={snapStepMm}
             setSnapStepMm={setSnapStepMm}
             applyPlateSettings={applyPlateSettings}

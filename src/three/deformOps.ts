@@ -4,6 +4,7 @@ import {
   clearedPrimitiveEdgeFields,
   DEFAULT_DEFORM_PARAMS,
   DeformAxis,
+  DeformCurve,
   DeformMode,
   DeformParams,
   SceneObject,
@@ -676,22 +677,14 @@ function sanitizeMode(value: unknown, fallback: DeformMode): DeformMode {
     : fallback
 }
 
-export function sanitizeDeformParams(
-  params?: Partial<DeformParams> | null
-): DeformParams {
-  const axis = sanitizeAxis(params?.axis, DEFAULT_DEFORM_PARAMS.axis)
-  const taperAxis = sanitizeAxis(params?.taperAxis, axis)
-  const twistAxis = sanitizeAxis(params?.twistAxis, axis)
-  const bendAxis = sanitizeAxis(params?.bendAxis, axis)
-  const taperMode = sanitizeMode(params?.taperMode, DEFAULT_DEFORM_PARAMS.taperMode ?? "top")
-  const twistMode = sanitizeMode(params?.twistMode, DEFAULT_DEFORM_PARAMS.twistMode ?? "top")
-  const bendMode = sanitizeMode(params?.bendMode, DEFAULT_DEFORM_PARAMS.bendMode ?? "both")
-  const taperRaw = Number.isFinite(params?.taper) ? Number(params!.taper) : 0
-  const twistRaw = Number.isFinite(params?.twistDeg) ? Number(params!.twistDeg) : 0
-  const bendRaw = Number.isFinite(params?.bendDeg) ? Number(params!.bendDeg) : 0
-  const bendDir: 0 | 1 = params?.bendDir === 1 ? 1 : 0
-  let rMin = Number.isFinite(params?.rangeMin) ? Number(params!.rangeMin) : 0
-  let rMax = Number.isFinite(params?.rangeMax) ? Number(params!.rangeMax) : 1
+function sanitizeRange(
+  minRaw: unknown,
+  maxRaw: unknown,
+  fallbackMin: number,
+  fallbackMax: number
+): [number, number] {
+  let rMin = Number.isFinite(minRaw) ? Number(minRaw) : fallbackMin
+  let rMax = Number.isFinite(maxRaw) ? Number(maxRaw) : fallbackMax
   rMin = THREE.MathUtils.clamp(Math.round(rMin * 1000) / 1000, 0, 1)
   rMax = THREE.MathUtils.clamp(Math.round(rMax * 1000) / 1000, 0, 1)
   if (rMin > rMax) {
@@ -699,6 +692,49 @@ export function sanitizeDeformParams(
     rMin = rMax
     rMax = tmp
   }
+  return [rMin, rMax]
+}
+
+export function sanitizeDeformParams(
+  params?: Partial<DeformParams> | null
+): DeformParams {
+  const axis = sanitizeAxis(params?.axis, DEFAULT_DEFORM_PARAMS.axis)
+  const taperAxis = sanitizeAxis(params?.taperAxis, axis)
+  const twistAxis = sanitizeAxis(params?.twistAxis, axis)
+  const bendAxis = sanitizeAxis(
+    params?.bendAxis,
+    params?.axis !== undefined ? axis : (DEFAULT_DEFORM_PARAMS.bendAxis ?? "y")
+  )
+  const taperMode = sanitizeMode(params?.taperMode, DEFAULT_DEFORM_PARAMS.taperMode ?? "top")
+  const twistMode = sanitizeMode(params?.twistMode, DEFAULT_DEFORM_PARAMS.twistMode ?? "top")
+  const bendMode = sanitizeMode(params?.bendMode, DEFAULT_DEFORM_PARAMS.bendMode ?? "both")
+  const taperCurve: DeformCurve | undefined =
+    params?.taperCurve === "linear" || params?.taperCurve === "smooth"
+      ? params.taperCurve
+      : undefined
+  const taperRaw = Number.isFinite(params?.taper) ? Number(params!.taper) : 0
+  const twistRaw = Number.isFinite(params?.twistDeg) ? Number(params!.twistDeg) : 0
+  const bendRaw = Number.isFinite(params?.bendDeg) ? Number(params!.bendDeg) : 0
+  const bendDir: 0 | 1 = params?.bendDir === 1 ? 1 : 0
+  const [rMin, rMax] = sanitizeRange(params?.rangeMin, params?.rangeMax, 0, 1)
+  const [taperRangeMin, taperRangeMax] = sanitizeRange(
+    params?.taperRangeMin,
+    params?.taperRangeMax,
+    rMin,
+    rMax
+  )
+  const [twistRangeMin, twistRangeMax] = sanitizeRange(
+    params?.twistRangeMin,
+    params?.twistRangeMax,
+    rMin,
+    rMax
+  )
+  const [bendRangeMin, bendRangeMax] = sanitizeRange(
+    params?.bendRangeMin,
+    params?.bendRangeMax,
+    rMin,
+    rMax
+  )
   return {
     axis,
     taperAxis,
@@ -707,12 +743,19 @@ export function sanitizeDeformParams(
     taperMode,
     twistMode,
     bendMode,
+    ...(taperCurve ? { taperCurve } : {}),
     taper: THREE.MathUtils.clamp(Math.round(taperRaw * 1000) / 1000, -0.95, 2),
     twistDeg: THREE.MathUtils.clamp(Math.round(twistRaw * 10) / 10, -720, 720),
     bendDeg: THREE.MathUtils.clamp(Math.round(bendRaw * 10) / 10, -360, 360),
     bendDir,
     rangeMin: rMin,
     rangeMax: rMax,
+    taperRangeMin,
+    taperRangeMax,
+    twistRangeMin,
+    twistRangeMax,
+    bendRangeMin,
+    bendRangeMax,
   }
 }
 
@@ -1079,10 +1122,19 @@ function deformGeometrySingleAxis(
   const taperMode: DeformMode = params.taperMode ?? "top"
   const twistMode: DeformMode = params.twistMode ?? "top"
   const bendMode: DeformMode = params.bendMode ?? "both"
+  const taperCurve: DeformCurve =
+    params.taperCurve === "linear" || params.taperCurve === "smooth"
+      ? params.taperCurve
+      : taperMode === "middle"
+        ? "smooth"
+        : "linear"
 
   const maxAngle = Math.max(Math.abs(params.twistDeg), Math.abs(bendDeg))
   let segments = sliceSegmentBucket(maxAngle)
-  if (hasTaper && (taperMode === "middle" || taperMode === "both")) {
+  if (
+    hasTaper &&
+    (taperMode === "middle" || taperMode === "both" || taperCurve === "smooth")
+  ) {
     segments = Math.max(segments, 12)
   }
   const effectiveRangeMin =
@@ -1148,12 +1200,20 @@ function deformGeometrySingleAxis(
       if (hasTaper) {
         const wt =
           taperMode === "bottom"
-            ? 1 - s
+            ? taperCurve === "smooth"
+              ? Math.cos(s * Math.PI * 0.5)
+              : 1 - s
             : taperMode === "middle"
-              ? Math.sin(s * Math.PI)
+              ? taperCurve === "linear"
+                ? 1 - Math.abs(s * 2 - 1)
+                : Math.sin(s * Math.PI)
               : taperMode === "both"
-                ? Math.abs(s * 2 - 1)
-                : s
+                ? taperCurve === "smooth"
+                  ? 1 - Math.sin(s * Math.PI)
+                  : Math.abs(s * 2 - 1)
+                : taperCurve === "smooth"
+                  ? Math.sin(s * Math.PI * 0.5)
+                  : s
         if (wt > 1e-6) {
           const scale = 1 + params.taper * wt
           const clamped = scale < 0.02 ? 0.02 : scale
@@ -1192,6 +1252,7 @@ function deformGeometrySingleAxis(
   }
 
   // 2) Bend around `activeAxis` (Blender-style hinge axis).
+  let closed360Indices: Uint32Array | null = null
   if (hasBend) {
     const { lenIdx, radIdx } = bendAxesFor(activeAxis, spans)
     const bMin = minCoords[lenIdx]
@@ -1224,6 +1285,43 @@ function deformGeometrySingleAxis(
     const invSpan = bSpan > 1e-6 ? 1 / bSpan : 0
     const invZoneSpan = zoneSpan >= 1e-5 ? 1 / zoneSpan : 0
 
+    // For a closed full 360° bend, drop internal coincident end-cap triangles
+    // before welding the seam so the resulting torus/ring is cleanly watertight.
+    const isFull360Bend =
+      Math.abs(Math.abs(bendDeg) - 360) <= 1e-2 &&
+      bRangeMin <= 1e-4 &&
+      bRangeMax >= 1 - 1e-4 &&
+      !hasTaper &&
+      !hasTwist
+    if (isFull360Bend) {
+      const capEps = Math.max(1e-4, bSpan * 1e-4)
+      const srcIdx = cached.indices
+      const triCount = srcIdx ? srcIdx.length / 3 : vertexCount / 3
+      const kept: number[] = []
+      for (let t = 0; t < triCount; t++) {
+        const i0 = srcIdx ? srcIdx[t * 3] : t * 3
+        const i1 = srcIdx ? srcIdx[t * 3 + 1] : t * 3 + 1
+        const i2 = srcIdx ? srcIdx[t * 3 + 2] : t * 3 + 2
+        const z0 = positions[i0 * 3 + lenIdx]
+        const z1 = positions[i1 * 3 + lenIdx]
+        const z2 = positions[i2 * 3 + lenIdx]
+        const onStartCap =
+          Math.abs(z0 - zoneStart) <= capEps &&
+          Math.abs(z1 - zoneStart) <= capEps &&
+          Math.abs(z2 - zoneStart) <= capEps
+        const onEndCap =
+          Math.abs(z0 - zoneEnd) <= capEps &&
+          Math.abs(z1 - zoneEnd) <= capEps &&
+          Math.abs(z2 - zoneEnd) <= capEps
+        if (!onStartCap && !onEndCap) {
+          kept.push(i0, i1, i2)
+        }
+      }
+      if (kept.length > 0 && kept.length < triCount * 3) {
+        closed360Indices = new Uint32Array(kept)
+      }
+    }
+
     for (let v = 0; v < vertexCount; v++) {
       const base = v * 3
       const axVal = positions[base + lenIdx]
@@ -1252,12 +1350,19 @@ function deformGeometrySingleAxis(
     }
   }
 
-  const out = new THREE.BufferGeometry()
+  let out = new THREE.BufferGeometry()
   out.setAttribute("position", new THREE.BufferAttribute(positions, 3))
   if (cached.colors) {
     out.setAttribute("color", new THREE.BufferAttribute(new Float32Array(cached.colors), 3))
   }
-  if (cached.indices) {
+  if (closed360Indices) {
+    out.setIndex(new THREE.BufferAttribute(closed360Indices, 1))
+    const welded = mergeVertices(out, 1e-4)
+    if (welded !== out) {
+      out.dispose()
+      out = welded
+    }
+  } else if (cached.indices) {
     out.setIndex(new THREE.BufferAttribute(cached.indices, 1))
   }
   if (postScale) {
@@ -1300,38 +1405,130 @@ export function deformGeometry(
   const taperAxis = params.taperAxis ?? params.axis
   const twistAxis = params.twistAxis ?? params.axis
   const bendAxis = params.bendAxis ?? params.axis
+  const taperRangeMin = params.taperRangeMin ?? params.rangeMin
+  const taperRangeMax = params.taperRangeMax ?? params.rangeMax
+  const twistRangeMin = params.twistRangeMin ?? params.rangeMin
+  const twistRangeMax = params.twistRangeMax ?? params.rangeMax
+  const bendRangeMin = params.bendRangeMin ?? params.rangeMin
+  const bendRangeMax = params.bendRangeMax ?? params.rangeMax
 
-  // Build ordered list of passes grouped only when consecutive ops share an axis.
-  const passes: Array<{ axis: DeformAxis; taper: number; twistDeg: number; bendDeg: number }> = []
-  if (hasTaper && hasTwist && taperAxis === twistAxis) {
-    if (hasBend && bendAxis === taperAxis) {
-      passes.push({ axis: taperAxis, taper: params.taper, twistDeg: params.twistDeg, bendDeg })
+  const sameRange = (aMin: number, aMax: number, bMin: number, bMax: number) =>
+    Math.abs(aMin - bMin) <= 1e-6 && Math.abs(aMax - bMax) <= 1e-6
+
+  // Build ordered list of passes grouped only when consecutive ops share axis & range.
+  const passes: Array<{
+    axis: DeformAxis
+    rangeMin: number
+    rangeMax: number
+    taper: number
+    twistDeg: number
+    bendDeg: number
+  }> = []
+  const taperTwistSame =
+    hasTaper &&
+    hasTwist &&
+    taperAxis === twistAxis &&
+    sameRange(taperRangeMin, taperRangeMax, twistRangeMin, twistRangeMax)
+  if (taperTwistSame) {
+    if (
+      hasBend &&
+      bendAxis === taperAxis &&
+      sameRange(taperRangeMin, taperRangeMax, bendRangeMin, bendRangeMax)
+    ) {
+      passes.push({
+        axis: taperAxis,
+        rangeMin: taperRangeMin,
+        rangeMax: taperRangeMax,
+        taper: params.taper,
+        twistDeg: params.twistDeg,
+        bendDeg,
+      })
     } else {
-      passes.push({ axis: taperAxis, taper: params.taper, twistDeg: params.twistDeg, bendDeg: 0 })
+      passes.push({
+        axis: taperAxis,
+        rangeMin: taperRangeMin,
+        rangeMax: taperRangeMax,
+        taper: params.taper,
+        twistDeg: params.twistDeg,
+        bendDeg: 0,
+      })
       if (hasBend) {
-        passes.push({ axis: bendAxis, taper: 0, twistDeg: 0, bendDeg })
+        passes.push({
+          axis: bendAxis,
+          rangeMin: bendRangeMin,
+          rangeMax: bendRangeMax,
+          taper: 0,
+          twistDeg: 0,
+          bendDeg,
+        })
       }
     }
   } else {
     if (hasTaper) {
-      passes.push({ axis: taperAxis, taper: params.taper, twistDeg: 0, bendDeg: 0 })
+      passes.push({
+        axis: taperAxis,
+        rangeMin: taperRangeMin,
+        rangeMax: taperRangeMax,
+        taper: params.taper,
+        twistDeg: 0,
+        bendDeg: 0,
+      })
     }
     if (hasTwist) {
-      if (hasBend && bendAxis === twistAxis) {
-        passes.push({ axis: twistAxis, taper: 0, twistDeg: params.twistDeg, bendDeg })
+      if (
+        hasBend &&
+        bendAxis === twistAxis &&
+        sameRange(twistRangeMin, twistRangeMax, bendRangeMin, bendRangeMax)
+      ) {
+        passes.push({
+          axis: twistAxis,
+          rangeMin: twistRangeMin,
+          rangeMax: twistRangeMax,
+          taper: 0,
+          twistDeg: params.twistDeg,
+          bendDeg,
+        })
       } else {
-        passes.push({ axis: twistAxis, taper: 0, twistDeg: params.twistDeg, bendDeg: 0 })
+        passes.push({
+          axis: twistAxis,
+          rangeMin: twistRangeMin,
+          rangeMax: twistRangeMax,
+          taper: 0,
+          twistDeg: params.twistDeg,
+          bendDeg: 0,
+        })
         if (hasBend) {
-          passes.push({ axis: bendAxis, taper: 0, twistDeg: 0, bendDeg })
+          passes.push({
+            axis: bendAxis,
+            rangeMin: bendRangeMin,
+            rangeMax: bendRangeMax,
+            taper: 0,
+            twistDeg: 0,
+            bendDeg,
+          })
         }
       }
     } else if (hasBend) {
-      passes.push({ axis: bendAxis, taper: 0, twistDeg: 0, bendDeg })
+      passes.push({
+        axis: bendAxis,
+        rangeMin: bendRangeMin,
+        rangeMax: bendRangeMax,
+        taper: 0,
+        twistDeg: 0,
+        bendDeg,
+      })
     }
   }
 
   if (passes.length === 1) {
-    return deformGeometrySingleAxis(sourceGeometry, params, passes[0].axis, postScale, options)
+    const p = passes[0]
+    const singleParams: DeformParams = {
+      ...params,
+      axis: p.axis,
+      rangeMin: p.rangeMin,
+      rangeMax: p.rangeMax,
+    }
+    return deformGeometrySingleAxis(sourceGeometry, singleParams, p.axis, postScale, options)
   }
 
   let current = sourceGeometry
@@ -1345,6 +1542,14 @@ export function deformGeometry(
       taperAxis: pass.axis,
       twistAxis: pass.axis,
       bendAxis: pass.axis,
+      rangeMin: pass.rangeMin,
+      rangeMax: pass.rangeMax,
+      taperRangeMin: pass.rangeMin,
+      taperRangeMax: pass.rangeMax,
+      twistRangeMin: pass.rangeMin,
+      twistRangeMax: pass.rangeMax,
+      bendRangeMin: pass.rangeMin,
+      bendRangeMax: pass.rangeMax,
       taper: pass.taper,
       twistDeg: pass.twistDeg,
       bendDeg: pass.bendDeg,
@@ -1387,8 +1592,15 @@ export function applyDeformModifier(
       params.taperMode !== DEFAULT_DEFORM_PARAMS.taperMode ||
       params.twistMode !== DEFAULT_DEFORM_PARAMS.twistMode ||
       params.bendMode !== DEFAULT_DEFORM_PARAMS.bendMode ||
+      params.taperCurve !== undefined ||
       params.rangeMin !== DEFAULT_DEFORM_PARAMS.rangeMin ||
-      params.rangeMax !== DEFAULT_DEFORM_PARAMS.rangeMax
+      params.rangeMax !== DEFAULT_DEFORM_PARAMS.rangeMax ||
+      params.taperRangeMin !== DEFAULT_DEFORM_PARAMS.taperRangeMin ||
+      params.taperRangeMax !== DEFAULT_DEFORM_PARAMS.taperRangeMax ||
+      params.twistRangeMin !== DEFAULT_DEFORM_PARAMS.twistRangeMin ||
+      params.twistRangeMax !== DEFAULT_DEFORM_PARAMS.twistRangeMax ||
+      params.bendRangeMin !== DEFAULT_DEFORM_PARAMS.bendRangeMin ||
+      params.bendRangeMax !== DEFAULT_DEFORM_PARAMS.bendRangeMax
     return {
       ...obj,
       geometry: restored,

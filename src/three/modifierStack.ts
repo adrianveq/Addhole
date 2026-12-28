@@ -239,8 +239,15 @@ export function applyDeformWithStack(
       params.taperMode !== DEFAULT_DEFORM_PARAMS.taperMode ||
       params.twistMode !== DEFAULT_DEFORM_PARAMS.twistMode ||
       params.bendMode !== DEFAULT_DEFORM_PARAMS.bendMode ||
+      params.taperCurve !== undefined ||
       params.rangeMin !== DEFAULT_DEFORM_PARAMS.rangeMin ||
-      params.rangeMax !== DEFAULT_DEFORM_PARAMS.rangeMax
+      params.rangeMax !== DEFAULT_DEFORM_PARAMS.rangeMax ||
+      params.taperRangeMin !== DEFAULT_DEFORM_PARAMS.taperRangeMin ||
+      params.taperRangeMax !== DEFAULT_DEFORM_PARAMS.taperRangeMax ||
+      params.twistRangeMin !== DEFAULT_DEFORM_PARAMS.twistRangeMin ||
+      params.twistRangeMax !== DEFAULT_DEFORM_PARAMS.twistRangeMax ||
+      params.bendRangeMin !== DEFAULT_DEFORM_PARAMS.bendRangeMin ||
+      params.bendRangeMax !== DEFAULT_DEFORM_PARAMS.bendRangeMax
     const next: SceneObject = {
       ...obj,
       geometry: restored,
