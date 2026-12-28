@@ -1,6 +1,20 @@
 export type MaterialType = "plastic" | "wood" | "metal"
 
+export const MATERIAL_TYPES: readonly MaterialType[] = ["plastic", "wood", "metal"]
+
 export const DEFAULT_MATERIAL_TYPE: MaterialType = "plastic"
+
+export function materialTypeToIndex(value: unknown): number {
+  if (value === "wood") return 1
+  if (value === "metal") return 2
+  return 0
+}
+
+export function indexToMaterialType(index: number): MaterialType {
+  if (index === 1) return "wood"
+  if (index === 2) return "metal"
+  return "plastic"
+}
 
 export interface MaterialPreset {
   label: string

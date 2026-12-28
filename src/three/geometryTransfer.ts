@@ -6,6 +6,7 @@ export type GeometryData = {
   index?: Uint16Array | Uint32Array
   normal?: Float32Array
   color?: Float32Array
+  groups?: Array<{ start: number; count: number; materialIndex: number }>
 }
 
 export type PackedGroupChild = Omit<GroupChild, "geometry"> & {
@@ -23,6 +24,13 @@ export function packGeometry(geometry: THREE.BufferGeometry): GeometryData {
   const index = geometry.index?.array
   const normal = geometry.getAttribute("normal")
   const color = geometry.getAttribute("color")
+  const groups = geometry.groups.length
+    ? geometry.groups.map((g) => ({
+        start: g.start,
+        count: g.count,
+        materialIndex: g.materialIndex ?? 0,
+      }))
+    : undefined
   return {
     position: Float32Array.from(position.array as ArrayLike<number>),
     ...(index
@@ -39,6 +47,7 @@ export function packGeometry(geometry: THREE.BufferGeometry): GeometryData {
     ...(color
       ? { color: Float32Array.from(color.array as ArrayLike<number>) }
       : {}),
+    ...(groups ? { groups } : {}),
   }
 }
 
@@ -51,6 +60,11 @@ export function unpackGeometry(data: GeometryData): THREE.BufferGeometry {
   }
   if (data.color) {
     geometry.setAttribute("color", new THREE.BufferAttribute(data.color, 3))
+  }
+  if (data.groups?.length) {
+    for (const g of data.groups) {
+      geometry.addGroup(g.start, g.count, g.materialIndex)
+    }
   }
   if (!data.normal) geometry.computeVertexNormals()
   geometry.computeBoundingBox()

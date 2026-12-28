@@ -603,13 +603,21 @@ export function AppearanceColorPopoverPanel({
             }}
           >
             {(["plastic", "wood", "metal"] as const).map((mat) => {
-              const active = normalizeMaterialType(appearanceMaterialType) === mat
+              const active = isAssembly
+                ? appearanceMaterialType === mat
+                : normalizeMaterialType(appearanceMaterialType) === mat
               return (
                 <button
                   key={mat}
                   type="button"
                   aria-pressed={active}
                   onClick={() => {
+                    if (isAssembly) {
+                      applyAppearanceLive({
+                        materialType: active ? undefined : mat,
+                      })
+                      return
+                    }
                     const defaultColorForMaterial = (m: MaterialType) =>
                       m === "wood"
                         ? PALETTE[PALETTE.length - 2]
@@ -777,14 +785,15 @@ export function useAppearanceLiveEdit(
         color: nextColor,
         opacity: nextOpacity,
       })
-      if (displayModeChange || partial.opacity !== undefined || partial.materialType !== undefined) {
+      const hasMaterialChange = "materialType" in partial
+      if (displayModeChange || partial.opacity !== undefined || hasMaterialChange) {
         patchObject(
           target.id,
           (object) => ({
             ...object,
             color: nextColor,
             opacity: nextOpacity,
-            ...(partial.materialType !== undefined
+            ...(hasMaterialChange
               ? { materialType: partial.materialType }
               : {}),
             ...(partial.isHole !== undefined

@@ -76,6 +76,7 @@ import {
   retainGeometry,
 } from "../utils/geometryLifecycle"
 import {
+  applyAssemblyCsgMeshAppearance,
   applySceneObjectMeshAppearance,
   buildBottomContactGeometry,
   createBananaMesh,
@@ -5698,6 +5699,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
         const applyToMesh = (mesh: THREE.Mesh | undefined, obj: SceneObject) => {
           if (!mesh) return
+          if (obj.isAssembly) {
+            applyAssemblyCsgMeshAppearance(
+              mesh,
+              obj,
+              nextObjects,
+              internalHandle.selectedIds
+            )
+            return
+          }
           const material = mesh.material
           if (!(material instanceof THREE.MeshStandardMaterial)) return
           applySceneObjectMeshAppearance(
@@ -5766,6 +5776,20 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             const csgEntry = csgPreviewMap.get(next.id)
             if (csgEntry?.mesh.visible) {
               applyToMesh(csgEntry.mesh, next)
+            }
+            if (partial.color !== undefined || "materialType" in partial) {
+              let pid = next.parentId
+              const visitedParents = new Set<string>()
+              while (pid && !visitedParents.has(pid)) {
+                visitedParents.add(pid)
+                const parent = nextObjects.find((item) => item.id === pid)
+                if (!parent) break
+                const parentEntry = csgPreviewMap.get(parent.id)
+                if (parent.isAssembly && parentEntry?.mesh.visible) {
+                  onRequestAssemblyCsgRef.current(parent.id, { quiet: true })
+                }
+                pid = parent.parentId
+              }
             }
           }
         }
@@ -6238,9 +6262,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const st = sceneRef.current as InternalSceneHandle | null
       if (st) {
         const enableMat = (mesh: THREE.Mesh) => {
-          const mat = mesh.material
-          if (mat instanceof THREE.MeshStandardMaterial) {
-            setMaterialOverhangEligible(mat, mat.userData.overhangEligible !== false)
+          const materials = Array.isArray(mesh.material)
+            ? mesh.material
+            : [mesh.material]
+          for (const mat of materials) {
+            if (mat instanceof THREE.MeshStandardMaterial) {
+              setMaterialOverhangEligible(mat, mat.userData.overhangEligible !== false)
+            }
           }
         }
         for (const mesh of st.meshMap.values()) enableMat(mesh)
@@ -6417,7 +6445,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (!activeIds.has(id)) {
         entry.mesh.parent?.remove(entry.mesh)
         entry.mesh.geometry.dispose()
-        ;(entry.mesh.material as THREE.Material).dispose()
+        const materials = Array.isArray(entry.mesh.material)
+          ? entry.mesh.material
+          : [entry.mesh.material]
+        for (const material of materials) material?.dispose()
         st.csgPreviewMap.delete(id)
       }
     }
@@ -6773,10 +6804,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             cavityOverlay.userData.sourceGeometry = csgPreviewMesh.geometry
             cavityOverlay.renderOrder = 1
             cavityOverlay.onBeforeRender = () => {
-              const parentMat =
-                csgPreviewMesh.material as THREE.MeshStandardMaterial
-              edgesMat.clippingPlanes = parentMat.clippingPlanes ?? null
-              edgesMat.opacity = parentMat.transparent
+              const parentMat = (
+                Array.isArray(csgPreviewMesh.material)
+                  ? csgPreviewMesh.material[0]
+                  : csgPreviewMesh.material
+              ) as THREE.MeshStandardMaterial
+              edgesMat.clippingPlanes = parentMat?.clippingPlanes ?? null
+              edgesMat.opacity = parentMat?.transparent
                 ? Math.min(0.15, parentMat.opacity * 0.25)
                 : 0.15
             }

@@ -7,6 +7,7 @@ import {
 } from "../../three/geometryOps"
 import { buildModeGizmo } from "../../three/gizmo"
 import {
+  applyAssemblyCsgMeshAppearance,
   applySceneObjectMeshAppearance,
   buildCornerBracketsGeometry,
 } from "../../three/sceneHelpers"
@@ -797,16 +798,12 @@ export function refreshAssemblyAppearanceInScene(
   if (entry.mesh.parent !== groupNode) {
     groupNode.add(entry.mesh)
   }
-  const csgMaterial = entry.mesh.material
-  if (csgMaterial instanceof THREE.MeshStandardMaterial) {
-    applySceneObjectMeshAppearance(
-      csgMaterial,
-      entry.mesh.geometry,
-      assembly,
-      objects,
-      ctx.selectedIds
-    )
-  }
+  applyAssemblyCsgMeshAppearance(
+    entry.mesh,
+    assembly,
+    objects,
+    ctx.selectedIds
+  )
   for (const childId of descendantMeshIds(objects, assemblyId)) {
     const mesh = ctx.meshMap.get(childId)
     if (mesh) mesh.visible = false

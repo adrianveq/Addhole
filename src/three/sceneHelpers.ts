@@ -4,7 +4,12 @@ import { setMaterialOverhangEligible } from "./woodShader"
 import { ensureBoundingBox } from "./meshBvh"
 import { AXIS_COLORS } from "./transformBoxRig"
 import { PlateAxisVisibility, SceneObject } from "../types/editor"
-import { assemblySolidDisplayColor } from "../utils/objectGroups"
+import { isGroupColorTransparent } from "../constants/editorConfig"
+import { MATERIAL_TYPES, indexToMaterialType } from "./materialTypes"
+import {
+  assemblySolidDisplayColor,
+  resolveEffectiveMaterialType,
+} from "../utils/objectGroups"
 
 export function buildCornerBracketsGeometry(
   minX: number,
@@ -833,15 +838,19 @@ export function applySceneObjectMeshAppearance(
     mat.depthWrite = false
     applyMaterialType(mat, "plastic")
   } else if (obj.isAssembly) {
-    if (mat.vertexColors) {
-      mat.vertexColors = false
+    const useVertexColors =
+      isGroupColorTransparent(obj.color) && bakedVertexColors
+    if (mat.vertexColors !== useVertexColors) {
+      mat.vertexColors = useVertexColors
       mat.needsUpdate = true
     }
-    mat.color.set(assemblySolidDisplayColor(objects, obj))
+    mat.color.set(
+      useVertexColors ? "#FFFFFF" : assemblySolidDisplayColor(objects, obj)
+    )
     mat.transparent = userOpacity < 0.99
     mat.opacity = userOpacity
     mat.depthWrite = userOpacity >= 0.99
-    applyMaterialType(mat, obj.materialType)
+    applyMaterialType(mat, resolveEffectiveMaterialType(objects, obj))
   } else {
     if (mat.vertexColors !== bakedVertexColors) {
       mat.vertexColors = bakedVertexColors
@@ -851,7 +860,7 @@ export function applySceneObjectMeshAppearance(
     mat.transparent = userOpacity < 0.99
     mat.opacity = userOpacity
     mat.depthWrite = userOpacity >= 0.99
-    applyMaterialType(mat, obj.materialType)
+    applyMaterialType(mat, resolveEffectiveMaterialType(objects, obj))
   }
 
   const xray =
@@ -918,4 +927,85 @@ export function applySceneObjectMeshAppearance(
     mat.emissiveIntensity = 0.1
   }
   setMaterialOverhangEligible(mat, !obj.isHole && !obj.isGhostContext)
+}
+
+function createAssemblyPreviewMaterial(): THREE.MeshStandardMaterial {
+  return new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#FFFFFF"),
+    vertexColors: false,
+    roughness: 0.52,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    flatShading: true,
+  })
+}
+
+/**
+ * Configure an assembly CSG preview mesh's material(s).
+ * When the assembly has no explicit materialType override and its geometry
+ * contains per-material groups, uses 3 materials ([plastic, wood, metal])
+ * so every child renders with its own material + vertex color.
+ */
+export function applyAssemblyCsgMeshAppearance(
+  mesh: THREE.Mesh,
+  assembly: SceneObject,
+  objects: SceneObject[],
+  selectedIds: string[]
+) {
+  const effectiveMatOverride = resolveEffectiveMaterialType(objects, assembly)
+  const needsMultiMaterial =
+    !effectiveMatOverride && mesh.geometry.groups.length > 0
+
+  if (needsMultiMaterial) {
+    let mats: THREE.MeshStandardMaterial[]
+    if (Array.isArray(mesh.material) && mesh.material.length === MATERIAL_TYPES.length) {
+      mats = mesh.material as THREE.MeshStandardMaterial[]
+    } else {
+      const prevSingle = Array.isArray(mesh.material)
+        ? (mesh.material[0] as THREE.MeshStandardMaterial | undefined)
+        : (mesh.material as THREE.MeshStandardMaterial | undefined)
+      if (Array.isArray(mesh.material)) {
+        for (let i = 1; i < mesh.material.length; i++) {
+          mesh.material[i]?.dispose()
+        }
+      }
+      mats = [
+        prevSingle ?? createAssemblyPreviewMaterial(),
+        createAssemblyPreviewMaterial(),
+        createAssemblyPreviewMaterial(),
+      ]
+      mesh.material = mats
+    }
+    for (let i = 0; i < mats.length; i++) {
+      const mat = mats[i]
+      applySceneObjectMeshAppearance(
+        mat,
+        mesh.geometry,
+        { ...assembly, materialType: indexToMaterialType(i) },
+        objects,
+        selectedIds
+      )
+    }
+  } else {
+    let mat: THREE.MeshStandardMaterial
+    if (Array.isArray(mesh.material)) {
+      mat = (mesh.material[0] as THREE.MeshStandardMaterial) ?? createAssemblyPreviewMaterial()
+      for (let i = 1; i < mesh.material.length; i++) {
+        mesh.material[i]?.dispose()
+      }
+      mesh.material = mat
+    } else if (mesh.material instanceof THREE.MeshStandardMaterial) {
+      mat = mesh.material
+    } else {
+      mat = createAssemblyPreviewMaterial()
+      mesh.material = mat
+    }
+    applySceneObjectMeshAppearance(
+      mat,
+      mesh.geometry,
+      assembly,
+      objects,
+      selectedIds
+    )
+  }
 }

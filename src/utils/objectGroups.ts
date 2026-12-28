@@ -145,6 +145,8 @@ export function assemblyCsgSignature(
       node.isAssembly ? 1 : 0,
       node.isHole ? 1 : 0,
       node.visible ? 1 : 0,
+      node.color ?? "",
+      node.materialType ?? "",
     ]
     if (includeTransform) {
       fields.push(
@@ -168,7 +170,7 @@ export function assemblyCsgSignature(
     }
   }
   walk(assembly, false)
-  parts.push("asmcsg:5")
+  parts.push("asmcsg:6")
   return parts.join("|")
 }
 
@@ -285,6 +287,30 @@ export function effectivePartDisplayColor(
   const stored = part.color?.trim()
   if (!stored || isGroupColorTransparent(stored)) return undefined
   return stored
+}
+
+/**
+ * Resolve effective materialType for a mesh or assembly.
+ * Ancestor assembly with an explicit materialType overrides descendants;
+ * otherwise returns the object's own materialType (or undefined).
+ */
+export function resolveEffectiveMaterialType(
+  objects: SceneObject[],
+  obj: SceneObject
+): SceneObject["materialType"] {
+  let override: SceneObject["materialType"] = undefined
+  let pid = obj.parentId
+  const visited = new Set<string>()
+  while (pid && !visited.has(pid)) {
+    visited.add(pid)
+    const parent = objects.find((candidate) => candidate.id === pid)
+    if (!parent) break
+    if (parent.isAssembly && parent.materialType) {
+      override = parent.materialType
+    }
+    pid = parent.parentId
+  }
+  return override ?? obj.materialType
 }
 
 /** Resolved viewport color when a group is set to transparent (inherit child solids). */
@@ -709,21 +735,13 @@ export function groupSelectionAtCenter(
     z: Number((centerMm.z / 10).toFixed(4)),
   }
   const childSet = new Set(childIds)
-  const firstSolidWithMaterial = objects.find(
-    (o) => childSet.has(o.id) && !o.isHole && o.materialType
-  )
-  const newGroup: SceneObject = {
-    ...createAssemblySceneObject({
-      id: groupId,
-      name: groupName,
-      parentId,
-      color,
-      pos,
-    }),
-    ...(firstSolidWithMaterial?.materialType
-      ? { materialType: firstSolidWithMaterial.materialType }
-      : {}),
-  }
+  const newGroup: SceneObject = createAssemblySceneObject({
+    id: groupId,
+    name: groupName,
+    parentId,
+    color,
+    pos,
+  })
   const firstChildIndex = objects.findIndex((o) => childSet.has(o.id))
   const insertionIndex =
     firstChildIndex < 0 ? objects.length : firstChildIndex

@@ -38,6 +38,8 @@ import {
   SceneObject,
   VectorShapeData,
 } from "../types/editor"
+import { isGroupColorTransparent } from "../constants/editorConfig"
+import { materialTypeToIndex, type MaterialType } from "./materialTypes"
 import {
   assemblySolidDisplayColor,
   effectivePartDisplayColor,
@@ -225,11 +227,21 @@ export function mergeBakedGeometries(geoms: THREE.BufferGeometry[]): THREE.Buffe
 
 export function paintGeometrySolidColor(
   geometry: THREE.BufferGeometry,
-  color: string
+  color: string,
+  preserveExistingVertexColors = false
 ): THREE.BufferGeometry {
   const partGeom = geometry.index ? geometry.toNonIndexed() : geometry.clone()
   const posCount = partGeom.attributes.position?.count ?? 0
   if (posCount === 0) return partGeom
+  const existingColor = partGeom.getAttribute("color")
+  if (
+    preserveExistingVertexColors &&
+    existingColor &&
+    existingColor.count === posCount
+  ) {
+    if (!partGeom.getAttribute("normal")) partGeom.computeVertexNormals()
+    return partGeom
+  }
   const col = new THREE.Color(color)
   const colArr = new Float32Array(posCount * 3)
   for (let i = 0; i < posCount; i++) {
@@ -242,35 +254,133 @@ export function paintGeometrySolidColor(
   return partGeom
 }
 
-export function mergeColoredGeometries(
-  parts: Array<{ geometry: THREE.BufferGeometry; color: string }>
+type ColoredMaterialPart = {
+  geometry: THREE.BufferGeometry
+  materialIndex: number
+}
+
+function splitGeometryByMaterialGroups(
+  geometry: THREE.BufferGeometry,
+  fallbackMaterialIndex: number
+): ColoredMaterialPart[] {
+  const pos = geometry.getAttribute("position")
+  const col = geometry.getAttribute("color")
+  if (!pos || !col || pos.count === 0) return []
+  if (geometry.groups.length === 0) {
+    return [{ geometry, materialIndex: fallbackMaterialIndex }]
+  }
+  const out: ColoredMaterialPart[] = []
+  const posArr = pos.array as Float32Array
+  const colArr = col.array as Float32Array
+  for (const g of geometry.groups) {
+    if (g.count <= 0) continue
+    const startFloat = g.start * 3
+    const endFloat = Math.min(posArr.length, (g.start + g.count) * 3)
+    if (endFloat <= startFloat) continue
+    const sub = new THREE.BufferGeometry()
+    sub.setAttribute(
+      "position",
+      new THREE.BufferAttribute(posArr.slice(startFloat, endFloat), 3)
+    )
+    sub.setAttribute(
+      "color",
+      new THREE.BufferAttribute(colArr.slice(startFloat, endFloat), 3)
+    )
+    out.push({ geometry: sub, materialIndex: g.materialIndex ?? 0 })
+  }
+  return out.length ? out : [{ geometry, materialIndex: fallbackMaterialIndex }]
+}
+
+function mergeColoredMaterialParts(
+  parts: ColoredMaterialPart[]
 ): THREE.BufferGeometry {
-  const coloredGeoms = parts
-    .filter((part) => (part.geometry.getAttribute("position")?.count ?? 0) > 0)
-    .map((part) => paintGeometrySolidColor(part.geometry, part.color))
-  if (!coloredGeoms.length) return new THREE.BufferGeometry()
-  if (coloredGeoms.length === 1) return coloredGeoms[0]
+  if (!parts.length) return new THREE.BufferGeometry()
+  const sorted = [...parts].sort((a, b) => a.materialIndex - b.materialIndex)
   let totalFloats = 0
-  for (const g of coloredGeoms) totalFloats += g.attributes.position.count * 3
+  for (const p of sorted) {
+    totalFloats += p.geometry.attributes.position.count * 3
+  }
+  if (totalFloats === 0) return new THREE.BufferGeometry()
   const posMerged = new Float32Array(totalFloats)
   const colMerged = new Float32Array(totalFloats)
+  const groupRanges: Array<{ start: number; count: number; materialIndex: number }> = []
   let off = 0
-  for (const g of coloredGeoms) {
-    const pArr = g.attributes.position.array as Float32Array
-    const cArr = g.attributes.color.array as Float32Array
+  for (const p of sorted) {
+    const pArr = p.geometry.attributes.position.array as Float32Array
+    const cArr = p.geometry.attributes.color.array as Float32Array
+    const vertStart = off / 3
+    const vertCount = pArr.length / 3
     posMerged.set(pArr, off)
     colMerged.set(cArr, off)
     off += pArr.length
+    const prev = groupRanges[groupRanges.length - 1]
+    if (prev && prev.materialIndex === p.materialIndex) {
+      prev.count += vertCount
+    } else {
+      groupRanges.push({
+        start: vertStart,
+        count: vertCount,
+        materialIndex: p.materialIndex,
+      })
+    }
   }
   const out = new THREE.BufferGeometry()
   out.setAttribute("position", new THREE.BufferAttribute(posMerged, 3))
   out.setAttribute("color", new THREE.BufferAttribute(colMerged, 3))
+  if (groupRanges.length > 1 || (groupRanges.length === 1 && groupRanges[0].materialIndex !== 0)) {
+    for (const gr of groupRanges) {
+      out.addGroup(gr.start, gr.count, gr.materialIndex)
+    }
+  }
   out.computeVertexNormals()
   return out
 }
 
+export function mergeColoredGeometries(
+  parts: Array<{
+    geometry: THREE.BufferGeometry
+    color: string
+    materialType?: MaterialType
+    preserveVertexColors?: boolean
+    preserveGroups?: boolean
+  }>
+): THREE.BufferGeometry {
+  const coloredParts: ColoredMaterialPart[] = []
+  const toDispose: THREE.BufferGeometry[] = []
+  try {
+    for (const part of parts) {
+      if ((part.geometry.getAttribute("position")?.count ?? 0) === 0) continue
+      const painted = paintGeometrySolidColor(
+        part.geometry,
+        part.color,
+        Boolean(part.preserveVertexColors)
+      )
+      toDispose.push(painted)
+      const fallbackMatIdx = materialTypeToIndex(part.materialType)
+      if (part.preserveGroups && painted.groups.length > 0) {
+        const splits = splitGeometryByMaterialGroups(painted, fallbackMatIdx)
+        for (const s of splits) {
+          if (s.geometry !== painted) toDispose.push(s.geometry)
+          coloredParts.push(s)
+        }
+      } else {
+        coloredParts.push({ geometry: painted, materialIndex: fallbackMatIdx })
+      }
+    }
+    return mergeColoredMaterialParts(coloredParts)
+  } finally {
+    for (const g of toDispose) g.dispose()
+  }
+}
+
 export function evaluateCsgGroup(
-  solids: Array<{ geometry: THREE.BufferGeometry; color: string }>,
+  solids: Array<{
+    geometry: THREE.BufferGeometry
+    color: string
+    materialType?: MaterialType
+    preserveVertexColors?: boolean
+    preserveGroups?: boolean
+  }>,
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
   if (solids.length === 0) {
@@ -288,7 +398,8 @@ export function evaluateCsgGroup(
     }
     return { evaluator, holeBrushes: holeBrushes! }
   }
-  const coloredGeoms: THREE.BufferGeometry[] = []
+  const coloredParts: ColoredMaterialPart[] = []
+  const toDispose: THREE.BufferGeometry[] = []
 
   try {
     for (const s of solids) {
@@ -324,19 +435,34 @@ export function evaluateCsgGroup(
         partGeom.dispose()
         continue
       }
-      const col = new THREE.Color(s.color || "#E2E8F0")
-      const colArr = new Float32Array(posCount * 3)
-      for (let i = 0; i < posCount; i++) {
-        colArr[i * 3] = col.r
-        colArr[i * 3 + 1] = col.g
-        colArr[i * 3 + 2] = col.b
+      const existingColor = partGeom.getAttribute("color")
+      if (
+        !(s.preserveVertexColors && existingColor && existingColor.count === posCount)
+      ) {
+        const col = new THREE.Color(s.color || "#E2E8F0")
+        const colArr = new Float32Array(posCount * 3)
+        for (let i = 0; i < posCount; i++) {
+          colArr[i * 3] = col.r
+          colArr[i * 3 + 1] = col.g
+          colArr[i * 3 + 2] = col.b
+        }
+        partGeom.setAttribute("color", new THREE.BufferAttribute(colArr, 3))
       }
-      partGeom.setAttribute("color", new THREE.BufferAttribute(colArr, 3))
       partGeom.computeVertexNormals()
-      coloredGeoms.push(partGeom)
+      toDispose.push(partGeom)
+      const fallbackMatIdx = materialTypeToIndex(s.materialType)
+      if (holes.length === 0 && s.preserveGroups && partGeom.groups.length > 0) {
+        const splits = splitGeometryByMaterialGroups(partGeom, fallbackMatIdx)
+        for (const sp of splits) {
+          if (sp.geometry !== partGeom) toDispose.push(sp.geometry)
+          coloredParts.push(sp)
+        }
+      } else {
+        coloredParts.push({ geometry: partGeom, materialIndex: fallbackMatIdx })
+      }
     }
 
-    if (!coloredGeoms.length) {
+    if (!coloredParts.length) {
       if (getManifoldApi() && solids.length) {
         try {
           return evaluateManifoldUnion(solids, holes)
@@ -360,25 +486,9 @@ export function evaluateCsgGroup(
       return accBrush.geometry
     }
 
-    let totalFloats = 0
-    for (const g of coloredGeoms) totalFloats += g.attributes.position.count * 3
-    const posMerged = new Float32Array(totalFloats)
-    const colMerged = new Float32Array(totalFloats)
-    let off = 0
-    for (const g of coloredGeoms) {
-      const pArr = g.attributes.position.array as Float32Array
-      const cArr = g.attributes.color.array as Float32Array
-      posMerged.set(pArr, off)
-      colMerged.set(cArr, off)
-      off += pArr.length
-    }
-    const out = new THREE.BufferGeometry()
-    out.setAttribute("position", new THREE.BufferAttribute(posMerged, 3))
-    out.setAttribute("color", new THREE.BufferAttribute(colMerged, 3))
-    out.computeVertexNormals()
-    return out
+    return mergeColoredMaterialParts(coloredParts)
   } finally {
-    for (const g of coloredGeoms) g.dispose()
+    for (const g of toDispose) g.dispose()
     for (const hb of holeBrushesToDispose) hb.geometry.dispose()
   }
 }
@@ -826,7 +936,13 @@ export function evaluateAssemblyCsg(
   assembly: SceneObject
 ): THREE.BufferGeometry | null {
   if (!assembly.visible) return null
-  const solids: Array<{ geometry: THREE.BufferGeometry; color: string }> = []
+  const solids: Array<{
+    geometry: THREE.BufferGeometry
+    color: string
+    materialType?: MaterialType
+    preserveVertexColors?: boolean
+    preserveGroups?: boolean
+  }> = []
   const holes: Array<{ geometry: THREE.BufferGeometry }> = []
   const assemblyWorldInverse = worldMatrixOf(objects, assembly).invert()
 
@@ -846,13 +962,26 @@ export function evaluateAssemblyCsg(
     geometry.applyMatrix4(
       assemblyWorldInverse.clone().multiply(worldMatrixOf(objects, child))
     )
+    const childHasBakedColors = Boolean(geometry.getAttribute("color"))
+    const preserveVertexColors = child.isAssembly
+      ? isGroupColorTransparent(child.color) && childHasBakedColors
+      : childHasBakedColors
+    const preserveGroups = child.isAssembly
+      ? !child.materialType && geometry.groups.length > 0
+      : geometry.groups.length > 0
     const displayColor = child.isAssembly
       ? assemblySolidDisplayColor(objects, child)
       : meshDisplayColor(child)
     if (isHoleWithinAssembly(objects, child, assembly.id)) {
       holes.push({ geometry })
     } else {
-      solids.push({ geometry, color: displayColor })
+      solids.push({
+        geometry,
+        color: displayColor,
+        materialType: child.materialType,
+        preserveVertexColors,
+        preserveGroups,
+      })
     }
   }
 
