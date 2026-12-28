@@ -281,9 +281,18 @@ describe("viewport classification", () => {
   })
 
   it("classifies popular landscape phone sizes accurately", () => {
-    expect(isPhoneLandscapeViewport(640, 360)).toBe(true)
-    expect(isPhoneLandscapeViewport(667, 375)).toBe(true)
-    expect(isPhoneLandscapeViewport(681, 506)).toBe(true)
+    // Narrower than 760px falls back cleanly to normal narrow/portrait layout
+    expect(isPhoneLandscapeViewport(640, 360)).toBe(false)
+    expect(isPortraitMobileViewport(640, 360)).toBe(true)
+    expect(isPhoneLandscapeViewport(667, 375)).toBe(false)
+    expect(isPortraitMobileViewport(667, 375)).toBe(true)
+    expect(isPhoneLandscapeViewport(681, 506)).toBe(false)
+    expect(isPortraitMobileViewport(681, 506)).toBe(true)
+    expect(isPhoneLandscapeViewport(740, 360)).toBe(false)
+    expect(isPortraitMobileViewport(740, 360)).toBe(true)
+
+    // 760px+ landscape uses the single-row landscape layout
+    expect(isPhoneLandscapeViewport(760, 360)).toBe(true)
     expect(isPhoneLandscapeViewport(844, 390)).toBe(true)
     expect(isPhoneLandscapeViewport(932, 430)).toBe(true)
 

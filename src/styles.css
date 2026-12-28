@@ -313,7 +313,7 @@ button:not(:disabled):active {
   }
 }
 
-@media (max-width: 539px), (max-width: 900px) and (min-height: 521px) {
+@media (max-width: 759px), (max-width: 900px) and (min-height: 521px) {
   .addhole-bottom-snapshot-group,
   .addhole-bottom-save-btn,
   .addhole-bottom-export-label {
@@ -477,7 +477,7 @@ button:not(:disabled):active {
   overscroll-behavior: contain;
 }
 
-@media (max-width: 539px), (max-width: 900px) and (min-height: 521px) {
+@media (max-width: 759px), (max-width: 900px) and (min-height: 521px) {
   .addhole-panel-resize-handle {
     display: flex !important;
   }
@@ -775,7 +775,7 @@ button:not(:disabled):active {
   }
 }
 
-@media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) {
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 760px) {
   :root {
     --addhole-land-top: max(8px, env(safe-area-inset-top));
     --addhole-land-bottom: max(8px, env(safe-area-inset-bottom));
@@ -966,7 +966,7 @@ button:not(:disabled):active {
   }
 }
 
-@media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) and (max-width: 799px) {
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 760px) and (max-width: 799px) {
   .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel {
     display: none !important;
   }
@@ -976,7 +976,7 @@ button:not(:disabled):active {
   }
 }
 
-@media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) and (max-width: 859px) {
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 760px) and (max-width: 859px) {
   .addhole-bottom-snapshot-group > button:first-child > span,
   .addhole-bottom-save-btn > span,
   .addhole-bottom-export-label {

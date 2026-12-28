@@ -179,6 +179,7 @@ export function createThemeHelpers(
     backgroundColor: active ? accent : glass.backgroundColor,
     backgroundImage: active ? ACCENT_GRADIENT : undefined,
     borderColor: active ? accentBorder : "rgba(255,255,255,0.1)",
+    color: active ? "#FFFFFF" : "#CBD5E1",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
