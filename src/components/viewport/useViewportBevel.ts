@@ -27,7 +27,7 @@ import {
   buildBevelPreviewByEntry,
 } from "../../three/bevelGeometry"
 import { getStageInputGeometry } from "../../three/modifierStack"
-import { ensureBoundingBox, ensureMeshBvh, withFirstHitOnly } from "../../three/meshBvh"
+import { ensureMeshBvh, withFirstHitOnly } from "../../three/meshBvh"
 import { projectHandleCalloutLabel } from "./viewportSceneHelpers"
 import { fmt } from "../../utils/format"
 import { lengthToDisplay } from "../../utils/dimUnits"
@@ -131,6 +131,58 @@ interface BevelOverlayRig {
   handleStemMat: LineMaterial
   handleKnob: THREE.Mesh
   handleKnobMat: THREE.MeshBasicMaterial
+}
+
+function placeBevelLabel(
+  tipWorld: THREE.Vector3,
+  tailWorld: THREE.Vector3,
+  camera: THREE.Camera,
+  width: number,
+  height: number
+): { labelX: number; labelY: number; tipX: number; tipY: number } | null {
+  if (width <= 0 || height <= 0) return null
+  const dirWorld = tipWorld.clone().sub(tailWorld)
+  const placed = projectHandleCalloutLabel(tipWorld, dirWorld, camera, width, height, {
+    tailWorld,
+    alongPx: 1,
+    perpPx: 0,
+  })
+  if (!placed) return null
+
+  let ux = placed.labelX - placed.tipX
+  let uy = placed.labelY - placed.tipY
+  const len = Math.hypot(ux, uy)
+  if (len > 1e-4) {
+    ux /= len
+    uy /= len
+  } else {
+    ux = 1
+    uy = 0
+  }
+
+  const halfW = 56
+  const halfH = 14
+  const gapPx = 42
+  const distToEdge = Math.min(
+    Math.abs(ux) > 1e-4 ? halfW / Math.abs(ux) : Infinity,
+    Math.abs(uy) > 1e-4 ? halfH / Math.abs(uy) : Infinity
+  )
+  const offset = distToEdge + gapPx
+
+  let labelX = placed.tipX + ux * offset
+  let labelY = placed.tipY + uy * offset - (uy < 0.2 ? 14 : 0)
+
+  const padX = 12
+  const padTop = 64
+  const padBottom = 16
+  const minLx = padX + halfW
+  const maxLx = width - padX - halfW
+  const minLy = padTop + halfH
+  const maxLy = height - padBottom - halfH
+  if (minLx <= maxLx) labelX = Math.max(minLx, Math.min(maxLx, labelX))
+  if (minLy <= maxLy) labelY = Math.max(minLy, Math.min(maxLy, labelY))
+
+  return { labelX, labelY, tipX: placed.tipX, tipY: placed.tipY }
 }
 
 function makeEmptyLine2Geometry(): LineSegmentsGeometry {
@@ -656,36 +708,12 @@ export function useViewportBevel({
       rig.handleRoot.visible = true
 
       if (!activeHandleDragRef.current && rect.width > 0 && rect.height > 0) {
-        const localBox = baseRaycastMeshRef.current?.geometry
-          ? ensureBoundingBox(baseRaycastMeshRef.current.geometry)
-          : undefined
-        const placed = projectHandleCalloutLabel(
+        const placed = placeBevelLabel(
           knobWorld,
-          dirWorld,
+          baseWorld,
           cam,
           rect.width,
-          rect.height,
-          {
-            tailWorld: baseWorld,
-            alongPx: 58,
-            perpPx: 16,
-            avoidObject: localBox
-              ? {
-                  localBox,
-                  matrixWorld: targetNode.matrixWorld,
-                  padPx: 16,
-                  halfWidthPx: 58,
-                  halfHeightPx: 14,
-                }
-              : undefined,
-            clamp: {
-              padX: 12,
-              padTop: 64,
-              padBottom: 16,
-              halfWidthPx: 58,
-              halfHeightPx: 14,
-            },
-          }
+          rect.height
         )
         if (placed) {
           emitHandleLabel({
@@ -976,11 +1004,11 @@ export function useViewportBevel({
         slot.ribbonMat.stencilFunc = slot.hasRemovedWedge
           ? THREE.EqualStencilFunc
           : THREE.AlwaysStencilFunc
-        slot.ribbonMat.depthTest = !slot.hasRemovedWedge
+        slot.ribbonMat.depthTest = false
         slot.outlineMat.stencilFunc = slot.hasRemovedWedge
           ? THREE.EqualStencilFunc
           : THREE.AlwaysStencilFunc
-        slot.outlineMat.depthTest = !slot.hasRemovedWedge
+        slot.outlineMat.depthTest = false
       } else if (slot.lastTopo !== topology) {
         slot.previewSig = ""
       }
@@ -1167,43 +1195,12 @@ export function useViewportBevel({
         bevelEntriesRef.current.find((e) => e.id === entryId)?.profile ?? "chamfer"
       const startSignedMm = entryProfile === "fillet" ? -sizeMm : sizeMm
       const worldPerPx = worldUnitsPerPixelAt(baseWorld, cam, rect.height)
-      const dirWorld = tipWorld.clone().sub(baseWorld)
-      const objId = targetObjIdRef.current
-      const targetNode = objId
-        ? st.meshMap?.get(objId) || st.objectMap?.get(objId)
-        : null
-      const localBox =
-        targetNode && baseRaycastMeshRef.current?.geometry
-          ? ensureBoundingBox(baseRaycastMeshRef.current.geometry)
-          : undefined
-      const placed = projectHandleCalloutLabel(
+      const placed = placeBevelLabel(
         tipWorld,
-        dirWorld,
+        baseWorld,
         cam,
         rect.width,
-        rect.height,
-        {
-          tailWorld: baseWorld,
-          alongPx: 58,
-          perpPx: 16,
-          avoidObject:
-            targetNode && localBox
-              ? {
-                  localBox,
-                  matrixWorld: targetNode.matrixWorld,
-                  padPx: 16,
-                  halfWidthPx: 58,
-                  halfHeightPx: 14,
-                }
-              : undefined,
-          clamp: {
-            padX: 12,
-            padTop: 64,
-            padBottom: 16,
-            halfWidthPx: 58,
-            halfHeightPx: 14,
-          },
-        }
+        rect.height
       )
       const overlayX = placed
         ? Math.round(placed.labelX)

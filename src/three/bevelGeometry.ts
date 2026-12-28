@@ -27,7 +27,7 @@ import {
 } from "./bevelTopology"
 
 const FILLET_MIN_SEGMENTS = 5
-const FILLET_TARGET_STEP_MM = 0.75
+const FILLET_TARGET_STEP_MM = 1.4
 // Keep step angle below BEVEL_MIN_DIHEDRAL_RAD (20°) so baked fillets stay smooth (no phantom sharp edges).
 const FILLET_MAX_STEP_RAD = THREE.MathUtils.degToRad(18)
 const MITER_LIMIT = 2.2
@@ -709,6 +709,27 @@ function clipRibbonRingsToPlanes(
     }
     return resampled
   })
+}
+
+function getValidRibbonBounds(ribbonRings: THREE.Vector3[][]): {
+  ribLen: number
+  firstValid: number
+  lastValid: number
+} {
+  let ribLen = 0
+  let firstValid = -1
+  let lastValid = -1
+  for (let i = 0; i < ribbonRings.length; i++) {
+    const r = ribbonRings[i]
+    if (r && r.length >= 2) {
+      if (firstValid === -1) {
+        firstValid = i
+        ribLen = r.length
+      }
+      lastValid = i
+    }
+  }
+  return { ribLen, firstValid, lastValid }
 }
 
 function cloneClipPlanes(planes?: BevelClipPlane[]): BevelClipPlane[] | undefined {
@@ -1615,8 +1636,8 @@ export function buildBevelPreviewGeometries(
         : result.ribbonRings
     const { ringNormals } = result
     const ringCount = ribbonRings.length
-    const ribLen = ribbonRings[0]?.length ?? 0
-    if (ringCount < 2 || ribLen < 2) continue
+    const { ribLen, firstValid, lastValid } = getValidRibbonBounds(ribbonRings)
+    if (ringCount < 2 || ribLen < 2 || firstValid === -1 || firstValid === lastValid) continue
 
     const targetRibbon =
       item.chain.sign === "convex" ? subRibbonCoords : uniRibbonCoords
@@ -1652,7 +1673,7 @@ export function buildBevelPreviewGeometries(
 
     // End cap outlines for open chains
     if (!item.chain.closed) {
-      for (const rIdx of [0, ringCount - 1]) {
+      for (const rIdx of [firstValid, lastValid]) {
         const ring = ribbonRings[rIdx]
         if (!ring || ring.length < ribLen) continue
         const n = ringNormals[rIdx]
@@ -1751,8 +1772,8 @@ export function buildBevelPreviewByEntry(
         : result.ribbonRings
     const { ringNormals } = result
     const ringCount = ribbonRings.length
-    const ribLen = ribbonRings[0]?.length ?? 0
-    if (ringCount < 2 || ribLen < 2) continue
+    const { ribLen, firstValid, lastValid } = getValidRibbonBounds(ribbonRings)
+    if (ringCount < 2 || ribLen < 2 || firstValid === -1 || firstValid === lastValid) continue
 
     const lift = 0.03
     const segCount = item.chain.closed ? ringCount : ringCount - 1
@@ -1782,7 +1803,7 @@ export function buildBevelPreviewByEntry(
     }
 
     if (!item.chain.closed) {
-      for (const rIdx of [0, ringCount - 1]) {
+      for (const rIdx of [firstValid, lastValid]) {
         const ring = ribbonRings[rIdx]
         if (!ring || ring.length < ribLen) continue
         const n = ringNormals[rIdx]

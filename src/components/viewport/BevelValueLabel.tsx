@@ -177,6 +177,7 @@ export function BevelValueLabel({
         className="adivi-num-input"
         type="text"
         inputMode="decimal"
+        data-allow-global-undo={draft === undefined ? "true" : undefined}
         aria-label={`Bevel size (${lengthUnit})`}
         value={draft !== undefined ? draft : shown}
         onFocus={() => {

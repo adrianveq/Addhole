@@ -1307,8 +1307,8 @@ describe("bevelTopology & bevelGeometry", () => {
     expect(topEdge).toBeDefined()
 
     expect(computeFilletSegments(topEdge, 1, 1)).toBe(5)
-    expect(computeFilletSegments(topEdge, 5, 1)).toBe(11)
-    expect(computeFilletSegments(topEdge, 12, 1)).toBe(24)
+    expect(computeFilletSegments(topEdge, 5, 1)).toBe(6)
+    expect(computeFilletSegments(topEdge, 12, 1)).toBe(14)
     expect(computeFilletSegments(topEdge, 5, 1, 8)).toBe(8)
 
     const cyl = makeCylinderGeom(15, 20, 32)

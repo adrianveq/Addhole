@@ -104,11 +104,13 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
       const tag = target?.tagName
       const inputType =
         tag === "INPUT" ? ((target as HTMLInputElement).type || "").toLowerCase() : ""
+      const allowGlobalUndo = target?.dataset?.allowGlobalUndo === "true"
       const isTextEditing =
-        tag === "TEXTAREA" ||
-        Boolean(target?.isContentEditable) ||
-        (tag === "INPUT" &&
-          ["text", "search", "email", "password", "url"].includes(inputType))
+        !allowGlobalUndo &&
+        (tag === "TEXTAREA" ||
+          Boolean(target?.isContentEditable) ||
+          (tag === "INPUT" &&
+            ["text", "search", "email", "password", "url"].includes(inputType)))
       if (isTextEditing) return
 
       const key = e.key.toLowerCase()
