@@ -1364,19 +1364,24 @@ export function useViewportBevel({
         pointerNdc,
       } = pickTemps
 
+      const isOrthoCam = cam instanceof THREE.OrthographicCamera
       invScaleMat.makeScale(1 / topo.scale.sx, 1 / topo.scale.sy, 1 / topo.scale.sz)
       scaledToWorld.multiplyMatrices(targetNode.matrixWorld, invScaleMat)
       worldToScaled.copy(scaledToWorld).invert()
       mvp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(scaledToWorld)
       camInScaled.copy(cam.position).applyMatrix4(worldToScaled)
+      pointerNdc.set((localX / rect.width) * 2 - 1, -(localY / rect.height) * 2 + 1)
+      raycaster.setFromCamera(pointerNdc, cam)
+      const orthoViewScaled = isOrthoCam
+        ? raycaster.ray.direction.clone().negate().transformDirection(worldToScaled)
+        : null
+      const tmpDelta = new THREE.Vector3()
 
       let occDist = Infinity
       let hitFaceNormalScaled: THREE.Vector3 | null = null
       const rayMesh = baseRaycastMeshRef.current
       if (rayMesh) {
         rayMesh.matrixWorld.copy(targetNode.matrixWorld)
-        pointerNdc.set((localX / rect.width) * 2 - 1, -(localY / rect.height) * 2 + 1)
-        raycaster.setFromCamera(pointerNdc, cam)
         const hits = withFirstHitOnly(raycaster, () =>
           raycaster.intersectObject(rayMesh, false)
         )
@@ -1416,9 +1421,9 @@ export function useViewportBevel({
         const my = 0.5 * (ay + by)
         const mz = 0.5 * (az + bz)
 
-        const vx = camInScaled.x - mx
-        const vy = camInScaled.y - my
-        const vz = camInScaled.z - mz
+        const vx = orthoViewScaled ? orthoViewScaled.x : camInScaled.x - mx
+        const vy = orthoViewScaled ? orthoViewScaled.y : camInScaled.y - my
+        const vz = orthoViewScaled ? orthoViewScaled.z : camInScaled.z - mz
         const n3 = i * 3
         const dA = vx * nA[n3] + vy * nA[n3 + 1] + vz * nA[n3 + 2]
         const dB = vx * nB[n3] + vy * nB[n3 + 1] + vz * nB[n3 + 2]
@@ -1448,7 +1453,9 @@ export function useViewportBevel({
 
         midScaled.set(mx, my, mz)
         midWorld.copy(midScaled).applyMatrix4(scaledToWorld)
-        const camDist = cam.position.distanceTo(midWorld)
+        const camDist = isOrthoCam
+          ? tmpDelta.subVectors(midWorld, raycaster.ray.origin).dot(raycaster.ray.direction)
+          : cam.position.distanceTo(midWorld)
         if (occDist < Infinity && camDist > occDist + 3.0) continue
 
         const score = dSq + camDist * 1e-4

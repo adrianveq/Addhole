@@ -308,9 +308,12 @@ export function extractBevelTopology(
   let weldedCount = 0
 
   for (let i = 0; i < posCount; i++) {
-    const x = posAttr.getX(i) * sx
-    const y = posAttr.getY(i) * sy
-    const z = posAttr.getZ(i) * sz
+    const rx = posAttr.getX(i) * sx
+    const ry = posAttr.getY(i) * sy
+    const rz = posAttr.getZ(i) * sz
+    const x = Number.isFinite(rx) ? rx : 0
+    const y = Number.isFinite(ry) ? ry : 0
+    const z = Number.isFinite(rz) ? rz : 0
     const qx = Math.round(x * 1e4)
     const qy = Math.round(y * 1e4)
     const qz = Math.round(z * 1e4)
@@ -2146,6 +2149,38 @@ export function matchCollinearSegmentDistSq(
   return distSq < maxPerpDistMm * maxPerpDistMm ? distSq : null
 }
 
+function minDistSqPointToClosedPolyline(
+  pt: THREE.Vector3,
+  pts: THREE.Vector3[]
+): number {
+  const n = pts.length
+  if (n === 0) return Infinity
+  if (n === 1) return pt.distanceToSquared(pts[0])
+  let best = Infinity
+  for (let i = 0; i < n; i++) {
+    const a = pts[i]
+    const b = pts[(i + 1) % n]
+    const abx = b.x - a.x
+    const aby = b.y - a.y
+    const abz = b.z - a.z
+    const abLenSq = abx * abx + aby * aby + abz * abz
+    let t = 0
+    if (abLenSq > 1e-12) {
+      t =
+        ((pt.x - a.x) * abx + (pt.y - a.y) * aby + (pt.z - a.z) * abz) /
+        abLenSq
+      if (t < 0) t = 0
+      else if (t > 1) t = 1
+    }
+    const dx = pt.x - (a.x + abx * t)
+    const dy = pt.y - (a.y + aby * t)
+    const dz = pt.z - (a.z + abz * t)
+    const dSq = dx * dx + dy * dy + dz * dz
+    if (dSq < best) best = dSq
+  }
+  return best
+}
+
 /**
  * Matches a saved `BevelEdgeDescriptor` back to either a chain or a single segment
  * in `topology`. Returns `{ kind: "chain", chain }` or `{ kind: "segment", segment }`.
@@ -2162,6 +2197,7 @@ export function resolveEdgeDescriptor(
   const targetMid = new THREE.Vector3(desc.mid[0] * sx, desc.mid[1] * sy, desc.mid[2] * sz)
   const targetStart = new THREE.Vector3(desc.start[0] * sx, desc.start[1] * sy, desc.start[2] * sz)
   const targetEnd = new THREE.Vector3(desc.end[0] * sx, desc.end[1] * sy, desc.end[2] * sz)
+  const hasDistinctStart = targetStart.distanceToSquared(targetMid) > 1e-6
 
   const tolSq = 0.25 * 0.25 // 0.25 mm tolerance in scaled space
 
@@ -2178,7 +2214,11 @@ export function resolveEdgeDescriptor(
       const mid = new THREE.Vector3()
       for (const p of ch.points) mid.add(p)
       mid.multiplyScalar(1 / Math.max(1, ch.points.length))
-      dMatch = mid.distanceToSquared(targetMid)
+      const dMid = mid.distanceToSquared(targetMid)
+      const dLoop = hasDistinctStart
+        ? minDistSqPointToClosedPolyline(targetStart, ch.points)
+        : 0
+      dMatch = Math.max(dMid, dLoop)
     } else {
       const p0 = ch.points[0]
       const p1 = ch.points[ch.points.length - 1]
@@ -2286,7 +2326,11 @@ export function resolveEdgeDescriptor(
       const mid = new THREE.Vector3()
       for (const p of ch.points) mid.add(p)
       mid.multiplyScalar(1 / Math.max(1, ch.points.length))
-      const dSq = mid.distanceToSquared(targetMid)
+      const dMid = mid.distanceToSquared(targetMid)
+      const dLoop = hasDistinctStart
+        ? minDistSqPointToClosedPolyline(targetStart, ch.points)
+        : 0
+      const dSq = Math.max(dMid, dLoop)
       if (dSq < bestClosedScore) {
         bestClosedScore = dSq
         bestClosed = ch

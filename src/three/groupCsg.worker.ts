@@ -1,10 +1,11 @@
 import * as THREE from "three"
+import { GroupCsgRequest, GroupCsgWorkerMessage } from "./groupCsgWorker"
 import {
-  GroupCsgRequest,
-  GroupCsgWorkerMessage,
   GeometryData,
-  PackedSceneObject,
-} from "./groupCsgWorker"
+  packGeometry,
+  unpackGeometry,
+  unpackSceneObject,
+} from "./geometryTransfer"
 import {
   applyHollowModifier,
   buildBakedExportParts,
@@ -46,52 +47,6 @@ type GroupCsgResponse =
 const workerScope = self as unknown as {
   onmessage: ((event: MessageEvent<GroupCsgWorkerMessage>) => void) | null
   postMessage: (message: GroupCsgResponse, transfer: Transferable[]) => void
-}
-
-function unpackGeometry(data: GeometryData): THREE.BufferGeometry {
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute("position", new THREE.BufferAttribute(data.position, 3))
-  if (data.index) geometry.setIndex(new THREE.BufferAttribute(data.index, 1))
-  if (data.normal) geometry.setAttribute("normal", new THREE.BufferAttribute(data.normal, 3))
-  if (data.color) geometry.setAttribute("color", new THREE.BufferAttribute(data.color, 3))
-  if (!data.normal) geometry.computeVertexNormals()
-  return geometry
-}
-
-function unpackSceneObject(object: PackedSceneObject) {
-  return {
-    ...object,
-    geometry: unpackGeometry(object.geometry),
-    groupChildren: object.groupChildren?.map((child) => ({
-      ...child,
-      geometry: unpackGeometry(child.geometry),
-    })),
-  }
-}
-
-function packGeometry(geometry: THREE.BufferGeometry): GeometryData {
-  const position = geometry.getAttribute("position")
-  if (!position) throw new Error("Geometry has no position data.")
-  const index = geometry.index?.array
-  const normal = geometry.getAttribute("normal")
-  const color = geometry.getAttribute("color")
-  return {
-    position: Float32Array.from(position.array as ArrayLike<number>),
-    ...(index
-      ? {
-          index:
-            index instanceof Uint16Array
-              ? index.slice()
-              : Uint32Array.from(index),
-        }
-      : {}),
-    ...(normal
-      ? { normal: Float32Array.from(normal.array as ArrayLike<number>) }
-      : {}),
-    ...(color
-      ? { color: Float32Array.from(color.array as ArrayLike<number>) }
-      : {}),
-  }
 }
 
 function postProgress(id: number, progress: number, stage?: string, exact?: boolean): void {

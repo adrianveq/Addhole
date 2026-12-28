@@ -143,6 +143,10 @@ import {
   isScaleAwayFromHome,
 } from "./utils/transformHome"
 import { useAutosave } from "./hooks/useAutosave"
+import { useUiTheme } from "./hooks/useUiTheme"
+import { useTaskProgress } from "./hooks/useTaskProgress"
+import { LoadingOverlay } from "./components/app/LoadingOverlay"
+import { InstanceModals } from "./components/app/InstanceModals"
 import { useLanguage } from "./i18n/LanguageContext"
 import {
   deserializeProjectPayload,
@@ -179,21 +183,13 @@ import {
 import { createTextShapeGeometry } from "./three/textShape"
 import { computeMinWorldZForGeometry } from "./three/meshBvh"
 import {
-  createGroupCsgExportTask,
   createGroupCsgTask,
   packGeometry,
   packSceneObject,
 } from "./three/groupCsgWorker"
 import {
-  clearStoredUiTheme,
-  createThemeHelpers,
-  DEFAULT_UI_THEME,
   DEFAULT_SURFACE_OPACITY,
   hexToRgba,
-  lightenHex,
-  readStoredUiTheme,
-  UiTheme,
-  writeStoredUiTheme,
   rangePctStyle,
   ACCENT_GRADIENT,
 } from "./styles/uiStyles"
@@ -236,104 +232,33 @@ const BANANA_LENGTH_CM = 18
 const DEFAULT_GRID_SIZE_CM = 20
 
 export function Adivi3DModelViewer() {
-  const baseTheme = React.useMemo<UiTheme>(
-    () => ({
-      accent: DEFAULT_UI_THEME.accent,
-      background: DEFAULT_UI_THEME.background,
-      surface: DEFAULT_UI_THEME.surface,
-    }),
-    []
-  )
-  const [uiTheme, setUiTheme] = React.useState<UiTheme>(() => ({
-    ...baseTheme,
-    ...readStoredUiTheme(),
-  }))
   const { lang, setLang, t } = useLanguage()
-  const uiThemeRef = React.useRef(uiTheme)
-  const themeCommitTimeoutRef = React.useRef<number | null>(null)
-  const accent = uiTheme.accent
-  const accentBorder = lightenHex(accent, 0.28)
-  React.useEffect(() => {
-    document.documentElement.style.setProperty("--adivi-accent", accent)
-    document.documentElement.style.setProperty("--adivi-accent-border", accentBorder)
-    document.documentElement.style.setProperty(
-      "--adivi-accent-soft",
-      hexToRgba(accent, 0.22)
-    )
-  }, [accent, accentBorder])
-  const bgHex = uiTheme.background
-  const surfaceHex = uiTheme.surface
+  const sceneRef = React.useRef<SceneControllerHandle | null>(null)
   const defaultModelHex = DEFAULT_MODEL_HEX
   const radius = UI_RADIUS
-
-  React.useEffect(
-    () => () => {
-      if (themeCommitTimeoutRef.current !== null) {
-        window.clearTimeout(themeCommitTimeoutRef.current)
-      }
-    },
-    []
-  )
-
-  const patchUiTheme = React.useCallback(
-    (patch: Partial<UiTheme>) => {
-      const next = { ...uiThemeRef.current, ...patch }
-      uiThemeRef.current = next
-      const nextAccentBorder = lightenHex(next.accent, 0.28)
-      sceneRef.current?.updateThemeColors?.({
-        background: next.background,
-        accentBorder: nextAccentBorder,
-      })
-
-      if (themeCommitTimeoutRef.current !== null) {
-        window.clearTimeout(themeCommitTimeoutRef.current)
-      }
-      themeCommitTimeoutRef.current = window.setTimeout(() => {
-        themeCommitTimeoutRef.current = null
-        writeStoredUiTheme(next)
-        setUiTheme(next)
-      }, 50)
-    },
-    []
-  )
-
-  const resetUiTheme = React.useCallback(() => {
-    if (themeCommitTimeoutRef.current !== null) {
-      window.clearTimeout(themeCommitTimeoutRef.current)
-      themeCommitTimeoutRef.current = null
-    }
-    uiThemeRef.current = baseTheme
-    clearStoredUiTheme()
-    setUiTheme(baseTheme)
-    sceneRef.current?.updateThemeColors?.({
-      background: baseTheme.background,
-      accentBorder: lightenHex(baseTheme.accent, 0.28),
-    })
-    const defaultCollapsed =
-      typeof window !== "undefined" ? window.innerWidth < 1024 : false
-    setObjectsCollapsed(defaultCollapsed)
-    setInspectorCollapsed(defaultCollapsed)
-    setObjectsListHeight(235)
-    setObjectsPanelWidth(308)
-    setInspectorPanelWidth(308)
-    setCollapsedGroups({})
-    safeRemoveItem("adivi-objects-panel-height")
-    safeRemoveItem("adivi.objectsPanelWidth")
-    safeRemoveItem("adivi.inspectorPanelWidth")
-  }, [baseTheme])
-
+  const resetPanelLayoutRef = React.useRef<() => void>(() => {})
+  const handleResetLayout = React.useCallback(() => {
+    resetPanelLayoutRef.current()
+  }, [])
   const {
+    uiTheme,
+    accent,
+    accentBorder,
+    bgHex,
+    surfaceHex,
+    patchUiTheme,
+    resetUiTheme,
     rSm,
     glass,
     sqToolBtn,
     subtleSqBtn,
     contextualBtnStyle,
     ctxMenuItemStyle,
-  } = React.useMemo(
-    () =>
-      createThemeHelpers(accent, accentBorder, radius, surfaceHex),
-    [accent, accentBorder, radius, surfaceHex]
-  )
+  } = useUiTheme({
+    sceneRef,
+    radius,
+    onResetLayout: handleResetLayout,
+  })
 
   const svgLongCm = SVG_LONGEST_SIDE_CM
   const svgHeightCm = SVG_HEIGHT_CM
@@ -488,7 +413,16 @@ export function Adivi3DModelViewer() {
   const replaceFileInputRef = React.useRef<HTMLInputElement>(null)
   const replaceTargetIdRef = React.useRef<string | null>(null)
   const svgInputRef = React.useRef<HTMLInputElement>(null)
-  const sceneRef = React.useRef<SceneControllerHandle | null>(null)
+  resetPanelLayoutRef.current = () => {
+    const defaultCollapsed =
+      typeof window !== "undefined" ? window.innerWidth < 1024 : false
+    setObjectsCollapsed(defaultCollapsed)
+    setInspectorCollapsed(defaultCollapsed)
+    setObjectsListHeight(235)
+    setObjectsPanelWidth(308)
+    setInspectorPanelWidth(308)
+    setCollapsedGroups({})
+  }
   const clipboardRef = React.useRef<SceneObject[]>([])
   const clipboardCsgRef = React.useRef<
     Map<string, { geometry: THREE.BufferGeometry; partCount: number }>
@@ -596,20 +530,25 @@ export function Adivi3DModelViewer() {
   } | null>(null)
   const [mirrorSpace, setMirrorSpace] = React.useState<"local" | "global">("local")
   const [arrayParams, setArrayParams] = React.useState<ArrayParams>(DEFAULT_ARRAY_PARAMS)
-  const [loadingText, setLoadingText] = React.useState("")
-  const [showLoadingOverlay, setShowLoadingOverlay] = React.useState(false)
-  const [loadingProgress, setLoadingProgress] = React.useState<number | null>(null)
-  const [loadingStage, setLoadingStage] = React.useState("")
-  const [loadingElapsedSec, setLoadingElapsedSec] = React.useState(0)
-  const loadingStartedAtRef = React.useRef<number>(0)
-  const [canCancelCsgTask, setCanCancelCsgTask] = React.useState(false)
-  const [canCancelImportTask, setCanCancelImportTask] = React.useState(false)
-  const activeImportAbortRef = React.useRef<AbortController | null>(null)
-  const activeCsgTaskRef = React.useRef<
-    | ReturnType<typeof createGroupCsgTask>
-    | ReturnType<typeof createGroupCsgExportTask>
-    | null
-  >(null)
+  const {
+    loadingText,
+    setLoadingText,
+    showLoadingOverlay,
+    setShowLoadingOverlay,
+    loadingProgress,
+    setLoadingProgress,
+    loadingStage,
+    canCancelCsgTask,
+    setCanCancelCsgTask,
+    canCancelImportTask,
+    setCanCancelImportTask,
+    activeImportAbortRef,
+    activeCsgTaskRef,
+    advanceLoadingProgress,
+    runCsgTask,
+    runCsgExportTask,
+    cancelActiveTask,
+  } = useTaskProgress()
   const assemblyCsgCacheRef = React.useRef<
     Map<
       string,
@@ -637,73 +576,6 @@ export function Adivi3DModelViewer() {
   const [svgModal, setSvgModal] = React.useState<SvgModalState | null>(null)
   const [imageModal, setImageModal] = React.useState<ImageModalState | null>(null)
   const [savedBadge, setSavedBadge] = React.useState(false)
-
-  React.useEffect(() => {
-    if (!loadingText) {
-      setShowLoadingOverlay(false)
-      setLoadingProgress(null)
-      setLoadingStage("")
-      setLoadingElapsedSec(0)
-      loadingStartedAtRef.current = 0
-      return
-    }
-    if (!loadingStartedAtRef.current) {
-      loadingStartedAtRef.current = performance.now()
-    }
-    const showTimer = window.setTimeout(() => {
-      setShowLoadingOverlay(true)
-    }, 180)
-    const elapsedTimer = window.setInterval(() => {
-      if (!loadingStartedAtRef.current) return
-      setLoadingElapsedSec((performance.now() - loadingStartedAtRef.current) / 1000)
-    }, 200)
-    return () => {
-      window.clearTimeout(showTimer)
-      window.clearInterval(elapsedTimer)
-    }
-  }, [loadingText])
-
-  const advanceLoadingProgress = React.useCallback(
-    (fraction: number, stage?: string, exact?: boolean) => {
-      if (stage) setLoadingStage(stage)
-      if (!exact) return
-      const pct = Math.max(0, Math.min(99, Math.round(fraction * 100)))
-      setLoadingProgress((prev) => (prev === null ? pct : Math.max(prev, pct)))
-    },
-    []
-  )
-
-  const runCsgTask = async (
-    request: Parameters<typeof createGroupCsgTask>[0]
-  ) => {
-    const task = createGroupCsgTask(request, advanceLoadingProgress)
-    activeCsgTaskRef.current = task
-    setCanCancelCsgTask(true)
-    try {
-      const result = await task.promise
-      setLoadingProgress((prev) => (prev === null ? null : 100))
-      return result
-    } finally {
-      if (activeCsgTaskRef.current === task) activeCsgTaskRef.current = null
-      setCanCancelCsgTask(false)
-    }
-  }
-
-  const runCsgExportTask = async (
-    request: Parameters<typeof createGroupCsgExportTask>[0]
-  ) => {
-    const task = createGroupCsgExportTask(request, advanceLoadingProgress)
-    activeCsgTaskRef.current = task
-    setCanCancelCsgTask(true)
-    try {
-      const result = await task.promise
-      setLoadingProgress((prev) => (prev === null ? null : 100))
-      return result
-    } finally {
-      if (activeCsgTaskRef.current === task) activeCsgTaskRef.current = null
-      setCanCancelCsgTask(false)
-    }
-  }
 
   const shownAssemblyGeometry = (groupId: string) =>
     (
@@ -4460,9 +4332,12 @@ export function Adivi3DModelViewer() {
           bevelTaskRef.current = null
           patchObject(
             targetId,
-            () => ({
-              ...stacked.object,
+            (o) => ({
+              ...o,
               geometry: hollowed,
+              bevelBaseGeometry: stacked.object.bevelBaseGeometry,
+              bevelModifiers: stacked.object.bevelModifiers,
+              deformBaseGeometry: stacked.object.deformBaseGeometry,
               hollowBaseGeometry: hollowBase,
               partCount: Math.max(1, hollowPartCount),
               baseDim: baseDimCmFromGeometry(hollowed),
@@ -4476,8 +4351,13 @@ export function Adivi3DModelViewer() {
         } else {
           patchObject(
             targetId,
-            () => ({
-              ...stacked.object,
+            (o) => ({
+              ...o,
+              geometry: stacked.object.geometry,
+              bevelBaseGeometry: stacked.object.bevelBaseGeometry,
+              bevelModifiers: stacked.object.bevelModifiers,
+              deformBaseGeometry: stacked.object.deformBaseGeometry,
+              hollowBaseGeometry: stacked.object.hollowBaseGeometry,
               partCount: Math.max(1, partCount),
               baseDim: baseDimCmFromGeometry(stacked.object.geometry),
               inflateBaseGeometry: undefined,
@@ -4509,7 +4389,7 @@ export function Adivi3DModelViewer() {
         }
       }
     },
-    [bevelObjectId, patchObject, t]
+    [bevelObjectId, confirmBakeModifiersIfNeeded, patchObject, t]
   )
 
   const handleBevelAddEntry = React.useCallback(() => {
@@ -6812,202 +6692,35 @@ export function Adivi3DModelViewer() {
         />
       )}
 
-      {linkConfirmPrompt && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 10000,
-            backgroundColor: "rgba(2, 6, 23, 0.65)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-          onClick={() => setLinkConfirmPrompt(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              ...glass,
-              borderRadius: rSm + 4,
-              padding: "18px 20px",
-              width: 360,
-              maxWidth: "90vw",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-              boxShadow: "0 20px 40px rgba(0,0,0,0.45)",
-            }}
-          >
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#F8FAFC" }}>
-              Convert to Instances?
-            </div>
-            <div style={{ fontSize: 12.5, color: "#CBD5E1", lineHeight: 1.45 }}>
-              Selected models have different shapes. Replace all of them with
-              identical instances based on{" "}
-              <strong style={{ color: "#38BDF8" }}>
-                {linkConfirmPrompt.masterName}
-              </strong>{" "}
-              (highest in Objects)?
-            </div>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "flex-end",
-                gap: 8,
-                marginTop: 4,
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setLinkConfirmPrompt(null)}
-                style={{
-                  padding: "7px 12px",
-                  borderRadius: rSm,
-                  border: "1px solid rgba(148, 163, 184, 0.25)",
-                  backgroundColor: "transparent",
-                  color: "#94A3B8",
-                  fontSize: 12,
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const { targetIds } = linkConfirmPrompt
-                  setLinkConfirmPrompt(null)
-                  applyLinkInstances(targetIds)
-                }}
-                style={{
-                  padding: "7px 14px",
-                  borderRadius: rSm,
-                  border: "1px solid rgba(56, 189, 248, 0.5)",
-                  backgroundColor: "rgba(56, 189, 248, 0.2)",
-                  color: "#E0F2FE",
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Convert
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {unlinkPrompt && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 10000,
-            backgroundColor: "rgba(2, 6, 23, 0.65)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-          onClick={() => setUnlinkPrompt(null)}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              ...glass,
-              borderRadius: rSm + 4,
-              padding: "18px 20px",
-              width: 340,
-              maxWidth: "90vw",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-              boxShadow: "0 20px 40px rgba(0,0,0,0.45)",
-            }}
-          >
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#F8FAFC" }}>
-              Unlink Instance ({unlinkPrompt.count} linked)
-            </div>
-            <div style={{ fontSize: 12.5, color: "#CBD5E1", lineHeight: 1.45 }}>
-              Do you want to unlink only this object, or unlink all{" "}
-              {unlinkPrompt.count} instances in this group?
-            </div>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 8,
-                marginTop: 4,
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  const { objectId } = unlinkPrompt
-                  setUnlinkPrompt(null)
-                  patchObject(objectId, (o) => ({
-                    ...o,
-                    instanceGroupId: undefined,
-                  }))
-                }}
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: rSm,
-                  border: "1px solid rgba(56, 189, 248, 0.5)",
-                  backgroundColor: "rgba(56, 189, 248, 0.16)",
-                  color: "#E0F2FE",
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Unlink only this one
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const { groupId } = unlinkPrompt
-                  setUnlinkPrompt(null)
-                  commitObjects((prev) =>
-                    prev.map((o) =>
-                      o.instanceGroupId === groupId
-                        ? { ...o, instanceGroupId: undefined }
-                        : o
-                    )
-                  )
-                }}
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: rSm,
-                  border: "1px solid rgba(248, 113, 113, 0.45)",
-                  backgroundColor: "rgba(248, 113, 113, 0.14)",
-                  color: "#FEE2E2",
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                Unlink all ({unlinkPrompt.count})
-              </button>
-              <button
-                type="button"
-                onClick={() => setUnlinkPrompt(null)}
-                style={{
-                  padding: "7px 12px",
-                  borderRadius: rSm,
-                  border: "1px solid rgba(148, 163, 184, 0.25)",
-                  backgroundColor: "transparent",
-                  color: "#94A3B8",
-                  fontSize: 12,
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <InstanceModals
+        glass={glass}
+        rSm={rSm}
+        linkConfirmPrompt={linkConfirmPrompt}
+        onCancelLink={() => setLinkConfirmPrompt(null)}
+        onConfirmLink={(targetIds) => {
+          setLinkConfirmPrompt(null)
+          applyLinkInstances(targetIds)
+        }}
+        unlinkPrompt={unlinkPrompt}
+        onCancelUnlink={() => setUnlinkPrompt(null)}
+        onUnlinkOne={(objectId) => {
+          setUnlinkPrompt(null)
+          patchObject(objectId, (o) => ({
+            ...o,
+            instanceGroupId: undefined,
+          }))
+        }}
+        onUnlinkAll={(groupId) => {
+          setUnlinkPrompt(null)
+          commitObjects((prev) =>
+            prev.map((o) =>
+              o.instanceGroupId === groupId
+                ? { ...o, instanceGroupId: undefined }
+                : o
+            )
+          )
+        }}
+      />
 
       {/* MARQUEE SELECTION RECTANGLE */}
       {marqueeBox && (marqueeBox.w > 4 || marqueeBox.h > 4) && (
@@ -7958,102 +7671,15 @@ export function Adivi3DModelViewer() {
         </React.Suspense>
       )}
 
-      {loadingText && showLoadingOverlay && (
-        <div
-          style={{
-            position: "absolute",
-            inset: 0,
-            backgroundColor: "rgba(26,32,40,0.78)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            fontWeight: 700,
-            fontSize: 14,
-            zIndex: 35,
-            flexDirection: "column",
-            gap: 12,
-          }}
-        >
-          <div>{loadingText}</div>
-          <div
-            style={{
-              width: 240,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <div
-              style={{
-                width: "100%",
-                height: 6,
-                borderRadius: 999,
-                backgroundColor: "rgba(255,255,255,0.14)",
-                overflow: "hidden",
-              }}
-            >
-              {loadingProgress !== null ? (
-                <div
-                  style={{
-                    width: `${Math.min(100, Math.max(0, Math.round(loadingProgress)))}%`,
-                    height: "100%",
-                    borderRadius: 999,
-                    backgroundColor: accentBorder,
-                    transition: "width 120ms ease-out",
-                  }}
-                />
-              ) : (
-                <div
-                  className="adivi-progress-indeterminate"
-                  style={{ backgroundColor: accentBorder }}
-                />
-              )}
-            </div>
-            <div
-              style={{
-                fontSize: 12,
-                fontWeight: 600,
-                color: "#94A3B8",
-                fontVariantNumeric: "tabular-nums",
-                display: "flex",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              {loadingProgress !== null && (
-                <span>{Math.min(100, Math.max(0, Math.round(loadingProgress)))}%</span>
-              )}
-              {loadingStage && (
-                <span style={{ opacity: 0.9 }}>{loadingStage}</span>
-              )}
-              {loadingElapsedSec >= 0.4 && (
-                <span style={{ opacity: 0.7 }}>{loadingElapsedSec.toFixed(1)}s</span>
-              )}
-            </div>
-          </div>
-          {(canCancelCsgTask || canCancelImportTask) && (
-            <button
-              type="button"
-              onClick={() => {
-                activeCsgTaskRef.current?.cancel()
-                activeImportAbortRef.current?.abort()
-              }}
-              style={{
-                padding: "6px 16px",
-                borderRadius: 5,
-                border: "1px solid rgba(255,255,255,0.3)",
-                background: "rgba(255,255,255,0.12)",
-                color: "#FFF",
-                fontSize: 13,
-                cursor: "pointer",
-              }}
-            >
-              Cancel
-            </button>
-          )}
-        </div>
-      )}
+      <LoadingOverlay
+        loadingText={loadingText}
+        showLoadingOverlay={showLoadingOverlay}
+        loadingProgress={loadingProgress}
+        loadingStage={loadingStage}
+        accentBorder={accentBorder}
+        canCancel={canCancelCsgTask || canCancelImportTask}
+        onCancel={cancelActiveTask}
+      />
     </div>
   )
 }

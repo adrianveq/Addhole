@@ -1517,4 +1517,83 @@ describe("bevelTopology & bevelGeometry", () => {
     sloped.dispose()
     res.geometry.dispose()
   })
+
+  it("disambiguates concentric closed loops with identical centroids (pipe inner vs outer rim)", () => {
+    const { Manifold } = manifoldApi
+    const outer = Manifold.cylinder(20, 15, 15, 32, true).translate([0, 0, 10])
+    const inner = Manifold.cylinder(24, 8, 8, 32, true).translate([0, 0, 10])
+    const pipeM = Manifold.difference(outer, inner)
+    const pipe = manifoldToGeom(pipeM)
+    outer.delete()
+    inner.delete()
+    pipeM.delete()
+
+    const topo = extractBevelTopology(pipe)
+    const topClosed = topo.chains.filter(
+      (c) =>
+        c.closed &&
+        c.sign === "convex" &&
+        c.points.every((p) => Math.abs(p.z - 20) < 0.05)
+    )
+    expect(topClosed).toHaveLength(2)
+
+    const radiusOf = (ch: (typeof topClosed)[number]) =>
+      Math.hypot(ch.points[0].x, ch.points[0].y)
+    const [innerLoop, outerLoop] = [...topClosed].sort(
+      (a, b) => radiusOf(a) - radiusOf(b)
+    )
+    expect(radiusOf(innerLoop)).toBeCloseTo(8, 1)
+    expect(radiusOf(outerLoop)).toBeCloseTo(15, 1)
+
+    const resolvedInner = resolveEdgeDescriptor(
+      topo,
+      chainToDescriptor(innerLoop, topo.scale)
+    )
+    const resolvedOuter = resolveEdgeDescriptor(
+      topo,
+      chainToDescriptor(outerLoop, topo.scale)
+    )
+    expect(resolvedInner?.target).toBe("chain")
+    expect(resolvedOuter?.target).toBe("chain")
+    if (resolvedInner?.target === "chain") {
+      expect(resolvedInner.chain.id).toBe(innerLoop.id)
+    }
+    if (resolvedOuter?.target === "chain") {
+      expect(resolvedOuter.chain.id).toBe(outerLoop.id)
+    }
+
+    const baseVol = geomVolume(pipe)
+    const chamfered = applyBevelToGeometry(
+      pipe,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "inner_c",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 1.5,
+          edges: [chainToDescriptor(innerLoop, topo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(chamfered.appliedChains).toBe(1)
+    // Inner rim (r=8) chamfer volume ≈ π*(9.5^2 - 8^2)*1.5/2 ≈ 61.85 mm^3 (vs outer ≈ 102 mm^3)
+    const delta = baseVol - geomVolume(chamfered.geometry)
+    expect(delta).toBeGreaterThan(45)
+    expect(delta).toBeLessThan(80)
+
+    chamfered.geometry.dispose()
+    pipe.dispose()
+  })
+
+  it("handles NaN vertex coordinates safely in extractBevelTopology", () => {
+    const box = makeBoxGeom(10, 10, 10)
+    const pos = box.getAttribute("position") as THREE.BufferAttribute
+    pos.setXYZ(0, NaN, NaN, NaN)
+    pos.needsUpdate = true
+
+    expect(() => extractBevelTopology(box)).not.toThrow()
+    box.dispose()
+  })
 })

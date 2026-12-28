@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.7-alpha] - 2026-12-28
+### Added
+- **Magnetic Object Snapping (`magneticSnap.ts`, `ViewportCanvas.tsx`, `PlateSettingsModal.tsx`)**: Added independent **Object snap** (toggleable separately from **Grid snap** in Build Plate Settings) that snaps models to faces, edges, centers, vertices, and the build plate (with unit tests in `magneticSnap.test.ts`).
+- **Customizable Tool Order in `TransformBar` (`useTransformBarOrder.ts`)**: Added persistent drag-and-drop reordering of tools in the transform bar.
+- **Deform Regions & Taper Profiles (`DeformSection.tsx`, `deformOps.ts`, `DeformAxisModeControls.tsx`)**: Added independent **Region** selectors (**Top**, **Bottom**, **Middle**, **Top and bottom**) for Taper, Twist, and Bend, plus **Linear** / **Smooth** taper profile modes (with expanded unit tests in `deformOps.test.ts`).
+
+### Changed
+- **Bevel Master Overhaul (`bevelGeometry.ts`, `bevelTopology.ts`, `useViewportBevel.ts`)**: Major upgrade to edge bevel topology extraction, descriptor resolution, miter handling, and viewport picking (with expanded unit tests in `bevelGeometry.test.ts`).
+- **Modular Refactor & Worker Transfer Extraction**: Split large UI monoliths (`App.tsx`, `InspectorPanel.tsx`, `DeformSection.tsx`) into cohesive components and hooks (`LoadingOverlay`, `InstanceModals`, `InspectorHeader`, `VectorStyleSection`, `DeformAxisModeControls`, `DeformHeightControl`, `DeformParamControl`, `useTaskProgress`, `useUiTheme`, `useTransformAxisCommit`, `useInspectorAppearancePopover`, `useInspectorHollowPreview`, `usePrimitiveInspectorEdits`) and extracted shared geometry serialization into `src/three/geometryTransfer.ts`.
+- **Localization (`translations.ts`)**: Added EN/PL keys for Deform regions/profiles, instance link/unlink dialogs (`InstanceModals`), vector border alignment (`Inside`/`Center`/`Outside`), and localized the `LoadingOverlay` cancel button (544 keys per language, exact parity).
+
+### Fixed
+- **Orthographic Bevel Picking & Non-Finite Guards (`useViewportBevel.ts`, `bevelGeometry.ts`, `bevelTopology.ts`)**: Fixed bevel edge visibility culling and depth checks for orthographic cameras, guarded against non-finite scaled coordinates in `extractBevelTopology()`, and returned safely when miter advancement produces non-finite values in `collapseInwardFolds()`.
+- **CSG Worker Resilience (`groupCsgWorker.ts`, `groupCsg.worker.ts`)**: Added stale-worker guards in `onmessage`/`onerror`, handled `onmessageerror` with clean worker reset, wrapped `postMessage` in `try/catch` to avoid stuck queues, and included `intersect` geometry buffers in `transferables()`.
+- **Autosave, Array Preview & Geometry Lifecycle**: Hardened autosave persistence (`useAutosave.ts`, `projectStorage.ts`), array preview interaction (`useViewportArrayPreview.ts`), keyboard shortcuts (`useKeyboardShortcuts.ts`), and geometry disposal/refcounting (`geometryLifecycle.ts`, `geometryLifecycle.test.ts`).
+
 ## [0.2.6-alpha] - 2026-12-26
 ### Added
 - **Array Tool — Linear, Grid & Radial (`ArraySection`, `useViewportArrayPreview`, `arrayOps.ts`)**: Added non-destructive live 3D array preview inside the **Move & Array** tool (also accessible from the context menu **Array...** and `TransformBar`) supporting **Linear** (step/total), **Grid** (X/Y/Z gap/span with 50% alternate-row stagger), and **Radial** (radius, angle, helix step, pivot at radius or plate center `0,0`, rotate copies) modes, plus interactive 3D count pills (`−` / `+` / scroll) and drag overlays, optional **Link as instances** and **Group result** on apply, max copy cap, and dedicated Undo/Redo history for array edits (with unit tests in `arrayOps.test.ts`).

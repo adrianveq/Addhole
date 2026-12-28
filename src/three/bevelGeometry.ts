@@ -395,6 +395,9 @@ function collapseInwardFolds(
           (outEnd.y - cand.y) * segDirs[outSeg].y +
           (outEnd.z - cand.z) * segDirs[outSeg].z
 
+        if (!Number.isFinite(inAdv) || !Number.isFinite(outAdv)) {
+          return null
+        }
         if (inAdv > 1e-4 && outAdv > 1e-4) {
           miter = cand
           break

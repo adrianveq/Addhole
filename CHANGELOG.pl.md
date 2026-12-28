@@ -4,6 +4,22 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [Unreleased]
 
+## [0.2.7-alpha] - 2026-12-28
+### Dodano
+- **Magnetyczne przyciąganie do obiektów (`magneticSnap.ts`, `ViewportCanvas.tsx`, `PlateSettingsModal.tsx`)**: Dodano niezależne **Przyciąganie do obiektów** (przełączane osobno od **Przyciągania do siatki** w ustawieniach stołu), które przyciąga modele do ścianek, krawędzi, środków, punktów i stołu roboczego (z testami w `magneticSnap.test.ts`).
+- **Własna kolejność narzędzi w `TransformBar` (`useTransformBarOrder.ts`)**: Dodano zapisywane przestawianie kolejności narzędzi na pasku transformacji metodą przeciągnij i upuść.
+- **Obszary i profile w Deform (`DeformSection.tsx`, `deformOps.ts`, `DeformAxisModeControls.tsx`)**: Dodano niezależny wybór **Obszaru** (**Góra**, **Dół**, **Środek**, **Góra i dół**) dla Taper, Twist i Bend oraz wybór **Profilu** zwężenia (**Liniowy** / **Gładki**) wraz z rozbudowanymi testami w `deformOps.test.ts`.
+
+### Zmieniono
+- **Przebudowa Bevel Master (`bevelGeometry.ts`, `bevelTopology.ts`, `useViewportBevel.ts`)**: Duże ulepszenie ekstrakcji topologii krawędzi, dopasowania deskryptorów, obliczeń faz/zaokrągleń i wskazywania krawędzi w viewporcie (z rozbudowanymi testami w `bevelGeometry.test.ts`).
+- **Refaktoryzacja i wydzielenie serializacji geometrii**: Rozbito rozbudowane pliki (`App.tsx`, `InspectorPanel.tsx`, `DeformSection.tsx`) na mniejsze komponenty i hooki (`LoadingOverlay`, `InstanceModals`, `InspectorHeader`, `VectorStyleSection`, `DeformAxisModeControls`, `DeformHeightControl`, `DeformParamControl`, `useTaskProgress`, `useUiTheme`, `useTransformAxisCommit`, `useInspectorAppearancePopover`, `useInspectorHollowPreview`, `usePrimitiveInspectorEdits`) oraz wydzielono współdzieloną serializację do `src/three/geometryTransfer.ts`.
+- **Tłumaczenia (`translations.ts`)**: Dodano klucze EN/PL dla obszarów i profili Deform, okien łączenia/odłączania instancji (`InstanceModals`), wyrównania obrysu wektora (`Wewnątrz`/`Środek`/`Na zewnątrz`) oraz przycisku **Anuluj** w `LoadingOverlay` (544 klucze w każdym języku, pełna zgodność).
+
+### Poprawiono
+- **Wskazywanie krawędzi Bevel w rzucie ortogonalnym i ochrona przed `NaN` (`useViewportBevel.ts`, `bevelGeometry.ts`, `bevelTopology.ts`)**: Poprawiono sprawdzanie widoczności i głębokości krawędzi Bevel dla kamery ortogonalnej, zabezpieczono `extractBevelTopology()` przed nieskończonymi/`NaN` współrzędnymi po skalowaniu oraz dodano bezpieczne wyjście w `collapseInwardFolds()` dla nieprawidłowych wartości miter.
+- **Odporność Workera CSG (`groupCsgWorker.ts`, `groupCsg.worker.ts`)**: Dodano sprawdzanie aktualności instancji workera w `onmessage`/`onerror`, obsługę `onmessageerror` z resetem workera, blok `try/catch` wokół `postMessage` (zapobiega blokowaniu kolejki) oraz transfer buforów dla operacji `intersect`.
+- **Autozapis, podgląd szyku i cykl życia geometrii**: Ulepszono niezawodność autozapisu (`useAutosave.ts`, `projectStorage.ts`), podglądu szyku (`useViewportArrayPreview.ts`), skrótów klawiaturowych (`useKeyboardShortcuts.ts`) oraz zliczania referencji geometrii (`geometryLifecycle.ts`, `geometryLifecycle.test.ts`).
+
 ## [0.2.6-alpha] - 2026-12-26
 ### Dodano
 - **Narzędzie Szyk — Liniowy, Siatka i Kołowy (`ArraySection`, `useViewportArrayPreview`, `arrayOps.ts`)**: Dodano nieniszczący podgląd szyku 3D na żywo w narzędziu **Przesuń i Szyk** (również z menu kontekstowego **Szyk...** oraz paska `TransformBar`) z trybami **Liniowy** (krok/całość), **Siatka** (szczelina/zakres X/Y/Z z przesunięciem co drugiego rzędu o 50%) oraz **Kołowy** (promień, kąt, skok spirali, środek obrotu przy promieniu lub na środku stołu `0,0`, obracanie kopii), interaktywnymi kapsułkami liczby kopii w 3D (`−` / `+` / scroll) i etykietami przeciągania, opcjami **Połącz jako instancje** i **Grupuj wynik** przy zatwierdzaniu, limitem kopii oraz osobną historią Cofnij/Ponów dla zmian szyku (z testami jednostkowymi w `arrayOps.test.ts`).
