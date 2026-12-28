@@ -885,6 +885,59 @@ function harmonizeComponentWinding(positions: number[], indices: number[]): numb
   const visited = new Uint8Array(triCount)
   let flippedTotal = 0
 
+  type CompInfo = {
+    comp: number[]
+    signedSixVol: number
+    minX: number
+    maxX: number
+    minY: number
+    maxY: number
+    minZ: number
+    maxZ: number
+    px: number
+    py: number
+    pz: number
+  }
+  const components: CompInfo[] = []
+
+  const isPointInsideComponent = (
+    px: number,
+    py: number,
+    pz: number,
+    otherComp: number[]
+  ): boolean => {
+    // Slightly tilted +X ray to avoid hitting box edges/vertices squarely
+    const dx = 1
+    const dy = 1.13e-4
+    const dz = 1.37e-4
+    let hits = 0
+    for (const t of otherComp) {
+      const ia = indices[t * 3] * 3
+      const ib = indices[t * 3 + 1] * 3
+      const ic = indices[t * 3 + 2] * 3
+      const v0x = positions[ia], v0y = positions[ia + 1], v0z = positions[ia + 2]
+      const e1x = positions[ib] - v0x, e1y = positions[ib + 1] - v0y, e1z = positions[ib + 2] - v0z
+      const e2x = positions[ic] - v0x, e2y = positions[ic + 1] - v0y, e2z = positions[ic + 2] - v0z
+      const hx = dy * e2z - dz * e2y
+      const hy = dz * e2x - dx * e2z
+      const hz = dx * e2y - dy * e2x
+      const a = e1x * hx + e1y * hy + e1z * hz
+      if (Math.abs(a) < 1e-12) continue
+      const f = 1 / a
+      const sx = px - v0x, sy = py - v0y, sz = pz - v0z
+      const u = f * (sx * hx + sy * hy + sz * hz)
+      if (u < 0 || u > 1) continue
+      const qx = sy * e1z - sz * e1y
+      const qy = sz * e1x - sx * e1z
+      const qz = sx * e1y - sy * e1x
+      const v = f * (dx * qx + dy * qy + dz * qz)
+      if (v < 0 || u + v > 1) continue
+      const rayT = f * (e2x * qx + e2y * qy + e2z * qz)
+      if (rayT > 1e-9) hits++
+    }
+    return (hits & 1) === 1
+  }
+
   for (let start = 0; start < triCount; start++) {
     if (visited[start]) continue
     const comp: number[] = []
@@ -929,8 +982,12 @@ function harmonizeComponentWinding(positions: number[], indices: number[]): numb
       }
     }
 
-    // Orient closed component outward (positive signed volume)
     let signedSixVol = 0
+    let minX = Infinity, maxX = -Infinity
+    let minY = Infinity, maxY = -Infinity
+    let minZ = Infinity, maxZ = -Infinity
+    let px = 0, py = 0, pz = 0
+    let pickedPoint = false
     for (const t of comp) {
       const ia = indices[t * 3] * 3
       const ib = indices[t * 3 + 1] * 3
@@ -942,15 +999,70 @@ function harmonizeComponentWinding(positions: number[], indices: number[]): numb
         ax * (by * cz - bz * cy) +
         ay * (bz * cx - bx * cz) +
         az * (bx * cy - by * cx)
+      if (ax < minX) minX = ax; if (ax > maxX) maxX = ax
+      if (bx < minX) minX = bx; if (bx > maxX) maxX = bx
+      if (cx < minX) minX = cx; if (cx > maxX) maxX = cx
+      if (ay < minY) minY = ay; if (ay > maxY) maxY = ay
+      if (by < minY) minY = by; if (by > maxY) maxY = by
+      if (cy < minY) minY = cy; if (cy > maxY) maxY = cy
+      if (az < minZ) minZ = az; if (az > maxZ) maxZ = az
+      if (bz < minZ) minZ = bz; if (bz > maxZ) maxZ = bz
+      if (cz < minZ) minZ = cz; if (cz > maxZ) maxZ = cz
+      if (!pickedPoint) {
+        const e1x = bx - ax, e1y = by - ay, e1z = bz - az
+        const e2x = cx - ax, e2y = cy - ay, e2z = cz - az
+        const nx = e1y * e2z - e1z * e2y
+        const ny = e1z * e2x - e1x * e2z
+        const nz = e1x * e2y - e1y * e2x
+        if (nx * nx + ny * ny + nz * nz > 1e-12) {
+          px = (ax + bx + cx) / 3
+          py = (ay + by + cy) / 3
+          pz = (az + bz + cz) / 3
+          pickedPoint = true
+        }
+      }
     }
-    if (signedSixVol < -1e-6) {
-      for (const t of comp) {
+    components.push({
+      comp,
+      signedSixVol,
+      minX, maxX, minY, maxY, minZ, maxZ,
+      px, py, pz,
+    })
+  }
+
+  for (let i = 0; i < components.length; i++) {
+    const ci = components[i]
+    let depth = 0
+    if (components.length > 1) {
+      const absVolI = Math.abs(ci.signedSixVol)
+      for (let j = 0; j < components.length; j++) {
+        if (i === j) continue
+        const cj = components[j]
+        if (Math.abs(cj.signedSixVol) <= absVolI + 1e-6) continue
+        if (
+          ci.px < cj.minX || ci.px > cj.maxX ||
+          ci.py < cj.minY || ci.py > cj.maxY ||
+          ci.pz < cj.minZ || ci.pz > cj.maxZ
+        ) {
+          continue
+        }
+        if (isPointInsideComponent(ci.px, ci.py, ci.pz, cj.comp)) {
+          depth++
+        }
+      }
+    }
+    const wantInward = (depth & 1) === 1
+    const shouldFlip = wantInward
+      ? ci.signedSixVol > 1e-6
+      : ci.signedSixVol < -1e-6
+    if (shouldFlip) {
+      for (const t of ci.comp) {
         const base = t * 3
         const tmp = indices[base + 1]
         indices[base + 1] = indices[base + 2]
         indices[base + 2] = tmp
       }
-      flippedTotal += comp.length
+      flippedTotal += ci.comp.length
     }
   }
 

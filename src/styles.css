@@ -313,7 +313,7 @@ button:not(:disabled):active {
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 539px), (max-width: 900px) and (min-height: 521px) {
   .adivi-bottom-snapshot-group,
   .adivi-bottom-save-btn,
   .adivi-bottom-export-label {
@@ -403,7 +403,9 @@ button:not(:disabled):active {
 .adivi-inspector-scroll,
 .adivi-inspector-panel,
 .adivi-changelog-scroll,
-.adivi-text-font-picker-menu {
+.adivi-text-font-picker-menu,
+.adivi-modal-body,
+.adivi-modal-card--scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
 }
@@ -416,7 +418,9 @@ button:not(:disabled):active {
 .adivi-inspector-scroll::-webkit-scrollbar,
 .adivi-inspector-panel::-webkit-scrollbar,
 .adivi-changelog-scroll::-webkit-scrollbar,
-.adivi-text-font-picker-menu::-webkit-scrollbar {
+.adivi-text-font-picker-menu::-webkit-scrollbar,
+.adivi-modal-body::-webkit-scrollbar,
+.adivi-modal-card--scroll::-webkit-scrollbar {
   width: 4px;
   height: 4px;
 }
@@ -425,7 +429,9 @@ button:not(:disabled):active {
 .adivi-inspector-scroll::-webkit-scrollbar-track,
 .adivi-inspector-panel::-webkit-scrollbar-track,
 .adivi-changelog-scroll::-webkit-scrollbar-track,
-.adivi-text-font-picker-menu::-webkit-scrollbar-track {
+.adivi-text-font-picker-menu::-webkit-scrollbar-track,
+.adivi-modal-body::-webkit-scrollbar-track,
+.adivi-modal-card--scroll::-webkit-scrollbar-track {
   background: transparent;
 }
 
@@ -433,7 +439,9 @@ button:not(:disabled):active {
 .adivi-inspector-scroll::-webkit-scrollbar-thumb,
 .adivi-inspector-panel::-webkit-scrollbar-thumb,
 .adivi-changelog-scroll::-webkit-scrollbar-thumb,
-.adivi-text-font-picker-menu::-webkit-scrollbar-thumb {
+.adivi-text-font-picker-menu::-webkit-scrollbar-thumb,
+.adivi-modal-body::-webkit-scrollbar-thumb,
+.adivi-modal-card--scroll::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.35);
   border-radius: 99px;
 }
@@ -442,7 +450,34 @@ button:not(:disabled):active {
   background: rgba(148, 163, 184, 0.5);
 }
 
-@media (max-width: 900px) {
+.adivi-modal-backdrop {
+  box-sizing: border-box;
+  padding:
+    max(12px, env(safe-area-inset-top))
+    max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(12px, env(safe-area-inset-left)) !important;
+}
+
+.adivi-modal-card {
+  box-sizing: border-box;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-width: calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+}
+
+.adivi-modal-card--scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.adivi-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 539px), (max-width: 900px) and (min-height: 521px) {
   .adivi-panel-resize-handle {
     display: flex !important;
   }
@@ -740,19 +775,227 @@ button:not(:disabled):active {
   }
 }
 
-@media (max-height: 520px) and (min-width: 701px) and (max-width: 900px) {
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) {
+  :root {
+    --adivi-land-top: max(8px, env(safe-area-inset-top));
+    --adivi-land-bottom: max(8px, env(safe-area-inset-bottom));
+    --adivi-land-left: max(10px, env(safe-area-inset-left));
+    --adivi-land-right: max(10px, env(safe-area-inset-right));
+    --adivi-land-safe-v: calc(var(--adivi-land-top) + var(--adivi-land-bottom));
+  }
+
+  .adivi-modal-backdrop {
+    padding:
+      max(8px, env(safe-area-inset-top))
+      max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(8px, env(safe-area-inset-left)) !important;
+  }
+
+  .adivi-modal-card {
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) !important;
+    max-width: calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)) !important;
+  }
+
+  .adivi-top-toolbar {
+    top: var(--adivi-land-top) !important;
+    left: var(--adivi-land-left) !important;
+    width: auto !important;
+    max-width: calc(100vw - var(--adivi-land-left) - var(--adivi-land-right)) !important;
+    gap: 5px !important;
+  }
+
+  .adivi-top-toolbar > div:first-child {
+    gap: 4px !important;
+  }
+
+  .adivi-top-toolbar > div:first-child > button,
+  .adivi-top-toolbar > div:first-child > div > button {
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px;
+    min-height: 32px;
+  }
+
+  .adivi-main-menu-dropdown {
+    top: 36px !important;
+    max-height: calc(100dvh - var(--adivi-land-safe-v) - 44px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+  }
+
+  .adivi-objects-panel.adivi-objects-panel-collapsed {
+    width: max-content !important;
+    max-width: 44vw !important;
+    padding: 5px 8px !important;
+  }
+
+  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) {
+    width: min(236px, 34vw) !important;
+    min-width: 190px !important;
+    max-width: 36vw !important;
+    max-height: calc(100dvh - var(--adivi-land-safe-v) - 108px) !important;
+    overflow: hidden;
+  }
+
+  .adivi-objects-panel:not(.adivi-objects-panel-collapsed) .adivi-objects-scroll {
+    height: min(var(--adivi-mobile-panel-height, 235px), calc(100dvh - var(--adivi-land-safe-v) - 172px)) !important;
+    max-height: calc(100dvh - var(--adivi-land-safe-v) - 172px) !important;
+    min-height: 48px;
+  }
+
+  .adivi-panel-width-resize-handle {
+    display: none !important;
+  }
+
   .adivi-inspector-panel {
-    max-height: calc(100dvh - 130px) !important;
+    top: var(--adivi-land-top) !important;
+    right: var(--adivi-land-right) !important;
+    left: auto !important;
+    bottom: auto !important;
   }
 
-  .adivi-objects-scroll {
-    max-height: calc(100dvh - 270px) !important;
+  .adivi-inspector-panel.adivi-inspector-panel-collapsed {
+    width: max-content !important;
+    max-width: 44vw !important;
+    padding: 6px 10px !important;
   }
 
-  .adivi-bottom-display button,
-  .adivi-bottom-actions > button,
-  .adivi-bottom-actions > div > button {
-    min-height: 40px;
+  .adivi-inspector-panel.adivi-inspector-panel-expanded {
+    width: min(252px, 36vw) !important;
+    min-width: 205px !important;
+    max-width: 38vw !important;
+    max-height: calc(100dvh - var(--adivi-land-safe-v) - 44px) !important;
+    padding: 8px 3px 4px 9px !important;
+    gap: 6px !important;
+  }
+
+  .adivi-transform-bar,
+  .adivi-transform-bar.adivi-transform-bar-below-objects,
+  .adivi-transform-bar.adivi-transform-bar-below-inspector {
+    top: var(--adivi-land-top) !important;
+    gap: 4px !important;
+  }
+
+  .adivi-transform-bar.adivi-transform-bar--land-row2,
+  .adivi-transform-bar.adivi-transform-bar--land-row2.adivi-transform-bar-below-objects,
+  .adivi-transform-bar.adivi-transform-bar--land-row2.adivi-transform-bar-below-inspector {
+    top: calc(var(--adivi-land-top) + 37px) !important;
+  }
+
+  .adivi-transform-bar > div:first-child > div,
+  .adivi-transform-bar > div:first-child > div > div:first-child {
+    height: 32px !important;
+  }
+
+  .adivi-transform-bar > div:first-child button[data-tool-id],
+  .adivi-transform-bar > div:first-child > div > div:first-child > button {
+    height: 28px !important;
+    width: 30px !important;
+  }
+
+  .adivi-transform-contextual button,
+  .adivi-transform-contextual > div {
+    height: 26px !important;
+    font-size: 11.5px !important;
+  }
+
+  .adivi-bottom-bar {
+    left: var(--adivi-land-left) !important;
+    right: var(--adivi-land-right) !important;
+    bottom: var(--adivi-land-bottom) !important;
+  }
+
+  .adivi-bottom-display {
+    gap: 4px !important;
+  }
+
+  .adivi-display-toggles {
+    gap: 4px !important;
+  }
+
+  .adivi-display-toggles button {
+    width: 28px !important;
+    height: 28px !important;
+  }
+
+  .adivi-view-presets {
+    gap: 3px !important;
+  }
+
+  .adivi-view-presets button {
+    height: 28px !important;
+    font-size: 11.5px !important;
+    padding: 0 7px !important;
+  }
+
+  .adivi-view-presets button.adivi-bottom-focus-btn {
+    width: 28px !important;
+    padding: 0 !important;
+  }
+
+  .adivi-bottom-actions {
+    gap: 5px !important;
+  }
+
+  .adivi-bottom-snapshot-group,
+  .adivi-bottom-save-btn,
+  .adivi-bottom-export-btn {
+    height: 30px !important;
+  }
+
+  .adivi-mode-banner {
+    bottom: calc(var(--adivi-land-bottom) + 42px) !important;
+    padding: 5px 10px !important;
+    font-size: 12px !important;
+    max-width: calc(100vw - var(--adivi-land-left) - var(--adivi-land-right) - 16px) !important;
+  }
+
+  .adivi-mode-banner.adivi-mode-banner--stacked {
+    bottom: calc(var(--adivi-land-bottom) + 78px) !important;
+  }
+
+  .adivi-empty-scene-drop {
+    padding: 12px 22px 14px !important;
+    max-height: calc(100dvh - 104px);
+    overflow-y: auto;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) and (max-width: 779px) {
+  .adivi-top-toolbar.adivi-mobile-inspector-open .adivi-objects-panel {
+    display: none !important;
+  }
+
+  .adivi-inspector-panel.adivi-mobile-objects-open {
+    display: none !important;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 540px) and (max-width: 859px) {
+  .adivi-bottom-snapshot-group > button:first-child > span,
+  .adivi-bottom-save-btn > span,
+  .adivi-bottom-export-label {
+    display: none !important;
+  }
+
+  .adivi-bottom-export-count {
+    display: inline !important;
+  }
+
+  .adivi-bottom-snapshot-group > button:first-child,
+  .adivi-bottom-save-btn,
+  .adivi-bottom-export-btn {
+    padding: 0 7px !important;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 860px) {
+  .adivi-bottom-snapshot-group > button:first-child,
+  .adivi-bottom-save-btn,
+  .adivi-bottom-export-btn {
+    font-size: 12px !important;
+    padding: 0 9px !important;
   }
 }
 

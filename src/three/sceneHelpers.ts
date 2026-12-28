@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { applyMaterialType } from "./materialCache"
+import { setMaterialOverhangEligible } from "./woodShader"
 import { ensureBoundingBox } from "./meshBvh"
 import { AXIS_COLORS } from "./transformBoxRig"
 import { PlateAxisVisibility, SceneObject } from "../types/editor"
@@ -916,4 +917,5 @@ export function applySceneObjectMeshAppearance(
     mat.emissive.set("#CBD5E1")
     mat.emissiveIntensity = 0.1
   }
+  setMaterialOverhangEligible(mat, !obj.isHole && !obj.isGhostContext)
 }

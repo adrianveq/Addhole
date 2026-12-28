@@ -15,10 +15,11 @@ import {
   recordDiagnosticEvent,
   setDiagnosticSceneStatsProvider,
 } from "./utils/diagnostics"
-import { safeRemoveItem } from "./utils/safeStorage"
+import { safeGetItem, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
 import { usePanelLayout } from "./hooks/usePanelLayout"
+import { isSinglePanelOnlyViewport } from "./hooks/useViewportLayout"
 import { useWatertightCheck } from "./hooks/useWatertightCheck"
 import { useMeasurements } from "./hooks/useMeasurements"
 import { ModeBanners } from "./components/app/ModeBanners"
@@ -217,9 +218,13 @@ import {
 import {
   buildExportFilename,
   exportPartsTo3mfBlob,
+  exportPartsToGlbBlob,
+  exportPartsToObjBlob,
   exportPartsToStlBlob,
+  exportPartsToStlZipBlob,
   saveProjectToFile,
 } from "./utils/projectFileActions"
+import type { ExportFormat } from "./utils/exportVolume"
 import { computeAlignDeltas, computeDistributeDeltas } from "./utils/alignHelpers"
 
 type HistoryStacks = { past: EditorSnapshot[]; future: EditorSnapshot[] }
@@ -332,7 +337,7 @@ export function Adivi3DModelViewer() {
       setObjectsCollapsed((current) => {
         const next =
           typeof value === "function" ? value(current) : value
-        if (window.innerWidth <= 900 && !next) {
+        if (isSinglePanelOnlyViewport(window.innerWidth, window.innerHeight) && !next) {
           setInspectorCollapsed(true)
         }
         return next
@@ -343,18 +348,20 @@ export function Adivi3DModelViewer() {
       setInspectorCollapsed((current) => {
         const next =
           typeof value === "function" ? value(current) : value
-        if (window.innerWidth <= 900 && !next) {
+        if (isSinglePanelOnlyViewport(window.innerWidth, window.innerHeight) && !next) {
           setObjectsCollapsed(true)
         }
         return next
       })
     }, [])
   const wasNarrowViewportRef = React.useRef(
-    typeof window !== "undefined" ? window.innerWidth <= 900 : false,
+    typeof window !== "undefined"
+      ? isSinglePanelOnlyViewport(window.innerWidth, window.innerHeight)
+      : false,
   )
   React.useEffect(() => {
     const handleResize = () => {
-      const isNarrow = window.innerWidth <= 900
+      const isNarrow = isSinglePanelOnlyViewport(window.innerWidth, window.innerHeight)
       if (isNarrow && !wasNarrowViewportRef.current) {
         wasNarrowViewportRef.current = true
         setObjectsCollapsed(true)
@@ -385,6 +392,23 @@ export function Adivi3DModelViewer() {
   const [simplifyPercent, setSimplifyPercent] = React.useState<number>(50)
   const [showWireframe, setShowWireframe] = React.useState(false)
   const [showQuads, setShowQuads] = React.useState(false)
+  const [showOverhangs, setShowOverhangs] = React.useState<boolean>(() => {
+    const saved = safeGetItem("adivi.showOverhangs")
+    return saved === null ? true : saved !== "0"
+  })
+  const [overhangAngleDeg, setOverhangAngleDeg] = React.useState<number>(() => {
+    const saved = Number(safeGetItem("adivi.overhangAngleDeg"))
+    return Number.isFinite(saved) && saved >= 15 && saved <= 80
+      ? Math.round(saved)
+      : 45
+  })
+  React.useEffect(() => {
+    safeSetItem("adivi.showOverhangs", showOverhangs ? "1" : "0")
+  }, [showOverhangs])
+  React.useEffect(() => {
+    safeSetItem("adivi.overhangAngleDeg", String(overhangAngleDeg))
+  }, [overhangAngleDeg])
+  const [exportModalOpen, setExportModalOpen] = React.useState(false)
 
   // Snapshot settings
   const [snapshotModalOpen, setSnapshotModalOpen] = React.useState(false)
@@ -3253,6 +3277,7 @@ export function Adivi3DModelViewer() {
         plateSettingsOpen ||
         roundedBoxModalOpen ||
         snapshotModalOpen ||
+        exportModalOpen ||
         changelogModalOpen ||
         aboutModalOpen ||
         loadingText
@@ -3274,6 +3299,8 @@ export function Adivi3DModelViewer() {
         setPlateSettingsOpen(false)
       } else if (snapshotModalOpen) {
         setSnapshotModalOpen(false)
+      } else if (exportModalOpen) {
+        setExportModalOpen(false)
       } else if (roundedBoxModalOpen) {
         setRoundedBoxModalOpen(false)
       } else if (changelogModalOpen) {
@@ -6141,8 +6168,7 @@ export function Adivi3DModelViewer() {
     })
   }
 
-  const handleExportStl = async () => {
-    const hasSel = selectedIds.length > 0
+  const handleExportStl = async (hasSel = selectedIds.length > 0) => {
     const roots = getExportRoots(hasSel)
     if (!roots.length) return
     recordDiagnosticEvent("export_stl", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
@@ -6167,8 +6193,7 @@ export function Adivi3DModelViewer() {
     }
   }
 
-  const handleExport3mf = async () => {
-    const hasSel = selectedIds.length > 0
+  const handleExport3mf = async (hasSel = selectedIds.length > 0) => {
     const roots = getExportRoots(hasSel)
     if (!roots.length) return
     recordDiagnosticEvent("export_3mf", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
@@ -6190,6 +6215,88 @@ export function Adivi3DModelViewer() {
     } finally {
       setLoadingText("")
     }
+  }
+
+  const handleExportZip = async (hasSel = selectedIds.length > 0) => {
+    const roots = getExportRoots(hasSel)
+    if (!roots.length) return
+    recordDiagnosticEvent("export_zip", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
+    try {
+      const parts = await prepareExportParts(roots)
+      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
+      downloadBlob(
+        await exportPartsToStlZipBlob(parts),
+        buildExportFilename(roots, hasSel, "zip")
+      )
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return
+      console.error(error)
+      alert(
+        error instanceof Error
+          ? t("app.err.exportZipMsg", { msg: error.message })
+          : t("app.err.exportZip")
+      )
+    } finally {
+      setLoadingText("")
+    }
+  }
+
+  const handleExportObj = async (hasSel = selectedIds.length > 0) => {
+    const roots = getExportRoots(hasSel)
+    if (!roots.length) return
+    recordDiagnosticEvent("export_obj", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
+    try {
+      const parts = await prepareExportParts(roots)
+      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
+      downloadBlob(
+        await exportPartsToObjBlob(parts),
+        buildExportFilename(roots, hasSel, "obj")
+      )
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return
+      console.error(error)
+      alert(
+        error instanceof Error
+          ? t("app.err.exportObjMsg", { msg: error.message })
+          : t("app.err.exportObj")
+      )
+    } finally {
+      setLoadingText("")
+    }
+  }
+
+  const handleExportGlb = async (hasSel = selectedIds.length > 0) => {
+    const roots = getExportRoots(hasSel)
+    if (!roots.length) return
+    recordDiagnosticEvent("export_glb", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
+    try {
+      const parts = await prepareExportParts(roots)
+      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
+      downloadBlob(
+        await exportPartsToGlbBlob(parts),
+        buildExportFilename(roots, hasSel, "glb")
+      )
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return
+      console.error(error)
+      alert(
+        error instanceof Error
+          ? t("app.err.exportGlbMsg", { msg: error.message })
+          : t("app.err.exportGlb")
+      )
+    } finally {
+      setLoadingText("")
+    }
+  }
+
+  const handleConfirmExport = (format: ExportFormat, scope: "selected" | "all") => {
+    setExportModalOpen(false)
+    const hasSel = scope === "selected"
+    if (format === "3mf") void handleExport3mf(hasSel)
+    else if (format === "zip") void handleExportZip(hasSel)
+    else if (format === "obj") void handleExportObj(hasSel)
+    else if (format === "glb") void handleExportGlb(hasSel)
+    else void handleExportStl(hasSel)
   }
 
   const executeSnapshot = async () => {
@@ -6431,6 +6538,55 @@ export function Adivi3DModelViewer() {
         unit: lengthUnit,
       })
 
+  const handleResetScale = React.useCallback(() => {
+    patchSelected((o) => {
+      const home = getTransformHome(o).scale
+      return { ...o, scale: { ...home } }
+    })
+  }, [patchSelected])
+
+  const unbakedTools = React.useMemo(
+    () => ({
+      deform: objects.some(
+        (o) =>
+          selectedIds.includes(o.id) &&
+          !o.isAssembly &&
+          hasActiveDeform(o.deform)
+      ),
+      bevel:
+        objects.some(
+          (o) =>
+            selectedIds.includes(o.id) &&
+            !o.isAssembly &&
+            Boolean(
+              (o.bevelBaseGeometry && (o.bevelModifiers?.length ?? 0) > 0) ||
+                (o.bevelModifiers ?? []).some((e) => e.edges.length > 0)
+            )
+        ) ||
+        (Boolean(bevelObjectId) &&
+          bevelEntries.some((e) => e.edges.length > 0)),
+      hollow: objects.some(
+        (o) =>
+          selectedIds.includes(o.id) &&
+          !o.isAssembly &&
+          Math.abs(o.hollowMm ?? 0) > 1e-6
+      ),
+      inflate: objects.some(
+        (o) =>
+          selectedIds.includes(o.id) &&
+          !o.isAssembly &&
+          Math.abs(o.inflateMm ?? 0) > 1e-6
+      ),
+      cut: objects.some(
+        (o) =>
+          selectedIds.includes(o.id) &&
+          !o.isAssembly &&
+          hasActiveClipSection(o.clipSection)
+      ),
+    }),
+    [objects, selectedIds, bevelObjectId, bevelEntries]
+  )
+
   return (
     <div
       onMouseMove={(event) => {
@@ -6557,6 +6713,8 @@ export function Adivi3DModelViewer() {
         showScaleRef={showScaleRef}
         showWireframe={showWireframe}
         showQuads={showQuads}
+        showOverhangs={showOverhangs}
+        overhangAngleDeg={overhangAngleDeg}
         layOnFaceMode={layOnFaceMode}
         setLayOnFaceMode={setLayOnFaceMode}
         marqueeSelectMode={marqueeSelectMode}
@@ -7048,12 +7206,23 @@ export function Adivi3DModelViewer() {
         setObjectSnapEnabled={setObjectSnapEnabled}
         snapStepMm={snapStepMm}
         setSnapStepMm={setSnapStepMm}
+        showOverhangs={showOverhangs}
+        setShowOverhangs={setShowOverhangs}
+        overhangAngleDeg={overhangAngleDeg}
+        setOverhangAngleDeg={setOverhangAngleDeg}
         applyPlateSettings={applyPlateSettings}
         confirmDialog={confirmDialog}
         setConfirmDialog={setConfirmDialog}
         svgModal={svgModal}
         setSvgModal={setSvgModal}
         confirmSvgImport={confirmSvgImport}
+        exportModalOpen={exportModalOpen}
+        setExportModalOpen={setExportModalOpen}
+        objects={objects}
+        selectedIds={selectedIds}
+        assemblyCsgCacheRef={assemblyCsgCacheRef}
+        getExportRoots={getExportRoots}
+        onConfirmExport={handleConfirmExport}
       />
 
       {/* HIDDEN FILE INPUTS */}
@@ -7126,12 +7295,7 @@ export function Adivi3DModelViewer() {
           }
         }}
         canBevelResetActiveEntry={Boolean(bevelObjectId && bevelEntries.length > 0)}
-          handleResetScale={() => {
-            patchSelected((o) => {
-              const home = getTransformHome(o).scale
-              return { ...o, scale: { ...home } }
-            })
-          }}
+          handleResetScale={handleResetScale}
           handleMirrorAxis={handleMirrorAxis}
           handleSymmetrizeAxis={handleSymmetrizeAxis}
           onMirrorHoverChange={setMirrorPreview}
@@ -7160,44 +7324,7 @@ export function Adivi3DModelViewer() {
           onApplyArray={handleApplyArray}
           onResetArray={handleResetArray}
           canApplyArray={arrayCopyInfo.copies > 0}
-          unbakedTools={{
-            deform: objects.some(
-              (o) =>
-                selectedIds.includes(o.id) &&
-                !o.isAssembly &&
-                hasActiveDeform(o.deform)
-            ),
-            bevel:
-              objects.some(
-                (o) =>
-                  selectedIds.includes(o.id) &&
-                  !o.isAssembly &&
-                  Boolean(
-                    (o.bevelBaseGeometry && (o.bevelModifiers?.length ?? 0) > 0) ||
-                      (o.bevelModifiers ?? []).some((e) => e.edges.length > 0)
-                  )
-              ) ||
-              (Boolean(bevelObjectId) &&
-                bevelEntries.some((e) => e.edges.length > 0)),
-            hollow: objects.some(
-              (o) =>
-                selectedIds.includes(o.id) &&
-                !o.isAssembly &&
-                Math.abs(o.hollowMm ?? 0) > 1e-6
-            ),
-            inflate: objects.some(
-              (o) =>
-                selectedIds.includes(o.id) &&
-                !o.isAssembly &&
-                Math.abs(o.inflateMm ?? 0) > 1e-6
-            ),
-            cut: objects.some(
-              (o) =>
-                selectedIds.includes(o.id) &&
-                !o.isAssembly &&
-                hasActiveClipSection(o.clipSection)
-            ),
-          }}
+          unbakedTools={unbakedTools}
         />
       )}
 
@@ -7641,7 +7768,7 @@ export function Adivi3DModelViewer() {
         objects={objects}
         handleSaveProjectFile={handleSaveProjectFile}
         savedBadge={savedBadge}
-        handleExportStl={handleExportStl}
+        onOpenExportModal={() => setExportModalOpen(true)}
         selectedIds={selectedIds}
         selectedTriCount={selectedTriCount}
       />

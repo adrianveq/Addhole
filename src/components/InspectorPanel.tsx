@@ -2,6 +2,7 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 import * as THREE from "three"
 import { safeGetItem, safeSetItem } from "../utils/safeStorage"
+import { isPortraitMobileViewport } from "../hooks/useViewportLayout"
 import {
   DEFAULT_TEXT_SHAPE_DATA,
   isTextSceneObject,
@@ -939,13 +940,13 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           title={t("inspector.panel.resizeVert")}
           onDoubleClick={(event) => {
             event.stopPropagation()
-            if (!window.matchMedia("(max-width: 900px)").matches) {
+            if (!isPortraitMobileViewport(window.innerWidth, window.innerHeight)) {
               setInspectorDesktopHeight(null)
             }
           }}
           onPointerDown={(event) => {
             event.stopPropagation()
-            const isMobile = window.matchMedia("(max-width: 900px)").matches
+            const isMobile = isPortraitMobileViewport(window.innerWidth, window.innerHeight)
             const startY = event.clientY
             if (isMobile) {
               const startHeight = inspectorListHeight
@@ -974,8 +975,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                   scrollEl.scrollHeight
                 : Number.POSITIVE_INFINITY
             const maxViewportHeight = Math.max(
-              140,
-              window.innerHeight - topOffset - 14
+              120,
+              window.innerHeight - topOffset - 48
             )
             const onMove = (moveEvent: PointerEvent) => {
               const next = startHeight + (moveEvent.clientY - startY)

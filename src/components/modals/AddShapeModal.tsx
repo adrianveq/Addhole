@@ -5,6 +5,7 @@ import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon, ObjectMiniature } from "../Icon"
 import { safeGetItem, safeSetItem } from "../../utils/safeStorage"
+import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
 function PrimitivePreview({
   kind,
@@ -73,6 +74,7 @@ export function AddShapeModal({
   onTriggerSvgInput: () => void
 }) {
   const t = useT()
+  const isPhoneLandscape = useIsPhoneLandscape()
   const [isHole, setIsHole] = React.useState(
     () => safeGetItem("adivi-add-shape-is-hole") === "1"
   )
@@ -172,6 +174,7 @@ export function AddShapeModal({
 
   return (
     <div
+      className="adivi-modal-backdrop"
       onClick={() => setAddMenuOpen(false)}
       style={{
         ...modalBackdrop,
@@ -181,30 +184,55 @@ export function AddShapeModal({
       }}
     >
       <div
+        className="adivi-modal-card adivi-modal-card--scroll"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 430,
-          maxHeight: "calc(100vh - 32px)",
-          overflowY: "auto",
-          boxSizing: "border-box",
+          maxWidth: isPhoneLandscape ? 660 : 430,
           opacity: draggingPrimitive ? 0 : 1,
           borderRadius: radius,
-          padding: 14,
+          padding: isPhoneLandscape ? "10px 12px" : 14,
           display: "flex",
           flexDirection: "column",
-          gap: 8,
+          gap: isPhoneLandscape ? 6 : 8,
         }}
       >
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
-            alignItems: "flex-start",
+            alignItems: "center",
+            gap: 10,
+            flexShrink: 0,
           }}
         >
-          <strong style={{ fontSize: 15.5 }}>{t("modal.add.title")}</strong>
+          <div
+            style={{
+              display: "flex",
+              alignItems: isPhoneLandscape ? "baseline" : "flex-start",
+              flexDirection: isPhoneLandscape ? "row" : "column",
+              gap: isPhoneLandscape ? 10 : 2,
+              minWidth: 0,
+            }}
+          >
+            <strong style={{ fontSize: isPhoneLandscape ? 14.5 : 15.5, whiteSpace: "nowrap" }}>
+              {t("modal.add.title")}
+            </strong>
+            {isPhoneLandscape && (
+              <span
+                style={{
+                  fontSize: 11,
+                  color: "#94A3B8",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {t("modal.add.hint")}
+              </span>
+            )}
+          </div>
           <button
             type="button"
             aria-label={t("modal.add.closeAria")}
@@ -214,14 +242,17 @@ export function AddShapeModal({
             <Icon name="x" size={16} />
           </button>
         </div>
-        <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
-          {t("modal.add.hint")}
-        </div>
+        {!isPhoneLandscape && (
+          <div style={{ fontSize: 11.5, color: "#94A3B8" }}>
+            {t("modal.add.hint")}
+          </div>
+        )}
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
-            gap: 8,
+            gap: isPhoneLandscape ? 6 : 8,
+            flexShrink: 0,
           }}
         >
           {(
@@ -241,7 +272,7 @@ export function AddShapeModal({
                 aria-pressed={active}
                 onClick={() => updateIsHole(isHoleOption)}
                 style={{
-                  height: 38,
+                  height: isPhoneLandscape ? 30 : 38,
                   padding: "0 12px",
                   borderRadius: rSm,
                   border: active
@@ -256,7 +287,7 @@ export function AddShapeModal({
                     : "rgba(255,255,255,0.04)",
                   color: active ? "#FFFFFF" : "#CBD5E1",
                   fontFamily: "inherit",
-                  fontSize: 12.5,
+                  fontSize: isPhoneLandscape ? 12 : 12.5,
                   fontWeight: 700,
                   display: "flex",
                   alignItems: "center",
@@ -275,7 +306,7 @@ export function AddShapeModal({
                     color: isHoleOption ? "#F87171" : "#E2E8F0",
                   }}
                 >
-                  <Icon name={isHoleOption ? "holeIcon" : "solidIcon"} size={22} />
+                  <Icon name={isHoleOption ? "holeIcon" : "solidIcon"} size={isPhoneLandscape ? 18 : 22} />
                 </span>
                 {isHoleOption && <span>{option.label}</span>}
               </button>
@@ -286,14 +317,15 @@ export function AddShapeModal({
           style={{
             height: 1,
             background: "rgba(255,255,255,0.08)",
-            margin: "2px 0",
+            margin: isPhoneLandscape ? "1px 0" : "2px 0",
+            flexShrink: 0,
           }}
         />
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(4, 1fr)",
-            gap: 8,
+            gridTemplateColumns: isPhoneLandscape ? "repeat(6, 1fr)" : "repeat(4, 1fr)",
+            gap: isPhoneLandscape ? 6 : 8,
           }}
         >
           {[
@@ -334,7 +366,7 @@ export function AddShapeModal({
                 e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.05)"
               }}
               style={{
-                height: 58,
+                height: isPhoneLandscape ? 46 : 58,
                 borderRadius: rSm,
                 border: "1px solid rgba(255,255,255,0.14)",
                 backgroundColor: "rgba(255,255,255,0.05)",
@@ -343,8 +375,8 @@ export function AddShapeModal({
                 flexDirection: "column",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 4,
-                fontSize: 11.5,
+                gap: isPhoneLandscape ? 2 : 4,
+                fontSize: isPhoneLandscape ? 10.5 : 11.5,
                 fontWeight: 600,
                 cursor: "grab",
                 touchAction: "none",
@@ -360,8 +392,9 @@ export function AddShapeModal({
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-            gap: 8,
-            paddingTop: 2,
+            gap: isPhoneLandscape ? 6 : 8,
+            paddingTop: isPhoneLandscape ? 0 : 2,
+            flexShrink: 0,
           }}
         >
           <button
@@ -378,7 +411,7 @@ export function AddShapeModal({
               e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)"
             }}
             style={{
-              height: 52,
+              height: isPhoneLandscape ? 36 : 52,
               borderRadius: rSm,
               border: "1px solid rgba(255,255,255,0.18)",
               backgroundColor: "rgba(255,255,255,0.08)",
@@ -409,7 +442,7 @@ export function AddShapeModal({
               e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)"
             }}
             style={{
-              height: 52,
+              height: isPhoneLandscape ? 36 : 52,
               borderRadius: rSm,
               border: "1px solid rgba(255,255,255,0.18)",
               backgroundColor: "rgba(255,255,255,0.08)",

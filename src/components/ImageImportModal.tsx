@@ -16,6 +16,7 @@ import {
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
 import { StepperNumberInput } from "./StepperNumberInput"
+import { useViewportLayout } from "../hooks/useViewportLayout"
 
 export type ImageImportMode = "shape" | "lithophane"
 
@@ -85,18 +86,16 @@ export function ImageImportModal({
     mesh: THREE.Mesh | null
     cameraInitialized: boolean
   } | null>(null)
-  const [isMobile, setIsMobile] = React.useState(() =>
-    typeof window !== "undefined" ? window.innerWidth < 640 : false
-  )
-  React.useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)")
-    const onChange = () => setIsMobile(mq.matches)
-    onChange()
-    mq.addEventListener("change", onChange)
-    return () => mq.removeEventListener("change", onChange)
-  }, [])
+  const { width: viewportWidth, height: viewportHeight, isPhoneLandscape } = useViewportLayout()
+  const isMobile = viewportWidth < 640 && !isPhoneLandscape
+  const previewHeight = isPhoneLandscape
+    ? Math.max(130, Math.min(185, viewportHeight - 155))
+    : isMobile
+      ? 220
+      : 250
 
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
+  const processedCanvasRef = React.useRef<HTMLCanvasElement | null>(null)
   type CropDragMode = "n" | "s" | "w" | "e" | "nw" | "ne" | "sw" | "se" | "move"
   const dragStateRef = React.useRef<{
     mode: CropDragMode
@@ -111,13 +110,8 @@ export function ImageImportModal({
     setDimYText(fmt(lengthToDisplay(nextY, lengthUnit)))
   }, [aspect, dimXCm, lengthUnit])
 
-  // Render live preview
+  // Cache thresholded/grayscale image on an offscreen canvas so crop drags stay fast
   React.useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext("2d")
-    if (!ctx) return
-
     const maxPreview = 520
     const scale = Math.min(
       maxPreview / Math.max(1, modal.image.naturalWidth),
@@ -125,20 +119,28 @@ export function ImageImportModal({
     )
     const cw = Math.max(2, Math.round(modal.image.naturalWidth * scale))
     const ch = Math.max(2, Math.round(modal.image.naturalHeight * scale))
-    canvas.width = cw
-    canvas.height = ch
+    let off = processedCanvasRef.current
+    if (!off) {
+      off = document.createElement("canvas")
+      processedCanvasRef.current = off
+    }
+    off.width = cw
+    off.height = ch
+    const octx = off.getContext("2d")
+    if (!octx) return
 
-    ctx.fillStyle = "#FFFFFF"
-    ctx.fillRect(0, 0, cw, ch)
-    ctx.drawImage(modal.image, 0, 0, cw, ch)
+    octx.fillStyle = "#FFFFFF"
+    octx.fillRect(0, 0, cw, ch)
+    octx.drawImage(modal.image, 0, 0, cw, ch)
 
-    const imgData = ctx.getImageData(0, 0, cw, ch)
+    const imgData = octx.getImageData(0, 0, cw, ch)
     const d = imgData.data
     const threshNorm = threshold / 255
 
     for (let i = 0; i < d.length; i += 4) {
       const a = d[i + 3] / 255
-      const lum = ((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255) * a + (1 - a)
+      const lum =
+        ((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255) * a + (1 - a)
       if (mode === "shape") {
         const solid = invert ? lum < threshNorm : lum >= threshNorm
         d[i] = solid ? 248 : 15
@@ -153,7 +155,22 @@ export function ImageImportModal({
         d[i + 3] = 255
       }
     }
-    ctx.putImageData(imgData, 0, 0)
+    octx.putImageData(imgData, 0, 0)
+  }, [modal.image, mode, threshold, invert])
+
+  // Render live preview (blits cached processed canvas + lightweight crop overlay)
+  React.useEffect(() => {
+    const canvas = canvasRef.current
+    const off = processedCanvasRef.current
+    if (!canvas || !off) return
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return
+
+    const cw = off.width
+    const ch = off.height
+    if (canvas.width !== cw) canvas.width = cw
+    if (canvas.height !== ch) canvas.height = ch
+    ctx.drawImage(off, 0, 0)
 
     // Draw crop overlay
     const cx = crop.x * cw
@@ -255,8 +272,8 @@ export function ImageImportModal({
     if (!el) return
 
     let disposed = false
-    const width = Math.max(180, el.clientWidth || 260)
-    const height = isMobile ? 220 : 250
+    const width = Math.max(180, el.clientWidth || (isPhoneLandscape ? 210 : 260))
+    const height = previewHeight
 
     const scene = new THREE.Scene()
     const cam = new THREE.PerspectiveCamera(36, width / height, 0.1, 2000)
@@ -314,7 +331,7 @@ export function ImageImportModal({
       preview3dSceneRef.current = null
       renderer.dispose()
     }
-  }, [previewView, isMobile])
+  }, [previewView, previewHeight, isPhoneLandscape])
 
   // Update 3D preview geometry without resetting camera
   React.useEffect(() => {
@@ -557,23 +574,26 @@ export function ImageImportModal({
   const unitLabel = lengthUnit
 
   return (
-    <div onClick={onClose} style={modalBackdrop}>
+    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
+        className="adivi-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
           width: "100%",
-          maxWidth: isMobile ? "100%" : 580,
-          maxHeight: "calc(100dvh - 24px)",
-          overflowY: "auto",
+          maxWidth: isPhoneLandscape ? 740 : isMobile ? "100%" : 580,
+          height: isPhoneLandscape ? "calc(100dvh - 16px)" : undefined,
+          maxHeight: isPhoneLandscape ? "calc(100dvh - 16px)" : "calc(100dvh - 24px)",
+          overflow: isPhoneLandscape ? "hidden" : undefined,
+          overflowY: isPhoneLandscape ? undefined : "auto",
           borderRadius: radius,
-          padding: isMobile ? 14 : 18,
+          padding: isPhoneLandscape ? "10px 14px" : isMobile ? 14 : 18,
           display: "flex",
           flexDirection: "column",
-          gap: isMobile ? 12 : 14,
+          gap: isPhoneLandscape ? 8 : isMobile ? 12 : 14,
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, flexShrink: 0 }}>
           <strong
             style={{
               fontSize: 15,
@@ -590,7 +610,7 @@ export function ImageImportModal({
         </div>
 
         {/* Mode Tabs */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, flexShrink: 0 }}>
           {([
             { id: "shape", label: t("img.mode.shape") },
             { id: "lithophane", label: t("img.mode.lithophane") },
@@ -600,7 +620,7 @@ export function ImageImportModal({
               type="button"
               onClick={() => setMode(tab.id)}
               style={{
-                height: 32,
+                height: isPhoneLandscape ? 28 : 32,
                 borderRadius: rSm,
                 border: mode === tab.id ? `1px solid ${accentBorder}` : "1px solid rgba(255,255,255,0.12)",
                 background: mode === tab.id ? "rgba(13,148,136,0.22)" : "rgba(255,255,255,0.04)",
@@ -618,21 +638,24 @@ export function ImageImportModal({
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: isMobile ? "1fr" : "260px 1fr",
-            gap: 14,
-            alignItems: "start",
+            gridTemplateColumns: isPhoneLandscape ? "210px 1fr" : isMobile ? "1fr" : "260px 1fr",
+            gap: isPhoneLandscape ? 12 : 14,
+            alignItems: isPhoneLandscape ? "stretch" : "start",
+            flex: isPhoneLandscape ? "1 1 auto" : undefined,
+            minHeight: 0,
           }}
         >
           {/* Preview + Crop / 3D Toggle */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center", width: "100%" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "center", width: "100%", minHeight: 0 }}>
             <div
               style={{
                 position: "relative",
                 width: "100%",
-                height: isMobile ? 220 : 250,
+                height: previewHeight,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
+                flexShrink: 0,
               }}
             >
               <button
@@ -692,7 +715,7 @@ export function ImageImportModal({
                   }}
                   style={{
                     width: "100%",
-                    maxWidth: isMobile ? "100%" : 260,
+                    maxWidth: isPhoneLandscape ? 210 : isMobile ? "100%" : 260,
                     maxHeight: "100%",
                     objectFit: "contain",
                     borderRadius: rSm,
@@ -738,7 +761,18 @@ export function ImageImportModal({
           </div>
 
           {/* Controls */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div
+            className={isPhoneLandscape ? "adivi-inspector-scroll" : undefined}
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 10,
+              minHeight: 0,
+              overflowY: isPhoneLandscape ? "auto" : undefined,
+              overscrollBehavior: isPhoneLandscape ? "contain" : undefined,
+              paddingRight: isPhoneLandscape ? 4 : undefined,
+            }}
+          >
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               <label style={lbl}>
                 <span>{t("img.width", { unit: unitLabel })}</span>
@@ -876,12 +910,12 @@ export function ImageImportModal({
         </div>
 
         {errorMsg && (
-          <div style={{ fontSize: 12, color: "#FCA5A5", background: "rgba(239,68,68,0.12)", padding: "6px 10px", borderRadius: rSm }}>
+          <div style={{ fontSize: 12, color: "#FCA5A5", background: "rgba(239,68,68,0.12)", padding: "6px 10px", borderRadius: rSm, flexShrink: 0 }}>
             {errorMsg}
           </div>
         )}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
           <button
             type="button"
             onClick={onClose}

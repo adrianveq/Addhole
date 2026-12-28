@@ -9,6 +9,11 @@ import {
   SvgModalState,
 } from "../types/editor"
 import { ConfirmModal } from "./modals/ConfirmModal"
+import type { ExportFormat } from "../utils/exportVolume"
+
+const ExportModal = React.lazy(() =>
+  import("./modals/ExportModal").then((m) => ({ default: m.ExportModal }))
+)
 
 const AddShapeModal = React.lazy(() =>
   import("./modals/AddShapeModal").then((m) => ({ default: m.AddShapeModal }))
@@ -90,12 +95,23 @@ export function EditorModals({
   setObjectSnapEnabled,
   snapStepMm,
   setSnapStepMm,
+  showOverhangs,
+  setShowOverhangs,
+  overhangAngleDeg,
+  setOverhangAngleDeg,
   applyPlateSettings,
   confirmDialog,
   setConfirmDialog,
   svgModal,
   setSvgModal,
   confirmSvgImport,
+  exportModalOpen,
+  setExportModalOpen,
+  objects,
+  selectedIds,
+  assemblyCsgCacheRef,
+  getExportRoots,
+  onConfirmExport,
 }: {
   glass: React.CSSProperties
   radius: number
@@ -172,12 +188,32 @@ export function EditorModals({
   setObjectSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
   snapStepMm: number
   setSnapStepMm: React.Dispatch<React.SetStateAction<number>>
+  showOverhangs: boolean
+  setShowOverhangs: React.Dispatch<React.SetStateAction<boolean>>
+  overhangAngleDeg: number
+  setOverhangAngleDeg: React.Dispatch<React.SetStateAction<number>>
   applyPlateSettings: () => void
   confirmDialog: ConfirmDialogState | null
   setConfirmDialog: React.Dispatch<React.SetStateAction<ConfirmDialogState | null>>
   svgModal: SvgModalState | null
   setSvgModal: React.Dispatch<React.SetStateAction<SvgModalState | null>>
   confirmSvgImport: () => void
+  exportModalOpen: boolean
+  setExportModalOpen: React.Dispatch<React.SetStateAction<boolean>>
+  objects: import("../types/editor").SceneObject[]
+  selectedIds: string[]
+  assemblyCsgCacheRef: React.MutableRefObject<
+    Map<
+      string,
+      {
+        sig: string
+        geometry: import("three").BufferGeometry
+        partCount: number
+      }
+    >
+  >
+  getExportRoots: (selectedOnly: boolean) => import("../types/editor").SceneObject[]
+  onConfirmExport: (format: ExportFormat, scope: "selected" | "all") => void
 }) {
   const [hasOpenedAddMenu, setHasOpenedAddMenu] = React.useState(addMenuOpen)
   React.useEffect(() => {
@@ -293,6 +329,10 @@ export function EditorModals({
             setObjectSnapEnabled={setObjectSnapEnabled}
             snapStepMm={snapStepMm}
             setSnapStepMm={setSnapStepMm}
+            showOverhangs={showOverhangs}
+            setShowOverhangs={setShowOverhangs}
+            overhangAngleDeg={overhangAngleDeg}
+            setOverhangAngleDeg={setOverhangAngleDeg}
             applyPlateSettings={applyPlateSettings}
           />
         </React.Suspense>
@@ -322,6 +362,24 @@ export function EditorModals({
             svgModal={svgModal}
             setSvgModal={setSvgModal}
             confirmSvgImport={confirmSvgImport}
+          />
+        </React.Suspense>
+      )}
+
+      {exportModalOpen && (
+        <React.Suspense fallback={null}>
+          <ExportModal
+            glass={glass}
+            radius={radius}
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
+            objects={objects}
+            selectedIds={selectedIds}
+            assemblyCsgCacheRef={assemblyCsgCacheRef}
+            getExportRoots={getExportRoots}
+            onClose={() => setExportModalOpen(false)}
+            onConfirmExport={onConfirmExport}
           />
         </React.Suspense>
       )}

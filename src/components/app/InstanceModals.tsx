@@ -1,5 +1,6 @@
 import * as React from "react"
 import { useT } from "../../i18n/LanguageContext"
+import { modalBackdrop } from "../../styles/uiStyles"
 
 export interface LinkConfirmPromptState {
   targetIds: string[]
@@ -40,18 +41,17 @@ export const InstanceModals = React.memo(function InstanceModals({
     <>
       {linkConfirmPrompt && (
         <div
+          className="adivi-modal-backdrop"
           style={{
+            ...modalBackdrop,
             position: "fixed",
-            inset: 0,
             zIndex: 10000,
             backgroundColor: "rgba(2, 6, 23, 0.65)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
           }}
           onClick={onCancelLink}
         >
           <div
+            className="adivi-modal-card adivi-modal-card--scroll"
             onClick={(e) => e.stopPropagation()}
             style={{
               ...glass,
@@ -121,18 +121,17 @@ export const InstanceModals = React.memo(function InstanceModals({
 
       {unlinkPrompt && (
         <div
+          className="adivi-modal-backdrop"
           style={{
+            ...modalBackdrop,
             position: "fixed",
-            inset: 0,
             zIndex: 10000,
             backgroundColor: "rgba(2, 6, 23, 0.65)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
           }}
           onClick={onCancelUnlink}
         >
           <div
+            className="adivi-modal-card adivi-modal-card--scroll"
             onClick={(e) => e.stopPropagation()}
             style={{
               ...glass,

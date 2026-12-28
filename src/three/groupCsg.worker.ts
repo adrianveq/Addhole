@@ -11,9 +11,9 @@ import {
   buildBakedExportParts,
   buildCleanSolidGeometry,
   clayPolishObject,
+  connectedComponentCount,
   evaluateAssemblyCsg,
   evaluateCsgGroup,
-  findConnectedComponents,
   getManifoldApi,
   ensureManifoldReady,
   intersectKeepingVoids,
@@ -53,6 +53,29 @@ function postProgress(id: number, progress: number, stage?: string, exact?: bool
   workerScope.postMessage({ id, progress, stage, exact }, [])
 }
 
+function disposeSceneObjects(
+  objects: Array<{
+    geometry: THREE.BufferGeometry
+    groupChildren?: Array<{ geometry: THREE.BufferGeometry }>
+  }>
+): void {
+  const seen = new Set<THREE.BufferGeometry>()
+  for (const obj of objects) {
+    if (!seen.has(obj.geometry)) {
+      seen.add(obj.geometry)
+      obj.geometry.dispose()
+    }
+    if (obj.groupChildren) {
+      for (const child of obj.groupChildren) {
+        if (!seen.has(child.geometry)) {
+          seen.add(child.geometry)
+          child.geometry.dispose()
+        }
+      }
+    }
+  }
+}
+
 function postGeometry(
   id: number,
   geometry: THREE.BufferGeometry,
@@ -63,7 +86,7 @@ function postGeometry(
     {
       id,
       geometry: data,
-      partCount: findConnectedComponents(geometry).length,
+      partCount: connectedComponentCount(geometry),
       ...(extra?.bevelWarnings ? { bevelWarnings: extra.bevelWarnings } : {}),
     },
     [
@@ -83,123 +106,141 @@ workerScope.onmessage = async (event) => {
     if (request.type === "simplify") {
       postProgress(id, 0.08, "Preparing mesh", true)
       const unpacked = unpackGeometry(request.geometry)
-      const simplified = simplifyBufferGeometry(unpacked, request.ratio, (p, stage) => {
-        postProgress(id, 0.08 + p * 0.87, stage, true)
-      })
-      unpacked.dispose()
-      postProgress(id, 0.96, "Finalizing", true)
-      postGeometry(id, simplified)
-      simplified.dispose()
+      try {
+        const simplified = simplifyBufferGeometry(unpacked, request.ratio, (p, stage) => {
+          postProgress(id, 0.08 + p * 0.87, stage, true)
+        })
+        postProgress(id, 0.96, "Finalizing", true)
+        postGeometry(id, simplified)
+        if (simplified !== unpacked) simplified.dispose()
+      } finally {
+        unpacked.dispose()
+      }
       return
     }
     if (request.type === "hollow") {
       postProgress(id, 0.2)
       const unpacked = unpackGeometry(request.geometry)
-      const result = applyHollowModifier(
-        {
-          id: "hollow_worker",
-          name: "hollow_worker",
-          color: "#E2E8F0",
-          opacity: 1,
-          isHole: false,
-          partCount: 1,
-          visible: true,
-          geometry: unpacked,
-          baseDim: { x: 2, y: 2, z: 2 },
-          scale: request.scale,
-          pos: { x: 0, y: 0, z: 0 },
-          rot: request.rot,
-          primitiveKind: request.tryFastCore ? "box" : undefined,
-        },
-        request.thicknessMm,
-        request.openTop,
-        request.openBottom,
-        request.openTopMm,
-        request.openBottomMm
-      )
-      unpacked.dispose()
-      if (result.error) {
-        throw new Error(result.error)
+      try {
+        const result = applyHollowModifier(
+          {
+            id: "hollow_worker",
+            name: "hollow_worker",
+            color: "#E2E8F0",
+            opacity: 1,
+            isHole: false,
+            partCount: 1,
+            visible: true,
+            geometry: unpacked,
+            baseDim: { x: 2, y: 2, z: 2 },
+            scale: request.scale,
+            pos: { x: 0, y: 0, z: 0 },
+            rot: request.rot,
+            primitiveKind: request.tryFastCore ? "box" : undefined,
+          },
+          request.thicknessMm,
+          request.openTop,
+          request.openBottom,
+          request.openTopMm,
+          request.openBottomMm
+        )
+        if (result.error) {
+          if (result.object.geometry !== unpacked) result.object.geometry.dispose()
+          throw new Error(result.error)
+        }
+        postProgress(id, 0.9)
+        postGeometry(id, result.object.geometry)
+        if (result.object.geometry !== unpacked) result.object.geometry.dispose()
+      } finally {
+        unpacked.dispose()
       }
-      postProgress(id, 0.9)
-      postGeometry(id, result.object.geometry)
-      result.object.geometry.dispose()
       return
     }
     if (request.type === "remesh") {
       postProgress(id, 0.2)
       const unpacked = unpackGeometry(request.geometry)
-      const result = remeshObject(
-        {
-          id: "remesh_worker",
-          name: "remesh_worker",
-          color: "#E2E8F0",
-          opacity: 1,
-          isHole: false,
-          partCount: 1,
-          visible: true,
-          geometry: unpacked,
-          baseDim: { x: 2, y: 2, z: 2 },
-          scale: request.scale,
-          pos: { x: 0, y: 0, z: 0 },
-          rot: { x: 0, y: 0, z: 0 },
-        },
-        request.targetTriangleLevel,
-        request.preserveHardEdges
-      )
-      unpacked.dispose()
-      postProgress(id, 0.9)
-      postGeometry(id, result.geometry)
-      result.geometry.dispose()
+      try {
+        const result = remeshObject(
+          {
+            id: "remesh_worker",
+            name: "remesh_worker",
+            color: "#E2E8F0",
+            opacity: 1,
+            isHole: false,
+            partCount: 1,
+            visible: true,
+            geometry: unpacked,
+            baseDim: { x: 2, y: 2, z: 2 },
+            scale: request.scale,
+            pos: { x: 0, y: 0, z: 0 },
+            rot: { x: 0, y: 0, z: 0 },
+          },
+          request.targetTriangleLevel,
+          request.preserveHardEdges
+        )
+        postProgress(id, 0.9)
+        postGeometry(id, result.geometry)
+        if (result.geometry !== unpacked) result.geometry.dispose()
+      } finally {
+        unpacked.dispose()
+      }
       return
     }
     if (request.type === "clayPolish") {
       postProgress(id, 0.2)
       const unpacked = unpackGeometry(request.geometry)
-      const result = clayPolishObject(
-        {
-          id: "polish_worker",
-          name: "polish_worker",
-          color: "#E2E8F0",
-          opacity: 1,
-          isHole: false,
-          partCount: 1,
-          visible: true,
-          geometry: unpacked,
-          baseDim: { x: 2, y: 2, z: 2 },
-          scale: request.scale,
-          pos: { x: 0, y: 0, z: 0 },
-          rot: { x: 0, y: 0, z: 0 },
-        },
-        request.strength
-      )
-      unpacked.dispose()
-      postProgress(id, 0.9)
-      postGeometry(id, result.geometry)
-      result.geometry.dispose()
+      try {
+        const result = clayPolishObject(
+          {
+            id: "polish_worker",
+            name: "polish_worker",
+            color: "#E2E8F0",
+            opacity: 1,
+            isHole: false,
+            partCount: 1,
+            visible: true,
+            geometry: unpacked,
+            baseDim: { x: 2, y: 2, z: 2 },
+            scale: request.scale,
+            pos: { x: 0, y: 0, z: 0 },
+            rot: { x: 0, y: 0, z: 0 },
+          },
+          request.strength
+        )
+        postProgress(id, 0.9)
+        postGeometry(id, result.geometry)
+        if (result.geometry !== unpacked) result.geometry.dispose()
+      } finally {
+        unpacked.dispose()
+      }
       return
     }
     if (request.type === "symmetrize") {
       postProgress(id, 0.25)
       const unpacked = unpackGeometry(request.geometry)
-      const result = symmetrizeBufferGeometry(unpacked, request.axis)
-      unpacked.dispose()
-      postProgress(id, 0.9)
-      postGeometry(id, result)
-      result.dispose()
+      try {
+        const result = symmetrizeBufferGeometry(unpacked, request.axis)
+        postProgress(id, 0.9)
+        postGeometry(id, result)
+        if (result !== unpacked) result.dispose()
+      } finally {
+        unpacked.dispose()
+      }
       return
     }
     if (request.type === "mirror") {
       postProgress(id, 0.25)
       const unpacked = unpackGeometry(request.geometry)
-      const result = preserveWatertight(
-        unpacked,
-        mirrorBufferGeometry(unpacked, request.axis, request.recenter)
-      )
-      unpacked.dispose()
-      postProgress(id, 0.9)
-      postGeometry(id, result)
-      result.dispose()
+      try {
+        const mirrored = mirrorBufferGeometry(unpacked, request.axis, request.recenter)
+        const result = preserveWatertight(unpacked, mirrored)
+        if (mirrored !== result && mirrored !== unpacked) mirrored.dispose()
+        postProgress(id, 0.9)
+        postGeometry(id, result)
+        if (result !== unpacked) result.dispose()
+      } finally {
+        unpacked.dispose()
+      }
       return
     }
     if (request.type === "bevel") {
@@ -257,58 +298,73 @@ workerScope.onmessage = async (event) => {
     }
     if (request.type === "update") {
       postProgress(id, 0.25)
-      const result = evaluateCsgGroup(
-        request.solids.map((item) => ({
-          ...item,
-          geometry: unpackGeometry(item.geometry),
-        })),
-        request.holes.map((item) => ({
-          geometry: unpackGeometry(item.geometry),
-        }))
-      )
-      postProgress(id, 0.9)
-      postGeometry(id, result)
+      const solids = request.solids.map((item) => ({
+        ...item,
+        geometry: unpackGeometry(item.geometry),
+      }))
+      const holes = request.holes.map((item) => ({
+        geometry: unpackGeometry(item.geometry),
+      }))
+      try {
+        const result = evaluateCsgGroup(solids, holes)
+        postProgress(id, 0.9)
+        postGeometry(id, result)
+        result.dispose()
+      } finally {
+        for (const s of solids) s.geometry.dispose()
+        for (const h of holes) h.geometry.dispose()
+      }
       return
     }
 
     postProgress(id, 0.18)
     const objects = request.objects.map(unpackSceneObject)
-    if (request.type === "export") {
-      postProgress(id, 0.3)
-      const roots = request.objectIds
-        .map((id) => objects.find((object) => object.id === id))
-        .filter((object): object is NonNullable<typeof object> => Boolean(object))
-      const parts = buildBakedExportParts(objects, roots).map((part) => ({
-        ...part,
-        geometry: packGeometry(part.geometry),
-      }))
-      postProgress(id, 0.92)
-      workerScope.postMessage(
-        { id, parts },
-        parts.flatMap((part) => [
-          part.geometry.position.buffer,
-          ...(part.geometry.index ? [part.geometry.index.buffer] : []),
-          ...(part.geometry.normal ? [part.geometry.normal.buffer] : []),
-          ...(part.geometry.color ? [part.geometry.color.buffer] : []),
-        ])
-      )
-      return
-    }
+    try {
+      if (request.type === "export") {
+        postProgress(id, 0.3)
+        const roots = request.objectIds
+          .map((objId) => objects.find((object) => object.id === objId))
+          .filter((object): object is NonNullable<typeof object> => Boolean(object))
+        const parts = buildBakedExportParts(objects, roots).map((part) => {
+          const packed = packGeometry(part.geometry)
+          part.geometry.dispose()
+          return {
+            ...part,
+            geometry: packed,
+          }
+        })
+        postProgress(id, 0.92)
+        workerScope.postMessage(
+          { id, parts },
+          parts.flatMap((part) => [
+            part.geometry.position.buffer,
+            ...(part.geometry.index ? [part.geometry.index.buffer] : []),
+            ...(part.geometry.normal ? [part.geometry.normal.buffer] : []),
+            ...(part.geometry.color ? [part.geometry.color.buffer] : []),
+          ])
+        )
+        return
+      }
 
-    const group = objects.find((object) => object.id === request.groupId)
-    if (!group) throw new Error("Group no longer exists.")
-    if (request.type === "assembly") {
+      const group = objects.find((object) => object.id === request.groupId)
+      if (!group) throw new Error("Group no longer exists.")
+      if (request.type === "assembly") {
+        postProgress(id, 0.3)
+        const result = evaluateAssemblyCsg(objects, group)
+        if (!result) throw new Error("Assembly has no visible solids.")
+        postProgress(id, 0.9)
+        postGeometry(id, result)
+        result.dispose()
+        return
+      }
       postProgress(id, 0.3)
-      const result = evaluateAssemblyCsg(objects, group)
-      if (!result) throw new Error("Assembly has no visible solids.")
+      const result = buildCleanSolidGeometry(group, objects)
       postProgress(id, 0.9)
       postGeometry(id, result)
-      return
+      result.dispose()
+    } finally {
+      disposeSceneObjects(objects)
     }
-    postProgress(id, 0.3)
-    const result = buildCleanSolidGeometry(group, objects)
-    postProgress(id, 0.9)
-    postGeometry(id, result)
   } catch (error) {
     workerScope.postMessage(
       {

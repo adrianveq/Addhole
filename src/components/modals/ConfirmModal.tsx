@@ -19,8 +19,9 @@ export function ConfirmModal({
   const t = useT()
 
   return (
-    <div onClick={onClose} style={modalBackdrop}>
+    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
+        className="adivi-modal-card adivi-modal-card--scroll"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,

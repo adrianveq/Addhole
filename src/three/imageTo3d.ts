@@ -161,9 +161,17 @@ export function buildLithophaneGeometry(
     }
   }
 
-  // Bottom surface (Z = 0)
-  pushTri(-halfW, halfH, 0, halfW, -halfH, 0, -halfW, -halfH, 0)
-  pushTri(-halfW, halfH, 0, halfW, halfH, 0, halfW, -halfH, 0)
+  // Watertight bottom surface (Z = 0): fan from (0, 0, 0) to every perimeter segment
+  for (let c = 0; c < cols - 1; c++) {
+    const x0 = vx(c), x1 = vx(c + 1)
+    pushTri(0, 0, 0, x0, halfH, 0, x1, halfH, 0)
+    pushTri(0, 0, 0, x1, -halfH, 0, x0, -halfH, 0)
+  }
+  for (let r = 0; r < rows - 1; r++) {
+    const y0 = vy(r), y1 = vy(r + 1)
+    pushTri(0, 0, 0, -halfW, y1, 0, -halfW, y0, 0)
+    pushTri(0, 0, 0, halfW, y0, 0, halfW, y1, 0)
+  }
 
   // 4 side walls
   for (let c = 0; c < cols - 1; c++) {

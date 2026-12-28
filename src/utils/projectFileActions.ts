@@ -18,7 +18,7 @@ export interface ExportPartItem {
 export function buildExportFilename(
   roots: SceneObject[],
   hasSelection: boolean,
-  ext: "stl" | "3mf"
+  ext: "stl" | "3mf" | "zip" | "obj" | "glb"
 ): string {
   if (!hasSelection) return `addhole_plate_all.${ext}`
   const base = roots[0].name.replace(/\.[^/.]+$/, "")
@@ -84,4 +84,79 @@ export async function exportPartsTo3mfBlob(parts: ExportPartItem[]): Promise<Blo
     }
   }
   return blob
+}
+
+function sanitizeZipEntryName(rawName: string): string {
+  const stripped = (rawName || "part").replace(/\.[^/.]+$/, "").trim()
+  const cleaned = stripped.replace(/[<>:"/\\|?*\x00-\x1f]+/g, "_").replace(/\s+/g, "_")
+  return cleaned || "part"
+}
+
+export async function exportPartsToStlZipBlob(parts: ExportPartItem[]): Promise<Blob> {
+  const [{ STLExporter }, { zipSync }] = await Promise.all([
+    import("three/examples/jsm/exporters/STLExporter.js"),
+    import("fflate"),
+  ])
+  const exporter = new STLExporter()
+  const files: Record<string, Uint8Array> = {}
+  const usedNames = new Map<string, number>()
+
+  try {
+    for (const part of parts) {
+      const base = sanitizeZipEntryName(part.name)
+      const count = usedNames.get(base) ?? 0
+      usedNames.set(base, count + 1)
+      const fileName = count === 0 ? `${base}.stl` : `${base}_${count + 1}.stl`
+      const stl = exporter.parse(new THREE.Mesh(part.geometry), { binary: true })
+      files[fileName] = new Uint8Array(copyDataViewBuffer(stl))
+    }
+  } finally {
+    for (const part of parts) part.geometry.dispose()
+  }
+
+  const zipped = zipSync(files, { level: 1 })
+  return new Blob([Uint8Array.from(zipped)], { type: "application/zip" })
+}
+
+export async function exportPartsToObjBlob(parts: ExportPartItem[]): Promise<Blob> {
+  const { OBJExporter } = await import("three/examples/jsm/exporters/OBJExporter.js")
+  const group = new THREE.Group()
+  try {
+    for (const part of parts) {
+      const mesh = new THREE.Mesh(part.geometry)
+      mesh.name = sanitizeZipEntryName(part.name)
+      group.add(mesh)
+    }
+    const objText = new OBJExporter().parse(group)
+    return new Blob([objText], { type: "text/plain;charset=utf-8" })
+  } finally {
+    for (const part of parts) part.geometry.dispose()
+  }
+}
+
+export async function exportPartsToGlbBlob(parts: ExportPartItem[]): Promise<Blob> {
+  const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js")
+  const group = new THREE.Group()
+  const materials: THREE.MeshStandardMaterial[] = []
+  try {
+    for (const part of parts) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: part.color,
+        roughness: 0.6,
+        metalness: 0.05,
+      })
+      materials.push(mat)
+      const mesh = new THREE.Mesh(part.geometry, mat)
+      mesh.name = sanitizeZipEntryName(part.name)
+      group.add(mesh)
+    }
+    const glb = await new GLTFExporter().parseAsync(group, { binary: true })
+    if (glb instanceof ArrayBuffer) {
+      return new Blob([glb], { type: "model/gltf-binary" })
+    }
+    return new Blob([JSON.stringify(glb)], { type: "model/gltf+json" })
+  } finally {
+    for (const mat of materials) mat.dispose()
+    for (const part of parts) part.geometry.dispose()
+  }
 }

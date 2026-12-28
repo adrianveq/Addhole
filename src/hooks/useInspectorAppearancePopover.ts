@@ -75,7 +75,7 @@ export function useInspectorAppearancePopover({
 
     const anchorRect = anchor.getBoundingClientRect()
     const popoverRect = popover.getBoundingClientRect()
-    const margin = 14
+    const margin = window.innerHeight <= 520 ? 8 : 14
 
     let top = anchorRect.bottom + 6
     if (top + popoverRect.height > window.innerHeight - margin) {

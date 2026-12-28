@@ -363,6 +363,7 @@ export function TopToolbar({
           </button>
           {mainMenuOpen && (
             <div
+              className="adivi-main-menu-dropdown adivi-inspector-scroll"
               onClick={(e) => e.stopPropagation()}
               style={{
                 ...glass,
@@ -370,6 +371,9 @@ export function TopToolbar({
                 top: 40,
                 left: 0,
                 width: 228,
+                maxHeight: "calc(100dvh - 56px)",
+                overflowY: "auto",
+                overscrollBehavior: "contain",
                 borderRadius: rSm,
                 padding: 5,
                 display: "flex",

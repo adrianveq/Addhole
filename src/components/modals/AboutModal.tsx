@@ -6,6 +6,7 @@ import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { buildDiagnosticReport } from "../../utils/diagnostics"
 import { Icon } from "../Icon"
 import { ChangelogContent } from "./ChangelogModal"
+import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
 function renderAccentUnderscore(
   text: string,
@@ -43,6 +44,7 @@ export function AboutModal({
   onOpenChangelog?: () => void
 }) {
   const { lang, t } = useLanguage()
+  const isPhoneLandscape = useIsPhoneLandscape()
   const [tab, setTab] = React.useState<"info" | "licenses" | "changelog">(initialTab)
 
   React.useEffect(() => {
@@ -54,23 +56,25 @@ export function AboutModal({
   const [hoveredDiag, setHoveredDiag] = React.useState(false)
 
   return (
-    <div onClick={onClose} style={modalBackdrop}>
+    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
+        className="adivi-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 500,
-          height: 500,
-          maxHeight: "88vh",
+          maxWidth: isPhoneLandscape ? 560 : 500,
+          height: isPhoneLandscape ? "calc(100dvh - 16px)" : 500,
+          maxHeight: isPhoneLandscape ? "calc(100dvh - 16px)" : "88dvh",
           boxSizing: "border-box",
           borderRadius: radius,
-          padding: 20,
+          padding: isPhoneLandscape ? "12px 14px" : 20,
           display: "flex",
           flexDirection: "column",
-          gap: 14,
+          gap: isPhoneLandscape ? 8 : 14,
           userSelect: "text",
           WebkitUserSelect: "text",
+          overflow: "hidden",
         }}
       >
         <div
@@ -173,13 +177,16 @@ export function AboutModal({
         </div>
         {tab === "info" ? (
           <div
+            className="adivi-inspector-scroll"
             style={{
               flex: 1,
               minHeight: 0,
-              overflow: "hidden",
+              overflowY: "auto",
+              overscrollBehavior: "contain",
+              paddingRight: 4,
               display: "flex",
               flexDirection: "column",
-              gap: 12,
+              gap: isPhoneLandscape ? 8 : 12,
             }}
           >
             <div
@@ -359,7 +366,7 @@ export function AboutModal({
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                whiteSpace: "nowrap",
+                flexWrap: "wrap",
                 gap: 6,
                 minHeight: 22,
               }}

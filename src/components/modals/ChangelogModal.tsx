@@ -5,6 +5,7 @@ import { APP_VERSION } from "../../constants/editorConfig"
 import { useLanguage } from "../../i18n/LanguageContext"
 import { ACCENT_GRADIENT, iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
+import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
 interface ChangelogSection {
   heading: string
@@ -459,25 +460,28 @@ export function ChangelogModal({
   onClose: () => void
 }) {
   const { t } = useLanguage()
+  const isPhoneLandscape = useIsPhoneLandscape()
 
   return (
-    <div onClick={onClose} style={modalBackdrop}>
+    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
+        className="adivi-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 500,
-          height: 500,
-          maxHeight: "88vh",
+          maxWidth: isPhoneLandscape ? 560 : 500,
+          height: isPhoneLandscape ? "calc(100dvh - 16px)" : 500,
+          maxHeight: isPhoneLandscape ? "calc(100dvh - 16px)" : "88dvh",
           boxSizing: "border-box",
           borderRadius: radius,
-          padding: "20px 8px 20px 20px",
+          padding: isPhoneLandscape ? "12px 6px 12px 14px" : "20px 8px 20px 20px",
           display: "flex",
           flexDirection: "column",
-          gap: 14,
+          gap: isPhoneLandscape ? 8 : 14,
           userSelect: "text",
           WebkitUserSelect: "text",
+          overflow: "hidden",
         }}
       >
         <div

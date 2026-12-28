@@ -343,4 +343,47 @@ describe("meshWatertight", () => {
     result.geometry.dispose()
     geom.dispose()
   })
+
+  it("preserves inverted winding of an inner hollow cavity during watertight repair", () => {
+    const outer = new THREE.BoxGeometry(20, 20, 20).toNonIndexed()
+    const inner = new THREE.BoxGeometry(12, 12, 12).toNonIndexed()
+    // Invert inner box triangles so it represents a hollow void
+    const iPos = inner.getAttribute("position") as THREE.BufferAttribute
+    for (let i = 0; i < iPos.count; i += 3) {
+      const bx = iPos.getX(i + 1), by = iPos.getY(i + 1), bz = iPos.getZ(i + 1)
+      const cx = iPos.getX(i + 2), cy = iPos.getY(i + 2), cz = iPos.getZ(i + 2)
+      iPos.setXYZ(i + 1, cx, cy, cz)
+      iPos.setXYZ(i + 2, bx, by, bz)
+    }
+    const oPos = outer.getAttribute("position") as THREE.BufferAttribute
+    const merged = new Float32Array((oPos.count + iPos.count) * 3)
+    merged.set(oPos.array as Float32Array, 0)
+    merged.set(iPos.array as Float32Array, oPos.count * 3)
+    const hollow = new THREE.BufferGeometry()
+    hollow.setAttribute("position", new THREE.BufferAttribute(merged, 3))
+    outer.dispose()
+    inner.dispose()
+
+    expect(checkMeshWatertight(hollow).isWatertight).toBe(true)
+
+    const result = tryFastWatertightRepair(hollow)
+    expect(result.report.isWatertight).toBe(true)
+
+    // Compute signed volume of repaired geometry (should stay 20^3 - 12^3 = 6272, not 9728)
+    const p = result.geometry.getAttribute("position") as THREE.BufferAttribute
+    let vol6 = 0
+    for (let i = 0; i < p.count; i += 3) {
+      const ax = p.getX(i), ay = p.getY(i), az = p.getZ(i)
+      const bx = p.getX(i + 1), by = p.getY(i + 1), bz = p.getZ(i + 1)
+      const cx = p.getX(i + 2), cy = p.getY(i + 2), cz = p.getZ(i + 2)
+      vol6 +=
+        ax * (by * cz - bz * cy) +
+        ay * (bz * cx - bx * cz) +
+        az * (bx * cy - by * cx)
+    }
+    expect(vol6 / 6).toBeCloseTo(20 ** 3 - 12 ** 3, 1)
+
+    result.geometry.dispose()
+    hollow.dispose()
+  })
 })

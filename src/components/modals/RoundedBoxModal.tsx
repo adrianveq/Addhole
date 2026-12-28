@@ -8,6 +8,7 @@ import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import { displayLengthText, storeLengthText } from "./modalUtils"
+import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
 const RoundedBox3DPreview = React.lazy(() =>
   import("../RoundedBox3DPreview").then((m) => ({
@@ -51,20 +52,23 @@ export function RoundedBoxModal({
   confirmAddRoundedBox: () => void
 }) {
   const t = useT()
+  const isPhoneLandscape = useIsPhoneLandscape()
 
   return (
-    <div onClick={onClose} style={modalBackdrop}>
+    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
+        className="adivi-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 400,
+          maxWidth: isPhoneLandscape ? 480 : 400,
           borderRadius: radius,
-          padding: 18,
+          padding: isPhoneLandscape ? "12px 14px" : 18,
           display: "flex",
           flexDirection: "column",
-          gap: 14,
+          gap: isPhoneLandscape ? 10 : 14,
+          overflow: "hidden",
         }}
       >
         <div
@@ -72,6 +76,7 @@ export function RoundedBoxModal({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "flex-start",
+            flexShrink: 0,
           }}
         >
           <strong style={{ fontSize: 15.5 }}>{t("modal.rbox.title")}</strong>
@@ -80,10 +85,11 @@ export function RoundedBoxModal({
           </button>
         </div>
         <div
+          className="adivi-modal-body"
           style={{
             display: "grid",
             gridTemplateColumns: "150px 1fr",
-            gap: 14,
+            gap: isPhoneLandscape ? 12 : 14,
             alignItems: "center",
           }}
         >
@@ -266,7 +272,7 @@ export function RoundedBoxModal({
             </label>
           </div>
         </div>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
           <button
             type="button"
             onClick={onClose}

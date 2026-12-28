@@ -1,6 +1,10 @@
 import * as React from "react"
 import * as THREE from "three"
 import { disposeRefGroupChildren } from "./viewport/scaleRefHelpers"
+import {
+  setGlobalOverhangOverlay,
+  setMaterialOverhangEligible,
+} from "../three/woodShader"
 
 const _marqueeBox3 = new THREE.Box3()
 const _marqueeCorners = Array.from({ length: 8 }, () => new THREE.Vector3())
@@ -92,6 +96,7 @@ import {
 import { buildCavityGeometry } from "../three/hollowCavity"
 import { buildCavityEdgesGeometry } from "../three/cavityMaterial"
 import {
+  computeMinWorldZForGeometry,
   ensureBoundingBox,
   installMeshBvhRaycast,
   withFirstHitOnly,
@@ -255,6 +260,8 @@ export interface ViewportCanvasProps {
   showScaleRef: boolean
   showWireframe: boolean
   showQuads: boolean
+  showOverhangs?: boolean
+  overhangAngleDeg?: number
   layOnFaceMode: boolean
   setLayOnFaceMode: React.Dispatch<React.SetStateAction<boolean>>
   marqueeSelectMode: boolean
@@ -403,6 +410,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     showScaleRef,
     showWireframe,
     showQuads,
+    showOverhangs = true,
+    overhangAngleDeg = 45,
     layOnFaceMode,
     setLayOnFaceMode,
     assemblyCsgCacheRef,
@@ -3310,7 +3319,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           for (const mesh of getInteractiveMeshes()) {
             const id = mesh.userData.objId
             mesh.updateMatrixWorld(true)
-            box3.setFromObject(mesh)
+            if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+            const localBb = mesh.geometry.boundingBox
+            if (!localBb || localBb.isEmpty()) continue
+            box3.copy(localBb).applyMatrix4(mesh.matrixWorld)
             corners[0].set(box3.min.x, box3.min.y, box3.min.z)
             corners[1].set(box3.min.x, box3.min.y, box3.max.z)
             corners[2].set(box3.min.x, box3.max.y, box3.min.z)
@@ -4919,12 +4931,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     publishCalloutRef.current = publishCornerCallout
-    const onControlsMeasureChange = () => publishMeasureOverlayRef.current?.()
-    controls.addEventListener("change", publishCornerCallout)
+    let overlaysUpdatedThisFrame = false
+    const onControlsCalloutChange = () => {
+      overlaysUpdatedThisFrame = true
+      publishCornerCallout()
+    }
+    const onControlsMeasureChange = () => {
+      overlaysUpdatedThisFrame = true
+      publishMeasureOverlayRef.current?.()
+    }
+    controls.addEventListener("change", onControlsCalloutChange)
     controls.addEventListener("change", onControlsMeasureChange)
 
     animateImpl = () => {
       raf = 0
+      overlaysUpdatedThisFrame = false
       controls.autoRotate = Boolean(sceneRef.current?.isTurntable)
       controls.autoRotateSpeed = 2.2
       cameraBeforeUpdate.copy(activeCam.position)
@@ -5549,8 +5570,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         placementGhost.visible = false
       }
       if (preview && placementGhost) placementGhost.visible = true
-      publishCornerCallout()
-      publishMeasureOverlayRef.current?.()
+      if (!overlaysUpdatedThisFrame && (needsRender || cameraMoved)) {
+        publishCornerCallout()
+        publishMeasureOverlayRef.current?.()
+      }
       gizmoCtrl.updatePerspectiveOrientation(activeCam)
       {
         const selIds = sceneRef.current?.selectedIds || []
@@ -5570,7 +5593,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           const selMesh = selObj ? meshMap.get(selObj.id) : undefined
           if (selObj && isTextSceneObject(selObj) && selObj.visible && selMesh) {
             selMesh.updateMatrixWorld(true)
-            _textSnapBox3.setFromObject(selMesh)
+            if (!selMesh.geometry.boundingBox) selMesh.geometry.computeBoundingBox()
+            if (selMesh.geometry.boundingBox && !selMesh.geometry.boundingBox.isEmpty()) {
+              _textSnapBox3
+                .copy(selMesh.geometry.boundingBox)
+                .applyMatrix4(selMesh.matrixWorld)
+            } else {
+              _textSnapBox3.makeEmpty()
+            }
             if (!_textSnapBox3.isEmpty()) {
               _textSnapBox3.getCenter(_textSnapCenter)
               textSnapCubeMesh.position.copy(_textSnapCenter)
@@ -6062,7 +6092,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       controls.removeEventListener("end", onControlsEnd)
       controls.removeEventListener("change", onControlsChange)
       controls.removeEventListener("change", updateVectorOverlay)
-      controls.removeEventListener("change", publishCornerCallout)
+      controls.removeEventListener("change", onControlsCalloutChange)
       controls.removeEventListener("change", onControlsMeasureChange)
       controls.dispose()
       if (vectorOverlayFrameRef.current !== null) {
@@ -6202,6 +6232,24 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, [layOnFaceMode, applyLayOnFace, requestViewportRender])
 
   // Sync scale reference mesh
+  React.useEffect(() => {
+    setGlobalOverhangOverlay(showOverhangs, overhangAngleDeg)
+    if (showOverhangs) {
+      const st = sceneRef.current as InternalSceneHandle | null
+      if (st) {
+        const enableMat = (mesh: THREE.Mesh) => {
+          const mat = mesh.material
+          if (mat instanceof THREE.MeshStandardMaterial) {
+            setMaterialOverhangEligible(mat, mat.userData.overhangEligible !== false)
+          }
+        }
+        for (const mesh of st.meshMap.values()) enableMat(mesh)
+        for (const entry of st.csgPreviewMap.values()) enableMat(entry.mesh)
+      }
+    }
+    requestViewportRender()
+  }, [showOverhangs, overhangAngleDeg, sceneRef, requestViewportRender])
+
   React.useEffect(() => {
     const st = sceneRef.current as InternalSceneHandle | null
     if (!st) return
@@ -6603,9 +6651,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (mesh.userData.lastTransformSig !== transformSig) {
         mesh.userData.lastTransformSig = transformSig
         mesh.updateMatrixWorld(true)
-        const worldBox = new THREE.Box3().setFromObject(mesh)
+        const minWorldZ = computeMinWorldZForGeometry(
+          mesh.geometry,
+          mesh.matrixWorld
+        )
         mesh.userData.isTouchingBed =
-          !obj.isHole && !obj.isGhostContext && Math.abs(worldBox.min.z) <= 0.18
+          !obj.isHole && !obj.isGhostContext && Math.abs(minWorldZ) <= 0.18
       }
       mesh.castShadow =
         !obj.isHole &&
@@ -6654,49 +6705,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (!obj.isAssembly) continue
       const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
       if (!groupNode) continue
-      const csgPreviewMesh = st.csgPreviewMap.get(obj.id)?.mesh
-      if (csgPreviewMesh) {
-        let cavityOverlay = csgPreviewMesh.getObjectByName(
-          "cavity_edges_overlay"
-        ) as THREE.LineSegments | undefined
-        if (
-          cavityOverlay &&
-          cavityOverlay.userData?.sourceGeometry !== csgPreviewMesh.geometry
-        ) {
-          csgPreviewMesh.remove(cavityOverlay)
-          cavityOverlay.geometry.dispose()
-          ;(cavityOverlay.material as THREE.Material).dispose()
-          cavityOverlay = undefined
-        }
-        const showCavity = csgPreviewMesh.visible && obj.visible && !obj.isGhostContext
-        if (showCavity) {
-          if (!cavityOverlay) {
-            const edgesGeo = buildCavityEdgesGeometry(csgPreviewMesh.geometry, 20)
-            const edgesMat = new THREE.LineBasicMaterial({
-              color: 0xffffff,
-              transparent: true,
-              opacity: 0.15,
-              depthWrite: false,
-            })
-            cavityOverlay = new THREE.LineSegments(edgesGeo, edgesMat)
-            cavityOverlay.name = "cavity_edges_overlay"
-            cavityOverlay.userData.sourceGeometry = csgPreviewMesh.geometry
-            cavityOverlay.renderOrder = 1
-            cavityOverlay.onBeforeRender = () => {
-              const parentMat =
-                csgPreviewMesh.material as THREE.MeshStandardMaterial
-              edgesMat.clippingPlanes = parentMat.clippingPlanes ?? null
-              edgesMat.opacity = parentMat.transparent
-                ? Math.min(0.15, parentMat.opacity * 0.25)
-                : 0.15
-            }
-            csgPreviewMesh.add(cavityOverlay)
-          }
-          cavityOverlay.visible = true
-        } else if (cavityOverlay) {
-          cavityOverlay.visible = false
-        }
-      }
       const isAncestorOfCurrent =
         currentFolderId !== null &&
         (obj.id === currentFolderId ||

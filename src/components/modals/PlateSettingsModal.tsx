@@ -20,6 +20,7 @@ import {
 } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
+import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
 function PrinterPresetPicker({
   matchedPreset,
@@ -60,7 +61,7 @@ function PrinterPresetPicker({
       bottom: openUp ? window.innerHeight - rect.top + 4 : undefined,
       left: rect.left,
       width: rect.width,
-      maxHeight: Math.min(340, Math.max(120, openUp ? spaceAbove : spaceBelow)),
+      maxHeight: Math.min(340, Math.max(80, openUp ? spaceAbove : spaceBelow)),
     }
   }, [])
 
@@ -387,6 +388,10 @@ export function PlateSettingsModal({
   setObjectSnapEnabled,
   snapStepMm,
   setSnapStepMm,
+  showOverhangs,
+  setShowOverhangs,
+  overhangAngleDeg,
+  setOverhangAngleDeg,
   applyPlateSettings,
 }: {
   glass: React.CSSProperties
@@ -412,10 +417,15 @@ export function PlateSettingsModal({
   setObjectSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
   snapStepMm: number
   setSnapStepMm: React.Dispatch<React.SetStateAction<number>>
+  showOverhangs: boolean
+  setShowOverhangs: React.Dispatch<React.SetStateAction<boolean>>
+  overhangAngleDeg: number
+  setOverhangAngleDeg: React.Dispatch<React.SetStateAction<number>>
   applyPlateSettings: () => void
 }) {
   const { lang } = useLanguage()
   const isPl = lang === "pl"
+  const isPhoneLandscape = useIsPhoneLandscape()
 
   const parsedW = parseFloat(plateSizeText) || 0
   const parsedD = parseFloat(plateDepthText) || 0
@@ -441,6 +451,11 @@ export function PlateSettingsModal({
   const [draftUnit, setDraftUnit] = React.useState<LengthUnit>(lengthUnit)
   const [draftSnapEnabled, setDraftSnapEnabled] = React.useState(snapEnabled)
   const [draftObjectSnapEnabled, setDraftObjectSnapEnabled] = React.useState(objectSnapEnabled)
+  const [draftShowOverhangs, setDraftShowOverhangs] = React.useState(showOverhangs)
+  const [draftOverhangAngleDeg, setDraftOverhangAngleDeg] = React.useState<number>(overhangAngleDeg)
+  const [draftOverhangAngleText, setDraftOverhangAngleText] = React.useState<string>(
+    String(overhangAngleDeg)
+  )
   const [draftSnapText, setDraftSnapText] = React.useState(() =>
     fmt(lengthToDisplay(snapStepMm / 10, lengthUnit))
   )
@@ -511,26 +526,34 @@ export function PlateSettingsModal({
         : Math.max(w, d) > 50
           ? 5
           : 0.5
+    const parsedAngle = Number(draftOverhangAngleText.replace(",", "."))
+    const nextAngle = Number.isFinite(parsedAngle)
+      ? Math.max(15, Math.min(80, Math.round(parsedAngle)))
+      : Math.max(15, Math.min(80, Math.round(draftOverhangAngleDeg)))
     setLengthUnit(draftUnit)
     setSnapEnabled(draftSnapEnabled)
     setObjectSnapEnabled(draftObjectSnapEnabled)
+    setShowOverhangs(draftShowOverhangs)
+    setOverhangAngleDeg(nextAngle)
     setSnapStepMm(nextSnapMm)
     applyPlateSettings()
   }
 
   return (
-    <div onClick={onClose} style={modalBackdrop}>
+    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
+        className="adivi-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 390,
+          maxWidth: isPhoneLandscape ? 640 : 390,
           borderRadius: radius,
-          padding: 18,
+          padding: isPhoneLandscape ? "12px 14px" : 18,
           display: "flex",
           flexDirection: "column",
-          gap: 12,
+          gap: isPhoneLandscape ? 8 : 12,
+          overflow: "hidden",
         }}
       >
         <div
@@ -538,6 +561,7 @@ export function PlateSettingsModal({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "flex-start",
+            flexShrink: 0,
           }}
         >
           <strong style={{ fontSize: 15 }}>
@@ -548,6 +572,26 @@ export function PlateSettingsModal({
           </button>
         </div>
 
+        <div
+          className="adivi-modal-body"
+          style={
+            isPhoneLandscape
+              ? {
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 12,
+                  alignItems: "start",
+                  paddingRight: 2,
+                }
+              : {
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                  paddingRight: 2,
+                }
+          }
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: isPhoneLandscape ? 10 : 12, minWidth: 0 }}>
         <div style={lbl}>
           <PrinterPresetPicker
             matchedPreset={matchedPreset}
@@ -675,146 +719,110 @@ export function PlateSettingsModal({
           })()}
         </div>
 
+        </div>
+
         <div
           style={{
             display: "flex",
             flexDirection: "column",
-            gap: 10,
-            paddingTop: 10,
-            borderTop: "1px solid rgba(255,255,255,0.12)",
+            gap: isPhoneLandscape ? 8 : 10,
+            minWidth: 0,
+            paddingTop: isPhoneLandscape ? 0 : 12,
+            borderTop: isPhoneLandscape ? "none" : "1px solid rgba(255,255,255,0.1)",
           }}
         >
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "auto 1fr",
+              gridTemplateColumns: "1fr 120px",
               alignItems: "center",
               gap: 10,
             }}
           >
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: "#94A3B8" }}>
-              {isPl ? "Jednostki:" : "Units:"}
-            </span>
-            <div
+            <label
               style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 6,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 8,
+                cursor: "pointer",
+                userSelect: "none",
+                minWidth: 0,
               }}
             >
-              {(["mm", "cm"] as const).map((unit) => {
-                const active = draftUnit === unit
-                return (
-                  <button
-                    key={unit}
-                    type="button"
-                    onClick={() => handleDraftUnitChange(unit)}
-                    style={{
-                      ...neutralChipBtn(active),
-                      height: 28,
-                      fontSize: 12,
-                      fontWeight: 700,
-                    }}
-                  >
-                    {unit}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "auto auto minmax(0, 1fr) auto",
-              alignItems: "center",
-              gap: 7,
-              width: "100%",
-            }}
-          >
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: "#94A3B8" }}>
-              {isPl ? "Przyciąganie do siatki:" : "Grid snap:"}
-            </span>
-            <input
-              type="checkbox"
-              checked={draftSnapEnabled}
-              onChange={(e) => setDraftSnapEnabled(e.target.checked)}
-              style={{
-                margin: 0,
-                accentColor: "var(--adivi-accent-border, #5399A2)",
-                cursor: "pointer",
-              }}
-            />
-            <StepperNumberInput
-              decimals={2}
-              className="adivi-num-input"
-              type="number"
-              min={0.01}
-              step={draftUnit === "mm" ? 0.5 : 0.1}
-              stepBy={draftUnit === "mm" ? 0.5 : 0.1}
-              disabled={!draftSnapEnabled}
-              value={draftSnapText}
-              onChange={(e) => setDraftSnapText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") handleApply()
-              }}
-              style={{
-                ...inp,
-                minWidth: 0,
-                opacity: draftSnapEnabled ? 1 : 0.45,
-              }}
-            />
-            <span
-              role="button"
-              tabIndex={0}
-              title={isPl ? "Kliknij, aby przełączyć mm / cm" : "Click to toggle mm / cm"}
-              onClick={() =>
-                handleDraftUnitChange(draftUnit === "mm" ? "cm" : "mm")
-              }
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault()
+              <input
+                type="checkbox"
+                checked={draftSnapEnabled}
+                onChange={(e) => setDraftSnapEnabled(e.target.checked)}
+                style={{
+                  margin: 0,
+                  accentColor: "var(--adivi-accent-border, #5399A2)",
+                  cursor: "pointer",
+                }}
+              />
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#CBD5E1" }}>
+                {isPl ? "Przyciągaj do siatki" : "Grid snap"}
+              </span>
+            </label>
+            <div style={{ display: "flex", alignItems: "center", gap: 5, minWidth: 0 }}>
+              <StepperNumberInput
+                decimals={2}
+                className="adivi-num-input"
+                type="number"
+                min={0.01}
+                step={draftUnit === "mm" ? 0.5 : 0.1}
+                stepBy={draftUnit === "mm" ? 0.5 : 0.1}
+                disabled={!draftSnapEnabled}
+                value={draftSnapText}
+                onChange={(e) => setDraftSnapText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleApply()
+                }}
+                style={{
+                  ...inp,
+                  minWidth: 0,
+                  opacity: draftSnapEnabled ? 1 : 0.45,
+                }}
+              />
+              <span
+                role="button"
+                tabIndex={0}
+                title={isPl ? "Kliknij, aby przełączyć mm / cm" : "Click to toggle mm / cm"}
+                onClick={() =>
                   handleDraftUnitChange(draftUnit === "mm" ? "cm" : "mm")
                 }
-              }}
-              style={{
-                color: "#CBD5E1",
-                fontSize: 12,
-                fontWeight: 400,
-                whiteSpace: "nowrap",
-                cursor: "pointer",
-              }}
-            >
-              {draftUnit}
-            </span>
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    handleDraftUnitChange(draftUnit === "mm" ? "cm" : "mm")
+                  }
+                }}
+                style={{
+                  color: "#94A3B8",
+                  fontSize: 11.5,
+                  whiteSpace: "nowrap",
+                  cursor: "pointer",
+                }}
+              >
+                {draftUnit}
+              </span>
+            </div>
           </div>
 
           <label
             style={{
               display: "flex",
               alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
+              gap: 8,
               width: "100%",
               cursor: "pointer",
               userSelect: "none",
             }}
             title={
               isPl
-                ? "Delikatnie przyciąga modele do ścianek, krawędzi, środków, punktów i stołu"
-                : "Subtly snaps models to faces, edges, centers, points and the build plate"
+                ? "Przyciąga modele do ścianek, krawędzi, środków, punktów i stołu (niezależnie od siatki)"
+                : "Snaps models to faces, edges, centers, points, and the build plate (independent of grid)"
             }
           >
-            <span style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-              <span style={{ fontSize: 12.5, fontWeight: 700, color: "#94A3B8" }}>
-                {isPl ? "Przyciąganie do obiektów" : "Object snap"}
-              </span>
-              <span style={{ fontSize: 11, color: "#64748B" }}>
-                {isPl
-                  ? "Ścianki, krawędzie, środki i punkty (niezależnie od siatki)"
-                  : "Faces, edges, centers and points (independent of grid)"}
-              </span>
-            </span>
             <input
               type="checkbox"
               checked={draftObjectSnapEnabled}
@@ -823,49 +831,186 @@ export function PlateSettingsModal({
                 margin: 0,
                 accentColor: "var(--adivi-accent-border, #5399A2)",
                 cursor: "pointer",
+                flexShrink: 0,
               }}
             />
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: "#CBD5E1" }}>
+              {isPl ? "Przyciągaj do obiektów" : "Object snap"}
+            </span>
           </label>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 120px",
+            alignItems: "center",
+            gap: 10,
+            paddingTop: 12,
+            borderTop: "1px solid rgba(255,255,255,0.1)",
+          }}
+        >
+          <label
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 8,
+              cursor: "pointer",
+              userSelect: "none",
+              minWidth: 0,
+            }}
+            title={
+              isPl
+                ? "Podświetla w widoku 3D ściany pochylone bardziej niż podany kąt (miejsca, które przy druku 3D mogą wymagać podpór)."
+                : "Highlights surfaces tilted steeper than the set angle (areas that may need supports when 3D printing)."
+            }
+          >
+            <input
+              type="checkbox"
+              checked={draftShowOverhangs}
+              onChange={(e) => setDraftShowOverhangs(e.target.checked)}
+              style={{
+                margin: 0,
+                accentColor: "var(--adivi-accent-border, #5399A2)",
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: "#CBD5E1" }}>
+              {isPl ? "Pokaż nawisy" : "Show overhangs"}
+            </span>
+          </label>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 5,
+              minWidth: 0,
+              opacity: draftShowOverhangs ? 1 : 0.45,
+            }}
+          >
+            <StepperNumberInput
+              className="adivi-num-input"
+              type="number"
+              aria-label={isPl ? "Kąt progu nawisów (°)" : "Overhang angle threshold (°)"}
+              min={15}
+              max={80}
+              step={1}
+              stepBy={1}
+              disabled={!draftShowOverhangs}
+              value={draftOverhangAngleText}
+              onChange={(e) => {
+                const raw = e.target.value
+                setDraftOverhangAngleText(raw)
+                const parsed = Number(raw.replace(",", "."))
+                if (Number.isFinite(parsed)) {
+                  setDraftOverhangAngleDeg(Math.max(15, Math.min(80, Math.round(parsed))))
+                }
+              }}
+              onBlur={() => {
+                const parsed = Number(draftOverhangAngleText.replace(",", "."))
+                const clamped = Number.isFinite(parsed)
+                  ? Math.max(15, Math.min(80, Math.round(parsed)))
+                  : draftOverhangAngleDeg
+                setDraftOverhangAngleDeg(clamped)
+                setDraftOverhangAngleText(String(clamped))
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") handleApply()
+              }}
+              style={{ ...inp, minWidth: 0 }}
+            />
+            <span style={{ color: "#94A3B8", fontSize: 12, whiteSpace: "nowrap" }}>°</span>
+          </div>
         </div>
 
         <div
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 14,
-            flexWrap: "wrap",
-            paddingTop: 10,
-            borderTop: "1px solid rgba(255,255,255,0.12)",
+            justifyContent: "space-between",
+            gap: 10,
+            paddingTop: 12,
+            borderTop: "1px solid rgba(255,255,255,0.1)",
           }}
         >
-          {(["x", "y", "z"] as const).map((axis) => (
-            <label
-              key={axis}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-                color: "#CBD5E1",
-                fontSize: 12.5,
-                cursor: "pointer",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={plateAxes[axis]}
-                onChange={(event) =>
-                  setPlateAxes((current) => ({
-                    ...current,
-                    [axis]: event.target.checked,
-                  }))
-                }
-                style={{ accentColor: accent }}
-              />
-              {isPl ? `Oś ${axis.toUpperCase()}` : `${axis.toUpperCase()} Axis`}
-            </label>
-          ))}
+          <span style={{ fontSize: 12.5, fontWeight: 700, color: "#CBD5E1" }}>
+            {isPl ? "Widoczne osie" : "Visible axes"}
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            {(["x", "y", "z"] as const).map((axis) => (
+              <label
+                key={axis}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 5,
+                  color: "#CBD5E1",
+                  fontSize: 12.5,
+                  cursor: "pointer",
+                  userSelect: "none",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={plateAxes[axis]}
+                  onChange={(event) =>
+                    setPlateAxes((current) => ({
+                      ...current,
+                      [axis]: event.target.checked,
+                    }))
+                  }
+                  style={{ accentColor: accent, margin: 0, cursor: "pointer" }}
+                />
+                {axis.toUpperCase()}
+              </label>
+            ))}
+          </div>
         </div>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 120px",
+            alignItems: "center",
+            gap: 10,
+            paddingTop: 12,
+            borderTop: "1px solid rgba(255,255,255,0.1)",
+          }}
+        >
+          <span style={{ fontSize: 12.5, fontWeight: 700, color: "#CBD5E1" }}>
+            {isPl ? "Jednostki" : "Units"}
+          </span>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 5,
+            }}
+          >
+            {(["mm", "cm"] as const).map((unit) => {
+              const active = draftUnit === unit
+              return (
+                <button
+                  key={unit}
+                  type="button"
+                  onClick={() => handleDraftUnitChange(unit)}
+                  style={{
+                    ...neutralChipBtn(active),
+                    height: 28,
+                    fontSize: 12,
+                    fontWeight: 700,
+                  }}
+                >
+                  {unit}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
           <button
             type="button"
             onClick={onClose}

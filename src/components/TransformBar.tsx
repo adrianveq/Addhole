@@ -6,6 +6,8 @@ import { axisInk } from "./inspector/shared"
 import { ACCENT_GRADIENT, SPECIAL_TOOL_COLOR } from "../styles/uiStyles"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
 import { useTransformBarOrder } from "../hooks/useTransformBarOrder"
+import { useViewportLayout } from "../hooks/useViewportLayout"
+import { useTransformBarLayout } from "../hooks/useTransformBarLayout"
 
 export const TransformBar = React.memo(function TransformBar({
   topOffset,
@@ -107,9 +109,7 @@ export const TransformBar = React.memo(function TransformBar({
   const t = useT()
   const [moreOpen, setMoreOpen] = React.useState(false)
   const moreRef = React.useRef<HTMLDivElement | null>(null)
-  const [viewportWidth, setViewportWidth] = React.useState<number>(() =>
-    typeof window !== "undefined" ? window.innerWidth : 1280
-  )
+  const { width: viewportWidth, height: viewportHeight, isPhoneLandscape } = useViewportLayout()
   const {
     transformOrder,
     secondaryOrder,
@@ -125,12 +125,6 @@ export const TransformBar = React.memo(function TransformBar({
       setMoreOpen(false)
     }
   }, [dragging])
-
-  React.useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth)
-    window.addEventListener("resize", onResize)
-    return () => window.removeEventListener("resize", onResize)
-  }, [])
 
   React.useEffect(() => {
     if (!moreOpen) return
@@ -292,6 +286,17 @@ export const TransformBar = React.memo(function TransformBar({
   }
   const transformTools = transformOrder.map((id) => transformToolMap[id])
 
+  const landLayout = useTransformBarLayout({
+    viewportWidth,
+    viewportHeight,
+    isPhoneLandscape,
+    objectsCollapsed,
+    inspectorCollapsed,
+    toolMode,
+    textToolActive,
+    secondaryCount: secondaryTools.length,
+  })
+
   const leftBound = 14 + 298 + 12
   const rightBound = inspectorCollapsed
     ? 14 + 160 + 12
@@ -300,8 +305,16 @@ export const TransformBar = React.memo(function TransformBar({
     viewportWidth <= 700
       ? viewportWidth - 16
       : Math.max(200, viewportWidth - 2 * Math.max(leftBound, rightBound))
+  const barCenterLeft: string | number = landLayout.active
+    ? landLayout.centerX
+    : "50%"
   const rightBudgetPx = availableBarWidth - 144
-  const maxSlots = Math.max(1, Math.floor((rightBudgetPx - 4) / 34))
+  const maxSlots = landLayout.active
+    ? landLayout.maxSlots
+    : Math.max(1, Math.floor((rightBudgetPx - 4) / 34))
+  const contextualStyleOverride: React.CSSProperties | undefined = landLayout.active
+    ? { maxWidth: landLayout.contextualMaxWidth }
+    : undefined
 
   let visibleTools = secondaryTools
   let overflowTools: typeof secondaryTools = []
@@ -321,11 +334,11 @@ export const TransformBar = React.memo(function TransformBar({
 
   return (
     <div
-      className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}${inspectorCollapsed ? "" : " adivi-transform-bar-below-inspector"}`}
+      className={`adivi-transform-bar${objectsCollapsed ? "" : " adivi-transform-bar-below-objects"}${inspectorCollapsed ? "" : " adivi-transform-bar-below-inspector"}${landLayout.active && landLayout.useSecondRow ? " adivi-transform-bar--land-row2" : ""}`}
       style={{
         position: "absolute",
         top: topOffset,
-        left: "50%",
+        left: barCenterLeft,
         transform: "translateX(-50%)",
         display: "flex",
         flexDirection: "column",
@@ -433,13 +446,20 @@ export const TransformBar = React.memo(function TransformBar({
           {overflowTools.length > 0 && moreOpen && (
             <div
               role="menu"
+              className="adivi-inspector-scroll"
               onClick={(e) => e.stopPropagation()}
               style={{
                 ...glass,
                 position: "absolute",
-                top: 40,
+                top: isPhoneLandscape ? 36 : 40,
                 right: 0,
                 minWidth: 176,
+                maxHeight:
+                  landLayout.active && landLayout.useSecondRow
+                    ? "calc(100dvh - 96px)"
+                    : "calc(100dvh - 56px)",
+                overflowY: "auto",
+                overscrollBehavior: "contain",
                 borderRadius: rSm,
                 padding: 4,
                 display: "flex",
@@ -506,7 +526,7 @@ export const TransformBar = React.memo(function TransformBar({
       </div>
 
       {toolMode === "cut" && !textToolActive && cutToolMode === "curve" && onApplyCurveCut && (
-        <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
+        <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           <button
             type="button"
             disabled={!canApplyCurveCut}
@@ -570,7 +590,7 @@ export const TransformBar = React.memo(function TransformBar({
       )}
 
       {toolMode === "cut" && !textToolActive && cutToolMode !== "curve" && cutToolMode !== "section" && onApplyCut && (
-        <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
+        <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           <button
             type="button"
             title={t("inspector.cut.apply")}
@@ -623,7 +643,7 @@ export const TransformBar = React.memo(function TransformBar({
       )}
 
       {toolMode === "move" && arrayMode !== "off" && (onApplyArray || onResetArray) ? (
-        <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
+        <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           {onApplyArray && (
             <button
               type="button"
@@ -658,7 +678,7 @@ export const TransformBar = React.memo(function TransformBar({
           (showCenterButton &&
             (toolMode === "transform" || toolMode === "move")) ||
           (toolMode === "move" && Boolean(onToggleArray))) && (
-          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1 }}>
+          <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
             {showDropButton && (
               <button
                 type="button"
@@ -700,7 +720,7 @@ export const TransformBar = React.memo(function TransformBar({
       {toolMode === "bevel" &&
         !textToolActive &&
         (onBevelResetActiveEntry || onBevelAddEntry) && (
-          <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
+          <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
             {onBevelAddEntry && (
               <button
                 type="button"
@@ -739,7 +759,7 @@ export const TransformBar = React.memo(function TransformBar({
         )}
 
       {toolMode === "scale" && showResetScaleButton && handleResetScale && (
-        <div style={{ display: "flex", gap: 5, position: "relative", zIndex: 1 }}>
+        <div className="adivi-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           <button
             type="button"
             title={t("transform.resetScaleTitle")}
@@ -754,6 +774,7 @@ export const TransformBar = React.memo(function TransformBar({
 
       {toolMode === "rotate" && (
         <div
+          className="adivi-transform-contextual"
           style={{
             display: "flex",
             flexWrap: "wrap",
@@ -762,6 +783,7 @@ export const TransformBar = React.memo(function TransformBar({
             gap: 5,
             position: "relative",
             zIndex: 1,
+            ...contextualStyleOverride,
           }}
         >
           {(

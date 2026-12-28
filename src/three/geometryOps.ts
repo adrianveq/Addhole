@@ -273,27 +273,43 @@ export function evaluateCsgGroup(
   solids: Array<{ geometry: THREE.BufferGeometry; color: string }>,
   holes: Array<{ geometry: THREE.BufferGeometry }>
 ): THREE.BufferGeometry {
+  if (solids.length === 0) {
+    return new THREE.BufferGeometry()
+  }
   let evaluator: Evaluator | null = null
+  const holeBrushesToDispose: Brush[] = []
   let holeBrushes: Brush[] | null = null
   const getFallback = () => {
     if (!evaluator) {
       evaluator = new Evaluator()
       evaluator.useGroups = false
       holeBrushes = holes.map((h) => buildValidCsgBrush(h.geometry))
+      holeBrushesToDispose.push(...holeBrushes)
     }
     return { evaluator, holeBrushes: holeBrushes! }
   }
   const coloredGeoms: THREE.BufferGeometry[] = []
 
-  for (const s of solids) {
-    let partGeom: THREE.BufferGeometry
-    if (holes.length === 0) {
-      partGeom = s.geometry.index ? s.geometry.toNonIndexed() : s.geometry.clone()
-    } else if (getManifoldApi()) {
-      try {
-        partGeom = evaluateManifoldUnion([{ geometry: s.geometry }], holes)
-      } catch (error) {
-        console.warn("Manifold group subtraction failed, using CSG fallback.", error)
+  try {
+    for (const s of solids) {
+      let partGeom: THREE.BufferGeometry
+      if (holes.length === 0) {
+        partGeom = s.geometry.index ? s.geometry.toNonIndexed() : s.geometry.clone()
+      } else if (getManifoldApi()) {
+        try {
+          partGeom = evaluateManifoldUnion([{ geometry: s.geometry }], holes)
+        } catch (error) {
+          console.warn("Manifold group subtraction failed, using CSG fallback.", error)
+          const fb = getFallback()
+          let accBrush = buildValidCsgBrush(s.geometry)
+          for (const hb of fb.holeBrushes) {
+            accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
+          }
+          partGeom = accBrush.geometry.index
+            ? accBrush.geometry.toNonIndexed()
+            : accBrush.geometry
+        }
+      } else {
         const fb = getFallback()
         let accBrush = buildValidCsgBrush(s.geometry)
         for (const hb of fb.holeBrushes) {
@@ -303,74 +319,68 @@ export function evaluateCsgGroup(
           ? accBrush.geometry.toNonIndexed()
           : accBrush.geometry
       }
-    } else {
+      const posCount = partGeom.attributes.position.count
+      if (posCount === 0) {
+        partGeom.dispose()
+        continue
+      }
+      const col = new THREE.Color(s.color || "#E2E8F0")
+      const colArr = new Float32Array(posCount * 3)
+      for (let i = 0; i < posCount; i++) {
+        colArr[i * 3] = col.r
+        colArr[i * 3 + 1] = col.g
+        colArr[i * 3 + 2] = col.b
+      }
+      partGeom.setAttribute("color", new THREE.BufferAttribute(colArr, 3))
+      partGeom.computeVertexNormals()
+      coloredGeoms.push(partGeom)
+    }
+
+    if (!coloredGeoms.length) {
+      if (getManifoldApi() && solids.length) {
+        try {
+          return evaluateManifoldUnion(solids, holes)
+        } catch {
+          // Fall through to three-bvh-csg fallback
+        }
+      }
       const fb = getFallback()
-      let accBrush = buildValidCsgBrush(s.geometry)
+      let accBrush = buildValidCsgBrush(solids[0].geometry)
+      for (let i = 1; i < solids.length; i++) {
+        accBrush = fb.evaluator.evaluate(
+          accBrush,
+          buildValidCsgBrush(solids[i].geometry),
+          ADDITION
+        )
+      }
       for (const hb of fb.holeBrushes) {
         accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
       }
-      partGeom = accBrush.geometry.index
-        ? accBrush.geometry.toNonIndexed()
-        : accBrush.geometry
+      accBrush.geometry.computeVertexNormals()
+      return accBrush.geometry
     }
-    const posCount = partGeom.attributes.position.count
-    if (posCount === 0) {
-      partGeom.dispose()
-      continue
-    }
-    const col = new THREE.Color(s.color || "#E2E8F0")
-    const colArr = new Float32Array(posCount * 3)
-    for (let i = 0; i < posCount; i++) {
-      colArr[i * 3] = col.r
-      colArr[i * 3 + 1] = col.g
-      colArr[i * 3 + 2] = col.b
-    }
-    partGeom.setAttribute("color", new THREE.BufferAttribute(colArr, 3))
-    partGeom.computeVertexNormals()
-    coloredGeoms.push(partGeom)
-  }
 
-  if (!coloredGeoms.length) {
-    if (getManifoldApi() && solids.length) {
-      try {
-        return evaluateManifoldUnion(solids, holes)
-      } catch {
-        // Fall through to three-bvh-csg fallback
-      }
+    let totalFloats = 0
+    for (const g of coloredGeoms) totalFloats += g.attributes.position.count * 3
+    const posMerged = new Float32Array(totalFloats)
+    const colMerged = new Float32Array(totalFloats)
+    let off = 0
+    for (const g of coloredGeoms) {
+      const pArr = g.attributes.position.array as Float32Array
+      const cArr = g.attributes.color.array as Float32Array
+      posMerged.set(pArr, off)
+      colMerged.set(cArr, off)
+      off += pArr.length
     }
-    const fb = getFallback()
-    let accBrush = buildValidCsgBrush(solids[0].geometry)
-    for (let i = 1; i < solids.length; i++) {
-      accBrush = fb.evaluator.evaluate(
-        accBrush,
-        buildValidCsgBrush(solids[i].geometry),
-        ADDITION
-      )
-    }
-    for (const hb of fb.holeBrushes) {
-      accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
-    }
-    accBrush.geometry.computeVertexNormals()
-    return accBrush.geometry
+    const out = new THREE.BufferGeometry()
+    out.setAttribute("position", new THREE.BufferAttribute(posMerged, 3))
+    out.setAttribute("color", new THREE.BufferAttribute(colMerged, 3))
+    out.computeVertexNormals()
+    return out
+  } finally {
+    for (const g of coloredGeoms) g.dispose()
+    for (const hb of holeBrushesToDispose) hb.geometry.dispose()
   }
-
-  let totalFloats = 0
-  for (const g of coloredGeoms) totalFloats += g.attributes.position.count * 3
-  const posMerged = new Float32Array(totalFloats)
-  const colMerged = new Float32Array(totalFloats)
-  let off = 0
-  for (const g of coloredGeoms) {
-    const pArr = g.attributes.position.array as Float32Array
-    const cArr = g.attributes.color.array as Float32Array
-    posMerged.set(pArr, off)
-    colMerged.set(cArr, off)
-    off += pArr.length
-  }
-  const out = new THREE.BufferGeometry()
-  out.setAttribute("position", new THREE.BufferAttribute(posMerged, 3))
-  out.setAttribute("color", new THREE.BufferAttribute(colMerged, 3))
-  out.computeVertexNormals()
-  return out
 }
 
 export { ensureManifoldReady, getManifoldApi, getManifoldLoadError }

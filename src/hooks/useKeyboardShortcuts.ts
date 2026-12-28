@@ -55,48 +55,12 @@ export interface UseKeyboardShortcutsOptions {
  * undo/redo, tool modes, nudging, and Escape dismissal).
  */
 export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
-  const {
-    objects,
-    selectedIds,
-    primarySelectedId,
-    isModalOpen,
-    closeTopModal,
-    contextMenuOpen,
-    closeContextMenu,
-    layOnFaceMode,
-    closeLayOnFaceMode,
-    addMenuOpen,
-    closeAddMenu,
-    marqueeSelectMode,
-    closeMarqueeSelectMode,
-    editingVectorId,
-    cancelVectorShortcut,
-    currentFolderId,
-    navigateFolderBack,
-    editingGroupState,
-    exitGroupIsolation,
-    editingTextId,
-    exitTextEditor,
-    selectToolMode,
-    setSelectedIds,
-    clipboardCount,
-    copySelected,
-    cutSelected,
-    pasteSelected,
-    handleUndo,
-    handleRedo,
-    duplicateSelected,
-    requestDeleteObjects,
-    handleDropToPlate,
-    patchSelected,
-    snapEnabled,
-    snapStepMm,
-    snapPositionValue,
-    sceneRef,
-  } = opts
+  const optsRef = React.useRef(opts)
+  optsRef.current = opts
 
   React.useEffect(() => {
     const onUndoRedoCapture = (e: KeyboardEvent) => {
+      const { isModalOpen, handleUndo, handleRedo } = optsRef.current
       if (isModalOpen) return
       const ctrl = e.ctrlKey || e.metaKey
       if (!ctrl || e.altKey) return
@@ -128,6 +92,43 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const {
+        objects,
+        selectedIds,
+        primarySelectedId,
+        isModalOpen,
+        closeTopModal,
+        contextMenuOpen,
+        closeContextMenu,
+        layOnFaceMode,
+        closeLayOnFaceMode,
+        addMenuOpen,
+        closeAddMenu,
+        marqueeSelectMode,
+        closeMarqueeSelectMode,
+        editingVectorId,
+        cancelVectorShortcut,
+        currentFolderId,
+        navigateFolderBack,
+        editingGroupState,
+        exitGroupIsolation,
+        editingTextId,
+        exitTextEditor,
+        selectToolMode,
+        setSelectedIds,
+        clipboardCount,
+        copySelected,
+        cutSelected,
+        pasteSelected,
+        duplicateSelected,
+        requestDeleteObjects,
+        handleDropToPlate,
+        patchSelected,
+        snapEnabled,
+        snapStepMm,
+        snapPositionValue,
+        sceneRef,
+      } = optsRef.current
       const target = e.target as HTMLElement | null
       const tag = target?.tagName
       const isRangeInput =
@@ -296,43 +297,5 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
       window.removeEventListener("keydown", onUndoRedoCapture, true)
       window.removeEventListener("keydown", onKeyDown)
     }
-  }, [
-    objects,
-    selectedIds,
-    primarySelectedId,
-    isModalOpen,
-    closeTopModal,
-    contextMenuOpen,
-    closeContextMenu,
-    layOnFaceMode,
-    closeLayOnFaceMode,
-    addMenuOpen,
-    closeAddMenu,
-    marqueeSelectMode,
-    closeMarqueeSelectMode,
-    editingVectorId,
-    cancelVectorShortcut,
-    currentFolderId,
-    navigateFolderBack,
-    editingGroupState,
-    exitGroupIsolation,
-    editingTextId,
-    exitTextEditor,
-    selectToolMode,
-    setSelectedIds,
-    clipboardCount,
-    copySelected,
-    cutSelected,
-    pasteSelected,
-    handleUndo,
-    handleRedo,
-    duplicateSelected,
-    requestDeleteObjects,
-    handleDropToPlate,
-    patchSelected,
-    snapEnabled,
-    snapStepMm,
-    snapPositionValue,
-    sceneRef,
-  ])
+  }, [])
 }

@@ -75,7 +75,6 @@ function bakeOtherModifiersForInflate(o: SceneObject): SceneObject {
 export function InflateSection({
   selectedObj,
   isSingleMeshSelected,
-  rSm,
   accent,
   inflateInput,
   setInflateInput,
@@ -88,7 +87,6 @@ export function InflateSection({
     !isSingleMeshSelected ||
     selectedObj.isAssembly ||
     Math.abs(selectedObj.inflateMm ?? 0) <= 1e-6
-  const hasOtherModifiers = hasStackModifiersToBake(selectedObj)
 
   const applyInflateWithBakeCheck = React.useCallback(
     async (value: number, recordHistory: boolean) => {
@@ -307,22 +305,6 @@ export function InflateSection({
             >
               {t("inspector.inflate.warning")}
             </div>
-            {hasOtherModifiers && (
-              <div
-                role="status"
-                style={{
-                  fontSize: 10.5,
-                  lineHeight: 1.35,
-                  padding: "6px 8px",
-                  borderRadius: rSm,
-                  color: "#FCD34D",
-                  background: "rgba(245,158,11,0.12)",
-                  border: "1px solid rgba(245,158,11,0.32)",
-                }}
-              >
-                {t("inspector.stack.bakeInflateHint")}
-              </div>
-            )}
           </>
         )}
       </div>

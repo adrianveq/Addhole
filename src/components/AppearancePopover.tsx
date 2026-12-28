@@ -68,6 +68,9 @@ export function appearanceObjectsListColorPopoverStyle(
     left: 0,
     top: 0,
     zIndex: 9995,
+    maxHeight: "calc(100dvh - 20px)",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
     fontFamily: "Inter, system-ui, sans-serif",
     color: "#F8FAFC",
     userSelect: "none",
@@ -891,7 +894,7 @@ export function ObjectsListAppearancePopover({
 
     const anchorRect = anchor.getBoundingClientRect()
     const popoverRect = popover.getBoundingClientRect()
-    const margin = 14
+    const margin = window.innerHeight <= 520 ? 8 : 14
     const rowHeight = 34
 
     let top = anchorRect.top

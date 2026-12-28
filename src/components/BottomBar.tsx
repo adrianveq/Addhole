@@ -32,7 +32,7 @@ export const BottomBar = React.memo(function BottomBar({
   objects,
   handleSaveProjectFile,
   savedBadge,
-  handleExportStl,
+  onOpenExportModal,
   selectedIds,
   selectedTriCount = 0,
 }: {
@@ -62,7 +62,7 @@ export const BottomBar = React.memo(function BottomBar({
   objects: SceneObject[]
   handleSaveProjectFile: () => void
   savedBadge: boolean
-  handleExportStl: () => void
+  onOpenExportModal: () => void
   selectedIds: string[]
   selectedTriCount?: number
 }) {
@@ -107,7 +107,7 @@ export const BottomBar = React.memo(function BottomBar({
                 : t("bottom.persp")
             }
             onClick={() => setIsOrtho((v) => !v)}
-            style={subtleSqBtn(isOrtho)}
+            style={subtleSqBtn(false)}
           >
             <Icon name={isOrtho ? "ortho" : "persp"} size={18} />
           </button>
@@ -204,6 +204,7 @@ export const BottomBar = React.memo(function BottomBar({
 
           <button
             type="button"
+            className="adivi-bottom-focus-btn"
             title={t("bottom.focus")}
             onClick={() => sceneRef.current?.focusObject(primarySelectedId)}
             style={{
@@ -320,7 +321,7 @@ export const BottomBar = React.memo(function BottomBar({
           className="adivi-bottom-export-btn"
           title={t("bottom.exportStlTitle")}
           disabled={objects.length === 0}
-          onClick={handleExportStl}
+          onClick={onOpenExportModal}
           style={{
             ...glass,
             height: 32,
@@ -344,10 +345,7 @@ export const BottomBar = React.memo(function BottomBar({
           <span className="adivi-bottom-export-label">
             {selectedIds.length > 0
               ? t("bottom.exportSelected", { count: selectedIds.length })
-              : t("bottom.exportAll")}
-          </span>
-          <span className="adivi-bottom-export-count">
-            {selectedIds.length > 0 ? selectedIds.length : objects.length}
+              : t("bottom.exportLabel")}
           </span>
         </button>
       </div>

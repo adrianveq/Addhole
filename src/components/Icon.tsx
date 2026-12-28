@@ -388,6 +388,13 @@ export function Icon({
     tris: (
       <path d="M3 20V5l18 15H3z" />
     ),
+    overhang: (
+      <>
+        <path d="M4 5h12l4 8H9L4 5z" />
+        <line x1="13" y1="15" x2="13" y2="21" />
+        <polyline points="10 18.5 13 21.5 16 18.5" />
+      </>
+    ),
     quads: (
       <path d="M3 5L20 3L21 19L5 21Z" />
     ),
@@ -465,8 +472,8 @@ export function Icon({
     ),
     persp: (
       <>
-        <polygon points="4 6 15 4 20 8 20 19 9 20 4 16 4 6" />
-        <polyline points="4 6 9 9 20 8" />
+        <polygon points="4 4 15 4 20 9 20 20 9 20 4 15" />
+        <polyline points="4 4 9 9 20 9" />
         <line x1="9" y1="9" x2="9" y2="20" />
       </>
     ),
@@ -800,7 +807,7 @@ export function SwatchCircle({
   )
 }
 
-export function ObjectMiniature({
+export const ObjectMiniature = React.memo(function ObjectMiniature({
   isHole,
   color,
   geometry,
@@ -864,7 +871,7 @@ export function ObjectMiniature({
       )}
     </span>
   )
-}
+})
 
 let thumbnailRenderer: THREE.WebGLRenderer | null = null
 let thumbnailScene: THREE.Scene | null = null
@@ -873,7 +880,7 @@ let thumbnailMesh: THREE.Mesh | null = null
 let thumbnailMaterial: THREE.MeshStandardMaterial | null = null
 let emptyThumbnailGeometry: THREE.BufferGeometry | null = null
 
-function MeshMiniature({
+const MeshMiniature = React.memo(function MeshMiniature({
   geometry,
   color,
   size,
@@ -887,107 +894,118 @@ function MeshMiniature({
   isHole?: boolean
 }) {
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
+  const hasRenderedRef = React.useRef(false)
 
   React.useEffect(() => {
-    const canvas = canvasRef.current
-    const positions = geometry.getAttribute("position")
-    if (!canvas || !positions || positions.count < 3) return
+    const renderThumbnail = () => {
+      const canvas = canvasRef.current
+      const positions = geometry.getAttribute("position")
+      if (!canvas || !positions || positions.count < 3) return
 
-    const context = canvas.getContext("2d")
-    if (!context) return
+      const context = canvas.getContext("2d")
+      if (!context) return
 
-    const resolution = Math.max(24, Math.round(size * 2))
-    canvas.width = resolution
-    canvas.height = resolution
-    context.clearRect(0, 0, resolution, resolution)
+      const resolution = Math.max(24, Math.round(size * 2))
+      canvas.width = resolution
+      canvas.height = resolution
+      context.clearRect(0, 0, resolution, resolution)
 
-    if (!geometry.boundingBox) geometry.computeBoundingBox()
-    const box = geometry.boundingBox
-    if (!box) return
-    const maxDimension = Math.max(
-      box.max.x - box.min.x,
-      box.max.y - box.min.y,
-      box.max.z - box.min.z,
-      0.001
-    )
-    if (!thumbnailRenderer) {
-      thumbnailRenderer = new THREE.WebGLRenderer({
-        alpha: true,
-        antialias: true,
-        preserveDrawingBuffer: true,
-        powerPreference: "low-power",
-      })
-      thumbnailRenderer.setPixelRatio(1)
-      thumbnailRenderer.setClearColor(0x000000, 0)
-      thumbnailScene = new THREE.Scene()
-      thumbnailCamera = new THREE.OrthographicCamera(
-        -0.9,
-        0.9,
-        0.9,
-        -0.9,
-        0.1,
-        100
+      if (!geometry.boundingBox) geometry.computeBoundingBox()
+      const box = geometry.boundingBox
+      if (!box) return
+      const maxDimension = Math.max(
+        box.max.x - box.min.x,
+        box.max.y - box.min.y,
+        box.max.z - box.min.z,
+        0.001
       )
-      thumbnailCamera.up.set(0, 0, 1)
-      thumbnailCamera.position.set(3, -4, 3.5)
-      thumbnailCamera.lookAt(0, 0, 0)
-      thumbnailScene.add(new THREE.AmbientLight(0xffffff, 1.2))
-      const light = new THREE.DirectionalLight(0xffffff, 1.8)
-      light.position.set(3, -4, 5)
-      thumbnailScene.add(light)
-      thumbnailMaterial = new THREE.MeshStandardMaterial({
-        roughness: 0.72,
-        metalness: 0.02,
-        side: THREE.DoubleSide,
-        flatShading: true,
-      })
-      emptyThumbnailGeometry = new THREE.BufferGeometry()
-      thumbnailMesh = new THREE.Mesh(emptyThumbnailGeometry, thumbnailMaterial)
-      thumbnailScene.add(thumbnailMesh)
+      if (!thumbnailRenderer) {
+        thumbnailRenderer = new THREE.WebGLRenderer({
+          alpha: true,
+          antialias: true,
+          preserveDrawingBuffer: true,
+          powerPreference: "low-power",
+        })
+        thumbnailRenderer.setPixelRatio(1)
+        thumbnailRenderer.setClearColor(0x000000, 0)
+        thumbnailScene = new THREE.Scene()
+        thumbnailCamera = new THREE.OrthographicCamera(
+          -0.9,
+          0.9,
+          0.9,
+          -0.9,
+          0.1,
+          100
+        )
+        thumbnailCamera.up.set(0, 0, 1)
+        thumbnailCamera.position.set(3, -4, 3.5)
+        thumbnailCamera.lookAt(0, 0, 0)
+        thumbnailScene.add(new THREE.AmbientLight(0xffffff, 1.2))
+        const light = new THREE.DirectionalLight(0xffffff, 1.8)
+        light.position.set(3, -4, 5)
+        thumbnailScene.add(light)
+        thumbnailMaterial = new THREE.MeshStandardMaterial({
+          roughness: 0.72,
+          metalness: 0.02,
+          side: THREE.DoubleSide,
+          flatShading: true,
+        })
+        emptyThumbnailGeometry = new THREE.BufferGeometry()
+        thumbnailMesh = new THREE.Mesh(emptyThumbnailGeometry, thumbnailMaterial)
+        thumbnailScene.add(thumbnailMesh)
+      }
+
+      const renderer = thumbnailRenderer
+      const scene = thumbnailScene
+      const camera = thumbnailCamera
+      const mesh = thumbnailMesh
+      const material = thumbnailMaterial
+      const emptyGeometry = emptyThumbnailGeometry
+      if (!renderer || !scene || !camera || !mesh || !material || !emptyGeometry) {
+        throw new Error("Mesh miniature renderer did not initialize.")
+      }
+
+      const previewGeometry = new THREE.BufferGeometry()
+      previewGeometry.setAttribute("position", positions)
+      const normals = geometry.getAttribute("normal")
+      if (normals) previewGeometry.setAttribute("normal", normals)
+      if (geometry.getIndex()) previewGeometry.setIndex(geometry.getIndex())
+      if (!normals) previewGeometry.computeVertexNormals()
+
+      mesh.geometry = previewGeometry
+      mesh.scale.setScalar(1 / maxDimension)
+      mesh.position.set(
+        -(box.min.x + box.max.x) / (2 * maxDimension),
+        -(box.min.y + box.max.y) / (2 * maxDimension),
+        -(box.min.z + box.max.z) / (2 * maxDimension)
+      )
+      material.color.set(color)
+      const wantTransparent = Boolean(isHole)
+      if (material.transparent !== wantTransparent) {
+        material.transparent = wantTransparent
+        material.needsUpdate = true
+      }
+      material.opacity = wantTransparent ? 0.52 : 1
+      material.depthWrite = !wantTransparent
+      material.emissive.set(wantTransparent ? "#7F1D1D" : "#000000")
+      material.emissiveIntensity = wantTransparent ? 0.12 : 0
+      renderer.setSize(resolution, resolution, false)
+      try {
+        renderer.render(scene, camera)
+        context.drawImage(renderer.domElement, 0, 0, resolution, resolution)
+      } finally {
+        previewGeometry.dispose()
+        mesh.geometry = emptyGeometry
+      }
+      hasRenderedRef.current = true
     }
 
-    const renderer = thumbnailRenderer
-    const scene = thumbnailScene
-    const camera = thumbnailCamera
-    const mesh = thumbnailMesh
-    const material = thumbnailMaterial
-    const emptyGeometry = emptyThumbnailGeometry
-    if (!renderer || !scene || !camera || !mesh || !material || !emptyGeometry) {
-      throw new Error("Mesh miniature renderer did not initialize.")
+    if (!hasRenderedRef.current) {
+      renderThumbnail()
+      return
     }
-
-    const previewGeometry = new THREE.BufferGeometry()
-    previewGeometry.setAttribute("position", positions)
-    const normals = geometry.getAttribute("normal")
-    if (normals) previewGeometry.setAttribute("normal", normals)
-    if (geometry.getIndex()) previewGeometry.setIndex(geometry.getIndex())
-    if (!normals) previewGeometry.computeVertexNormals()
-
-    mesh.geometry = previewGeometry
-    mesh.scale.setScalar(1 / maxDimension)
-    mesh.position.set(
-      -(box.min.x + box.max.x) / (2 * maxDimension),
-      -(box.min.y + box.max.y) / (2 * maxDimension),
-      -(box.min.z + box.max.z) / (2 * maxDimension)
-    )
-    material.color.set(color)
-    const wantTransparent = Boolean(isHole)
-    if (material.transparent !== wantTransparent) {
-      material.transparent = wantTransparent
-      material.needsUpdate = true
-    }
-    material.opacity = wantTransparent ? 0.52 : 1
-    material.depthWrite = !wantTransparent
-    material.emissive.set(wantTransparent ? "#7F1D1D" : "#000000")
-    material.emissiveIntensity = wantTransparent ? 0.12 : 0
-    renderer.setSize(resolution, resolution, false)
-    try {
-      renderer.render(scene, camera)
-      context.drawImage(renderer.domElement, 0, 0, resolution, resolution)
-    } finally {
-      previewGeometry.dispose()
-      mesh.geometry = emptyGeometry
-    }
+    const timer = window.setTimeout(renderThumbnail, 180)
+    return () => window.clearTimeout(timer)
   }, [color, geometry, size, isHole])
 
   return (
@@ -1003,4 +1021,4 @@ function MeshMiniature({
       }}
     />
   )
-}
+})

@@ -19,7 +19,9 @@ export const modalBackdrop: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  padding: 16,
+  padding:
+    "max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left))",
+  boxSizing: "border-box",
   zIndex: 30,
 }
 

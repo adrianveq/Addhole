@@ -6,6 +6,7 @@ import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { displayLengthText, storeLengthText } from "./modalUtils"
+import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
 export function SvgImportModal({
   glass,
@@ -27,22 +28,23 @@ export function SvgImportModal({
   confirmSvgImport: () => void
 }) {
   const t = useT()
+  const isPhoneLandscape = useIsPhoneLandscape()
 
   return (
-    <div onClick={() => setSvgModal(null)} style={modalBackdrop}>
+    <div className="adivi-modal-backdrop" onClick={() => setSvgModal(null)} style={modalBackdrop}>
       <div
+        className="adivi-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 400,
-          maxHeight: "88%",
+          maxWidth: isPhoneLandscape ? 600 : 400,
           borderRadius: radius,
-          padding: 18,
+          padding: isPhoneLandscape ? "12px 14px" : 18,
           display: "flex",
           flexDirection: "column",
-          gap: 12,
-          overflowY: "auto",
+          gap: isPhoneLandscape ? 10 : 12,
+          overflow: "hidden",
         }}
       >
         <div
@@ -50,9 +52,18 @@ export function SvgImportModal({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "flex-start",
+            flexShrink: 0,
+            gap: 8,
           }}
         >
-          <strong style={{ fontSize: 15.5 }}>
+          <strong
+            style={{
+              fontSize: isPhoneLandscape ? 14.5 : 15.5,
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
             {t("modal.svg.title", { name: svgModal.an.fileName })}
           </strong>
           <button
@@ -63,6 +74,24 @@ export function SvgImportModal({
             <Icon name="x" size={16} />
           </button>
         </div>
+        <div
+          className="adivi-modal-body"
+          style={
+            isPhoneLandscape
+              ? {
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 12,
+                  alignItems: "stretch",
+                }
+              : {
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 12,
+                }
+          }
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: isPhoneLandscape ? 10 : 12, minWidth: 0 }}>
         <div
           style={{
             display: "flex",
@@ -193,13 +222,17 @@ export function SvgImportModal({
             <span>Include detected SVG background color</span>
           </label>
         )}
+        </div>
         <div
+          className="adivi-inspector-scroll"
           style={{
             display: "flex",
             flexDirection: "column",
             gap: 5,
-            maxHeight: 165,
+            maxHeight: isPhoneLandscape ? "none" : 165,
+            minHeight: 0,
             overflowY: "auto",
+            paddingRight: isPhoneLandscape ? 2 : 0,
           }}
         >
           {svgModal.layers.map((l, idx) => (
@@ -248,7 +281,8 @@ export function SvgImportModal({
             </label>
           ))}
         </div>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
           <button
             type="button"
             onClick={() => setSvgModal(null)}

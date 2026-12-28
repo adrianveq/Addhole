@@ -295,7 +295,7 @@ export function TextFontPicker({
       width: rect.width,
       maxHeight: Math.min(
         380,
-        Math.max(120, openUp ? spaceAbove : spaceBelow)
+        Math.max(80, openUp ? spaceAbove : spaceBelow)
       ),
     }
   }, [])

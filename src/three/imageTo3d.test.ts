@@ -3,6 +3,7 @@ import {
   buildLithophaneGeometry,
   buildShapeFromImageData,
 } from "./imageTo3d"
+import { checkMeshWatertight } from "./meshWatertight"
 
 function makeImageData(
   width: number,
@@ -44,6 +45,10 @@ describe("imageTo3d smoke tests", () => {
     expect(Number.isFinite(bb.min.x)).toBe(true)
     expect(Number.isFinite(bb.max.z)).toBe(true)
     expect(bb.max.x - bb.min.x).toBeGreaterThan(30)
+    const wt = checkMeshWatertight(geom)
+    expect(wt.isWatertight).toBe(true)
+    expect(wt.openEdgeCount).toBe(0)
+    expect(wt.nonManifoldEdgeCount).toBe(0)
     geom.dispose()
   })
 

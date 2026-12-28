@@ -3,6 +3,7 @@ import { SnapAction } from "../../types/editor"
 import { ACCENT_GRADIENT, iconBtn, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
+import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
 export function SnapshotModal({
   glass,
@@ -36,20 +37,23 @@ export function SnapshotModal({
   setSnapAction: React.Dispatch<React.SetStateAction<SnapAction>>
 }) {
   const t = useT()
+  const isPhoneLandscape = useIsPhoneLandscape()
 
   return (
-    <div onClick={onClose} style={modalBackdrop}>
+    <div className="adivi-modal-backdrop" onClick={onClose} style={modalBackdrop}>
       <div
+        className="adivi-modal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 330,
+          maxWidth: isPhoneLandscape ? 460 : 330,
           borderRadius: radius,
-          padding: 18,
+          padding: isPhoneLandscape ? "12px 14px" : 18,
           display: "flex",
           flexDirection: "column",
-          gap: 14,
+          gap: isPhoneLandscape ? 10 : 14,
+          overflow: "hidden",
         }}
       >
         <div
@@ -57,6 +61,7 @@ export function SnapshotModal({
             display: "flex",
             justifyContent: "space-between",
             alignItems: "flex-start",
+            flexShrink: 0,
           }}
         >
           <strong style={{ fontSize: 15 }}>{t("menu.snapshotSettings")}</strong>
@@ -64,6 +69,23 @@ export function SnapshotModal({
             <Icon name="x" size={16} />
           </button>
         </div>
+        <div
+          className="adivi-modal-body"
+          style={
+            isPhoneLandscape
+              ? {
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 12,
+                  alignItems: "start",
+                }
+              : {
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 14,
+                }
+          }
+        >
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <span
             style={{
@@ -160,7 +182,8 @@ export function SnapshotModal({
             ))}
           </div>
         </div>
-        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", flexShrink: 0 }}>
           <button
             type="button"
             onClick={onClose}
