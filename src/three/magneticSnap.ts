@@ -10,15 +10,22 @@ const PERP_BONUS_MARGIN_MM = 5.0
 const MAX_PERP_DISTANCE_MM = 200.0
 const POINT_SNAP_PERP_RADIUS_MM = 14.0
 
+export interface CachedSnapMesh {
+  mesh: THREE.Mesh
+  startWorldMatrix: THREE.Matrix4
+}
+
 export interface MagneticSnapTarget {
   id: string
   box: THREE.Box3
   points: THREE.Vector3[]
+  meshes?: CachedSnapMesh[]
 }
 
 export interface MagneticSnapContext {
   movingBox: THREE.Box3
   movingPoints: THREE.Vector3[]
+  movingMeshes?: CachedSnapMesh[]
   targets: MagneticSnapTarget[]
   excludeIds: Set<string>
 }
@@ -38,6 +45,10 @@ export interface MagneticSnapGuide {
     min2: number
     max2: number
   }
+  /** Optional real-geometry coplanar triangle positions (flat xyz triples). */
+  contactTris?: number[]
+  /** Optional real-geometry outer boundary / seam line positions (flat xyz pairs). */
+  contactEdges?: number[]
 }
 
 export interface MagneticSnapResult {
@@ -121,7 +132,8 @@ function extractRealGeometryBoundsAndPoints(
   root: THREE.Object3D,
   outBox: THREE.Box3,
   outPoints: THREE.Vector3[],
-  maxPoints = 64
+  maxPoints = 64,
+  outMeshes?: CachedSnapMesh[]
 ): void {
   root.updateMatrixWorld(true)
   const v = new THREE.Vector3()
@@ -131,6 +143,12 @@ function extractRealGeometryBoundsAndPoints(
     if (isRealModelMesh(child)) meshes.push(child)
   })
   if (meshes.length === 0) return
+  if (outMeshes) {
+    for (const m of meshes) {
+      // Snapshot matrixWorld at pointer-down so live Three.js drag updates never double-shift the overlay!
+      outMeshes.push({ mesh: m, startWorldMatrix: m.matrixWorld.clone() })
+    }
+  }
 
   let totalVerts = 0
   for (const m of meshes) {
@@ -198,11 +216,12 @@ export function captureMagneticSnapContext(
   const excludeIds = collectDraggedFamilyIds(objects, selectedIds)
   const movingBox = new THREE.Box3()
   const movingPoints: THREE.Vector3[] = []
+  const movingMeshes: CachedSnapMesh[] = []
 
   for (const id of selectedIds) {
     const obj = objectMap.get(id) || meshMap.get(id)
     if (!obj) continue
-    extractRealGeometryBoundsAndPoints(obj, movingBox, movingPoints, 48)
+    extractRealGeometryBoundsAndPoints(obj, movingBox, movingPoints, 48, movingMeshes)
   }
 
   if (movingBox.isEmpty()) return null
@@ -229,12 +248,13 @@ export function captureMagneticSnapContext(
     if (!obj) continue
     const box = new THREE.Box3()
     const points: THREE.Vector3[] = []
-    extractRealGeometryBoundsAndPoints(obj, box, points, 64)
+    const meshes: CachedSnapMesh[] = []
+    extractRealGeometryBoundsAndPoints(obj, box, points, 64, meshes)
     if (box.isEmpty()) continue
-    targets.push({ id: o.id, box, points })
+    targets.push({ id: o.id, box, points, meshes })
   }
 
-  return { movingBox, movingPoints, targets, excludeIds }
+  return { movingBox, movingPoints, movingMeshes, targets, excludeIds }
 }
 
 function buildGuideForCandidate(
@@ -317,6 +337,408 @@ function buildGuideForCandidate(
   }
 
   return { kind, axis, positionMm: targetPosMm, from, to, contactRect }
+}
+
+interface Pt2 {
+  u: number
+  v: number
+}
+
+type Tri2 = [Pt2, Pt2, Pt2]
+
+function ensureCCW(tri: Tri2): Tri2 {
+  const [a, b, c] = tri
+  const signedArea2 = (b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v)
+  return signedArea2 < 0 ? [a, c, b] : tri
+}
+
+function tri2Area(tri: Tri2): number {
+  const [a, b, c] = tri
+  return Math.abs((b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v)) * 0.5
+}
+
+/** Sutherland-Hodgman clip of a 2D polygon against a CCW directed edge (p0 -> p1). */
+function clipPolygonAgainstEdge(poly: Pt2[], p0: Pt2, p1: Pt2): Pt2[] {
+  if (poly.length === 0) return poly
+  const ex = p1.u - p0.u
+  const ey = p1.v - p0.v
+  const inside = (pt: Pt2) => ex * (pt.v - p0.v) - ey * (pt.u - p0.u) >= -1e-6
+  const out: Pt2[] = []
+
+  for (let i = 0; i < poly.length; i++) {
+    const cur = poly[i]
+    const prev = poly[(i + poly.length - 1) % poly.length]
+    const curIn = inside(cur)
+    const prevIn = inside(prev)
+
+    if (curIn !== prevIn) {
+      const dx = cur.u - prev.u
+      const dy = cur.v - prev.v
+      const denom = ex * dy - ey * dx
+      if (Math.abs(denom) > 1e-10) {
+        const t = ((p0.u - prev.u) * ey - (p0.v - prev.v) * ex) / -denom
+        const tc = Math.max(0, Math.min(1, t))
+        out.push({ u: prev.u + dx * tc, v: prev.v + dy * tc })
+      }
+    }
+    if (curIn) {
+      out.push(cur)
+    }
+  }
+  return out
+}
+
+function intersectTri2(subject: Tri2, clipper: Tri2): Pt2[] {
+  const ccwClip = ensureCCW(clipper)
+  let poly: Pt2[] = [...ensureCCW(subject)]
+  for (let i = 0; i < 3; i++) {
+    poly = clipPolygonAgainstEdge(poly, ccwClip[i], ccwClip[(i + 1) % 3])
+    if (poly.length < 3) return []
+  }
+  return poly
+}
+
+function pt2ToVec3(u: number, v: number, axis: SnapAxis, posMm: number): THREE.Vector3 {
+  const [p1, p2] = perpAxes(axis)
+  const out = new THREE.Vector3()
+  out[axis] = posMm
+  out[p1] = u
+  out[p2] = v
+  return out
+}
+
+function buildPatchFromPolygons(
+  polys: readonly Pt2[][],
+  axis: SnapAxis,
+  posMm: number
+): Omit<ExtractedPlanePatch, "tris2d"> {
+  const tris: number[] = []
+  const edgeCounts = new Map<string, { count: number; a: THREE.Vector3; b: THREE.Vector3 }>()
+  let area = 0
+
+  for (const poly of polys) {
+    if (poly.length < 3) continue
+    // Fan triangulate convex polygon
+    const v0 = pt2ToVec3(poly[0].u, poly[0].v, axis, posMm)
+    for (let i = 1; i < poly.length - 1; i++) {
+      const v1 = pt2ToVec3(poly[i].u, poly[i].v, axis, posMm)
+      const v2 = pt2ToVec3(poly[i + 1].u, poly[i + 1].v, axis, posMm)
+      tris.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z)
+      area += tri2Area([poly[0], poly[i], poly[i + 1]])
+    }
+    // Track polygon perimeter edges; shared internal edges cancel out (count > 1)
+    for (let i = 0; i < poly.length; i++) {
+      const a2 = poly[i]
+      const b2 = poly[(i + 1) % poly.length]
+      const k0 = quantize2d(a2.u, a2.v)
+      const k1 = quantize2d(b2.u, b2.v)
+      if (k0 === k1) continue
+      const key = k0 < k1 ? `${k0}|${k1}` : `${k1}|${k0}`
+      const existing = edgeCounts.get(key)
+      if (existing) {
+        existing.count++
+      } else {
+        edgeCounts.set(key, {
+          count: 1,
+          a: pt2ToVec3(a2.u, a2.v, axis, posMm),
+          b: pt2ToVec3(b2.u, b2.v, axis, posMm),
+        })
+      }
+    }
+  }
+
+  const edges: number[] = []
+  for (const entry of edgeCounts.values()) {
+    if (entry.count === 1) {
+      edges.push(entry.a.x, entry.a.y, entry.a.z, entry.b.x, entry.b.y, entry.b.z)
+    }
+  }
+  return { tris, edges, area }
+}
+
+function intersectCoplanarTriLists(
+  movTris: readonly Tri2[],
+  tgtTris: readonly Tri2[],
+  axis: SnapAxis,
+  posMm: number
+): Omit<ExtractedPlanePatch, "tris2d"> {
+  const polys: Pt2[][] = []
+  for (const m of movTris) {
+    const mMinU = Math.min(m[0].u, m[1].u, m[2].u)
+    const mMaxU = Math.max(m[0].u, m[1].u, m[2].u)
+    const mMinV = Math.min(m[0].v, m[1].v, m[2].v)
+    const mMaxV = Math.max(m[0].v, m[1].v, m[2].v)
+    for (const t of tgtTris) {
+      const tMinU = Math.min(t[0].u, t[1].u, t[2].u)
+      const tMaxU = Math.max(t[0].u, t[1].u, t[2].u)
+      const tMinV = Math.min(t[0].v, t[1].v, t[2].v)
+      const tMaxV = Math.max(t[0].v, t[1].v, t[2].v)
+      if (mMaxU < tMinU - 1e-4 || mMinU > tMaxU + 1e-4 || mMaxV < tMinV - 1e-4 || mMinV > tMaxV + 1e-4) {
+        continue
+      }
+      const clipped = intersectTri2(m, t)
+      if (clipped.length >= 3) {
+        // Compute polygon area to skip degenerate slivers
+        let polyArea = 0
+        for (let i = 1; i < clipped.length - 1; i++) {
+          polyArea += tri2Area([clipped[0], clipped[i], clipped[i + 1]])
+        }
+        if (polyArea > 0.01) {
+          polys.push(clipped)
+        }
+      }
+    }
+  }
+  return buildPatchFromPolygons(polys, axis, posMm)
+}
+
+interface ExtractedPlanePatch {
+  tris: number[]
+  edges: number[]
+  area: number
+  tris2d: Tri2[]
+}
+
+function quantize2d(u: number, v: number): string {
+  return `${Math.round(u * 50)},${Math.round(v * 50)}`
+}
+
+/**
+ * Extracts real coplanar triangles + outer boundary edges on `axis = posMm`
+ * clipped/filtered to the perpendicular overlap box. Avoids drawing square AABBs
+ * for cylinders, rounded boxes, cones, or text.
+ */
+function extractCoplanarPatch(
+  meshes: readonly CachedSnapMesh[],
+  axis: SnapAxis,
+  posMm: number,
+  ovMin1: number,
+  ovMax1: number,
+  ovMin2: number,
+  ovMax2: number,
+  shift: { x: number; y: number; z: number }
+): ExtractedPlanePatch {
+  const [p1, p2] = perpAxes(axis)
+  const PLANE_TOL_MM = 0.25
+  const MAX_TRIS = 6000
+  const tris2d: Tri2[] = []
+
+  const va = new THREE.Vector3()
+  const vb = new THREE.Vector3()
+  const vc = new THREE.Vector3()
+
+  for (const { mesh, startWorldMatrix: mat } of meshes) {
+    const pos = mesh.geometry?.attributes?.position
+    if (!pos || pos.count < 3) continue
+    const index = mesh.geometry.index
+    const rawTriCount = index ? Math.floor(index.count / 3) : Math.floor(pos.count / 3)
+    if (rawTriCount > MAX_TRIS) continue
+
+    for (let t = 0; t < rawTriCount; t++) {
+      const i0 = index ? index.getX(t * 3) : t * 3
+      const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1
+      const i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2
+
+      va.fromBufferAttribute(pos, i0).applyMatrix4(mat)
+      vb.fromBufferAttribute(pos, i1).applyMatrix4(mat)
+      vc.fromBufferAttribute(pos, i2).applyMatrix4(mat)
+
+      va.x += shift.x; va.y += shift.y; va.z += shift.z
+      vb.x += shift.x; vb.y += shift.y; vb.z += shift.z
+      vc.x += shift.x; vc.y += shift.y; vc.z += shift.z
+
+      if (
+        Math.abs(va[axis] - posMm) > PLANE_TOL_MM ||
+        Math.abs(vb[axis] - posMm) > PLANE_TOL_MM ||
+        Math.abs(vc[axis] - posMm) > PLANE_TOL_MM
+      ) {
+        continue
+      }
+
+      // Skip triangles completely outside the overlap region
+      const tMin1 = Math.min(va[p1], vb[p1], vc[p1])
+      const tMax1 = Math.max(va[p1], vb[p1], vc[p1])
+      const tMin2 = Math.min(va[p2], vb[p2], vc[p2])
+      const tMax2 = Math.max(va[p2], vb[p2], vc[p2])
+      if (tMax1 < ovMin1 - 0.1 || tMin1 > ovMax1 + 0.1 || tMax2 < ovMin2 - 0.1 || tMin2 > ovMax2 + 0.1) {
+        continue
+      }
+
+      tris2d.push([
+        { u: va[p1], v: va[p2] },
+        { u: vb[p1], v: vb[p2] },
+        { u: vc[p1], v: vc[p2] },
+      ])
+    }
+  }
+
+  const patch = buildPatchFromPolygons(tris2d, axis, posMm)
+  return { ...patch, tris2d }
+}
+
+/**
+ * Extracts a clean contact seam segment for curved-to-curved or curved-to-flat contacts
+ * (e.g. cylinder side wall touching another cylinder's side wall) where 0 flat triangles exist.
+ */
+function extractCurvedSeamEdges(
+  meshes: readonly CachedSnapMesh[],
+  axis: SnapAxis,
+  posMm: number,
+  ovMin1: number,
+  ovMax1: number,
+  ovMin2: number,
+  ovMax2: number,
+  shift: { x: number; y: number; z: number }
+): number[] {
+  const [p1, p2] = perpAxes(axis)
+  const SEAM_TOL_MM = 0.55
+  const v = new THREE.Vector3()
+  let min1 = Infinity, max1 = -Infinity
+  let min2 = Infinity, max2 = -Infinity
+  let count = 0
+  let sum1 = 0, sum2 = 0
+
+  for (const { mesh, startWorldMatrix: mat } of meshes) {
+    const pos = mesh.geometry?.attributes?.position
+    if (!pos) continue
+    const stride = pos.count > 8000 ? Math.ceil(pos.count / 8000) : 1
+    for (let i = 0; i < pos.count; i += stride) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mat)
+      v.x += shift.x; v.y += shift.y; v.z += shift.z
+      if (Math.abs(v[axis] - posMm) > SEAM_TOL_MM) continue
+      const c1 = v[p1]
+      const c2 = v[p2]
+      if (c1 < ovMin1 - 0.5 || c1 > ovMax1 + 0.5 || c2 < ovMin2 - 0.5 || c2 > ovMax2 + 0.5) continue
+      if (c1 < min1) min1 = c1
+      if (c1 > max1) max1 = c1
+      if (c2 < min2) min2 = c2
+      if (c2 > max2) max2 = c2
+      sum1 += c1
+      sum2 += c2
+      count++
+    }
+  }
+
+  if (count < 2) return []
+  const span1 = max1 - min1
+  const span2 = max2 - min2
+  if (span1 < 0.1 && span2 < 0.1) return []
+
+  const a = new THREE.Vector3()
+  const b = new THREE.Vector3()
+  a[axis] = posMm
+  b[axis] = posMm
+  if (span2 >= span1) {
+    const mid1 = sum1 / count
+    a[p1] = mid1; a[p2] = min2
+    b[p1] = mid1; b[p2] = max2
+  } else {
+    const mid2 = sum2 / count
+    a[p1] = min1; a[p2] = mid2
+    b[p1] = max1; b[p2] = mid2
+  }
+  return [a.x, a.y, a.z, b.x, b.y, b.z]
+}
+
+function attachRealContactGeometry(
+  guide: MagneticSnapGuide,
+  movingMeshes: readonly CachedSnapMesh[] | undefined,
+  targetMeshes: readonly CachedSnapMesh[] | undefined,
+  deltaMm: { x: number; y: number; z: number }
+): void {
+  const rect = guide.contactRect
+  if (!rect) return
+  if ((!movingMeshes || movingMeshes.length === 0) && (!targetMeshes || targetMeshes.length === 0)) {
+    return
+  }
+
+  const zeroShift = { x: 0, y: 0, z: 0 }
+  const movPatch =
+    movingMeshes && movingMeshes.length > 0
+      ? extractCoplanarPatch(
+          movingMeshes,
+          rect.axis,
+          rect.posMm,
+          rect.min1,
+          rect.max1,
+          rect.min2,
+          rect.max2,
+          deltaMm
+        )
+      : { tris: [], edges: [], area: 0, tris2d: [] }
+
+  if (guide.kind === "plate") {
+    if (movPatch.tris.length > 0) {
+      guide.contactTris = movPatch.tris
+      guide.contactEdges = movPatch.edges
+    }
+    return
+  }
+
+  const tgtPatch =
+    targetMeshes && targetMeshes.length > 0
+      ? extractCoplanarPatch(
+          targetMeshes,
+          rect.axis,
+          rect.posMm,
+          rect.min1,
+          rect.max1,
+          rect.min2,
+          rect.max2,
+          zeroShift
+        )
+      : { tris: [], edges: [], area: 0, tris2d: [] }
+
+  // Compute the EXACT 2D intersection of the two coplanar face shapes (Sutherland-Hodgman)
+  // so overhanging parts (e.g. a pillar overhanging a bar, or a cylinder overlapping a box) are NEVER highlighted!
+  if (movPatch.tris2d.length > 0 && tgtPatch.tris2d.length > 0) {
+    const intersection = intersectCoplanarTriLists(
+      movPatch.tris2d,
+      tgtPatch.tris2d,
+      rect.axis,
+      rect.posMm
+    )
+    if (intersection.tris.length > 0) {
+      guide.contactTris = intersection.tris
+      guide.contactEdges = intersection.edges
+      return
+    }
+    guide.contactRect = undefined
+    return
+  }
+  if (movPatch.tris.length > 0) {
+    guide.contactTris = movPatch.tris
+    guide.contactEdges = movPatch.edges
+    return
+  }
+  if (tgtPatch.tris.length > 0) {
+    guide.contactTris = tgtPatch.tris
+    guide.contactEdges = tgtPatch.edges
+    return
+  }
+
+  // Curved-to-curved contact (e.g. cylinder side wall to cylinder side wall): show only the clean seam line!
+  const seam =
+    movingMeshes && movingMeshes.length > 0
+      ? extractCurvedSeamEdges(
+          movingMeshes,
+          rect.axis,
+          rect.posMm,
+          rect.min1,
+          rect.max1,
+          rect.min2,
+          rect.max2,
+          deltaMm
+        )
+      : []
+  if (seam.length > 0) {
+    guide.contactTris = []
+    guide.contactEdges = seam
+    // Suppress the fallback rectangle since we found the exact curved seam
+    guide.contactRect = undefined
+  } else {
+    guide.contactRect = undefined
+  }
 }
 
 /**
@@ -496,7 +918,12 @@ export function resolveMagneticSnap(
   )
   if (winners.length > 0) {
     for (const winner of winners) {
-      guides.push(buildGuideForCandidate(winner, finalMin, finalMax))
+      const g = buildGuideForCandidate(winner, finalMin, finalMax)
+      if (g.contactRect) {
+        const tgt = context.targets.find((t) => t.box === winner.targetBox)
+        attachRealContactGeometry(g, context.movingMeshes, tgt?.meshes, deltaMm)
+      }
+      guides.push(g)
     }
   }
 
@@ -528,7 +955,7 @@ export function resolveMagneticSnap(
       if (seenRectKeys.has(key)) continue
       seenRectKeys.add(key)
 
-      guides.push({
+      const g: MagneticSnapGuide = {
         kind: "face",
         axis,
         positionMm: posMm,
@@ -542,7 +969,9 @@ export function resolveMagneticSnap(
           min2: ovMin2,
           max2: ovMax2,
         },
-      })
+      }
+      attachRealContactGeometry(g, context.movingMeshes, target.meshes, deltaMm)
+      guides.push(g)
     }
   }
 
@@ -637,12 +1066,19 @@ export class MagneticSnapGuideVisual {
     const facePos: number[] = []
 
     for (const g of guides) {
-      if (g.contactRect) {
+      if (g.contactTris && g.contactTris.length > 0) {
+        planeTris.push(...g.contactTris)
+        if (g.contactEdges && g.contactEdges.length > 0) {
+          facePos.push(...g.contactEdges)
+        }
+      } else if (g.contactEdges && g.contactEdges.length > 0) {
+        facePos.push(...g.contactEdges)
+      } else if (g.contactRect) {
         this.pushContactRect(planeTris, facePos, g.contactRect)
       }
     }
 
-    if (planeTris.length === 0) {
+    if (planeTris.length === 0 && facePos.length === 0) {
       this.group.visible = false
       this.lastSnapKey = ""
       this.pulseStartMs = 0
@@ -650,7 +1086,7 @@ export class MagneticSnapGuideVisual {
     }
 
     const snapKey = guides
-      .filter((g) => g.contactRect)
+      .filter((g) => (g.contactTris && g.contactTris.length > 0) || (g.contactEdges && g.contactEdges.length > 0) || g.contactRect)
       .map((g) => `${g.axis}:${g.kind}:${Math.round(g.positionMm * 10)}`)
       .sort()
       .join("|")

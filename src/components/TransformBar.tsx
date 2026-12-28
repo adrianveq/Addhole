@@ -5,6 +5,7 @@ import { useT } from "../i18n/LanguageContext"
 import { axisInk } from "./inspector/shared"
 import { ACCENT_GRADIENT, SPECIAL_TOOL_COLOR } from "../styles/uiStyles"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
+import { useTransformBarOrder } from "../hooks/useTransformBarOrder"
 
 export const TransformBar = React.memo(function TransformBar({
   topOffset,
@@ -109,6 +110,21 @@ export const TransformBar = React.memo(function TransformBar({
   const [viewportWidth, setViewportWidth] = React.useState<number>(() =>
     typeof window !== "undefined" ? window.innerWidth : 1280
   )
+  const {
+    transformOrder,
+    secondaryOrder,
+    transformGroupRef,
+    secondaryGroupRef,
+    dragging,
+    onToolPointerDown,
+    consumeSuppressedClick,
+  } = useTransformBarOrder()
+
+  React.useEffect(() => {
+    if (dragging?.group === "secondary") {
+      setMoreOpen(false)
+    }
+  }, [dragging])
 
   React.useEffect(() => {
     const onResize = () => setViewportWidth(window.innerWidth)
@@ -136,21 +152,27 @@ export const TransformBar = React.memo(function TransformBar({
   const toolBtnStyle = (
     active: boolean,
     activeBg: string,
-    hasBadge = false
+    hasBadge = false,
+    isDragged = false
   ): React.CSSProperties => ({
     height: 30,
     width: 32,
     padding: 0,
     borderRadius: Math.max(2, rSm - 2),
-    border: "none",
-    backgroundColor: active ? activeBg : "transparent",
+    border: isDragged ? `1px dashed ${accentBorder}` : "none",
+    backgroundColor: active ? activeBg : isDragged ? "rgba(255,255,255,0.08)" : "transparent",
     backgroundImage: active ? ACCENT_GRADIENT : undefined,
     color: active ? "#FFFFFF" : "#CBD5E1",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    cursor: "pointer",
-    position: hasBadge ? "relative" : undefined,
+    cursor: isDragged ? "grabbing" : "pointer",
+    position: hasBadge || isDragged ? "relative" : undefined,
+    opacity: isDragged ? 0.55 : 1,
+    transform: isDragged ? "scale(0.95)" : undefined,
+    transition: isDragged ? "none" : "opacity 120ms ease, transform 120ms ease",
+    userSelect: "none",
+    zIndex: isDragged ? 2 : undefined,
   })
   const renderUnbakedDot = (visible?: boolean) =>
     visible ? (
@@ -169,18 +191,21 @@ export const TransformBar = React.memo(function TransformBar({
         }}
       />
     ) : null
-  const secondaryTools: Array<{
-    id: string
-    icon: string
-    label: string
-    title: string
-    shortcut?: string
-    active: boolean
-    activeBg: string
-    unbaked?: boolean
-    onClick: () => void
-  }> = [
+  const secondaryToolMap: Record<
+    string,
     {
+      id: string
+      icon: string
+      label: string
+      title: string
+      shortcut?: string
+      active: boolean
+      activeBg: string
+      unbaked?: boolean
+      onClick: () => void
+    }
+  > = {
+    measure: {
       id: "measure",
       icon: "measure",
       label: t("transform.measure"),
@@ -190,7 +215,7 @@ export const TransformBar = React.memo(function TransformBar({
       activeBg: MEASURE_COLOR_CSS,
       onClick: () => setToolMode("measure"),
     },
-    {
+    bevel: {
       id: "bevel",
       icon: "bevel",
       label: t("transform.bevel"),
@@ -201,7 +226,7 @@ export const TransformBar = React.memo(function TransformBar({
       unbaked: unbakedTools?.bevel,
       onClick: () => setToolMode("bevel"),
     },
-    {
+    hollow: {
       id: "hollow",
       icon: "hollow",
       label: t("transform.hollow"),
@@ -211,7 +236,7 @@ export const TransformBar = React.memo(function TransformBar({
       unbaked: unbakedTools?.hollow,
       onClick: () => setToolMode("hollow"),
     },
-    {
+    cut: {
       id: "cut",
       icon: "planeCut",
       label: t("transform.cut"),
@@ -222,7 +247,7 @@ export const TransformBar = React.memo(function TransformBar({
       unbaked: unbakedTools?.cut,
       onClick: () => setToolMode("cut"),
     },
-    {
+    deform: {
       id: "deform",
       icon: "deform",
       label: t("transform.deform"),
@@ -232,7 +257,7 @@ export const TransformBar = React.memo(function TransformBar({
       unbaked: unbakedTools?.deform,
       onClick: () => setToolMode("deform"),
     },
-    {
+    inflate: {
       id: "inflate",
       icon: "inflate",
       label: t("transform.inflate"),
@@ -243,9 +268,9 @@ export const TransformBar = React.memo(function TransformBar({
       unbaked: unbakedTools?.inflate,
       onClick: () => setToolMode("inflate"),
     },
-  ]
+  }
   if (showTextTool) {
-    secondaryTools.push({
+    secondaryToolMap.text = {
       id: "text",
       icon: "textShape",
       label: t("transform.text"),
@@ -253,8 +278,19 @@ export const TransformBar = React.memo(function TransformBar({
       active: textToolActive,
       activeBg: SPECIAL_TOOL_COLOR,
       onClick: onTextTool,
-    })
+    }
   }
+  const secondaryTools = secondaryOrder
+    .map((id) => secondaryToolMap[id])
+    .filter((item): item is NonNullable<typeof item> => Boolean(item))
+
+  const transformToolMap = {
+    transform: { id: "transform" as const, label: t("transform.transform"), key: "T", icon: "transform" },
+    move: { id: "move" as const, label: t("transform.move"), key: "M", icon: "move" },
+    rotate: { id: "rotate" as const, label: t("transform.rotate"), key: "R", icon: "rotate" },
+    scale: { id: "scale" as const, label: t("transform.scale"), key: "S", icon: "scale" },
+  }
+  const transformTools = transformOrder.map((id) => transformToolMap[id])
 
   const leftBound = 14 + 298 + 12
   const rightBound = inspectorCollapsed
@@ -300,6 +336,7 @@ export const TransformBar = React.memo(function TransformBar({
     >
       <div style={{ display: "flex", alignItems: "center", gap: 6, position: "relative", zIndex: 30 }}>
         <div
+          ref={transformGroupRef}
           style={{
             ...glass,
             height: 36,
@@ -308,22 +345,25 @@ export const TransformBar = React.memo(function TransformBar({
             display: "flex",
             gap: 2,
             flexShrink: 0,
+            cursor: dragging?.group === "transform" ? "grabbing" : undefined,
           }}
         >
-          {[
-            { id: "transform" as const, label: t("transform.transform"), key: "T", icon: "transform" },
-            { id: "move" as const, label: t("transform.move"), key: "M", icon: "move" },
-            { id: "rotate" as const, label: t("transform.rotate"), key: "R", icon: "rotate" },
-            { id: "scale" as const, label: t("transform.scale"), key: "S", icon: "scale" },
-          ].map((tool) => {
+          {transformTools.map((tool) => {
             const active = toolMode === tool.id && !textToolActive
+            const isDragged =
+              dragging?.group === "transform" && dragging.id === tool.id
             return (
               <button
                 key={tool.id}
                 type="button"
+                data-tool-id={tool.id}
                 title={tool.key ? `${tool.label} (${tool.key})` : tool.label}
-                onClick={() => setToolMode(tool.id)}
-                style={toolBtnStyle(active, accent)}
+                onPointerDown={(e) => onToolPointerDown("transform", tool.id, e)}
+                onClick={() => {
+                  if (consumeSuppressedClick()) return
+                  setToolMode(tool.id)
+                }}
+                style={toolBtnStyle(active, accent, false, isDragged)}
               >
                 <Icon name={tool.icon} size={18} />
               </button>
@@ -333,6 +373,7 @@ export const TransformBar = React.memo(function TransformBar({
 
         <div ref={moreRef} style={{ position: "relative", flexShrink: 0 }}>
           <div
+            ref={secondaryGroupRef}
             style={{
               ...glass,
               height: 36,
@@ -340,22 +381,37 @@ export const TransformBar = React.memo(function TransformBar({
               padding: 2,
               display: "flex",
               gap: 2,
+              cursor: dragging?.group === "secondary" ? "grabbing" : undefined,
             }}
           >
-            {visibleTools.map((tool) => (
-              <button
-                key={tool.id}
-                type="button"
-                title={tool.title}
-                aria-label={tool.label}
-                aria-pressed={tool.active}
-                onClick={tool.onClick}
-                style={toolBtnStyle(tool.active, tool.activeBg, tool.unbaked !== undefined)}
-              >
-                <Icon name={tool.icon} size={18} />
-                {renderUnbakedDot(tool.unbaked)}
-              </button>
-            ))}
+            {visibleTools.map((tool) => {
+              const isDragged =
+                dragging?.group === "secondary" && dragging.id === tool.id
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  data-tool-id={tool.id}
+                  title={tool.title}
+                  aria-label={tool.label}
+                  aria-pressed={tool.active}
+                  onPointerDown={(e) => onToolPointerDown("secondary", tool.id, e)}
+                  onClick={() => {
+                    if (consumeSuppressedClick()) return
+                    tool.onClick()
+                  }}
+                  style={toolBtnStyle(
+                    tool.active,
+                    tool.activeBg,
+                    tool.unbaked !== undefined,
+                    isDragged
+                  )}
+                >
+                  <Icon name={tool.icon} size={18} />
+                  {renderUnbakedDot(tool.unbaked)}
+                </button>
+              )
+            })}
             {overflowTools.length > 0 && (
               <button
                 type="button"

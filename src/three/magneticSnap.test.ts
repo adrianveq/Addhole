@@ -153,4 +153,46 @@ describe("magneticSnap", () => {
     expect(res.guides[0].kind).toBe("edge")
     expect(res.guides[0].contactRect).toBeUndefined()
   })
+
+  it("clips overhanging coplanar faces to only their true intersection area", () => {
+    // Horizontal bar: X [0, 60], Y [0, 20], Z [0, 20]
+    const barMesh = new THREE.Mesh(new THREE.BoxGeometry(60, 20, 20))
+    barMesh.position.set(30, 10, 10)
+    barMesh.updateMatrixWorld(true)
+
+    // Tall pillar overhanging front edge (Y [-10, 10] overlaps bar Y [0, 20] only on [0, 10])
+    const pillarMesh = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 50))
+    pillarMesh.position.set(30, 0, 45)
+    pillarMesh.updateMatrixWorld(true)
+
+    const ctx: MagneticSnapContext = {
+      movingBox: new THREE.Box3(new THREE.Vector3(20, -10, 20), new THREE.Vector3(40, 10, 70)),
+      movingPoints: [],
+      movingMeshes: [{ mesh: pillarMesh, startWorldMatrix: pillarMesh.matrixWorld.clone() }],
+      targets: [
+        {
+          id: "bar",
+          box: new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(60, 20, 20)),
+          points: [],
+          meshes: [{ mesh: barMesh, startWorldMatrix: barMesh.matrixWorld.clone() }],
+        },
+      ],
+      excludeIds: new Set(),
+    }
+
+    const res = resolveMagneticSnap(ctx, { x: 0, y: 0, z: 0 }, ["x", "y"], 2.0)
+    const zGuide = res.guides.find((g) => g.axis === "z" && g.positionMm === 20)
+    expect(zGuide).toBeDefined()
+    expect(zGuide!.contactTris && zGuide!.contactTris.length).toBeGreaterThan(0)
+
+    // Verify NO highlighted vertex overhangs Y < 0 (must stay strictly in [0, 10])
+    const tris = zGuide!.contactTris!
+    for (let i = 0; i < tris.length; i += 3) {
+      expect(tris[i]).toBeGreaterThanOrEqual(20 - 1e-3)
+      expect(tris[i]).toBeLessThanOrEqual(40 + 1e-3)
+      expect(tris[i + 1]).toBeGreaterThanOrEqual(0 - 1e-3)
+      expect(tris[i + 1]).toBeLessThanOrEqual(10 + 1e-3)
+      expect(tris[i + 2]).toBeCloseTo(20, 3)
+    }
+  })
 })
