@@ -1221,6 +1221,12 @@ export function extractBevelTopology(
               normal: nVec,
               originOffset: nVec.x * vx + nVec.y * vy + nVec.z * vz,
             })
+            const inL = -(uL.x * tnx + uL.y * tny + uL.z * tnz)
+            const inR = -(uR.x * tnx + uR.y * tny + uR.z * tnz)
+            const need = Math.max(0, inL, inR) / outDot
+            if (need > maxSlopeRatio) {
+              maxSlopeRatio = Math.min(3.0, need)
+            }
           }
           // Concave edge meeting an angled wall facing opposite to outwardTangent: compute slope overhang
           if (outDot < -0.05) {

@@ -407,17 +407,102 @@ function pt2ToVec3(u: number, v: number, axis: SnapAxis, posMm: number): THREE.V
   return out
 }
 
-function buildPatchFromPolygons(
+function pointInConvexCCWPoly(pt: Pt2, poly: readonly Pt2[], eps = 1e-5): boolean {
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]
+    const b = poly[(i + 1) % poly.length]
+    const cross = (b.u - a.u) * (pt.v - a.v) - (b.v - a.v) * (pt.u - a.u)
+    if (cross < -eps) return false
+  }
+  return true
+}
+
+function pointStrictlyInAnyPoly(
+  pt: Pt2,
   polys: readonly Pt2[][],
+  polyBoxes: readonly { minU: number; maxU: number; minV: number; maxV: number }[]
+): boolean {
+  for (let i = 0; i < polys.length; i++) {
+    const box = polyBoxes[i]
+    if (pt.u < box.minU - 1e-5 || pt.u > box.maxU + 1e-5 || pt.v < box.minV - 1e-5 || pt.v > box.maxV + 1e-5) {
+      continue
+    }
+    if (pointInConvexCCWPoly(pt, polys[i], 1e-5)) {
+      return true
+    }
+  }
+  return false
+}
+
+function ensurePolyCCW(poly: readonly Pt2[]): Pt2[] {
+  let area2 = 0
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]
+    const b = poly[(i + 1) % poly.length]
+    area2 += a.u * b.v - b.u * a.v
+  }
+  return area2 < 0 ? [...poly].reverse() : [...poly]
+}
+
+interface Seg2 {
+  a: Pt2
+  b: Pt2
+  len: number
+}
+
+function isDuplicateOuterSegment(seg: Seg2, kept: readonly Seg2[]): boolean {
+  const dx = seg.b.u - seg.a.u
+  const dy = seg.b.v - seg.a.v
+  const ux = dx / seg.len
+  const uy = dy / seg.len
+  const midU = (seg.a.u + seg.b.u) * 0.5
+  const midV = (seg.a.v + seg.b.v) * 0.5
+  for (let i = 0; i < kept.length; i++) {
+    const k = kept[i]
+    const kdx = k.b.u - k.a.u
+    const kdy = k.b.v - k.a.v
+    const kux = kdx / k.len
+    const kuy = kdy / k.len
+    // Same direction only (opposite directions would be internal and already filtered)
+    if (ux * kux + uy * kuy < 0.999) continue
+    // Midpoint distance to line of k
+    const dist = Math.abs((midU - k.a.u) * kuy - (midV - k.a.v) * kux)
+    if (dist > 1e-3) continue
+    // Projection within k
+    const proj = (midU - k.a.u) * kux + (midV - k.a.v) * kuy
+    if (proj >= -1e-3 && proj <= k.len + 1e-3) {
+      return true
+    }
+  }
+  return false
+}
+
+function buildPatchFromPolygons(
+  rawPolys: readonly Pt2[][],
   axis: SnapAxis,
   posMm: number
 ): Omit<ExtractedPlanePatch, "tris2d"> {
   const tris: number[] = []
-  const edgeCounts = new Map<string, { count: number; a: THREE.Vector3; b: THREE.Vector3 }>()
+  const polys: Pt2[][] = []
+  const polyBoxes: { minU: number; maxU: number; minV: number; maxV: number }[] = []
+  const rawEdges: Seg2[] = []
   let area = 0
 
-  for (const poly of polys) {
-    if (poly.length < 3) continue
+  for (const rawPoly of rawPolys) {
+    if (rawPoly.length < 3) continue
+    const poly = ensurePolyCCW(rawPoly)
+    let minU = Infinity, maxU = -Infinity
+    let minV = Infinity, maxV = -Infinity
+    for (let i = 0; i < poly.length; i++) {
+      const p = poly[i]
+      if (p.u < minU) minU = p.u
+      if (p.u > maxU) maxU = p.u
+      if (p.v < minV) minV = p.v
+      if (p.v > maxV) maxV = p.v
+    }
+    polys.push(poly)
+    polyBoxes.push({ minU, maxU, minV, maxV })
+
     // Fan triangulate convex polygon
     const v0 = pt2ToVec3(poly[0].u, poly[0].v, axis, posMm)
     for (let i = 1; i < poly.length - 1; i++) {
@@ -426,33 +511,86 @@ function buildPatchFromPolygons(
       tris.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z, v2.x, v2.y, v2.z)
       area += tri2Area([poly[0], poly[i], poly[i + 1]])
     }
-    // Track polygon perimeter edges; shared internal edges cancel out (count > 1)
+
     for (let i = 0; i < poly.length; i++) {
-      const a2 = poly[i]
-      const b2 = poly[(i + 1) % poly.length]
-      const k0 = quantize2d(a2.u, a2.v)
-      const k1 = quantize2d(b2.u, b2.v)
-      if (k0 === k1) continue
-      const key = k0 < k1 ? `${k0}|${k1}` : `${k1}|${k0}`
-      const existing = edgeCounts.get(key)
-      if (existing) {
-        existing.count++
-      } else {
-        edgeCounts.set(key, {
-          count: 1,
-          a: pt2ToVec3(a2.u, a2.v, axis, posMm),
-          b: pt2ToVec3(b2.u, b2.v, axis, posMm),
-        })
+      const a = poly[i]
+      const b = poly[(i + 1) % poly.length]
+      const len = Math.hypot(b.u - a.u, b.v - a.v)
+      if (len > 1e-4) {
+        rawEdges.push({ a, b, len })
       }
     }
   }
 
+  // Extract ONLY the true outer boundary edges:
+  // split each edge at any collinear endpoint (resolves T-junctions & quantization drift),
+  // then keep only sub-segments whose outward (right-hand) side is not inside any polygon.
+  const keptSegs: Seg2[] = []
   const edges: number[] = []
-  for (const entry of edgeCounts.values()) {
-    if (entry.count === 1) {
-      edges.push(entry.a.x, entry.a.y, entry.a.z, entry.b.x, entry.b.y, entry.b.z)
+  const LINE_TOL = 2e-3
+  const PROBE_EPS = 2e-3
+
+  for (let i = 0; i < rawEdges.length; i++) {
+    const e = rawEdges[i]
+    const dx = e.b.u - e.a.u
+    const dy = e.b.v - e.a.v
+    const ux = dx / e.len
+    const uy = dy / e.len
+    const ts: number[] = [0, 1]
+
+    for (let j = 0; j < polys.length; j++) {
+      const box = polyBoxes[j]
+      const eMinU = Math.min(e.a.u, e.b.u)
+      const eMaxU = Math.max(e.a.u, e.b.u)
+      const eMinV = Math.min(e.a.v, e.b.v)
+      const eMaxV = Math.max(e.a.v, e.b.v)
+      if (
+        eMaxU < box.minU - LINE_TOL ||
+        eMinU > box.maxU + LINE_TOL ||
+        eMaxV < box.minV - LINE_TOL ||
+        eMinV > box.maxV + LINE_TOL
+      ) {
+        continue
+      }
+      const p = polys[j]
+      for (let k = 0; k < p.length; k++) {
+        const pt = p[k]
+        const dist = Math.abs((pt.u - e.a.u) * uy - (pt.v - e.a.v) * ux)
+        if (dist > LINE_TOL) continue
+        const proj = (pt.u - e.a.u) * ux + (pt.v - e.a.v) * uy
+        if (proj > 1e-4 && proj < e.len - 1e-4) {
+          ts.push(proj / e.len)
+        }
+      }
+    }
+
+    ts.sort((a, b) => a - b)
+    // Right-hand outward normal for CCW polygon edge (ux, uy) is (uy, -ux)
+    const nx = uy
+    const ny = -ux
+
+    for (let s = 0; s < ts.length - 1; s++) {
+      const t0 = ts[s]
+      const t1 = ts[s + 1]
+      if ((t1 - t0) * e.len <= 1e-3) continue
+      const a: Pt2 = { u: e.a.u + dx * t0, v: e.a.v + dy * t0 }
+      const b: Pt2 = { u: e.a.u + dx * t1, v: e.a.v + dy * t1 }
+      const mid: Pt2 = {
+        u: (a.u + b.u) * 0.5 + nx * PROBE_EPS,
+        v: (a.v + b.v) * 0.5 + ny * PROBE_EPS,
+      }
+      if (pointStrictlyInAnyPoly(mid, polys, polyBoxes)) continue
+
+      const subSeg: Seg2 = { a, b, len: (t1 - t0) * e.len }
+      if (isDuplicateOuterSegment(subSeg, keptSegs)) continue
+      keptSegs.push(subSeg)
+
+      const va = pt2ToVec3(a.u, a.v, axis, posMm)
+      const vb = pt2ToVec3(b.u, b.v, axis, posMm)
+      edges.push(va.x, va.y, va.z, vb.x, vb.y, vb.z)
     }
   }
+
   return { tris, edges, area }
 }
 
@@ -499,10 +637,6 @@ interface ExtractedPlanePatch {
   tris2d: Tri2[]
 }
 
-function quantize2d(u: number, v: number): string {
-  return `${Math.round(u * 50)},${Math.round(v * 50)}`
-}
-
 /**
  * Extracts real coplanar triangles + outer boundary edges on `axis = posMm`
  * clipped/filtered to the perpendicular overlap box. Avoids drawing square AABBs
@@ -519,13 +653,16 @@ function extractCoplanarPatch(
   shift: { x: number; y: number; z: number }
 ): ExtractedPlanePatch {
   const [p1, p2] = perpAxes(axis)
-  const PLANE_TOL_MM = 0.25
+  const PLANE_TOL_MM = 0.08
   const MAX_TRIS = 6000
   const tris2d: Tri2[] = []
 
   const va = new THREE.Vector3()
   const vb = new THREE.Vector3()
   const vc = new THREE.Vector3()
+  const ab = new THREE.Vector3()
+  const ac = new THREE.Vector3()
+  const triNormal = new THREE.Vector3()
 
   for (const { mesh, startWorldMatrix: mat } of meshes) {
     const pos = mesh.geometry?.attributes?.position
@@ -552,6 +689,15 @@ function extractCoplanarPatch(
         Math.abs(vb[axis] - posMm) > PLANE_TOL_MM ||
         Math.abs(vc[axis] - posMm) > PLANE_TOL_MM
       ) {
+        continue
+      }
+
+      // Skip degenerate or slanted triangles (e.g. curved/bevel strips near the flat face)
+      ab.subVectors(vb, va)
+      ac.subVectors(vc, va)
+      triNormal.crossVectors(ab, ac)
+      const nLen = triNormal.length()
+      if (nLen < 1e-6 || Math.abs(triNormal[axis]) / nLen < 0.995) {
         continue
       }
 

@@ -195,4 +195,52 @@ describe("magneticSnap", () => {
       expect(tris[i + 2]).toBeCloseTo(20, 3)
     }
   })
+
+  it("omits internal diagonal and T-junction edges on subdivided coplanar contact faces", () => {
+    // Target: tall simple box face at Y = 0, X [0, 20], Z [0, 40] (2 triangles)
+    const simpleMesh = new THREE.Mesh(new THREE.BoxGeometry(20, 20, 40))
+    simpleMesh.position.set(10, -10, 20)
+    simpleMesh.updateMatrixWorld(true)
+
+    // Moving: subdivided flat box face at Y = 0, X [0, 20], Z [0, 20] (many triangles & T-junctions)
+    const subdividedGeo = new THREE.BoxGeometry(20, 10, 20, 4, 1, 5)
+    const subdividedMesh = new THREE.Mesh(subdividedGeo)
+    subdividedMesh.position.set(10, 5, 10)
+    subdividedMesh.updateMatrixWorld(true)
+
+    const ctx: MagneticSnapContext = {
+      movingBox: new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(20, 10, 20)),
+      movingPoints: [],
+      movingMeshes: [{ mesh: subdividedMesh, startWorldMatrix: subdividedMesh.matrixWorld.clone() }],
+      targets: [
+        {
+          id: "wall",
+          box: new THREE.Box3(new THREE.Vector3(0, -20, 0), new THREE.Vector3(20, 0, 40)),
+          points: [],
+          meshes: [{ mesh: simpleMesh, startWorldMatrix: simpleMesh.matrixWorld.clone() }],
+        },
+      ],
+      excludeIds: new Set(),
+    }
+
+    const res = resolveMagneticSnap(ctx, { x: 0, y: 0, z: 0 }, ["x", "z"], 2.0)
+    const yGuide = res.guides.find((g) => g.axis === "y" && g.positionMm === 0)
+    expect(yGuide).toBeDefined()
+    const edges = yGuide!.contactEdges ?? []
+    expect(edges.length).toBeGreaterThan(0)
+
+    // Every emitted outline segment must lie strictly on the outer rectangle boundary:
+    // X == 0, X == 20, Z == 0, or Z == 20 (NO internal diagonals or subdivision lines).
+    for (let i = 0; i < edges.length; i += 6) {
+      const ax = edges[i], ay = edges[i + 1], az = edges[i + 2]
+      const bx = edges[i + 3], by = edges[i + 4], bz = edges[i + 5]
+      expect(ay).toBeCloseTo(0, 3)
+      expect(by).toBeCloseTo(0, 3)
+      const onLeft = Math.abs(ax) < 0.01 && Math.abs(bx) < 0.01
+      const onRight = Math.abs(ax - 20) < 0.01 && Math.abs(bx - 20) < 0.01
+      const onBottom = Math.abs(az) < 0.01 && Math.abs(bz) < 0.01
+      const onTop = Math.abs(az - 20) < 0.01 && Math.abs(bz - 20) < 0.01
+      expect(onLeft || onRight || onBottom || onTop).toBe(true)
+    }
+  })
 })

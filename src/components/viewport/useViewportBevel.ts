@@ -246,6 +246,24 @@ function createBevelOverlayRig(accentHex: string): BevelOverlayRig {
   }
 }
 
+function disposeEntrySlot(slot: BevelEntryVisualSlot): void {
+  const disposeObj = (obj: THREE.Mesh | THREE.LineSegments | THREE.Line) => {
+    obj.geometry.dispose()
+    if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose())
+    else obj.material.dispose()
+  }
+  disposeObj(slot.line)
+  disposeObj(slot.ribbon)
+  disposeObj(slot.outline)
+  disposeObj(slot.removedWedge)
+  slot.removedWedgeMaskMat.dispose()
+  slot.line.removeFromParent()
+  slot.ribbon.removeFromParent()
+  slot.outline.removeFromParent()
+  slot.removedWedge.removeFromParent()
+  slot.removedWedgeMask.removeFromParent()
+}
+
 function disposeBevelOverlayRig(rig: BevelOverlayRig): void {
   const disposeObj = (obj: THREE.Mesh | THREE.LineSegments | THREE.Line) => {
     obj.geometry.dispose()
@@ -255,11 +273,7 @@ function disposeBevelOverlayRig(rig: BevelOverlayRig): void {
   disposeObj(rig.guideLines)
   disposeObj(rig.hoverLines)
   for (const slot of rig.entrySlots) {
-    disposeObj(slot.line)
-    disposeObj(slot.ribbon)
-    disposeObj(slot.outline)
-    disposeObj(slot.removedWedge)
-    slot.removedWedgeMaskMat.dispose()
+    disposeEntrySlot(slot)
   }
   rig.entrySlots = []
   disposeObj(rig.handleStem)
@@ -508,6 +522,21 @@ export function useViewportBevel({
 
   topoRef.current = topology
   targetObjIdRef.current = targetObj?.id ?? null
+  const maxAllowedMmRef = React.useRef(50)
+  if (targetObj?.baseDim) {
+    const maxDimMm =
+      Math.max(
+        targetObj.baseDim.x * Math.abs(targetObj.scale.sx),
+        targetObj.baseDim.y * Math.abs(targetObj.scale.sy),
+        targetObj.baseDim.z * Math.abs(targetObj.scale.sz)
+      ) * 10
+    maxAllowedMmRef.current = Math.min(
+      500,
+      Math.max(50, Math.ceil(maxDimMm / 10) * 10)
+    )
+  } else {
+    maxAllowedMmRef.current = 50
+  }
 
   React.useEffect(() => {
     if (!baseGeom || !targetObj) {
@@ -734,15 +763,18 @@ export function useViewportBevel({
           p.sign === d.sign &&
           Math.hypot(p.mid[0] - d.mid[0], p.mid[1] - d.mid[1], p.mid[2] - d.mid[2]) < 0.12
       )
-    const previewEntries =
-      previewOnlyEdges !== null && activeEntry
-        ? bevelEntries.map((entry) =>
-            entry.id === activeEntry.id
-              ? { ...entry, edges: entry.edges.filter(matchesPreviewOnly) }
-              : entry
-          )
-        : bevelEntries
-    const preview = buildBevelPreviewByEntry(topology, previewEntries)
+    const activePreviewList: BevelModifierEntry[] =
+      activeEntry && activeEntry.enabled && activeEntry.edges.length > 0
+        ? [
+            previewOnlyEdges !== null
+              ? {
+                  ...activeEntry,
+                  edges: activeEntry.edges.filter(matchesPreviewOnly),
+                }
+              : activeEntry,
+          ]
+        : []
+    const preview = buildBevelPreviewByEntry(topology, activePreviewList)
 
     const resVec = new THREE.Vector2(
       window.innerWidth || 1280,
@@ -858,16 +890,13 @@ export function useViewportBevel({
       })
     }
 
-    for (let i = 0; i < rig.entrySlots.length; i++) {
+    while (rig.entrySlots.length > bevelEntries.length) {
+      const extra = rig.entrySlots.pop()
+      if (extra) disposeEntrySlot(extra)
+    }
+
+    for (let i = 0; i < bevelEntries.length; i++) {
       const slot = rig.entrySlots[i]
-      if (i >= bevelEntries.length) {
-        slot.line.visible = false
-        slot.ribbon.visible = false
-        slot.outline.visible = false
-        slot.removedWedge.visible = false
-        slot.removedWedgeMask.visible = false
-        continue
-      }
       const entry = bevelEntries[i]
       const entryColor = resolveBevelEntryColor(entry, i, accentHexRef.current)
       const isAct = entry.id === activeEntry?.id
@@ -886,6 +915,7 @@ export function useViewportBevel({
         slot.hasLine = coords.length >= 6
         setLine2Positions(slot.line, coords)
         slot.lineSig = entryLineSig
+        if (!isAct) slot.previewSig = ""
       }
       if (!entry.enabled) {
         slot.line.visible = false
@@ -893,6 +923,7 @@ export function useViewportBevel({
         slot.outline.visible = false
         slot.removedWedge.visible = false
         slot.removedWedgeMask.visible = false
+        if (slot.lastTopo !== topology) slot.previewSig = ""
         slot.lastTopo = topology
         continue
       }
@@ -902,56 +933,60 @@ export function useViewportBevel({
       slot.line.visible = slot.hasLine
       slot.line.renderOrder = isAct ? 14 : 13
 
-      // Live bevel ribbon & outline in the exact same color as this entry (only rebuild changed entries)
-      const previewItem = preview.items[i]
+      // Live bevel ribbon & outline in the exact same color as this entry (active entry only)
       slot.ribbonMat.color.set(entryColor)
       slot.outlineMat.color.set(entryColor)
       slot.removedWedgeMat.color.set(entryColor)
 
-      const entryPreviewSig = `${entry.enabled ? 1 : 0}:${entry.profile}:${entry.sizeMm}:${entryLineSig}:${isAct ? previewOnlySig : "all"}`
-      if (slot.lastTopo !== topology || slot.previewSig !== entryPreviewSig) {
-        slot.ribbon.geometry.dispose()
-        slot.removedWedge.geometry.dispose()
-        if (previewItem) {
-          slot.ribbon.geometry = previewItem.ribbon
-          const outPos = previewItem.outline.getAttribute("position")
-          const coords = outPos ? (outPos.array as Float32Array) : []
-          slot.hasOutline = coords.length >= 6
-          setLine2Positions(slot.outline, coords)
+      if (isAct) {
+        const previewItem = preview.items[0]
+        const entryPreviewSig = `${entry.enabled ? 1 : 0}:${entry.profile}:${entry.sizeMm}:${entryLineSig}:${previewOnlySig}`
+        if (slot.lastTopo !== topology || slot.previewSig !== entryPreviewSig) {
+          slot.ribbon.geometry.dispose()
+          slot.removedWedge.geometry.dispose()
+          if (previewItem) {
+            slot.ribbon.geometry = previewItem.ribbon
+            const outPos = previewItem.outline.getAttribute("position")
+            const coords = outPos ? (outPos.array as Float32Array) : []
+            slot.hasOutline = coords.length >= 6
+            setLine2Positions(slot.outline, coords)
+            previewItem.outline.dispose()
+            slot.removedWedge.geometry = previewItem.removedWedge
+            slot.removedWedgeMask.geometry = previewItem.removedWedge
+            const wedgePos = previewItem.removedWedge.getAttribute("position")
+            slot.hasRemovedWedge = Boolean(wedgePos && wedgePos.count >= 3)
+          } else {
+            const emptyWedge = new THREE.BufferGeometry()
+            slot.ribbon.geometry = new THREE.BufferGeometry()
+            slot.hasOutline = false
+            slot.outline.visible = false
+            slot.removedWedge.geometry = emptyWedge
+            slot.removedWedgeMask.geometry = emptyWedge
+            slot.hasRemovedWedge = false
+            slot.removedWedge.visible = false
+            slot.removedWedgeMask.visible = false
+          }
+          slot.previewSig = entryPreviewSig
+        } else if (previewItem) {
+          previewItem.ribbon.dispose()
           previewItem.outline.dispose()
-          slot.removedWedge.geometry = previewItem.removedWedge
-          slot.removedWedgeMask.geometry = previewItem.removedWedge
-          const wedgePos = previewItem.removedWedge.getAttribute("position")
-          slot.hasRemovedWedge = Boolean(wedgePos && wedgePos.count >= 3)
-        } else {
-          const emptyWedge = new THREE.BufferGeometry()
-          slot.ribbon.geometry = new THREE.BufferGeometry()
-          slot.hasOutline = false
-          slot.outline.visible = false
-          slot.removedWedge.geometry = emptyWedge
-          slot.removedWedgeMask.geometry = emptyWedge
-          slot.hasRemovedWedge = false
-          slot.removedWedge.visible = false
-          slot.removedWedgeMask.visible = false
+          previewItem.removedWedge.dispose()
         }
-        slot.previewSig = entryPreviewSig
-      } else if (previewItem) {
-        previewItem.ribbon.dispose()
-        previewItem.outline.dispose()
-        previewItem.removedWedge.dispose()
+
+        slot.ribbonMat.stencilFunc = slot.hasRemovedWedge
+          ? THREE.EqualStencilFunc
+          : THREE.AlwaysStencilFunc
+        slot.ribbonMat.depthTest = !slot.hasRemovedWedge
+        slot.outlineMat.stencilFunc = slot.hasRemovedWedge
+          ? THREE.EqualStencilFunc
+          : THREE.AlwaysStencilFunc
+        slot.outlineMat.depthTest = !slot.hasRemovedWedge
+      } else if (slot.lastTopo !== topology) {
+        slot.previewSig = ""
       }
       slot.lastTopo = topology
 
-      slot.ribbonMat.stencilFunc = slot.hasRemovedWedge
-        ? THREE.EqualStencilFunc
-        : THREE.AlwaysStencilFunc
-      slot.ribbonMat.depthTest = !slot.hasRemovedWedge
-      slot.outlineMat.stencilFunc = slot.hasRemovedWedge
-        ? THREE.EqualStencilFunc
-        : THREE.AlwaysStencilFunc
-      slot.outlineMat.depthTest = !slot.hasRemovedWedge
-
-      const showEntryRibbon = showLiveRibbonRef.current && isAct
+      const showEntryRibbon = showLiveRibbonRef.current && isAct && entry.enabled
       slot.ribbon.visible = showEntryRibbon
       slot.outline.visible = showEntryRibbon && slot.hasOutline
       slot.removedWedge.visible = showEntryRibbon && slot.hasRemovedWedge
@@ -1039,8 +1074,9 @@ export function useViewportBevel({
         slot.removedWedgeMask.visible = false
         continue
       }
-      const isAct = bevelEntries[i].id === activeEntry?.id
-      const showEntryRibbon = showLiveRibbon && isAct
+      const entry = bevelEntries[i]
+      const isAct = entry.id === activeEntry?.id
+      const showEntryRibbon = showLiveRibbon && isAct && entry.enabled
       slot.ribbon.visible = showEntryRibbon
       slot.outline.visible = showEntryRibbon && slot.hasOutline
       slot.removedWedge.visible = showEntryRibbon && slot.hasRemovedWedge
@@ -1243,10 +1279,11 @@ export function useViewportBevel({
       const deltaMm = -deltaPx * mmPerPx
       const rawSigned = drag.startSignedMm + deltaMm
       const snapHalfMm = Math.max(0.35, Math.min(2.0, 7 * mmPerPx))
+      const maxDragMm = maxAllowedMmRef.current
       const snappedSigned =
         Math.abs(rawSigned) <= snapHalfMm
           ? 0
-          : Math.max(-50, Math.min(50, Math.round(rawSigned * 20) / 20))
+          : Math.max(-maxDragMm, Math.min(maxDragMm, Math.round(rawSigned * 20) / 20))
       const nextMm = Math.abs(snappedSigned)
       const nextProfile: BevelProfile =
         snappedSigned < 0

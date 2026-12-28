@@ -545,6 +545,7 @@ export function Adivi3DModelViewer() {
     React.useState<BevelSelectionScope>("chain")
   const [bevelStatus, setBevelStatus] = React.useState<BevelTopologyStatus | null>(null)
   const [bevelWarnings, setBevelWarnings] = React.useState<BevelClampingWarning[]>([])
+  const [bevelPreviewWarnings, setBevelPreviewWarnings] = React.useState<BevelClampingWarning[]>([])
   const [repairingMesh, setRepairingMesh] = React.useState(false)
   const [bevelError, setBevelError] = React.useState<string | null>(null)
   const [bevelBusy, setBevelBusy] = React.useState(false)
@@ -4227,6 +4228,8 @@ export function Adivi3DModelViewer() {
         bevelTaskRef.current = null
       }
       setBevelBusy(false)
+      setBevelWarnings([])
+      setBevelPreviewWarnings([])
       setBevelEntries([])
       setActiveBevelEntryId(null)
       bevelLastCommittedSigRef.current = ""
@@ -4285,6 +4288,7 @@ export function Adivi3DModelViewer() {
       if (enabledEntries.length === 0) {
         setBevelBusy(false)
         setBevelWarnings([])
+        setBevelPreviewWarnings([])
         const nextMods = nonEmpty.length > 0 ? nonEmpty : undefined
         bevelLastCommittedSigRef.current = nextMods ? JSON.stringify(nextMods) : ""
         if (currentObj.bevelBaseGeometry) {
@@ -6766,7 +6770,7 @@ export function Adivi3DModelViewer() {
         onBevelDragSizeCommit={handleBevelSizeDragEnd}
         onBevelUpdateEntry={handleBevelUpdateEntry}
         onBevelStatusChange={setBevelStatus}
-        onBevelWarningsChange={setBevelWarnings}
+        onBevelWarningsChange={setBevelPreviewWarnings}
       />
 
       {/* RIGHT-CLICK (PPM) CONTEXT MENU */}
@@ -7874,7 +7878,7 @@ export function Adivi3DModelViewer() {
             selectionScope: bevelSelectionScope,
             setSelectionScope: setBevelSelectionScope,
             status: bevelStatus,
-            warnings: bevelWarnings,
+            warnings: bevelDragLive ? bevelPreviewWarnings : bevelWarnings,
             error: bevelError,
             isBusy: bevelBusy,
             onAddEntry: handleBevelAddEntry,

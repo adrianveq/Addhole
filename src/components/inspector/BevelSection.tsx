@@ -275,8 +275,12 @@ export function BevelSection({
         selectedObj.baseDim.z * Math.abs(selectedObj.scale.sz)
       ) * 10
     : 20
+  const maxAllowedMm = Math.min(
+    500,
+    Math.max(50, Math.ceil(maxDimMm / 10) * 10)
+  )
   const sliderMaxMm = Math.min(
-    50,
+    maxAllowedMm,
     Math.max(10, Math.ceil(Math.max(maxDimMm * 0.5, sizeMm) / 5) * 5)
   )
   const [sizeInput, setSizeInput] = React.useState(() =>
@@ -722,7 +726,7 @@ export function BevelSection({
               type="number"
               aria-label={t("inspector.edges.size", { unit: lengthUnit })}
               min={0}
-              max={lengthUnit === "mm" ? 50 : 5}
+              max={lengthUnit === "mm" ? maxAllowedMm : maxAllowedMm / 10}
               step={lengthUnit === "mm" ? 0.1 : 0.01}
               stepBy={lengthUnit === "mm" ? 0.1 : 0.01}
               value={sizeInput}
@@ -735,7 +739,7 @@ export function BevelSection({
                 const nextMm = Math.max(
                   0,
                   Math.min(
-                    50,
+                    maxAllowedMm,
                     Math.round(lengthFromDisplay(parsed, lengthUnit) * 10 * 100) /
                       100
                   )

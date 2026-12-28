@@ -1286,6 +1286,7 @@ describe("bevelTopology & bevelGeometry", () => {
     const mCDiff = Manifold.difference(mCBase, mCRes)
     const cDiffGeom = manifoldToGeom(mCDiff)
     cDiffGeom.computeBoundingBox()
+    expect(cDiffGeom.boundingBox!.max.y).toBeGreaterThan(cCornerY + 0.5)
     expect(cDiffGeom.boundingBox!.max.y).toBeLessThanOrEqual(cCornerY + maxRecede + 0.05)
 
     cDiffGeom.dispose()
@@ -1444,5 +1445,76 @@ describe("bevelTopology & bevelGeometry", () => {
     body.dispose()
     baseline.geometry.dispose()
     withStage2.geometry.dispose()
+  })
+
+  it("extends and trims a concave fillet flush against a 45° sloped free outer face", () => {
+    const { Manifold } = manifoldApi
+    const invSqrt2 = 1 / Math.SQRT2
+    const base = Manifold.cube([26, 20, 5], false).translate([-6, 0, 0])
+    const wall = Manifold.cube([26, 10, 13], false).translate([-6, 10, 5])
+    const lBlock = Manifold.union(base, wall)
+    const slopedM = lBlock.trimByPlane([invSqrt2, 0, invSqrt2], 5 * invSqrt2)
+    const sloped = manifoldToGeom(slopedM)
+    base.delete()
+    wall.delete()
+    lBlock.delete()
+
+    const topo = extractBevelTopology(sloped, { sx: 1, sy: 1, sz: 1 })
+    const concaveEdge = topo.chains.find(
+      (c) =>
+        c.sign === "concave" &&
+        c.points.length === 2 &&
+        Math.abs(c.points[0].y - 10) < 0.05 &&
+        Math.abs(c.points[1].y - 10) < 0.05 &&
+        Math.abs(c.points[0].z - 5) < 0.05 &&
+        Math.abs(c.points[1].z - 5) < 0.05
+    )!
+    expect(concaveEdge).toBeDefined()
+
+    const res = applyBevelToGeometry(
+      sloped,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "cf-slope",
+          enabled: true,
+          profile: "fillet",
+          sizeMm: 3,
+          edges: [chainToDescriptor(concaveEdge, topo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(res.appliedChains).toBe(1)
+    expect(res.skippedChains).toBe(0)
+    expect(geomVolume(res.geometry)).toBeGreaterThan(geomVolume(sloped) + 30)
+
+    const toM = (g: THREE.BufferGeometry) => {
+      const pos = g.getAttribute("position") as THREE.BufferAttribute
+      const vp = Float32Array.from(pos.array as ArrayLike<number>)
+      const tv = new Uint32Array(pos.count)
+      for (let i = 0; i < pos.count; i++) tv[i] = i
+      const mesh = new manifoldApi.Mesh({ numProp: 3, vertProperties: vp, triVerts: tv })
+      mesh.merge()
+      return new Manifold(mesh)
+    }
+    const resM = toM(res.geometry)
+    const addedM = Manifold.difference(resM, slopedM)
+    const addedGeom = manifoldToGeom(addedM)
+    addedGeom.computeBoundingBox()
+    // Should extend onto the overhanging sloped face (x < -2.5 at z ≈ 8)
+    expect(addedGeom.boundingBox!.min.x).toBeLessThan(-2.5)
+    // And stay strictly inside the 45° outer plane: x + z >= 5 (-0.05 tol)
+    const pos = addedGeom.getAttribute("position") as THREE.BufferAttribute
+    for (let i = 0; i < pos.count; i++) {
+      expect(pos.getX(i) + pos.getZ(i)).toBeGreaterThanOrEqual(4.95)
+    }
+
+    addedGeom.dispose()
+    addedM.delete()
+    resM.delete()
+    slopedM.delete()
+    sloped.dispose()
+    res.geometry.dispose()
   })
 })

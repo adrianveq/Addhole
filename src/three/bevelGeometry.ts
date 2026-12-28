@@ -575,9 +575,18 @@ function computeEndpointOverhang(
 ): number {
   if (!includeEndOverhang) return 0
   if (chain.sign !== "convex") {
-    const base = clampNum(sizeMm * 0.02, 0.02, 0.06)
+    const endType = end === "start" ? chain.startEndType : chain.endEndType
     const slopeRatio =
       end === "start" ? (chain.startSlopeRatio ?? 0) : (chain.endSlopeRatio ?? 0)
+    if (endType === "free") {
+      const clipPlanes =
+        end === "start" ? chain.startClipPlanes : chain.endClipPlanes
+      if (slopeRatio > 0 && clipPlanes && clipPlanes.length > 0) {
+        return Math.min(sizeMm * slopeRatio + 0.15, sizeMm * 3.0 + 0.15)
+      }
+      return 0
+    }
+    const base = clampNum(sizeMm * 0.02, 0.02, 0.06)
     if (slopeRatio <= 0) return base
     return Math.max(
       base,
@@ -895,29 +904,13 @@ function buildRingsForChain(
       const p = pts[i]
       if (i === 0) {
         const curProf = segProfiles[0]
-        const shift =
-          chain.sign === "convex"
-            ? chain.startEndType === "free"
-              ? -startOverhang
-              : 0
-            : chain.startEndType === "wall"
-              ? -startOverhang
-              : 0
-        const base = p.clone().addScaledVector(segDirs[0], shift)
+        const base = p.clone().addScaledVector(segDirs[0], -startOverhang)
         rings.push(curProf.offsets.map((o) => base.clone().add(o)))
         ribbonRings.push(curProf.ribbonOffsets.map((o) => p.clone().add(o)))
         ringNormals.push(curProf.bevelNormal.clone())
       } else if (i === segCount) {
         const prevProf = segProfiles[segCount - 1]
-        const shift =
-          chain.sign === "convex"
-            ? chain.endEndType === "free"
-              ? endOverhang
-              : 0
-            : chain.endEndType === "wall"
-              ? endOverhang
-              : 0
-        const base = p.clone().addScaledVector(segDirs[segCount - 1], shift)
+        const base = p.clone().addScaledVector(segDirs[segCount - 1], endOverhang)
         rings.push(prevProf.offsets.map((o) => base.clone().add(o)))
         ribbonRings.push(prevProf.ribbonOffsets.map((o) => p.clone().add(o)))
         ringNormals.push(prevProf.bevelNormal.clone())
