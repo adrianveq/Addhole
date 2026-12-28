@@ -550,6 +550,9 @@ export function Adivi3DModelViewer() {
   const [bevelBusy, setBevelBusy] = React.useState(false)
   const [bevelDragLive, setBevelDragLive] = React.useState(false)
   const [bevelDebouncing, setBevelDebouncing] = React.useState(false)
+  const [bevelPreviewOnlyEdges, setBevelPreviewOnlyEdges] = React.useState<
+    BevelEdgeDescriptor[] | null
+  >(null)
   const bevelDebounceRef = React.useRef<number | null>(null)
   const bevelTaskRef = React.useRef<ReturnType<typeof createGroupCsgTask> | null>(null)
   const bevelLastCommittedSigRef = React.useRef<string>("")
@@ -3155,17 +3158,14 @@ export function Adivi3DModelViewer() {
     const namePool = [...objects]
     const pasted = clipboardRef.current.map((o, i) => {
       const nextName = nextCopyName(o.name, namePool)
+      const baseClone = cloneSceneObject({ ...o, groupChildren: undefined }, false)
       const cloned: SceneObject = {
-        ...o,
+        ...baseClone,
         id: uid(`paste_${i}`),
         name: nextName,
-        geometry: o.geometry.clone(),
-        scale: { ...o.scale },
-        pos: { ...o.pos },
-        rot: { ...o.rot },
         isGroupMember: true,
         isGhostContext: false,
-        groupChildren: undefined,
+        clipSection: undefined,
       }
       namePool.push(cloned)
       return cloned
@@ -3373,12 +3373,42 @@ export function Adivi3DModelViewer() {
     primarySelectedId,
     isModalOpen: Boolean(
       svgModal ||
+        imageModal ||
         confirmDialog ||
+        linkConfirmPrompt ||
+        unlinkPrompt ||
         plateSettingsOpen ||
         roundedBoxModalOpen ||
         snapshotModalOpen ||
-        aboutModalOpen
+        changelogModalOpen ||
+        aboutModalOpen ||
+        loadingText
     ),
+    closeTopModal: () => {
+      if (loadingText) return
+      if (confirmDialog) {
+        confirmDialog.onCancel?.()
+        setConfirmDialog(null)
+      } else if (linkConfirmPrompt) {
+        setLinkConfirmPrompt(null)
+      } else if (unlinkPrompt) {
+        setUnlinkPrompt(null)
+      } else if (svgModal) {
+        setSvgModal(null)
+      } else if (imageModal) {
+        setImageModal(null)
+      } else if (plateSettingsOpen) {
+        setPlateSettingsOpen(false)
+      } else if (snapshotModalOpen) {
+        setSnapshotModalOpen(false)
+      } else if (roundedBoxModalOpen) {
+        setRoundedBoxModalOpen(false)
+      } else if (changelogModalOpen) {
+        setChangelogModalOpen(false)
+      } else if (aboutModalOpen) {
+        setAboutModalOpen(false)
+      }
+    },
     contextMenuOpen: Boolean(contextMenu),
     closeContextMenu: () => setContextMenu(null),
     layOnFaceMode,
@@ -4186,6 +4216,7 @@ export function Adivi3DModelViewer() {
     setBevelError(null)
     setBevelDragLive(false)
     setBevelDebouncing(false)
+    setBevelPreviewOnlyEdges(null)
     if (bevelDebounceRef.current !== null) {
       window.clearTimeout(bevelDebounceRef.current)
       bevelDebounceRef.current = null
@@ -4253,6 +4284,7 @@ export function Adivi3DModelViewer() {
 
       if (enabledEntries.length === 0) {
         setBevelBusy(false)
+        setBevelWarnings([])
         const nextMods = nonEmpty.length > 0 ? nonEmpty : undefined
         bevelLastCommittedSigRef.current = nextMods ? JSON.stringify(nextMods) : ""
         if (currentObj.bevelBaseGeometry) {
@@ -4315,6 +4347,7 @@ export function Adivi3DModelViewer() {
               )
             } finally {
               setBevelBusy(false)
+              setBevelPreviewOnlyEdges(null)
             }
           } else {
             patchObject(
@@ -4375,12 +4408,15 @@ export function Adivi3DModelViewer() {
       setBevelBusy(true)
 
       try {
-        const { geometry, partCount } = await task.promise
+        const { geometry, partCount, bevelWarnings: workerWarnings } = await task.promise
         if (bevelTaskRef.current !== task) {
           geometry.dispose()
           return
         }
         bevelTaskRef.current = null
+        if (workerWarnings) {
+          setBevelWarnings(workerWarnings)
+        }
         const storedBase = currentObj.bevelBaseGeometry
           ? currentObj.bevelBaseGeometry
           : compactIndexedGeometry(baseGeomSource.clone(), true)
@@ -4465,6 +4501,7 @@ export function Adivi3DModelViewer() {
       } finally {
         if (bevelTaskRef.current === task || bevelTaskRef.current === null) {
           setBevelBusy(false)
+          setBevelPreviewOnlyEdges(null)
         }
       }
     },
@@ -4509,6 +4546,7 @@ export function Adivi3DModelViewer() {
       commitImmediate = true
     ) => {
       setBevelError(null)
+      setBevelPreviewOnlyEdges(null)
       const next = bevelEntriesRef.current.map((entry) =>
         entry.id === id ? { ...entry, ...patch } : entry
       )
@@ -4554,6 +4592,7 @@ export function Adivi3DModelViewer() {
   const handleBevelDragSizeLive = React.useCallback(
     (entryId: string, sizeMm: number, profile?: BevelProfile) => {
       setBevelDragLive(true)
+      setBevelPreviewOnlyEdges(null)
       setBevelError(null)
       setBevelEntries((prev) =>
         prev.map((entry) =>
@@ -4567,6 +4606,7 @@ export function Adivi3DModelViewer() {
   )
 
   const handleBevelSizeDragStart = React.useCallback(() => {
+    setBevelPreviewOnlyEdges(null)
     setBevelDragLive(true)
   }, [])
 
@@ -4578,6 +4618,7 @@ export function Adivi3DModelViewer() {
   const handleBevelDeleteEntry = React.useCallback(
     (id: string) => {
       setBevelError(null)
+      setBevelPreviewOnlyEdges(null)
       const prev = bevelEntriesRef.current
       const remaining = prev.filter((e) => e.id !== id)
       let next: BevelModifierEntry[]
@@ -4608,6 +4649,7 @@ export function Adivi3DModelViewer() {
       const prev = bevelEntriesRef.current
       if (!prev.some((entry) => entry.enabled !== enabled)) return
       setBevelError(null)
+      setBevelPreviewOnlyEdges(null)
       if (bevelDebounceRef.current !== null) {
         window.clearTimeout(bevelDebounceRef.current)
         bevelDebounceRef.current = null
@@ -4638,6 +4680,7 @@ export function Adivi3DModelViewer() {
       ]
       if (next.every((e, idx) => e.id === prev[idx]?.id)) return
       setBevelError(null)
+      setBevelPreviewOnlyEdges(null)
       setBevelEntries(next)
       if (next.some((e) => e.enabled && e.edges.length > 0)) {
         void runLiveBevelCompute(next)
@@ -4722,6 +4765,14 @@ export function Adivi3DModelViewer() {
         }
       })
 
+      if (allPresentInActive) {
+        setBevelPreviewOnlyEdges([])
+      } else {
+        const addedDescriptors = descriptors.filter(
+          (d) => !active.edges.some((e) => sameDesc(e, d))
+        )
+        setBevelPreviewOnlyEdges(addedDescriptors)
+      }
       setBevelEntries(next)
       void runLiveBevelCompute(next)
     },
@@ -4786,6 +4837,7 @@ export function Adivi3DModelViewer() {
         })
         setBevelEntries(next)
       }
+      setBevelPreviewOnlyEdges(null)
       setBevelDragLive(true)
       return { entryId: active.id, sizeMm: active.sizeMm }
     },
@@ -4805,6 +4857,7 @@ export function Adivi3DModelViewer() {
       bevelTaskRef.current = null
     }
     setBevelBusy(false)
+    setBevelPreviewOnlyEdges(null)
     bevelLastCommittedSigRef.current = ""
     if (selectedObj.bevelBaseGeometry || selectedObj.bevelModifiers?.length) {
       patchObject(
@@ -4841,6 +4894,7 @@ export function Adivi3DModelViewer() {
       bevelTaskRef.current = null
     }
     setBevelBusy(false)
+    setBevelPreviewOnlyEdges(null)
     bevelLastCommittedSigRef.current = ""
     if (selectedObj.bevelBaseGeometry) {
       const restored = selectedObj.bevelBaseGeometry.clone()
@@ -5356,7 +5410,12 @@ export function Adivi3DModelViewer() {
           if (!targetIds.includes(orig.id) || orig.isAssembly || !orig.geometry?.attributes.position?.count) return orig
           const g = orig.geometry.clone()
           const rotQuat = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(orig.rot.x, orig.rot.y, orig.rot.z, "XYZ")
+            new THREE.Euler(
+              THREE.MathUtils.degToRad(orig.rot.x),
+              THREE.MathUtils.degToRad(orig.rot.y),
+              THREE.MathUtils.degToRad(orig.rot.z),
+              "ZYX"
+            )
           )
           const mat = new THREE.Matrix4().compose(
             new THREE.Vector3(
@@ -5460,7 +5519,12 @@ export function Adivi3DModelViewer() {
           }
           const a = orig.geometry.clone()
           const rotQuat = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(orig.rot.x, orig.rot.y, orig.rot.z, "XYZ")
+            new THREE.Euler(
+              THREE.MathUtils.degToRad(orig.rot.x),
+              THREE.MathUtils.degToRad(orig.rot.y),
+              THREE.MathUtils.degToRad(orig.rot.z),
+              "ZYX"
+            )
           )
           const mat = new THREE.Matrix4().compose(
             new THREE.Vector3(
@@ -5569,8 +5633,8 @@ export function Adivi3DModelViewer() {
         }
         if (changed) {
           commitObjects(() => nextObjects)
-          return
         }
+        return
       }
       const nextObjects = await symmetrizeSceneObjectsAsync(
         snapshot,
@@ -5986,7 +6050,14 @@ export function Adivi3DModelViewer() {
         continue
       }
 
-      const buf = await file.arrayBuffer()
+      let buf: ArrayBuffer
+      try {
+        buf = await file.arrayBuffer()
+      } catch (e: any) {
+        if (isMeshImport) setLoadingText("")
+        alert(e?.message || t("app.err.loadFile", { name: file.name }))
+        continue
+      }
 
       if (ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp") {
         try {
@@ -6688,6 +6759,7 @@ export function Adivi3DModelViewer() {
         activeBevelEntryId={activeBevelEntryId}
         bevelSelectionScope={bevelSelectionScope}
         bevelShowLiveRibbon={bevelDragLive || bevelDebouncing || bevelBusy}
+        bevelPreviewOnlyEdges={bevelPreviewOnlyEdges}
         onBevelToggleEdges={handleBevelToggleEdges}
         onBevelSelectEdgesForDrag={handleBevelSelectEdgesForDrag}
         onBevelDragSizeLive={handleBevelDragSizeLive}
@@ -7338,12 +7410,9 @@ export function Adivi3DModelViewer() {
         }}
         canBevelResetActiveEntry={Boolean(bevelObjectId && bevelEntries.length > 0)}
           handleResetScale={() => {
-            beginHistorySession()
-            selectedIds.forEach((id) => {
-              patchObject(id, (o) => {
-                const home = getTransformHome(o).scale
-                return { ...o, scale: { ...home } }
-              })
+            patchSelected((o) => {
+              const home = getTransformHome(o).scale
+              return { ...o, scale: { ...home } }
             })
           }}
           handleMirrorAxis={handleMirrorAxis}

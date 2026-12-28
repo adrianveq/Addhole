@@ -19,6 +19,108 @@ const COPLANAR_PATCH_COS = Math.cos(THREE.MathUtils.degToRad(2.5))
 
 export type BevelEndpointType = "free" | "wall"
 
+/**
+ * Half-space clipping plane in scaled local mm space.
+ * `normal` points into the FORBIDDEN region; kept points satisfy `dot(p, normal) <= originOffset`.
+ */
+export interface BevelClipPlane {
+  normal: THREE.Vector3
+  originOffset: number
+}
+
+export function dedupeClipPlanes(planes: BevelClipPlane[]): BevelClipPlane[] {
+  if (planes.length <= 1) return planes
+  const out: BevelClipPlane[] = []
+  for (const pl of planes) {
+    let merged = false
+    for (let i = 0; i < out.length; i++) {
+      if (out[i].normal.dot(pl.normal) > 0.99) {
+        if (pl.originOffset < out[i].originOffset) {
+          out[i] = {
+            normal: out[i].normal.clone(),
+            originOffset: pl.originOffset,
+          }
+        }
+        merged = true
+        break
+      }
+    }
+    if (!merged) {
+      out.push({
+        normal: pl.normal.clone(),
+        originOffset: pl.originOffset,
+      })
+    }
+  }
+  return out
+}
+
+function isRayInsideVertexTriangle(
+  vx: number,
+  vy: number,
+  vz: number,
+  p1x: number,
+  p1y: number,
+  p1z: number,
+  p2x: number,
+  p2y: number,
+  p2z: number,
+  outDir: THREE.Vector3,
+  uDir: THREE.Vector3
+): boolean {
+  const e1x = p1x - vx, e1y = p1y - vy, e1z = p1z - vz
+  const e2x = p2x - vx, e2y = p2y - vy, e2z = p2z - vz
+  const ax = e1x * outDir.x + e1y * outDir.y + e1z * outDir.z
+  const ay = e1x * uDir.x + e1y * uDir.y + e1z * uDir.z
+  const bx = e2x * outDir.x + e2y * outDir.y + e2z * outDir.z
+  const by = e2x * uDir.x + e2y * uDir.y + e2z * uDir.z
+  const det = ax * by - ay * bx
+  if (Math.abs(det) <= 1e-12) return false
+  // Slight offset into +uDir avoids lying exactly on the edge ray between two triangles
+  const dx = 1
+  const dy = 0.04
+  const alpha = (dx * by - dy * bx) / det
+  const beta = (ax * dy - ay * dx) / det
+  return alpha >= -1e-4 && beta >= -1e-4 && alpha + beta > 0
+}
+
+function clipTriangleToSlab(
+  verts: Array<[number, number, number]>,
+  dir: THREE.Vector3,
+  spanMin: number,
+  spanMax: number
+): Array<[number, number, number]> {
+  const clipHalf = (
+    poly: Array<[number, number, number]>,
+    limit: number,
+    sign: 1 | -1
+  ): Array<[number, number, number]> => {
+    if (poly.length === 0) return []
+    const out: Array<[number, number, number]> = []
+    for (let i = 0; i < poly.length; i++) {
+      const cur = poly[i]
+      const next = poly[(i + 1) % poly.length]
+      const dCur = sign * (cur[0] * dir.x + cur[1] * dir.y + cur[2] * dir.z - limit)
+      const dNext = sign * (next[0] * dir.x + next[1] * dir.y + next[2] * dir.z - limit)
+      const curIn = dCur >= -1e-6
+      const nextIn = dNext >= -1e-6
+      if (curIn) out.push(cur)
+      if (curIn !== nextIn) {
+        const denom = dCur - dNext
+        const t = Math.abs(denom) > 1e-12 ? Math.max(0, Math.min(1, dCur / denom)) : 0.5
+        out.push([
+          cur[0] + (next[0] - cur[0]) * t,
+          cur[1] + (next[1] - cur[1]) * t,
+          cur[2] + (next[2] - cur[2]) * t,
+        ])
+      }
+    }
+    return out
+  }
+  const afterMin = clipHalf(verts, spanMin, 1)
+  return clipHalf(afterMin, spanMax, -1)
+}
+
 export interface BevelSharpSegment {
   id: string
   /** Welded vertex indices of endpoints. */
@@ -39,6 +141,15 @@ export interface BevelSharpSegment {
   sign: BevelEdgeSign
   lengthMm: number
   chainId: string
+}
+
+export interface BevelEndWallProfile {
+  origin: THREE.Vector3
+  outDir: THREE.Vector3
+  downDir: THREE.Vector3
+  extrudeDir: THREE.Vector3
+  /** Monotone 2D polyline in (outDir, downDir) starting at [0, 0] for curved/sloped end walls. */
+  points2D: Array<[number, number]>
 }
 
 export interface BevelEdgeChain {
@@ -71,8 +182,17 @@ export interface BevelEdgeChain {
   /** Extra outward overhang ratio (relative to sizeMm) needed to clear sloped faces at free convex ends. */
   startSlopeRatio?: number
   endSlopeRatio?: number
+  /** Optional curved/sloped end-wall profile used to trim open convex bevels flush via boolean difference. */
+  startWallProfile?: BevelEndWallProfile
+  endWallProfile?: BevelEndWallProfile
+  /** Optional clipping planes at the start endpoint (for open chains). */
+  startClipPlanes?: BevelClipPlane[]
+  /** Optional clipping planes at the end endpoint (for open chains). */
+  endClipPlanes?: BevelClipPlane[]
+  /** Optional lateral clipping planes (face extents for concave chains; rising walls for convex chains). */
+  lateralClipPlanes?: BevelClipPlane[]
   /** Optional world/scaled clipping planes for concave chains so unions never stick out past adjacent faces. */
-  concaveClipPlanes?: Array<{ normal: THREE.Vector3; originOffset: number }>
+  concaveClipPlanes?: BevelClipPlane[]
 }
 
 export interface BevelTopology {
@@ -651,28 +771,53 @@ export function extractBevelTopology(
     return bestIdx
   }
 
-  // Helper to compute the maximum coplanar patch projection along `dir` starting from `seedTri`
+  // Helper to compute the maximum coplanar patch projection along `dir` starting from `seedTri`,
+  // optionally clipped to the chain's longitudinal slab `[spanMin, spanMax]` along `chainDir`.
   const computeCoplanarMaxProj = (
     seedTri: number,
     refNormal: THREE.Vector3,
     dir: THREE.Vector3,
-    maxVisited = 512
+    chainDir?: THREE.Vector3,
+    spanMin?: number,
+    spanMax?: number,
+    maxVisited = 4096
   ): number => {
     if (seedTri < 0 || seedTri >= triCount) return Infinity
     const visited = new Set<number>([seedTri])
     const queue: number[] = [seedTri]
+    const useSlab =
+      Boolean(chainDir) &&
+      spanMin !== undefined &&
+      spanMax !== undefined &&
+      Number.isFinite(spanMin) &&
+      Number.isFinite(spanMax)
     let maxProj = -Infinity
+    let unclippedMaxProj = -Infinity
     while (queue.length > 0) {
       const cur = queue.pop()!
       const o = cur * 3
-      for (let k = 0; k < 3; k++) {
-        const vid = triVerts[o + k]
-        const p =
-          weldedPos[vid * 3] * dir.x +
-          weldedPos[vid * 3 + 1] * dir.y +
-          weldedPos[vid * 3 + 2] * dir.z
-        if (p > maxProj) maxProj = p
+      const v0 = triVerts[o] * 3
+      const v1 = triVerts[o + 1] * 3
+      const v2 = triVerts[o + 2] * 3
+      const p0: [number, number, number] = [weldedPos[v0], weldedPos[v0 + 1], weldedPos[v0 + 2]]
+      const p1: [number, number, number] = [weldedPos[v1], weldedPos[v1 + 1], weldedPos[v1 + 2]]
+      const p2: [number, number, number] = [weldedPos[v2], weldedPos[v2 + 1], weldedPos[v2 + 2]]
+
+      for (const p of [p0, p1, p2]) {
+        const proj = p[0] * dir.x + p[1] * dir.y + p[2] * dir.z
+        if (proj > unclippedMaxProj) unclippedMaxProj = proj
       }
+
+      if (useSlab && chainDir) {
+        const clipped = clipTriangleToSlab([p0, p1, p2], chainDir, spanMin! - 0.1, spanMax! + 0.1)
+        for (const p of clipped) {
+          const proj = p[0] * dir.x + p[1] * dir.y + p[2] * dir.z
+          if (proj > maxProj) maxProj = proj
+        }
+      } else {
+        maxProj = unclippedMaxProj
+      }
+
       if (visited.size >= maxVisited) continue
       for (let k = 0; k < 3; k++) {
         let corner = vTriHead[triVerts[o + k]]
@@ -695,10 +840,283 @@ export function extractBevelTopology(
         if (visited.size >= maxVisited) break
       }
     }
-    return maxProj
+    return Number.isFinite(maxProj) ? maxProj : unclippedMaxProj
   }
 
-  // Helper to classify open chain endpoint ("free" vs "wall") and compute slope overhang / concave clip planes
+  // Helper to detect rising concave walls across a coplanar patch adjacent to a straight convex chain
+  // so oversized convex bevels stop flush against rising walls instead of undercutting them.
+  const computeRisingWallClipPlanes = (
+    seedTri: number,
+    refNormal: THREE.Vector3,
+    uDir: THREE.Vector3,
+    edgeOrigin: THREE.Vector3,
+    chainDir: THREE.Vector3,
+    spanMin: number,
+    spanMax: number,
+    maxVisited = 4096
+  ): BevelClipPlane[] => {
+    const spanLen = spanMax - spanMin
+    if (seedTri < 0 || seedTri >= triCount || spanLen <= 1e-4) return []
+
+    const visited = new Set<number>([seedTri])
+    const queue: number[] = [seedTri]
+    while (queue.length > 0 && visited.size < maxVisited) {
+      const cur = queue.pop()!
+      const o = cur * 3
+      for (let k = 0; k < 3; k++) {
+        let corner = vTriHead[triVerts[o + k]]
+        while (corner !== -1) {
+          const nb = (corner / 3) | 0
+          if (!visited.has(nb)) {
+            const n3 = nb * 3
+            const dot =
+              refNormal.x * triNormals[n3] +
+              refNormal.y * triNormals[n3 + 1] +
+              refNormal.z * triNormals[n3 + 2]
+            if (dot >= COPLANAR_PATCH_COS) {
+              visited.add(nb)
+              queue.push(nb)
+              if (visited.size >= maxVisited) break
+            }
+          }
+          corner = vTriNext[corner]
+        }
+        if (visited.size >= maxVisited) break
+      }
+    }
+
+    const buckets: Array<{
+      normal: THREE.Vector3
+      offset: number
+      intervals: Array<[number, number]>
+    }> = []
+
+    for (const cur of visited) {
+      const o = cur * 3
+      for (let k = 0; k < 3; k++) {
+        const a = triVerts[o + k]
+        const b = triVerts[o + ((k + 1) % 3)]
+        const ax = weldedPos[a * 3], ay = weldedPos[a * 3 + 1], az = weldedPos[a * 3 + 2]
+        const bx = weldedPos[b * 3], by = weldedPos[b * 3 + 1], bz = weldedPos[b * 3 + 2]
+        const mx = 0.5 * (ax + bx) - edgeOrigin.x
+        const my = 0.5 * (ay + by) - edgeOrigin.y
+        const mz = 0.5 * (az + bz) - edgeOrigin.z
+        if (mx * uDir.x + my * uDir.y + mz * uDir.z <= 0.05) continue
+
+        let corner = vTriHead[a]
+        while (corner !== -1) {
+          const nb = (corner / 3) | 0
+          if (nb !== cur && !visited.has(nb)) {
+            const no = nb * 3
+            const na = triVerts[no]
+            const nbv = triVerts[no + 1]
+            const nc = triVerts[no + 2]
+            let opp = -1
+            if (na === b) opp = nbv === a ? nc : nbv
+            else if (nbv === b) opp = na === a ? nc : na
+            else if (nc === b) opp = na === a ? nbv : na
+
+            if (opp !== -1) {
+              const ox = weldedPos[opp * 3] - ax
+              const oy = weldedPos[opp * 3 + 1] - ay
+              const oz = weldedPos[opp * 3 + 2] - az
+              const rise = ox * refNormal.x + oy * refNormal.y + oz * refNormal.z
+              if (rise > 0.05) {
+                const wnx = triNormals[no], wny = triNormals[no + 1], wnz = triNormals[no + 2]
+                const facingDot = wnx * uDir.x + wny * uDir.y + wnz * uDir.z
+                if (facingDot < -0.95) {
+                  const sA = ax * chainDir.x + ay * chainDir.y + az * chainDir.z
+                  const sB = bx * chainDir.x + by * chainDir.y + bz * chainDir.z
+                  const lo = Math.max(spanMin, Math.min(sA, sB))
+                  const hi = Math.min(spanMax, Math.max(sA, sB))
+                  if (hi - lo > 1e-4) {
+                    const offset = wnx * ax + wny * ay + wnz * az
+                    let bucket = buckets.find(
+                      (bk) =>
+                        bk.normal.x * wnx + bk.normal.y * wny + bk.normal.z * wnz > 0.995 &&
+                        Math.abs(bk.offset - offset) < 0.05
+                    )
+                    if (!bucket) {
+                      bucket = {
+                        normal: new THREE.Vector3(wnx, wny, wnz),
+                        offset,
+                        intervals: [],
+                      }
+                      buckets.push(bucket)
+                    }
+                    bucket.intervals.push([lo, hi])
+                  }
+                }
+              }
+            }
+          }
+          corner = vTriNext[corner]
+        }
+      }
+    }
+
+    const planes: BevelClipPlane[] = []
+    for (const bk of buckets) {
+      bk.intervals.sort((x, y) => x[0] - y[0])
+      let covered = 0
+      let curLo = bk.intervals[0][0]
+      let curHi = bk.intervals[0][1]
+      for (let i = 1; i < bk.intervals.length; i++) {
+        const [lo, hi] = bk.intervals[i]
+        if (lo <= curHi + 0.05) {
+          if (hi > curHi) curHi = hi
+        } else {
+          covered += curHi - curLo
+          curLo = lo
+          curHi = hi
+        }
+      }
+      covered += curHi - curLo
+      if (covered >= spanLen * 0.8) {
+        // Forbidden half-space is behind the wall (opposite wall normal)
+        planes.push({
+          normal: bk.normal.clone().negate(),
+          originOffset: -bk.offset,
+        })
+      }
+    }
+    return dedupeClipPlanes(planes)
+  }
+
+  // Extracts a monotone 2D boundary profile along a non-flat end wall (e.g. barrel, fillet, chamfered jaw)
+  // so open convex bevel cutters can be trimmed flush with the exact curved/sloped surface.
+  const extractEndWallProfile = (
+    vertId: number,
+    seedTri: number,
+    nStop: THREE.Vector3,
+    nCont: THREE.Vector3,
+    outwardTangent: THREE.Vector3,
+    uStop: THREE.Vector3
+  ): BevelEndWallProfile | undefined => {
+    if (seedTri < 0 || seedTri >= triCount || uStop.lengthSq() < 1e-10) return undefined
+    const patchTris = new Set<number>([seedTri])
+    const queue: number[] = [seedTri]
+    const maxVisited = 4096
+    while (queue.length > 0 && patchTris.size < maxVisited) {
+      const cur = queue.pop()!
+      const o = cur * 3
+      for (let k = 0; k < 3; k++) {
+        let corner = vTriHead[triVerts[o + k]]
+        while (corner !== -1) {
+          const nb = (corner / 3) | 0
+          if (!patchTris.has(nb)) {
+            const n3 = nb * 3
+            const dot =
+              nStop.x * triNormals[n3] +
+              nStop.y * triNormals[n3 + 1] +
+              nStop.z * triNormals[n3 + 2]
+            if (dot >= COPLANAR_PATCH_COS) {
+              patchTris.add(nb)
+              queue.push(nb)
+              if (patchTris.size >= maxVisited) break
+            }
+          }
+          corner = vTriNext[corner]
+        }
+        if (patchTris.size >= maxVisited) break
+      }
+    }
+
+    const adj = new Map<number, number[]>()
+    const addAdj = (a: number, b: number) => {
+      let arr = adj.get(a)
+      if (!arr) {
+        arr = []
+        adj.set(a, arr)
+      }
+      if (!arr.includes(b)) arr.push(b)
+    }
+
+    for (const cur of patchTris) {
+      const o = cur * 3
+      for (let k = 0; k < 3; k++) {
+        const a = triVerts[o + k]
+        const b = triVerts[o + ((k + 1) % 3)]
+        let corner = vTriHead[a]
+        while (corner !== -1) {
+          const nb = (corner / 3) | 0
+          if (nb !== cur && !patchTris.has(nb)) {
+            const no = nb * 3
+            const na = triVerts[no], nbv = triVerts[no + 1], nc = triVerts[no + 2]
+            if (na === b || nbv === b || nc === b) {
+              const wnx = triNormals[no], wny = triNormals[no + 1], wnz = triNormals[no + 2]
+              const sameCont =
+                wnx * nCont.x + wny * nCont.y + wnz * nCont.z >= COPLANAR_PATCH_COS
+              const outDot =
+                wnx * outwardTangent.x +
+                wny * outwardTangent.y +
+                wnz * outwardTangent.z
+              if (!sameCont && outDot < -0.02) {
+                addAdj(a, b)
+                addAdj(b, a)
+              }
+            }
+          }
+          corner = vTriNext[corner]
+        }
+      }
+    }
+
+    if (!adj.has(vertId)) return undefined
+    const origin = new THREE.Vector3(
+      weldedPos[vertId * 3],
+      weldedPos[vertId * 3 + 1],
+      weldedPos[vertId * 3 + 2]
+    )
+    const points2D: Array<[number, number]> = [[0, 0]]
+    const visited = new Set<number>([vertId])
+    let curV = vertId
+    let curY = 0
+    for (let step = 0; step < 512; step++) {
+      const nbs = adj.get(curV)
+      if (!nbs) break
+      let bestV = -1
+      let bestDy = Infinity
+      let bestX = 0
+      let bestY = 0
+      for (const nb of nbs) {
+        if (visited.has(nb)) continue
+        const dx = weldedPos[nb * 3] - origin.x
+        const dy = weldedPos[nb * 3 + 1] - origin.y
+        const dz = weldedPos[nb * 3 + 2] - origin.z
+        const x2 = dx * outwardTangent.x + dy * outwardTangent.y + dz * outwardTangent.z
+        const y2 = dx * uStop.x + dy * uStop.y + dz * uStop.z
+        const adv = y2 - curY
+        if (adv > 1e-4 && adv < bestDy) {
+          bestDy = adv
+          bestV = nb
+          bestX = x2
+          bestY = y2
+        }
+      }
+      if (bestV === -1) break
+      visited.add(bestV)
+      points2D.push([bestX, bestY])
+      curV = bestV
+      curY = bestY
+    }
+
+    if (points2D.length < 2) return undefined
+    let maxAbsX = 0
+    for (const [x2] of points2D) {
+      if (Math.abs(x2) > maxAbsX) maxAbsX = Math.abs(x2)
+    }
+    if (maxAbsX <= 1e-3) return undefined
+    return {
+      origin,
+      outDir: outwardTangent.clone(),
+      downDir: uStop.clone(),
+      extrudeDir: nStop.clone(),
+      points2D,
+    }
+  }
+
+  // Helper to classify open chain endpoint ("free" vs "wall") and compute slope overhang / endpoint clip planes
   const classifyEndpoint = (
     vertId: number,
     outwardTangent: THREE.Vector3,
@@ -709,22 +1127,30 @@ export function extractBevelTopology(
   ): {
     endType: BevelEndpointType
     slopeRatio: number
-    clipPlane?: { normal: THREE.Vector3; originOffset: number }
+    clipPlanes: BevelClipPlane[]
+    continuingSide: "L" | "R" | "both" | "none"
   } => {
     const vx = weldedPos[vertId * 3]
     const vy = weldedPos[vertId * 3 + 1]
     const vz = weldedPos[vertId * 3 + 2]
     const bisector = nL.clone().add(nR)
-    if (bisector.lengthSq() < 1e-8) return { endType: "free", slopeRatio: 0 }
+    if (bisector.lengthSq() < 1e-8) {
+      return { endType: "free", slopeRatio: 0, clipPlanes: [], continuingSide: "none" }
+    }
     bisector.normalize()
     const uL = new THREE.Vector3().crossVectors(nL, segDir)
     if (uL.lengthSq() > 1e-10) uL.normalize()
     const uR = new THREE.Vector3().crossVectors(segDir, nR)
     if (uR.lengthSq() > 1e-10) uR.normalize()
+
+    let isWall = false
+    let hasContinuingL = false
+    let hasContinuingR = false
+    let hasOutwardSlope = false
     let maxSlopeRatio = 0
-    let freeClipPlane: { normal: THREE.Vector3; originOffset: number } | undefined
-    // For convex edges, air is along +bisector. A blocking wall extends into +bisector.
-    // For concave edges, air is also along +bisector; a wall closing the corner extends into +bisector or faces -outwardTangent.
+    const freeClipPlanes: BevelClipPlane[] = []
+
+    // Iterate ALL incident triangles without early return so every relevant clip plane is collected
     let corner = vTriHead[vertId]
     while (corner !== -1) {
       const t = (corner / 3) | 0
@@ -732,13 +1158,42 @@ export function extractBevelTopology(
       const tnx = triNormals[o], tny = triNormals[o + 1], tnz = triNormals[o + 2]
       const sameAsL = tnx * nL.x + tny * nL.y + tnz * nL.z > COPLANAR_PATCH_COS
       const sameAsR = tnx * nR.x + tny * nR.y + tnz * nR.z > COPLANAR_PATCH_COS
-      if (!sameAsL && !sameAsR) {
+
+      if (sign === "convex" && (sameAsL || sameAsR)) {
+        // Check whether either adjacent face continues past this endpoint along +outwardTangent
+        const others: number[] = []
+        for (let k = 0; k < 3; k++) {
+          const ov = triVerts[o + k]
+          if (ov !== vertId) others.push(ov)
+        }
+        if (others.length === 2) {
+          const a = others[0] * 3
+          const b = others[1] * 3
+          const uCheck = sameAsL ? uL : uR
+          if (
+            isRayInsideVertexTriangle(
+              vx, vy, vz,
+              weldedPos[a], weldedPos[a + 1], weldedPos[a + 2],
+              weldedPos[b], weldedPos[b + 1], weldedPos[b + 2],
+              outwardTangent,
+              uCheck
+            )
+          ) {
+            if (sameAsL) hasContinuingL = true
+            if (sameAsR) hasContinuingR = true
+          }
+        }
+      } else if (!sameAsL && !sameAsR) {
         const outDot =
           tnx * outwardTangent.x +
           tny * outwardTangent.y +
           tnz * outwardTangent.z
         if (sign === "convex") {
+          if (outDot < -0.1) {
+            isWall = true
+          }
           if (outDot > 0.05) {
+            hasOutwardSlope = true
             const inL = -(uL.x * tnx + uL.y * tny + uL.z * tnz)
             const inR = -(uR.x * tnx + uR.y * tny + uR.z * tnz)
             const need = Math.max(0, inL, inR) / outDot
@@ -746,14 +1201,26 @@ export function extractBevelTopology(
               maxSlopeRatio = Math.min(3.0, need)
             }
           }
+          for (let k = 0; k < 3; k++) {
+            const ov = triVerts[o + k]
+            if (ov === vertId) continue
+            const dx = weldedPos[ov * 3] - vx
+            const dy = weldedPos[ov * 3 + 1] - vy
+            const dz = weldedPos[ov * 3 + 2] - vz
+            const projBis = dx * bisector.x + dy * bisector.y + dz * bisector.z
+            const projOut = dx * outwardTangent.x + dy * outwardTangent.y + dz * outwardTangent.z
+            if (projBis > 0.05 && projOut > -0.15) {
+              isWall = true
+            }
+          }
         } else {
-          // Concave edge meeting a sloped/free face facing outwardTangent: record clip plane so union never pokes out
+          // Concave edge meeting a sloped/free face facing outwardTangent: record ALL clip planes
           if (outDot > 0.05 && outDot < 0.999) {
             const nVec = new THREE.Vector3(tnx, tny, tnz).normalize()
-            const originOffset = nVec.x * vx + nVec.y * vy + nVec.z * vz
-            if (!freeClipPlane) {
-              freeClipPlane = { normal: nVec, originOffset }
-            }
+            freeClipPlanes.push({
+              normal: nVec,
+              originOffset: nVec.x * vx + nVec.y * vy + nVec.z * vz,
+            })
           }
           // Concave edge meeting an angled wall facing opposite to outwardTangent: compute slope overhang
           if (outDot < -0.05) {
@@ -764,30 +1231,61 @@ export function extractBevelTopology(
               maxSlopeRatio = Math.min(3.0, need)
             }
           }
-        }
-        for (let k = 0; k < 3; k++) {
-          const ov = triVerts[o + k]
-          if (ov === vertId) continue
-          const dx = weldedPos[ov * 3] - vx
-          const dy = weldedPos[ov * 3 + 1] - vy
-          const dz = weldedPos[ov * 3 + 2] - vz
-          const projBis = dx * bisector.x + dy * bisector.y + dz * bisector.z
-          const projOut = dx * outwardTangent.x + dy * outwardTangent.y + dz * outwardTangent.z
-          if (sign === "convex") {
-            if (projBis > 0.05 && projOut > -0.15) {
-              return { endType: "wall", slopeRatio: 0 }
-            }
-          } else {
-            // For concave edges, a wall ahead of the endpoint faces opposite to outwardTangent
+          for (let k = 0; k < 3; k++) {
+            const ov = triVerts[o + k]
+            if (ov === vertId) continue
+            const dx = weldedPos[ov * 3] - vx
+            const dy = weldedPos[ov * 3 + 1] - vy
+            const dz = weldedPos[ov * 3 + 2] - vz
+            const projBis = dx * bisector.x + dy * bisector.y + dz * bisector.z
             if (outDot < -0.2 && projBis > 0.05) {
-              return { endType: "wall", slopeRatio: maxSlopeRatio }
+              isWall = true
             }
           }
         }
       }
       corner = vTriNext[corner]
     }
-    return { endType: "free", slopeRatio: maxSlopeRatio, clipPlane: freeClipPlane }
+
+    if (sign === "convex") {
+      const hasContinuingCoplanar = hasContinuingL || hasContinuingR
+      const continuingSide: "L" | "R" | "both" | "none" =
+        hasContinuingL && hasContinuingR
+          ? "both"
+          : hasContinuingL
+            ? "L"
+            : hasContinuingR
+              ? "R"
+              : "none"
+      // A continuing coplanar face indicates a non-free junction (notch/step/slot) UNLESS
+      // the adjacent end actually drops away outward (e.g. meeting a prior convex fillet/chamfer).
+      if (hasContinuingCoplanar && !hasOutwardSlope) {
+        isWall = true
+      }
+      if (isWall) {
+        return {
+          endType: "wall",
+          slopeRatio: 0,
+          clipPlanes: [],
+          continuingSide,
+        }
+      }
+      return {
+        endType: "free",
+        slopeRatio: maxSlopeRatio,
+        clipPlanes: [],
+        continuingSide,
+      }
+    }
+    if (isWall) {
+      return { endType: "wall", slopeRatio: maxSlopeRatio, clipPlanes: [], continuingSide: "none" }
+    }
+    return {
+      endType: "free",
+      slopeRatio: maxSlopeRatio,
+      clipPlanes: dedupeClipPlanes(freeClipPlanes),
+      continuingSide: "none",
+    }
   }
 
   for (let i = 0; i < segments.length; i++) {
@@ -887,13 +1385,18 @@ export function extractBevelTopology(
     let endEndType: BevelEndpointType = "free"
     let startSlopeRatio = 0
     let endSlopeRatio = 0
-    const concaveClipPlanes: Array<{ normal: THREE.Vector3; originOffset: number }> = []
+    let startWallProfile: BevelEndWallProfile | undefined
+    let endWallProfile: BevelEndWallProfile | undefined
+    let startClipPlanes: BevelClipPlane[] = []
+    let endClipPlanes: BevelClipPlane[] = []
+    let lateralClipPlanes: BevelClipPlane[] = []
     if (!closed) {
       const first = ordered[0]
       const last = ordered[ordered.length - 1]
+      const startOutDir = first.dir.clone().negate()
       const startInfo = classifyEndpoint(
         first.fromVert,
-        first.dir.clone().negate(),
+        startOutDir,
         first.dir,
         first.nL,
         first.nR,
@@ -901,9 +1404,33 @@ export function extractBevelTopology(
       )
       startEndType = startInfo.endType
       startSlopeRatio = startInfo.slopeRatio
-      if (seed.sign === "concave" && startInfo.clipPlane) {
-        concaveClipPlanes.push(startInfo.clipPlane)
+      startClipPlanes = startInfo.clipPlanes
+      if (seed.sign === "convex" && startInfo.endType === "wall") {
+        if (startInfo.continuingSide === "L") {
+          const uR0 = new THREE.Vector3().crossVectors(first.dir, first.nR)
+          if (uR0.lengthSq() > 1e-10) uR0.normalize()
+          startWallProfile = extractEndWallProfile(
+            first.fromVert,
+            first.triR,
+            first.nR,
+            first.nL,
+            startOutDir,
+            uR0
+          )
+        } else if (startInfo.continuingSide === "R") {
+          const uL0 = new THREE.Vector3().crossVectors(first.nL, first.dir)
+          if (uL0.lengthSq() > 1e-10) uL0.normalize()
+          startWallProfile = extractEndWallProfile(
+            first.fromVert,
+            first.triL,
+            first.nL,
+            first.nR,
+            startOutDir,
+            uL0
+          )
+        }
       }
+
       const endInfo = classifyEndpoint(
         last.toVert,
         last.dir,
@@ -914,14 +1441,59 @@ export function extractBevelTopology(
       )
       endEndType = endInfo.endType
       endSlopeRatio = endInfo.slopeRatio
-      if (seed.sign === "concave" && endInfo.clipPlane) {
-        concaveClipPlanes.push(endInfo.clipPlane)
+      endClipPlanes = endInfo.clipPlanes
+      if (seed.sign === "convex" && endInfo.endType === "wall") {
+        if (endInfo.continuingSide === "L") {
+          const uRLast = new THREE.Vector3().crossVectors(last.dir, last.nR)
+          if (uRLast.lengthSq() > 1e-10) uRLast.normalize()
+          endWallProfile = extractEndWallProfile(
+            last.toVert,
+            last.triR,
+            last.nR,
+            last.nL,
+            last.dir,
+            uRLast
+          )
+        } else if (endInfo.continuingSide === "R") {
+          const uLLast = new THREE.Vector3().crossVectors(last.nL, last.dir)
+          if (uLLast.lengthSq() > 1e-10) uLLast.normalize()
+          endWallProfile = extractEndWallProfile(
+            last.toVert,
+            last.triL,
+            last.nL,
+            last.nR,
+            last.dir,
+            uLLast
+          )
+        }
+      }
+    }
+
+    // Determine consistent longitudinal axis for slab-clipped face extents & rising-wall detection
+    const spanAxis =
+      !closed && points.length >= 2
+        ? points[points.length - 1].clone().sub(points[0])
+        : null
+    let isStraightChain = false
+    if (spanAxis && spanAxis.lengthSq() > 1e-8) {
+      spanAxis.normalize()
+      isStraightChain = ordered.every((item) => item.dir.dot(spanAxis) > 0.99)
+    }
+    let spanMin: number | undefined
+    let spanMax: number | undefined
+    if (isStraightChain && spanAxis) {
+      spanMin = Infinity
+      spanMax = -Infinity
+      for (const p of points) {
+        const s = p.dot(spanAxis)
+        if (s < spanMin) spanMin = s
+        if (s > spanMax) spanMax = s
       }
     }
 
     // For concave chains, compute coplanar face extent clip planes along any consistent uL/uR direction
     // so oversized fillets/chamfers are trimmed flush with the top of walls or edges of shelves.
-    if (seed.sign === "concave" && ordered.length > 0) {
+    if (ordered.length > 0) {
       const uL0 = new THREE.Vector3().crossVectors(ordered[0].nL, ordered[0].dir)
       const uR0 = new THREE.Vector3().crossVectors(ordered[0].dir, ordered[0].nR)
       const uLValid = uL0.lengthSq() > 1e-10
@@ -948,27 +1520,83 @@ export function extractBevelTopology(
         if (!consistentL && !consistentR) break
       }
 
-      if (consistentL) {
-        let minLimitL = Infinity
-        for (let k = 0; k < ordered.length; k++) {
-          const lim = computeCoplanarMaxProj(ordered[k].triL, ordered[k].nL, uL0)
-          if (lim < minLimitL) minLimitL = lim
+      if (seed.sign === "concave") {
+        if (consistentL) {
+          let minLimitL = Infinity
+          for (let k = 0; k < ordered.length; k++) {
+            const lim = computeCoplanarMaxProj(
+              ordered[k].triL,
+              ordered[k].nL,
+              uL0,
+              isStraightChain && spanAxis ? spanAxis : undefined,
+              spanMin,
+              spanMax
+            )
+            if (lim < minLimitL) minLimitL = lim
+          }
+          if (Number.isFinite(minLimitL)) {
+            lateralClipPlanes.push({ normal: uL0, originOffset: minLimitL })
+          }
         }
-        if (Number.isFinite(minLimitL)) {
-          concaveClipPlanes.push({ normal: uL0, originOffset: minLimitL })
+        if (consistentR) {
+          let minLimitR = Infinity
+          for (let k = 0; k < ordered.length; k++) {
+            const lim = computeCoplanarMaxProj(
+              ordered[k].triR,
+              ordered[k].nR,
+              uR0,
+              isStraightChain && spanAxis ? spanAxis : undefined,
+              spanMin,
+              spanMax
+            )
+            if (lim < minLimitR) minLimitR = lim
+          }
+          if (Number.isFinite(minLimitR)) {
+            lateralClipPlanes.push({ normal: uR0, originOffset: minLimitR })
+          }
         }
-      }
-      if (consistentR) {
-        let minLimitR = Infinity
-        for (let k = 0; k < ordered.length; k++) {
-          const lim = computeCoplanarMaxProj(ordered[k].triR, ordered[k].nR, uR0)
-          if (lim < minLimitR) minLimitR = lim
+        lateralClipPlanes = dedupeClipPlanes(lateralClipPlanes)
+      } else if (
+        isStraightChain &&
+        spanAxis &&
+        spanMin !== undefined &&
+        spanMax !== undefined
+      ) {
+        // Straight convex chains: detect rising concave walls so oversized bevels stop flush instead of undercutting
+        if (consistentL) {
+          lateralClipPlanes.push(
+            ...computeRisingWallClipPlanes(
+              ordered[0].triL,
+              ordered[0].nL,
+              uL0,
+              points[0],
+              spanAxis,
+              spanMin,
+              spanMax
+            )
+          )
         }
-        if (Number.isFinite(minLimitR)) {
-          concaveClipPlanes.push({ normal: uR0, originOffset: minLimitR })
+        if (consistentR) {
+          lateralClipPlanes.push(
+            ...computeRisingWallClipPlanes(
+              ordered[0].triR,
+              ordered[0].nR,
+              uR0,
+              points[0],
+              spanAxis,
+              spanMin,
+              spanMax
+            )
+          )
         }
+        lateralClipPlanes = dedupeClipPlanes(lateralClipPlanes)
       }
     }
+
+    const concaveClipPlanes =
+      seed.sign === "concave"
+        ? dedupeClipPlanes([...lateralClipPlanes, ...startClipPlanes, ...endClipPlanes])
+        : []
 
     const chainId = `chain_${chains.length}`
     for (const item of ordered) {
@@ -994,6 +1622,11 @@ export function extractBevelTopology(
       endEndType,
       startSlopeRatio,
       endSlopeRatio,
+      startWallProfile,
+      endWallProfile,
+      startClipPlanes: startClipPlanes.length > 0 ? startClipPlanes : undefined,
+      endClipPlanes: endClipPlanes.length > 0 ? endClipPlanes : undefined,
+      lateralClipPlanes: lateralClipPlanes.length > 0 ? lateralClipPlanes : undefined,
       concaveClipPlanes: concaveClipPlanes.length > 0 ? concaveClipPlanes : undefined,
     })
   }
@@ -1371,6 +2004,143 @@ export function segmentToDescriptor(
 }
 
 /**
+ * Checks whether a pair of face normals `(nL, nR)` in scaled local mm space
+ * matches the saved unscaled descriptor normals `(normalA, normalB)` (in either order).
+ */
+export function normalsMatchDescriptor(
+  nL: THREE.Vector3,
+  nR: THREE.Vector3,
+  desc: BevelEdgeDescriptor,
+  scale: Scale3,
+  minDot = 0.7
+): boolean {
+  if (!desc.normalA || !desc.normalB) return true
+  const sA = new THREE.Vector3(
+    desc.normalA[0] / scale.sx,
+    desc.normalA[1] / scale.sy,
+    desc.normalA[2] / scale.sz
+  )
+  const sB = new THREE.Vector3(
+    desc.normalB[0] / scale.sx,
+    desc.normalB[1] / scale.sy,
+    desc.normalB[2] / scale.sz
+  )
+  if (sA.lengthSq() <= 1e-12 || sB.lengthSq() <= 1e-12) return true
+  sA.normalize()
+  sB.normalize()
+  const direct = nL.dot(sA) >= minDot && nR.dot(sB) >= minDot
+  const swapped = nL.dot(sB) >= minDot && nR.dot(sA) >= minDot
+  return direct || swapped
+}
+
+/**
+ * Looser face-normal check for stage-2+ subsegment matching where one adjacent
+ * face may already have been beveled while the other stays intact.
+ */
+export function normalsMatchSubsegment(
+  nL: THREE.Vector3,
+  nR: THREE.Vector3,
+  desc: BevelEdgeDescriptor,
+  scale: Scale3
+): boolean {
+  if (!desc.normalA || !desc.normalB) return true
+  if (normalsMatchDescriptor(nL, nR, desc, scale, 0.65)) return true
+  const sA = new THREE.Vector3(
+    desc.normalA[0] / scale.sx,
+    desc.normalA[1] / scale.sy,
+    desc.normalA[2] / scale.sz
+  )
+  const sB = new THREE.Vector3(
+    desc.normalB[0] / scale.sx,
+    desc.normalB[1] / scale.sy,
+    desc.normalB[2] / scale.sz
+  )
+  if (sA.lengthSq() <= 1e-12 || sB.lengthSq() <= 1e-12) return true
+  sA.normalize()
+  sB.normalize()
+  const dLA = nL.dot(sA), dRB = nR.dot(sB)
+  const dLB = nL.dot(sB), dRA = nR.dot(sA)
+  const bestPair =
+    Math.min(dLA, dRB) >= Math.min(dLB, dRA) ? [dLA, dRB] : [dLB, dRA]
+  return Math.max(bestPair[0], bestPair[1]) >= 0.85 && Math.min(bestPair[0], bestPair[1]) >= 0.3
+}
+
+function chainAverageNormals(ch: BevelEdgeChain): { avgL: THREE.Vector3; avgR: THREE.Vector3 } {
+  const avgL = new THREE.Vector3()
+  const avgR = new THREE.Vector3()
+  for (let i = 0; i < ch.segNormalsL.length; i++) {
+    avgL.add(ch.segNormalsL[i])
+    avgR.add(ch.segNormalsR[i])
+  }
+  if (avgL.lengthSq() > 1e-8) avgL.normalize()
+  else avgL.copy(ch.segNormalsL[0] ?? new THREE.Vector3(0, 0, 1))
+  if (avgR.lengthSq() > 1e-8) avgR.normalize()
+  else avgR.copy(ch.segNormalsR[0] ?? new THREE.Vector3(1, 0, 0))
+  return { avgL, avgR }
+}
+
+/**
+ * Checks whether two open segments are collinear and overlap along their shared
+ * infinite line (handles shortened sub-segments, extended super-segments, and
+ * partial overlaps). Returns squared perpendicular distance at the overlap
+ * midpoint, or `null` if they do not match within `maxPerpDistMm`.
+ */
+export function matchCollinearSegmentDistSq(
+  segStart: THREE.Vector3,
+  segEnd: THREE.Vector3,
+  targetStart: THREE.Vector3,
+  targetEnd: THREE.Vector3,
+  maxPerpDistMm = 0.15
+): number | null {
+  const dx = targetEnd.x - targetStart.x
+  const dy = targetEnd.y - targetStart.y
+  const dz = targetEnd.z - targetStart.z
+  const descLenSq = dx * dx + dy * dy + dz * dz
+  if (descLenSq <= 1e-8) return null
+  const descLen = Math.sqrt(descLenSq)
+  const ux = dx / descLen
+  const uy = dy / descLen
+  const uz = dz / descLen
+
+  const sx = segEnd.x - segStart.x
+  const sy = segEnd.y - segStart.y
+  const sz = segEnd.z - segStart.z
+  const segLenSq = sx * sx + sy * sy + sz * sz
+  if (segLenSq <= 1e-12) return null
+  const segLen = Math.sqrt(segLenSq)
+
+  if (Math.abs((sx * ux + sy * uy + sz * uz) / segLen) < 0.95) return null
+
+  const p0 =
+    (segStart.x - targetStart.x) * ux +
+    (segStart.y - targetStart.y) * uy +
+    (segStart.z - targetStart.z) * uz
+  const p1 =
+    (segEnd.x - targetStart.x) * ux +
+    (segEnd.y - targetStart.y) * uy +
+    (segEnd.z - targetStart.z) * uz
+
+  const ovStart = Math.max(0, Math.min(p0, p1))
+  const ovEnd = Math.min(descLen, Math.max(p0, p1))
+  const overlap = ovEnd - ovStart
+  const minOverlap = Math.min(0.1, descLen * 0.25, segLen * 0.25)
+  if (overlap <= minOverlap) return null
+
+  const ovMid = 0.5 * (ovStart + ovEnd)
+  const span = p1 - p0
+  const tSeg =
+    Math.abs(span) > 1e-8
+      ? Math.max(0, Math.min(1, (ovMid - p0) / span))
+      : 0.5
+
+  const rx = segStart.x + tSeg * sx - (targetStart.x + ovMid * ux)
+  const ry = segStart.y + tSeg * sy - (targetStart.y + ovMid * uy)
+  const rz = segStart.z + tSeg * sz - (targetStart.z + ovMid * uz)
+  const distSq = rx * rx + ry * ry + rz * rz
+  return distSq < maxPerpDistMm * maxPerpDistMm ? distSq : null
+}
+
+/**
  * Matches a saved `BevelEdgeDescriptor` back to either a chain or a single segment
  * in `topology`. Returns `{ kind: "chain", chain }` or `{ kind: "segment", segment }`.
  */
@@ -1389,22 +2159,20 @@ export function resolveEdgeDescriptor(
 
   const tolSq = 0.25 * 0.25 // 0.25 mm tolerance in scaled space
 
-  // 1. Try matching a full chain first
+  // 1. Try matching a full chain first (preferring face-normal agreement)
   let bestChain: BevelEdgeChain | null = null
   let bestChainDistSq = tolSq
+  let bestChainFallback: BevelEdgeChain | null = null
+  let bestChainFallbackDistSq = tolSq
   for (const ch of topology.chains) {
     if (ch.closed !== desc.closed) continue
     if (ch.sign !== desc.sign) continue
-    let mid: THREE.Vector3
+    let dMatch: number
     if (ch.closed) {
-      mid = new THREE.Vector3()
+      const mid = new THREE.Vector3()
       for (const p of ch.points) mid.add(p)
       mid.multiplyScalar(1 / Math.max(1, ch.points.length))
-      const dSq = mid.distanceToSquared(targetMid)
-      if (dSq < bestChainDistSq) {
-        bestChainDistSq = dSq
-        bestChain = ch
-      }
+      dMatch = mid.distanceToSquared(targetMid)
     } else {
       const p0 = ch.points[0]
       const p1 = ch.points[ch.points.length - 1]
@@ -1413,24 +2181,36 @@ export function resolveEdgeDescriptor(
       const dEnd = Math.min(dFwd, dRev)
       // Include midpoint distance so open chains sharing endpoints (e.g. inner vs outer arcs)
       // are disambiguated properly.
-      mid =
+      const mid =
         ch.points.length === 2
           ? new THREE.Vector3().addVectors(p0, p1).multiplyScalar(0.5)
           : ch.points[Math.floor(ch.points.length / 2)]
       const dMid = mid.distanceToSquared(targetMid)
-      const dMatch = Math.max(dEnd, dMid)
+      dMatch = Math.max(dEnd, dMid)
+    }
+    if (dMatch >= Math.max(bestChainDistSq, bestChainFallbackDistSq)) continue
+    const { avgL, avgR } = chainAverageNormals(ch)
+    if (normalsMatchDescriptor(avgL, avgR, desc, topology.scale, 0.7)) {
       if (dMatch < bestChainDistSq) {
         bestChainDistSq = dMatch
         bestChain = ch
       }
+    } else if (normalsMatchDescriptor(avgL, avgR, desc, topology.scale, 0.5)) {
+      if (dMatch < bestChainFallbackDistSq) {
+        bestChainFallbackDistSq = dMatch
+        bestChainFallback = ch
+      }
     }
   }
   if (bestChain) return { target: "chain", chain: bestChain }
+  if (bestChainFallback) return { target: "chain", chain: bestChainFallback }
 
   // 2. Fallback: match a single segment (when user selected with "edge" scope)
   if (!desc.closed) {
     let bestSeg: BevelSharpSegment | null = null
     let bestSegDistSq = tolSq
+    let bestSegFallback: BevelSharpSegment | null = null
+    let bestSegFallbackDistSq = tolSq
     for (const seg of topology.segments) {
       if (seg.sign !== desc.sign) continue
       const dFwd = Math.max(
@@ -1442,52 +2222,71 @@ export function resolveEdgeDescriptor(
         seg.end.distanceToSquared(targetStart)
       )
       const dEnd = Math.min(dFwd, dRev)
-      if (dEnd < bestSegDistSq) {
-        bestSegDistSq = dEnd
-        bestSeg = seg
+      if (dEnd >= Math.max(bestSegDistSq, bestSegFallbackDistSq)) continue
+      if (normalsMatchDescriptor(seg.normalL, seg.normalR, desc, topology.scale, 0.7)) {
+        if (dEnd < bestSegDistSq) {
+          bestSegDistSq = dEnd
+          bestSeg = seg
+        }
+      } else if (normalsMatchDescriptor(seg.normalL, seg.normalR, desc, topology.scale, 0.5)) {
+        if (dEnd < bestSegFallbackDistSq) {
+          bestSegFallbackDistSq = dEnd
+          bestSegFallback = seg
+        }
       }
     }
     if (bestSeg) return { target: "segment", segment: bestSeg }
+    if (bestSegFallback) return { target: "segment", segment: bestSegFallback }
   }
 
-  // 3. Sequential-stage fallback: match a shortened/merged edge on a derived mesh
+  // 3. Sequential-stage fallback: match a shortened/extended/merged edge on a derived mesh
   if (allowSubsegmentMatch && !desc.closed) {
-    const descVec = targetEnd.clone().sub(targetStart)
-    const descLenSq = descVec.lengthSq()
-    if (descLenSq > 1e-8) {
-      const descDir = descVec.clone().multiplyScalar(1 / Math.sqrt(descLenSq))
-      const segMid = new THREE.Vector3()
-      const segDir = new THREE.Vector3()
-      const proj = new THREE.Vector3()
-      let bestSeg: BevelSharpSegment | null = null
-      let bestDistSq = 0.15 * 0.15
+    let bestSeg: BevelSharpSegment | null = null
+    let bestDistSq = 0.15 * 0.15
 
-      for (const seg of topology.segments) {
-        if (seg.sign !== desc.sign || seg.lengthMm <= 0.05) continue
-        segDir.subVectors(seg.end, seg.start)
-        const sLen = segDir.length()
-        if (sLen <= 1e-6) continue
-        segDir.multiplyScalar(1 / sLen)
-        if (Math.abs(segDir.dot(descDir)) < 0.95) continue
-
-        segMid.addVectors(seg.start, seg.end).multiplyScalar(0.5)
-        const t = Math.max(
-          0,
-          Math.min(1, segMid.clone().sub(targetStart).dot(descVec) / descLenSq)
-        )
-        proj.copy(targetStart).addScaledVector(descVec, t)
-        const dSq = segMid.distanceToSquared(proj)
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq
-          bestSeg = seg
-        }
+    for (const seg of topology.segments) {
+      if (seg.sign !== desc.sign || seg.lengthMm <= 0.05) continue
+      if (!normalsMatchSubsegment(seg.normalL, seg.normalR, desc, topology.scale)) {
+        continue
       }
-      if (bestSeg) {
-        const parent = topology.chainMap.get(bestSeg.chainId)
-        if (parent) return { target: "chain", chain: parent }
-        return { target: "segment", segment: bestSeg }
+      const dSq = matchCollinearSegmentDistSq(
+        seg.start,
+        seg.end,
+        targetStart,
+        targetEnd
+      )
+      if (dSq !== null && dSq < bestDistSq) {
+        bestDistSq = dSq
+        bestSeg = seg
       }
     }
+    if (bestSeg) {
+      const parent = topology.chainMap.get(bestSeg.chainId)
+      if (parent) return { target: "chain", chain: parent }
+      return { target: "segment", segment: bestSeg }
+    }
+  }
+
+  // 4. Sequential-stage fallback for closed loops whose centroid slightly shifted after stage 1
+  if (allowSubsegmentMatch && desc.closed) {
+    const maxShift = 2.0
+    const maxShiftSq = maxShift * maxShift
+    let bestClosed: BevelEdgeChain | null = null
+    let bestClosedScore = maxShiftSq
+    for (const ch of topology.chains) {
+      if (!ch.closed || ch.sign !== desc.sign) continue
+      const { avgL, avgR } = chainAverageNormals(ch)
+      if (!normalsMatchDescriptor(avgL, avgR, desc, topology.scale, 0.7)) continue
+      const mid = new THREE.Vector3()
+      for (const p of ch.points) mid.add(p)
+      mid.multiplyScalar(1 / Math.max(1, ch.points.length))
+      const dSq = mid.distanceToSquared(targetMid)
+      if (dSq < bestClosedScore) {
+        bestClosedScore = dSq
+        bestClosed = ch
+      }
+    }
+    if (bestClosed) return { target: "chain", chain: bestClosed }
   }
 
   return null
@@ -1502,6 +2301,47 @@ export function segmentAsChain(
   topology: BevelTopology
 ): BevelEdgeChain {
   const parent = topology.chainMap.get(seg.chainId)
+  const pFirst = parent && !parent.closed ? parent.vertexIds[0] : -1
+  const pLast =
+    parent && !parent.closed ? parent.vertexIds[parent.vertexIds.length - 1] : -1
+
+  let startEndType: BevelEndpointType = "wall"
+  let endEndType: BevelEndpointType = "wall"
+  let startSlopeRatio = 0
+  let endSlopeRatio = 0
+  let startWallProfile: BevelEndWallProfile | undefined
+  let endWallProfile: BevelEndWallProfile | undefined
+  let startClipPlanes: BevelClipPlane[] | undefined
+  let endClipPlanes: BevelClipPlane[] | undefined
+
+  if (parent) {
+    if (seg.vStart === pFirst) {
+      startEndType = parent.startEndType
+      startSlopeRatio = parent.startSlopeRatio ?? 0
+      startWallProfile = parent.startWallProfile
+      startClipPlanes = parent.startClipPlanes
+    } else if (seg.vStart === pLast) {
+      startEndType = parent.endEndType
+      startSlopeRatio = parent.endSlopeRatio ?? 0
+      startWallProfile = parent.endWallProfile
+      startClipPlanes = parent.endClipPlanes
+    }
+    if (seg.vEnd === pLast) {
+      endEndType = parent.endEndType
+      endSlopeRatio = parent.endSlopeRatio ?? 0
+      endWallProfile = parent.endWallProfile
+      endClipPlanes = parent.endClipPlanes
+    } else if (seg.vEnd === pFirst) {
+      endEndType = parent.startEndType
+      endSlopeRatio = parent.startSlopeRatio ?? 0
+      endWallProfile = parent.startWallProfile
+      endClipPlanes = parent.startClipPlanes
+    }
+  } else {
+    startEndType = "free"
+    endEndType = "free"
+  }
+
   return {
     id: seg.id,
     kind: "line",
@@ -1517,17 +2357,15 @@ export function segmentAsChain(
     totalLengthMm: seg.lengthMm,
     minCurvatureRadiusMm: Infinity,
     maxSafeSizeMm: Infinity,
-    startEndType: parent && parent.vertexIds[0] === seg.vStart ? parent.startEndType : "free",
-    endEndType:
-      parent && parent.vertexIds[parent.vertexIds.length - 1] === seg.vEnd
-        ? parent.endEndType
-        : "free",
-    startSlopeRatio:
-      parent && parent.vertexIds[0] === seg.vStart ? parent.startSlopeRatio : 0,
-    endSlopeRatio:
-      parent && parent.vertexIds[parent.vertexIds.length - 1] === seg.vEnd
-        ? parent.endSlopeRatio
-        : 0,
+    startEndType,
+    endEndType,
+    startSlopeRatio,
+    endSlopeRatio,
+    startWallProfile,
+    endWallProfile,
+    startClipPlanes,
+    endClipPlanes,
+    lateralClipPlanes: parent?.lateralClipPlanes,
     concaveClipPlanes: parent?.concaveClipPlanes,
   }
 }

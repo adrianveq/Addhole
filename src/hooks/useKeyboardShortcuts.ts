@@ -13,6 +13,7 @@ export interface UseKeyboardShortcutsOptions {
   selectedIds: string[]
   primarySelectedId: string | null
   isModalOpen: boolean
+  closeTopModal?: () => void
   contextMenuOpen: boolean
   closeContextMenu: () => void
   layOnFaceMode: boolean
@@ -59,6 +60,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
     selectedIds,
     primarySelectedId,
     isModalOpen,
+    closeTopModal,
     contextMenuOpen,
     closeContextMenu,
     layOnFaceMode,
@@ -133,9 +135,18 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
       const key = e.key.toLowerCase()
 
       if (isModalOpen) {
+        if (key === "escape" && closeTopModal) {
+          e.preventDefault()
+          closeTopModal()
+        }
         return
       }
-      if ((tag === "INPUT" && !isRangeInput) || tag === "TEXTAREA") {
+      if (
+        (tag === "INPUT" && !isRangeInput) ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(target?.isContentEditable)
+      ) {
         return
       }
       if (isRangeInput) {
@@ -175,36 +186,40 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         pasteSelected()
         return
       }
-      if (!ctrl && key === "a" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && key === "a" && selectedIds.length > 0) {
         selectToolMode("transform")
         return
       }
-      if (!ctrl && key === "m" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && key === "m" && selectedIds.length > 0) {
         selectToolMode("move")
         return
       }
-      if (!ctrl && key === "t" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && key === "t" && selectedIds.length > 0) {
         selectToolMode("transform")
         return
       }
-      if (!ctrl && key === "r" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && key === "r" && selectedIds.length > 0) {
         selectToolMode("rotate")
         return
       }
-      if (!ctrl && key === "s" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && key === "s" && selectedIds.length > 0) {
         selectToolMode("scale")
         return
       }
-      if (!ctrl && key === "i" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && key === "i" && selectedIds.length > 0) {
         selectToolMode("inflate")
         return
       }
-      if (!ctrl && key === "b" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && key === "b" && selectedIds.length > 0) {
         selectToolMode("bevel")
         return
       }
-      if (!ctrl && key === "c" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && key === "c" && selectedIds.length > 0) {
         selectToolMode("cut")
+        return
+      }
+      if (!ctrl && !e.altKey && key === "u" && selectedIds.length > 0) {
+        selectToolMode("measure")
         return
       }
       if (ctrl && key === "d" && selectedIds.length > 0) {
@@ -220,17 +235,17 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         requestDeleteObjects(selectedIds)
         return
       }
-      if (key === "d" && !ctrl && selectedIds.length > 0) {
+      if (key === "d" && !ctrl && !e.altKey && selectedIds.length > 0) {
         e.preventDefault()
         handleDropToPlate()
         return
       }
-      if (key === "f" && !ctrl) {
+      if (key === "f" && !ctrl && !e.altKey) {
         e.preventDefault()
         sceneRef.current?.focusObject(primarySelectedId)
         return
       }
-      if (key === "h" && !ctrl && selectedIds.length > 0) {
+      if (key === "h" && !ctrl && !e.altKey && selectedIds.length > 0) {
         e.preventDefault()
         patchSelected((o) => ({ ...o, visible: !o.visible }))
         return
@@ -284,6 +299,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
     selectedIds,
     primarySelectedId,
     isModalOpen,
+    closeTopModal,
     contextMenuOpen,
     closeContextMenu,
     layOnFaceMode,

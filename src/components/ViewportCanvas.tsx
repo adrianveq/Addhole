@@ -343,6 +343,7 @@ export interface ViewportCanvasProps {
   activeBevelEntryId?: string | null
   bevelSelectionScope?: BevelSelectionScope
   bevelShowLiveRibbon?: boolean
+  bevelPreviewOnlyEdges?: BevelEdgeDescriptor[] | null
   onBevelToggleEdges?: (descriptors: BevelEdgeDescriptor[], shiftKey?: boolean) => void
   onBevelSelectEdgesForDrag?: (
     descriptors: BevelEdgeDescriptor[]
@@ -459,6 +460,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     activeBevelEntryId = null,
     bevelSelectionScope = "chain",
     bevelShowLiveRibbon = false,
+    bevelPreviewOnlyEdges = null,
     onBevelToggleEdges,
     onBevelSelectEdgesForDrag,
     onBevelDragSizeLive,
@@ -892,6 +894,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     activeBevelEntryId,
     selectionScope: bevelSelectionScope,
     showLiveRibbon: bevelShowLiveRibbon,
+    previewOnlyEdges: bevelPreviewOnlyEdges,
     sceneRef,
     getCamera: getBevelCamera,
     requestViewportRender,
@@ -1077,6 +1080,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     },
     [flushDragCommit]
   )
+
+  const bananaCmRef = React.useRef(bananaCm)
+  bananaCmRef.current = bananaCm
 
   React.useEffect(() => {
     const container = mountRef.current
@@ -1366,7 +1372,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     })
 
     const refGroup = new THREE.Group()
-    refGroup.add(createBananaMesh(bananaCm))
+    refGroup.add(createBananaMesh(bananaCmRef.current))
     refGroup.position.set(0, (gridSizeCm * 10) / 2 + 55, 0)
     scene.add(refGroup)
 
@@ -6054,7 +6060,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       cancelAnimationFrame(raf)
       controls.removeEventListener("start", onControlsStart)
       controls.removeEventListener("end", onControlsEnd)
-      controls.removeEventListener("change", scheduleFrame)
+      controls.removeEventListener("change", onControlsChange)
       controls.removeEventListener("change", updateVectorOverlay)
       controls.removeEventListener("change", publishCornerCallout)
       controls.removeEventListener("change", onControlsMeasureChange)
@@ -6138,13 +6144,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       window.removeEventListener("pointerup", onPointerUp)
       window.removeEventListener("pointerup", onTouchPinchGuardEnd, { capture: true })
       window.removeEventListener("pointercancel", onTouchPinchGuardEnd, { capture: true })
+      dom.removeEventListener("wheel", onDomWheel, { capture: true })
       dom.removeEventListener("webglcontextlost", onWebglContextLost)
       dom.removeEventListener("webglcontextrestored", onWebglContextRestored)
       envTarget?.dispose()
       envTarget = null
       renderer.dispose()
     }
-  }, [bananaCm, flushDragCommit])
+  }, [flushDragCommit])
 
   React.useEffect(() => {
     sceneRef.current?.updateThemeColors?.({

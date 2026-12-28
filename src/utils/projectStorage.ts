@@ -877,7 +877,9 @@ function isQuotaExceededError(err: unknown): boolean {
   )
 }
 
-export async function saveIncrementalAutosaveToIdb(
+let incrementalAutosaveQueue: Promise<unknown> = Promise.resolve()
+
+async function runIncrementalAutosaveToIdb(
   objects: SceneObject[],
   gridSizeCm: number,
   gridStepCm: number,
@@ -943,6 +945,8 @@ export async function saveIncrementalAutosaveToIdb(
 
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
+      tx.onabort = () =>
+        reject(tx.error ?? new DOMException("Transaction aborted", "AbortError"))
     })
     for (const key of newlyPersisted) persistedIdbGeomKeys.add(key)
     for (const key of removedKeys) persistedIdbGeomKeys.delete(key)
@@ -954,18 +958,51 @@ export async function saveIncrementalAutosaveToIdb(
   }
 }
 
+export function saveIncrementalAutosaveToIdb(
+  objects: SceneObject[],
+  gridSizeCm: number,
+  gridStepCm: number,
+  plateName = "Plate",
+  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
+  measurements: SavedMeasurement[] = [],
+  gridDepthCm?: number,
+  printerLabel?: string
+): Promise<"ok" | "quota" | "error"> {
+  const run = () =>
+    runIncrementalAutosaveToIdb(
+      objects,
+      gridSizeCm,
+      gridStepCm,
+      plateName,
+      plateAxes,
+      measurements,
+      gridDepthCm,
+      printerLabel
+    )
+  const next = incrementalAutosaveQueue.then(run, run)
+  incrementalAutosaveQueue = next.then(
+    () => undefined,
+    () => undefined
+  )
+  return next
+}
+
 export async function saveAutosaveToIdb(payload: unknown): Promise<void> {
+  let db: IDBDatabase | null = null
   try {
-    const db = await openIdb()
+    db = await openIdb()
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, "readwrite")
+      const tx = db!.transaction(IDB_STORE, "readwrite")
       tx.objectStore(IDB_STORE).put(payload, "latest")
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
+      tx.onabort = () =>
+        reject(tx.error ?? new DOMException("Transaction aborted", "AbortError"))
     })
-    db.close()
   } catch {
     // Ignore storage quota or private mode failures
+  } finally {
+    db?.close()
   }
 }
 
@@ -999,10 +1036,14 @@ function collectManifestGeomRefs(data: unknown): Set<string> {
 }
 
 export async function loadAutosaveFromIdb(): Promise<any | null> {
+  let db: IDBDatabase | null = null
   try {
-    const db = await openIdb()
+    db = await openIdb()
     const res = await new Promise<any>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, "readonly")
+      const tx = db!.transaction(IDB_STORE, "readonly")
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () =>
+        reject(tx.error ?? new DOMException("Transaction aborted", "AbortError"))
       const store = tx.objectStore(IDB_STORE)
       const getReq = store.get("latest")
       getReq.onsuccess = () => {
@@ -1036,9 +1077,10 @@ export async function loadAutosaveFromIdb(): Promise<any | null> {
       }
       getReq.onerror = () => reject(getReq.error)
     })
-    db.close()
     return res
   } catch {
     return null
+  } finally {
+    db?.close()
   }
 }

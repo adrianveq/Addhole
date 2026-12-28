@@ -2,12 +2,15 @@ import { describe, it, expect, vi } from "vitest"
 import * as THREE from "three"
 import type { SceneObject } from "../types/editor"
 import {
+  cloneSceneObject,
   createEditorSnapshot,
   disposeEditorSnapshot,
   reconcileLiveGeometries,
+  releaseSceneObjectGeometrySlots,
   retainGeometry,
   releaseGeometry,
 } from "./geometryLifecycle"
+import { duplicateSelectionTree } from "./objectGroups"
 
 function makeTestObject(id: string, geometry: THREE.BufferGeometry): SceneObject {
   return {
@@ -83,5 +86,62 @@ describe("geometryLifecycle", () => {
     // Clearing live scene disposes g2
     liveHeld = reconcileLiveGeometries(liveHeld, [], null)
     expect(spy2).toHaveBeenCalledTimes(1)
+  })
+
+  it("deep-copies torusDimensions in cloneSceneObject", () => {
+    const geom = new THREE.BoxGeometry(1, 1, 1)
+    const obj = makeTestObject("torus", geom)
+    obj.torusDimensions = { outerDiameterMm: 40, holeDiameterMm: 20 }
+
+    const cloned = cloneSceneObject(obj, false)
+    expect(cloned.torusDimensions).toEqual({
+      outerDiameterMm: 40,
+      holeDiameterMm: 20,
+    })
+    expect(cloned.torusDimensions).not.toBe(obj.torusDimensions)
+  })
+
+  it("clones modifier base geometries independently in duplicateSelectionTree so releasing clone never disposes live source", () => {
+    const main = new THREE.BoxGeometry(10, 10, 10)
+    const inflateBase = new THREE.BoxGeometry(9, 9, 9)
+    const deformBase = new THREE.BoxGeometry(8, 8, 8)
+    const hollowBase = new THREE.BoxGeometry(7, 7, 7)
+    const bevelBase = new THREE.BoxGeometry(6, 6, 6)
+
+    const spies = [main, inflateBase, deformBase, hollowBase, bevelBase].map((g) =>
+      vi.spyOn(g, "dispose")
+    )
+
+    const src = makeTestObject("src", main)
+    src.inflateBaseGeometry = inflateBase
+    src.deformBaseGeometry = deformBase
+    src.hollowBaseGeometry = hollowBase
+    src.bevelBaseGeometry = bevelBase
+
+    const liveHeld = reconcileLiveGeometries(new Set(), [src], null)
+    const { clones } = duplicateSelectionTree(
+      [src],
+      ["src"],
+      null,
+      (prefix) => `${prefix}_1`
+    )
+    expect(clones).toHaveLength(1)
+    const dup = clones[0]
+
+    expect(dup.geometry).not.toBe(main)
+    expect(dup.inflateBaseGeometry).not.toBe(inflateBase)
+    expect(dup.deformBaseGeometry).not.toBe(deformBase)
+    expect(dup.hollowBaseGeometry).not.toBe(hollowBase)
+    expect(dup.bevelBaseGeometry).not.toBe(bevelBase)
+
+    releaseSceneObjectGeometrySlots(dup)
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled()
+    }
+
+    reconcileLiveGeometries(liveHeld, [], null)
+    for (const spy of spies) {
+      expect(spy).toHaveBeenCalledTimes(1)
+    }
   })
 })

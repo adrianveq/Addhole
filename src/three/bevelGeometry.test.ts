@@ -6,11 +6,14 @@ import { signedVolumeAndCentroid } from "./geometryOps"
 import {
   chainToDescriptor,
   extractBevelTopology,
+  matchCollinearSegmentDistSq,
   resolveEdgeDescriptor,
+  segmentAsChain,
 } from "./bevelTopology"
 import {
   applyBevelToGeometry,
   buildBevelPreviewGeometries,
+  computeFilletSegments,
 } from "./bevelGeometry"
 
 let manifoldApi: any = null
@@ -650,5 +653,796 @@ describe("bevelTopology & bevelGeometry", () => {
     box.dispose()
     chamferFirst.geometry.dispose()
     filletFirst.geometry.dispose()
+  })
+
+  it("allows intentional oversized free-edge chamfer on a cube without clamping or trimming", () => {
+    const box = makeBoxGeom(20, 20, 20)
+    const topo = extractBevelTopology(box, { sx: 1, sy: 1, sz: 1 })
+    const topLeftEdge = topo.chains.find(
+      (c) =>
+        Math.abs(c.points[0].x + 10) < 0.05 &&
+        Math.abs(c.points[1].x + 10) < 0.05 &&
+        Math.abs(c.points[0].z - 20) < 0.05 &&
+        Math.abs(c.points[1].z - 20) < 0.05
+    )!
+    expect(topLeftEdge).toBeDefined()
+
+    const res = applyBevelToGeometry(
+      box,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "big",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 25.6,
+          edges: [chainToDescriptor(topLeftEdge, topo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(res.warnings).toHaveLength(0)
+    expect(res.appliedChains).toBe(1)
+    // Exact remaining wedge: right triangle legs 14.4 x 14.4 extruded 20 mm = 2073.6 mm³
+    expect(geomVolume(res.geometry)).toBeCloseTo(2073.6, 0)
+
+    box.dispose()
+    res.geometry.dispose()
+  })
+
+  it("stops convex bevels cleanly at flat and chamfered slot jaws without overshoot notches", () => {
+    const { Manifold } = manifoldApi
+    const buildDiffBounds = (baseGeom: THREE.BufferGeometry, resGeom: THREE.BufferGeometry) => {
+      const toM = (g: THREE.BufferGeometry) => {
+        const pos = g.getAttribute("position") as THREE.BufferAttribute
+        const count = pos.count
+        const vp = Float32Array.from(pos.array as ArrayLike<number>)
+        const tv = new Uint32Array(count)
+        for (let i = 0; i < count; i++) tv[i] = i
+        const mesh = new manifoldApi.Mesh({ numProp: 3, vertProperties: vp, triVerts: tv })
+        mesh.merge()
+        return new Manifold(mesh)
+      }
+      const mBase = toM(baseGeom)
+      const mRes = toM(resGeom)
+      const mDiff = Manifold.difference(mBase, mRes)
+      const diffGeom = manifoldToGeom(mDiff)
+      diffGeom.computeBoundingBox()
+      const bb = diffGeom.boundingBox!.clone()
+      diffGeom.dispose()
+      mBase.delete()
+      mRes.delete()
+      mDiff.delete()
+      return bb
+    }
+
+    // 1. Flat-jaw C-slot
+    const block = Manifold.cube([30, 30, 20], true)
+    const slot = Manifold.cube([16, 10, 22], true).translate([-8, 0, 0])
+    const flatSlottedM = Manifold.difference(block, slot)
+    const flatSlotted = manifoldToGeom(flatSlottedM)
+    block.delete()
+    slot.delete()
+    flatSlottedM.delete()
+
+    const flatTopo = extractBevelTopology(flatSlotted, { sx: 1, sy: 1, sz: 1 })
+    const flatEdge = flatTopo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.length === 2 &&
+        Math.abs(c.points[0].x) < 0.05 &&
+        Math.abs(c.points[1].x) < 0.05 &&
+        Math.abs(c.points[0].z - 10) < 0.05 &&
+        Math.abs(c.points[1].z - 10) < 0.05 &&
+        Math.abs(Math.abs(c.points[1].y - c.points[0].y) - 10) < 0.05
+    )!
+    expect(flatEdge).toBeDefined()
+    expect(flatEdge.startEndType).toBe("wall")
+    expect(flatEdge.endEndType).toBe("wall")
+    expect(flatEdge.startWallProfile).toBeUndefined()
+    expect(flatEdge.endWallProfile).toBeUndefined()
+
+    const flatChamfer = applyBevelToGeometry(
+      flatSlotted,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "fc", enabled: true, profile: "chamfer", sizeMm: 1, edges: [chainToDescriptor(flatEdge, flatTopo.scale)] }],
+      manifoldApi
+    )
+    // Exact removed volume for 1 mm chamfer over 10 mm flat-jaw slot = 0.5 * 1 * 1 * 10 = 5 mm³
+    expect(geomVolume(flatChamfer.geometry)).toBeCloseTo(15000 - 5, 0)
+    const fcDiff = buildDiffBounds(flatSlotted, flatChamfer.geometry)
+    expect(fcDiff.min.y).toBeGreaterThanOrEqual(-5.05)
+    expect(fcDiff.max.y).toBeLessThanOrEqual(5.05)
+
+    const flatFillet = applyBevelToGeometry(
+      flatSlotted,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "ff", enabled: true, profile: "fillet", sizeMm: 12, edges: [chainToDescriptor(flatEdge, flatTopo.scale)] }],
+      manifoldApi
+    )
+    const ffDiff = buildDiffBounds(flatSlotted, flatFillet.geometry)
+    expect(ffDiff.min.y).toBeGreaterThanOrEqual(-5.05)
+    expect(ffDiff.max.y).toBeLessThanOrEqual(5.05)
+
+    // 2. Chamfered-jaw C-slot (approximating user's screenshots)
+    const jawEdges = flatTopo.chains.filter(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.length === 2 &&
+        Math.abs(c.points[0].z - 10) < 0.05 &&
+        Math.abs(c.points[1].z - 10) < 0.05 &&
+        Math.abs(c.points[0].y - c.points[1].y) < 0.05 &&
+        Math.abs(Math.abs(c.points[0].y) - 5) < 0.05
+    )
+    expect(jawEdges.length).toBe(2)
+    const chamferedJawRes = applyBevelToGeometry(
+      flatSlotted,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "jaws", enabled: true, profile: "chamfer", sizeMm: 3, edges: jawEdges.map((e) => chainToDescriptor(e, flatTopo.scale)) }],
+      manifoldApi
+    )
+    const jawTopo = extractBevelTopology(chamferedJawRes.geometry, { sx: 1, sy: 1, sz: 1 })
+    const jawVertEdge = jawTopo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.length === 2 &&
+        Math.abs(c.points[0].x) < 0.05 &&
+        Math.abs(c.points[1].x) < 0.05 &&
+        Math.abs(c.points[0].z - 10) < 0.05 &&
+        Math.abs(c.points[1].z - 10) < 0.05
+    )!
+    expect(jawVertEdge).toBeDefined()
+    expect(jawVertEdge.startEndType).toBe("wall")
+    expect(jawVertEdge.endEndType).toBe("wall")
+
+    const jawFillet = applyBevelToGeometry(
+      chamferedJawRes.geometry,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "jf", enabled: true, profile: "fillet", sizeMm: 12, edges: [chainToDescriptor(jawVertEdge, jawTopo.scale)] }],
+      manifoldApi
+    )
+    const edgeMinY = Math.min(jawVertEdge.points[0].y, jawVertEdge.points[1].y)
+    const edgeMaxY = Math.max(jawVertEdge.points[0].y, jawVertEdge.points[1].y)
+    const jfDiff = buildDiffBounds(chamferedJawRes.geometry, jawFillet.geometry)
+    expect(jfDiff.min.y).toBeGreaterThanOrEqual(edgeMinY - 0.05)
+    expect(jfDiff.max.y).toBeLessThanOrEqual(edgeMaxY + 0.05)
+
+    flatSlotted.dispose()
+    flatChamfer.geometry.dispose()
+    flatFillet.geometry.dispose()
+    chamferedJawRes.geometry.dispose()
+    jawFillet.geometry.dispose()
+  })
+
+  it("prevents oversized convex bevels from undercutting a rising concave wall", () => {
+    const { Manifold } = manifoldApi
+    const tall = Manifold.cube([15, 20, 15], true).translate([7.5, 0, 7.5])
+    const low = Manifold.cube([6, 20, 10], true).translate([-3, 0, 5])
+    const combined = Manifold.union(tall, low)
+    const stepGeom = manifoldToGeom(combined)
+    tall.delete()
+    low.delete()
+    combined.delete()
+
+    const topo = extractBevelTopology(stepGeom, { sx: 1, sy: 1, sz: 1 })
+    const outerEdge = topo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.every((p) => Math.abs(p.x + 6) < 0.05 && Math.abs(p.z - 10) < 0.05)
+    )!
+    expect(outerEdge).toBeDefined()
+    expect(outerEdge.lateralClipPlanes?.length).toBeGreaterThanOrEqual(1)
+
+    const chamferRes = applyBevelToGeometry(
+      stepGeom,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "wc", enabled: true, profile: "chamfer", sizeMm: 10, edges: [chainToDescriptor(outerEdge, topo.scale)] }],
+      manifoldApi
+    )
+    // Base 5700 - trimmed shelf trapezoid (0.5*(10+4)*6*20 = 840) = 4860 mm³ (no undercut into x > 0!)
+    expect(geomVolume(chamferRes.geometry)).toBeCloseTo(4860, 0)
+
+    const filletRes = applyBevelToGeometry(
+      stepGeom,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "wf", enabled: true, profile: "fillet", sizeMm: 10, edges: [chainToDescriptor(outerEdge, topo.scale)] }],
+      manifoldApi
+    )
+    const toM = (g: THREE.BufferGeometry) => {
+      const pos = g.getAttribute("position") as THREE.BufferAttribute
+      const count = pos.count
+      const vp = Float32Array.from(pos.array as ArrayLike<number>)
+      const tv = new Uint32Array(count)
+      for (let i = 0; i < count; i++) tv[i] = i
+      const mesh = new manifoldApi.Mesh({ numProp: 3, vertProperties: vp, triVerts: tv })
+      mesh.merge()
+      return new Manifold(mesh)
+    }
+    const mBase = toM(stepGeom)
+    const mFillet = toM(filletRes.geometry)
+    const mDiff = Manifold.difference(mBase, mFillet)
+    const diffGeom = manifoldToGeom(mDiff)
+    diffGeom.computeBoundingBox()
+    expect(diffGeom.boundingBox!.max.x).toBeLessThanOrEqual(0.05)
+
+    diffGeom.dispose()
+    mBase.delete()
+    mFillet.delete()
+    mDiff.delete()
+    stepGeom.dispose()
+    chamferRes.geometry.dispose()
+    filletRes.geometry.dispose()
+  })
+
+  it("marks interior vertices of a single segment from a multi-segment curve as wall endpoints", () => {
+    const cyl = makeCylinderGeom(10, 20, 32)
+    const topo = extractBevelTopology(cyl, { sx: 1, sy: 1, sz: 1 })
+    const rimCircle = topo.chains.find((c) => c.kind === "circle")!
+    expect(rimCircle).toBeDefined()
+    const seg = topo.segmentMap.get(rimCircle.segmentIds[5])!
+    expect(seg).toBeDefined()
+
+    const wrapped = segmentAsChain(seg, topo)
+    expect(wrapped.startEndType).toBe("wall")
+    expect(wrapped.endEndType).toBe("wall")
+    cyl.dispose()
+  })
+
+  it("preserves both lateral clip planes when stitching concave L-corner edges", () => {
+    const { Manifold } = manifoldApi
+    const tallCorner = Manifold.cube([15, 15, 15], true).translate([7.5, 7.5, 7.5])
+    const baseShelf = Manifold.cube([20, 20, 10], true).translate([5, 5, 5])
+    const combined = Manifold.union(tallCorner, baseShelf)
+    const geom = manifoldToGeom(combined)
+    tallCorner.delete()
+    baseShelf.delete()
+    combined.delete()
+
+    const topo = extractBevelTopology(geom, { sx: 1, sy: 1, sz: 1 })
+    const concaveEdges = topo.chains.filter((c) => c.sign === "concave")
+    expect(concaveEdges).toHaveLength(2)
+
+    const chamferRes = applyBevelToGeometry(
+      geom,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "lc",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 12,
+          edges: concaveEdges.map((c) => chainToDescriptor(c, topo.scale)),
+        },
+      ],
+      manifoldApi
+    )
+    chamferRes.geometry.computeBoundingBox()
+    expect(chamferRes.geometry.boundingBox!.min.x).toBeGreaterThanOrEqual(-5.05)
+    expect(chamferRes.geometry.boundingBox!.min.y).toBeGreaterThanOrEqual(-5.05)
+    expect(chamferRes.geometry.boundingBox!.max.z).toBeLessThanOrEqual(15.05)
+    expect(geomVolume(chamferRes.geometry)).toBeGreaterThan(geomVolume(geom) + 100)
+
+    const filletRes = applyBevelToGeometry(
+      geom,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "lf",
+          enabled: true,
+          profile: "fillet",
+          sizeMm: 12,
+          edges: concaveEdges.map((c) => chainToDescriptor(c, topo.scale)),
+        },
+      ],
+      manifoldApi
+    )
+    filletRes.geometry.computeBoundingBox()
+    expect(filletRes.geometry.boundingBox!.min.x).toBeGreaterThanOrEqual(-5.05)
+    expect(filletRes.geometry.boundingBox!.min.y).toBeGreaterThanOrEqual(-5.05)
+    expect(filletRes.geometry.boundingBox!.max.z).toBeLessThanOrEqual(15.05)
+    expect(geomVolume(filletRes.geometry)).toBeGreaterThan(geomVolume(geom) + 50)
+
+    geom.dispose()
+    chamferRes.geometry.dispose()
+    filletRes.geometry.dispose()
+  })
+
+  it("disambiguates opposite edges on a thin plate (< 0.25 mm) using saved face normals", () => {
+    const plate = makeBoxGeom(20, 20, 0.2, 0)
+    const topo = extractBevelTopology(plate, { sx: 1, sy: 1, sz: 1 })
+    const topEdge = topo.chains.find(
+      (c) =>
+        Math.abs(c.points[0].y - 10) < 0.01 &&
+        Math.abs(c.points[1].y - 10) < 0.01 &&
+        Math.abs(c.points[0].z - 0.2) < 0.01
+    )!
+    const bottomEdge = topo.chains.find(
+      (c) =>
+        Math.abs(c.points[0].y - 10) < 0.01 &&
+        Math.abs(c.points[1].y - 10) < 0.01 &&
+        Math.abs(c.points[0].z) < 0.01
+    )!
+    expect(topEdge).toBeDefined()
+    expect(bottomEdge).toBeDefined()
+
+    const topDesc = chainToDescriptor(topEdge, topo.scale)
+    const bottomDesc = chainToDescriptor(bottomEdge, topo.scale)
+    const resolvedTop = resolveEdgeDescriptor(topo, topDesc)
+    const resolvedBottom = resolveEdgeDescriptor(topo, bottomDesc)
+    expect(resolvedTop?.target).toBe("chain")
+    expect(resolvedBottom?.target).toBe("chain")
+    if (resolvedTop?.target === "chain") {
+      expect(resolvedTop.chain.points[0].z).toBeCloseTo(0.2, 3)
+    }
+    if (resolvedBottom?.target === "chain") {
+      expect(resolvedBottom.chain.points[0].z).toBeCloseTo(0.0, 3)
+    }
+    plate.dispose()
+  })
+
+  it("keeps a convex chamfer meeting a stage-1 fillet rectangular without endpoint/slanted clip planes", () => {
+    const { Manifold } = manifoldApi
+    // U-shaped block matching the screenshot: two protruding wings flanking a recessed center
+    const full = Manifold.cube([40, 20, 20], true).translate([0, 0, 10])
+    const recess = Manifold.cube([16, 10, 22], true).translate([0, -5, 10])
+    const uBlockM = Manifold.difference(full, recess)
+    const uBlock = manifoldToGeom(uBlockM)
+    full.delete()
+    recess.delete()
+    uBlockM.delete()
+
+    const topo = extractBevelTopology(uBlock, { sx: 1, sy: 1, sz: 1 })
+    // Stage 1: fillet the top and bottom front convex edges of the recessed center wall (y = 0)
+    const centerEdges = topo.chains.filter(
+      (c) =>
+        c.sign === "convex" &&
+        Math.abs(c.points[0].y) < 0.05 &&
+        Math.abs(c.points[1].y) < 0.05 &&
+        (Math.abs(c.points[0].z - 20) < 0.05 || Math.abs(c.points[0].z) < 0.05) &&
+        Math.abs(Math.abs(c.points[1].x - c.points[0].x) - 16) < 0.1
+    )
+    expect(centerEdges).toHaveLength(2)
+
+    // Stage 2: chamfer the inner top edge of the left protruding wing (x = -8, y in [-10, 0], z = 20)
+    const wingTopEdge = topo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        Math.abs(c.points[0].x + 8) < 0.05 &&
+        Math.abs(c.points[1].x + 8) < 0.05 &&
+        Math.abs(c.points[0].z - 20) < 0.05 &&
+        Math.abs(c.points[1].z - 20) < 0.05
+    )!
+    expect(wingTopEdge).toBeDefined()
+    expect(wingTopEdge.startClipPlanes).toBeUndefined()
+    expect(wingTopEdge.endClipPlanes).toBeUndefined()
+
+    const stage1 = applyBevelToGeometry(
+      uBlock,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "f1",
+          enabled: true,
+          profile: "fillet",
+          sizeMm: 3.25,
+          edges: centerEdges.map((e) => chainToDescriptor(e, topo.scale)),
+        },
+      ],
+      manifoldApi
+    )
+    const stage1Topo = extractBevelTopology(stage1.geometry, { sx: 1, sy: 1, sz: 1 })
+    const stage2Wing = stage1Topo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        Math.abs(c.points[0].x + 8) < 0.05 &&
+        Math.abs(c.points[1].x + 8) < 0.05 &&
+        Math.abs(c.points[0].z - 20) < 0.05 &&
+        Math.abs(c.points[1].z - 20) < 0.05
+    )!
+    expect(stage2Wing).toBeDefined()
+    expect(stage2Wing.startClipPlanes).toBeUndefined()
+    expect(stage2Wing.endClipPlanes).toBeUndefined()
+    expect(stage2Wing.lateralClipPlanes).toBeUndefined()
+    expect(stage2Wing.startWallProfile).toBeUndefined()
+    expect(stage2Wing.endWallProfile).toBeDefined()
+    expect(stage2Wing.endWallProfile!.points2D.length).toBeGreaterThanOrEqual(4)
+
+    const guardPreview = buildBevelPreviewGeometries(stage1Topo, [
+      {
+        id: "c1",
+        enabled: true,
+        profile: "chamfer",
+        sizeMm: 3.6,
+        edges: [chainToDescriptor(stage2Wing, stage1Topo.scale)],
+      },
+    ])
+    expect(guardPreview.subtractRibbon.getAttribute("position")?.count).toBeGreaterThan(0)
+    guardPreview.subtractRibbon.dispose()
+    guardPreview.unionRibbon.dispose()
+    guardPreview.subtractOutline.dispose()
+    guardPreview.unionOutline.dispose()
+
+    const both = applyBevelToGeometry(
+      uBlock,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "f1",
+          enabled: true,
+          profile: "fillet",
+          sizeMm: 3.25,
+          edges: centerEdges.map((e) => chainToDescriptor(e, topo.scale)),
+        },
+        {
+          id: "c1",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm: 3.6,
+          edges: [chainToDescriptor(wingTopEdge, topo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    // Stage 1 keeps full 3.25 mm constant-radius fillet against flat wing walls (stage2Wing length = 13.25).
+    // Stage 2 chamfer is trimmed flush against the curved fillet guard (< 85.86 flat cap, > 64.8 truncated).
+    const removed = geomVolume(stage1.geometry) - geomVolume(both.geometry)
+    expect(stage2Wing.totalLengthMm).toBeCloseTo(13.25, 2)
+    expect(removed).toBeGreaterThan(64.8)
+    expect(removed).toBeLessThan(85.86)
+
+    uBlock.dispose()
+    stage1.geometry.dispose()
+    both.geometry.dispose()
+  })
+
+  it("trims a convex chamfer and fillet flush against both convex barrel and concave cylinder end walls", () => {
+    const { Manifold } = manifoldApi
+    const toM = (g: THREE.BufferGeometry) => {
+      const pos = g.getAttribute("position") as THREE.BufferAttribute
+      const vp = Float32Array.from(pos.array as ArrayLike<number>)
+      const tv = new Uint32Array(pos.count)
+      for (let i = 0; i < pos.count; i++) tv[i] = i
+      const mesh = new manifoldApi.Mesh({ numProp: 3, vertProperties: vp, triVerts: tv })
+      mesh.merge()
+      return new Manifold(mesh)
+    }
+
+    // 1. Convex barrel bowing forward toward -Y (matches user's red drawing!)
+    const blockA = Manifold.cube([40, 20, 20], true).translate([0, 0, 10])
+    const recessA = Manifold.cube([16, 10, 22], true).translate([0, -5, 10])
+    const withRecessA = Manifold.difference(blockA, recessA)
+    const barrelRaw = Manifold.cylinder(16, 18, 18, 48, true)
+      .rotate([0, 90, 0])
+      .translate([0, 15, 10])
+    const barrelClip = Manifold.cube([16, 30, 20], true).translate([0, -5, 10])
+    const barrel = Manifold.intersection(barrelRaw, barrelClip)
+    const barrelModelM = Manifold.union(withRecessA, barrel)
+    const barrelModel = manifoldToGeom(barrelModelM)
+    blockA.delete()
+    recessA.delete()
+    withRecessA.delete()
+    barrelRaw.delete()
+    barrelClip.delete()
+    barrel.delete()
+    barrelModelM.delete()
+
+    const barrelTopo = extractBevelTopology(barrelModel, { sx: 1, sy: 1, sz: 1 })
+    const barrelWingEdge = barrelTopo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.length === 2 &&
+        Math.abs(c.points[0].x + 8) < 0.05 &&
+        Math.abs(c.points[1].x + 8) < 0.05 &&
+        Math.abs(c.points[0].z - 20) < 0.05 &&
+        Math.abs(c.points[1].z - 20) < 0.05
+    )!
+    expect(barrelWingEdge).toBeDefined()
+    expect(barrelWingEdge.endEndType).toBe("wall")
+    expect(barrelWingEdge.endWallProfile).toBeDefined()
+    expect(barrelWingEdge.endWallProfile!.points2D.length).toBeGreaterThanOrEqual(4)
+    expect(barrelWingEdge.endWallProfile!.points2D.some(([x2]) => x2 < -0.1)).toBe(true)
+
+    const bL = barrelWingEdge.totalLengthMm
+    const bCornerY = Math.max(barrelWingEdge.points[0].y, barrelWingEdge.points[1].y)
+    const sizeMm = 4.05
+    const bChamfer = applyBevelToGeometry(
+      barrelModel,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "bc",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm,
+          edges: [chainToDescriptor(barrelWingEdge, barrelTopo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(bChamfer.appliedChains).toBe(1)
+    expect(bChamfer.skippedChains).toBe(0)
+    const flatCapVol = bL * 0.5 * sizeMm * sizeMm
+    const bRemoved = geomVolume(barrelModel) - geomVolume(bChamfer.geometry)
+    expect(bRemoved).toBeLessThan(flatCapVol)
+    expect(bRemoved).toBeGreaterThan(flatCapVol * 0.5)
+
+    const mBarrelBase = toM(barrelModel)
+    const mBarrelRes = toM(bChamfer.geometry)
+    const mBarrelDiff = Manifold.difference(mBarrelBase, mBarrelRes)
+    const bDiffGeom = manifoldToGeom(mBarrelDiff)
+    bDiffGeom.computeBoundingBox()
+    expect(bDiffGeom.boundingBox!.max.y).toBeLessThanOrEqual(bCornerY + 0.05)
+
+    // Verify clean full-depth 90° corner on the top face (z ≈ 20) reaching x ≈ -8 - sizeMm at y ≈ cornerY
+    const dPos = bDiffGeom.getAttribute("position") as THREE.BufferAttribute
+    let hitFullCorner = false
+    for (let i = 0; i < dPos.count; i++) {
+      if (
+        dPos.getZ(i) > 19.9 &&
+        dPos.getX(i) < -8 - sizeMm + 0.1 &&
+        dPos.getY(i) > bCornerY - 0.15
+      ) {
+        hitFullCorner = true
+        break
+      }
+    }
+    expect(hitFullCorner).toBe(true)
+
+    const bFillet = applyBevelToGeometry(
+      barrelModel,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "bf",
+          enabled: true,
+          profile: "fillet",
+          sizeMm,
+          edges: [chainToDescriptor(barrelWingEdge, barrelTopo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(bFillet.appliedChains).toBe(1)
+    expect(bFillet.skippedChains).toBe(0)
+
+    bDiffGeom.dispose()
+    mBarrelBase.delete()
+    mBarrelRes.delete()
+    mBarrelDiff.delete()
+    barrelModel.dispose()
+    bChamfer.geometry.dispose()
+    bFillet.geometry.dispose()
+
+    // 2. Concave cylindrical recess curving backward toward +Y
+    const blockB = Manifold.cube([40, 20, 20], true).translate([0, 0, 10])
+    const cylB = Manifold.cylinder(16, 18, 18, 48, true)
+      .rotate([0, 90, 0])
+      .translate([0, -15, 10])
+    const cutoutB = Manifold.intersection(blockB, cylB)
+    const concaveModelM = Manifold.difference(blockB, cutoutB)
+    const concaveModel = manifoldToGeom(concaveModelM)
+    blockB.delete()
+    cylB.delete()
+    cutoutB.delete()
+    concaveModelM.delete()
+
+    const cTopo = extractBevelTopology(concaveModel, { sx: 1, sy: 1, sz: 1 })
+    const cWingEdge = cTopo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.length === 2 &&
+        Math.abs(c.points[0].x + 8) < 0.05 &&
+        Math.abs(c.points[1].x + 8) < 0.05 &&
+        Math.abs(c.points[0].z - 20) < 0.05 &&
+        Math.abs(c.points[1].z - 20) < 0.05
+    )!
+    expect(cWingEdge).toBeDefined()
+    expect(cWingEdge.endEndType).toBe("wall")
+    expect(cWingEdge.endWallProfile).toBeDefined()
+    expect(cWingEdge.endWallProfile!.points2D.some(([x2]) => x2 > 0.1)).toBe(true)
+
+    const cCornerY = Math.max(cWingEdge.points[0].y, cWingEdge.points[1].y)
+    let maxRecede = 0
+    for (const [x2, y2] of cWingEdge.endWallProfile!.points2D) {
+      if (y2 <= sizeMm + 1.5 && x2 > maxRecede) maxRecede = x2
+    }
+
+    const cChamfer = applyBevelToGeometry(
+      concaveModel,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "cc",
+          enabled: true,
+          profile: "chamfer",
+          sizeMm,
+          edges: [chainToDescriptor(cWingEdge, cTopo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(cChamfer.appliedChains).toBe(1)
+    expect(cChamfer.skippedChains).toBe(0)
+
+    const cFillet = applyBevelToGeometry(
+      concaveModel,
+      { sx: 1, sy: 1, sz: 1 },
+      [
+        {
+          id: "cf",
+          enabled: true,
+          profile: "fillet",
+          sizeMm,
+          edges: [chainToDescriptor(cWingEdge, cTopo.scale)],
+        },
+      ],
+      manifoldApi
+    )
+    expect(cFillet.appliedChains).toBe(1)
+    expect(cFillet.skippedChains).toBe(0)
+
+    const mCBase = toM(concaveModel)
+    const mCRes = toM(cChamfer.geometry)
+    const mCDiff = Manifold.difference(mCBase, mCRes)
+    const cDiffGeom = manifoldToGeom(mCDiff)
+    cDiffGeom.computeBoundingBox()
+    expect(cDiffGeom.boundingBox!.max.y).toBeLessThanOrEqual(cCornerY + maxRecede + 0.05)
+
+    cDiffGeom.dispose()
+    mCBase.delete()
+    mCRes.delete()
+    mCDiff.delete()
+    concaveModel.dispose()
+    cChamfer.geometry.dispose()
+    cFillet.geometry.dispose()
+  })
+
+  it("scales fillet subdivisions adaptively by arc spacing and caps dense curves", () => {
+    const box = makeBoxGeom(30, 30, 30)
+    const boxTopo = extractBevelTopology(box, { sx: 1, sy: 1, sz: 1 })
+    const topEdge = boxTopo.chains.find(
+      (c) => Math.abs(c.points[0].z - 30) < 0.05 && Math.abs(c.points[1].z - 30) < 0.05
+    )!
+    expect(topEdge).toBeDefined()
+
+    expect(computeFilletSegments(topEdge, 1, 1)).toBe(5)
+    expect(computeFilletSegments(topEdge, 5, 1)).toBe(11)
+    expect(computeFilletSegments(topEdge, 12, 1)).toBe(24)
+    expect(computeFilletSegments(topEdge, 5, 1, 8)).toBe(8)
+
+    const cyl = makeCylinderGeom(15, 20, 32)
+    const cylTopo = extractBevelTopology(cyl, { sx: 1, sy: 1, sz: 1 })
+    const rim = cylTopo.chains.find((c) => c.kind === "circle")!
+    expect(rim).toBeDefined()
+    expect(computeFilletSegments(rim, 10, rim.segNormalsL.length)).toBe(12)
+
+    const desc = chainToDescriptor(topEdge, boxTopo.scale)
+    const smallRes = applyBevelToGeometry(
+      box,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "s1", enabled: true, profile: "fillet", sizeMm: 1, edges: [desc] }],
+      manifoldApi
+    )
+    const largeRes = applyBevelToGeometry(
+      box,
+      { sx: 1, sy: 1, sz: 1 },
+      [{ id: "l1", enabled: true, profile: "fillet", sizeMm: 10, edges: [desc] }],
+      manifoldApi
+    )
+    const smallTris = smallRes.geometry.getAttribute("position").count / 3
+    const largeTris = largeRes.geometry.getAttribute("position").count / 3
+    expect(largeTris).toBeGreaterThan(smallTris)
+
+    // Baked 1 mm fillet should have no phantom longitudinal sharp edges along the arc
+    const bakedTopo = extractBevelTopology(smallRes.geometry, { sx: 1, sy: 1, sz: 1 })
+    const longitudinal = bakedTopo.segments.filter(
+      (s) =>
+        s.lengthMm > 25 &&
+        Math.abs(s.dir.dot(topEdge.points[1].clone().sub(topEdge.points[0]).normalize())) > 0.99
+    )
+    expect(longitudinal).toHaveLength(3) // 3 untouched parallel box edges, 0 phantom fillet edges
+
+    box.dispose()
+    cyl.dispose()
+    smallRes.geometry.dispose()
+    largeRes.geometry.dispose()
+  })
+
+  it("matches collinear sub-segments, extended super-segments, and partial overlaps", () => {
+    const v = (x: number, y = 0, z = 0) => new THREE.Vector3(x, y, z)
+
+    // Shortened sub-segment ([1, 3] vs [0, 10])
+    expect(matchCollinearSegmentDistSq(v(1), v(3), v(0), v(10))).toBeCloseTo(0, 8)
+    // Extended super-segment ([0, 10.45] vs [0, 3.5])
+    expect(matchCollinearSegmentDistSq(v(0), v(10.45), v(0), v(3.5))).toBeCloseTo(0, 8)
+    // Reversed orientation extended super-segment
+    expect(matchCollinearSegmentDistSq(v(10.45), v(0), v(0), v(3.5))).toBeCloseTo(0, 8)
+    // Partially overlapping shifted segment ([1.5, 10.45] vs [0, 3.5])
+    expect(matchCollinearSegmentDistSq(v(1.5), v(10.45), v(0), v(3.5))).toBeCloseTo(0, 8)
+
+    // Disjoint collinear segment ([5, 10] vs [0, 3.5])
+    expect(matchCollinearSegmentDistSq(v(5), v(10), v(0), v(3.5))).toBeNull()
+    // Vertex-touching collinear segment ([3.5, 10] vs [0, 3.5])
+    expect(matchCollinearSegmentDistSq(v(3.5), v(10), v(0), v(3.5))).toBeNull()
+    // Parallel segment offset by 0.3 mm (> 0.15 mm default)
+    expect(matchCollinearSegmentDistSq(v(0, 0.3), v(10.45, 0.3), v(0), v(3.5))).toBeNull()
+  })
+
+  it("applies a stage-2 chamfer to a short edge extended by a stage-1 fillet on a recessed bay", () => {
+    const { Manifold } = manifoldApi
+    const block = Manifold.cube([40, 20, 25], false)
+    const recess = Manifold.cube([20, 22, 4.5], false).translate([10, -1, -1])
+    const bodyM = Manifold.difference(block, recess)
+    const body = manifoldToGeom(bodyM)
+    block.delete()
+    recess.delete()
+    bodyM.delete()
+
+    const topo = extractBevelTopology(body, { sx: 1, sy: 1, sz: 1 })
+    const centerTopEdge = topo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.length === 2 &&
+        Math.abs(c.points[0].y - 20) < 0.05 &&
+        Math.abs(c.points[1].y - 20) < 0.05 &&
+        Math.abs(c.points[0].z - 3.5) < 0.05 &&
+        Math.abs(c.points[1].z - 3.5) < 0.05 &&
+        Math.abs(Math.abs(c.points[1].x - c.points[0].x) - 20) < 0.1
+    )!
+    const wingTopEdge = topo.chains.find(
+      (c) =>
+        c.sign === "convex" &&
+        c.points.length === 2 &&
+        Math.abs(c.points[0].x - 10) < 0.05 &&
+        Math.abs(c.points[1].x - 10) < 0.05 &&
+        Math.abs(c.points[0].y - 20) < 0.05 &&
+        Math.abs(c.points[1].y - 20) < 0.05 &&
+        Math.abs(Math.abs(c.points[1].z - c.points[0].z) - 3.5) < 0.1
+    )!
+    expect(centerTopEdge).toBeDefined()
+    expect(wingTopEdge).toBeDefined()
+
+    const entry0 = {
+      id: "e0",
+      enabled: true,
+      profile: "chamfer" as const,
+      sizeMm: 0,
+      edges: [chainToDescriptor(wingTopEdge, topo.scale)],
+    }
+    const entry1 = {
+      id: "e1",
+      enabled: true,
+      profile: "fillet" as const,
+      sizeMm: 6.95,
+      edges: [chainToDescriptor(centerTopEdge, topo.scale)],
+    }
+    const entry2 = {
+      id: "e2",
+      enabled: true,
+      profile: "chamfer" as const,
+      sizeMm: 2.1,
+      edges: [chainToDescriptor(wingTopEdge, topo.scale)],
+    }
+
+    const baseline = applyBevelToGeometry(
+      body,
+      { sx: 1, sy: 1, sz: 1 },
+      [entry0, entry1],
+      manifoldApi
+    )
+    const withStage2 = applyBevelToGeometry(
+      body,
+      { sx: 1, sy: 1, sz: 1 },
+      [entry0, entry1, entry2],
+      manifoldApi
+    )
+
+    expect(withStage2.appliedChains).toBe(2)
+    expect(withStage2.skippedChains).toBe(0)
+    expect(geomVolume(baseline.geometry) - geomVolume(withStage2.geometry)).toBeGreaterThan(10)
+
+    body.dispose()
+    baseline.geometry.dispose()
+    withStage2.geometry.dispose()
   })
 })

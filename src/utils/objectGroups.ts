@@ -10,6 +10,7 @@ import {
 import { mirrorBufferGeometry } from "../three/geometryUtils"
 import { preserveWatertight } from "../three/meshWatertight"
 import { symmetrizeBufferGeometry } from "../three/geometryOps"
+import { cloneSceneObject } from "./geometryLifecycle"
 import { SceneObject } from "../types/editor"
 
 const GROUP_NUMBERED = /^Group (\d+)$/
@@ -924,27 +925,21 @@ export function duplicateSelectionTree(
         ? nextGroupName(namePool)
         : nextCopyName(src.name, namePool)
       : src.name
+    const baseClone = cloneSceneObject(src, false)
     const cloned: SceneObject = {
-      ...src,
+      ...baseClone,
       id: nextId,
       name: nextName,
       parentId: nextParentId,
       isGhostContext: false,
       clipSection: undefined,
-      geometry: src.geometry.clone(),
-      groupChildren: src.groupChildren
-        ? src.groupChildren.map((c) => ({ ...c, geometry: c.geometry.clone() }))
-        : undefined,
-      scale: { ...src.scale },
       pos: isRoot
         ? {
-            ...src.pos,
+            ...baseClone.pos,
             x: Number((src.pos.x + offsetCm.x).toFixed(2)),
             y: Number((src.pos.y + offsetCm.y).toFixed(2)),
           }
-        : { ...src.pos },
-      rot: { ...src.rot },
-      baseDim: { ...src.baseDim },
+        : baseClone.pos,
     }
     clones.push(cloned)
     namePool.push(cloned)

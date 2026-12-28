@@ -63,7 +63,7 @@ export function StepperNumberInput({
 
   const step = (direction: -1 | 1) => {
     const input = inputRef.current
-    if (!input) return
+    if (!input || props.disabled || input.disabled) return
     const current = parseFloat(input.value.replace(",", "."))
     const amount =
       stepBy ??
@@ -116,6 +116,7 @@ export function StepperNumberInput({
         type="button"
         className={`adivi-stepper-btn${stepBtnClass("dec")}`}
         aria-label="Decrease"
+        disabled={props.disabled}
         onMouseEnter={() => setHoveredBtn("dec")}
         onMouseLeave={() => setHoveredBtn(null)}
         onClick={() => step(-1)}
@@ -155,6 +156,7 @@ export function StepperNumberInput({
         type="button"
         className={`adivi-stepper-btn${stepBtnClass("inc")}`}
         aria-label="Increase"
+        disabled={props.disabled}
         onMouseEnter={() => setHoveredBtn("inc")}
         onMouseLeave={() => setHoveredBtn(null)}
         onClick={() => step(1)}

@@ -526,10 +526,11 @@ function evaluateManifoldUnion(
     let result = Manifold.union(solids.map((item) => toManifold(item.geometry)))
     track(result)
     if (holes.length) {
-      result = Manifold.difference(
-        result,
-        Manifold.union(holes.map((item) => toManifold(item.geometry)))
+      const holesUnion = Manifold.union(
+        holes.map((item) => toManifold(item.geometry))
       )
+      track(holesUnion)
+      result = Manifold.difference(result, holesUnion)
       track(result)
     }
     const mesh = result.getMesh()
@@ -540,6 +541,7 @@ function evaluateManifoldUnion(
     )
     out.setIndex(new THREE.BufferAttribute(Uint32Array.from(mesh.triVerts), 1))
     const nonIndexed = out.toNonIndexed()
+    out.dispose()
     nonIndexed.computeVertexNormals()
     return nonIndexed
   } finally {

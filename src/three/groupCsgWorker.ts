@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import type { BevelClampingWarning } from "./bevelGeometry"
 import { BevelModifierEntry, GroupChild, SceneObject } from "../types/editor"
 import { recordDiagnosticEvent } from "../utils/diagnostics"
 
@@ -111,6 +112,7 @@ type GroupCsgGeometryResponse = {
   id: number
   geometry: GeometryData
   partCount: number
+  bevelWarnings?: BevelClampingWarning[]
 }
 
 type GroupCsgExportResponse = {
@@ -143,6 +145,7 @@ type GroupCsgWorkerResponse =
 type GeometryTaskResult = {
   geometry: THREE.BufferGeometry
   partCount: number
+  bevelWarnings?: BevelClampingWarning[]
 }
 
 type ExportTaskResult = Array<{
@@ -203,6 +206,9 @@ function ensureGroupCsgWorker(): Worker {
           task.resolve({
             geometry: unpackGeometry(event.data.geometry),
             partCount: event.data.partCount,
+            ...(event.data.bevelWarnings
+              ? { bevelWarnings: event.data.bevelWarnings }
+              : {}),
           })
         }
       } else if ("parts" in event.data) {

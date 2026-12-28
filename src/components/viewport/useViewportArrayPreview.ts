@@ -1353,25 +1353,25 @@ export function useViewportArrayPreview({
       e.stopPropagation()
 
       const delta = e.deltaY < 0 ? 1 : -1
+      const curParams = arrayParamsRef.current
+      if (!curParams) return
 
       if (arrayModeRef.current === "radial") {
-        let nextVal = 2
-        onChangeRef.current?.((prev) => {
-          if (prev.mode !== "radial") return prev
-          nextVal = Math.max(2, Math.min(64, prev.radialCount + delta))
-          return { ...prev, radialCount: nextVal }
-        })
+        const nextVal = Math.max(2, Math.min(64, curParams.radialCount + delta))
+        arrayParamsRef.current = { ...curParams, radialCount: nextVal }
+        onChangeRef.current?.((prev) =>
+          prev.mode === "radial" ? { ...prev, radialCount: nextVal } : prev
+        )
         if (dragState) flashCountOverlay(e.clientX, e.clientY, `${nextVal}`)
         return
       }
 
       if (arrayModeRef.current === "linear") {
-        let nextVal = 2
-        onChangeRef.current?.((prev) => {
-          if (prev.mode !== "linear") return prev
-          nextVal = Math.max(2, Math.min(64, prev.linearCount + delta))
-          return { ...prev, linearCount: nextVal }
-        })
+        const nextVal = Math.max(2, Math.min(64, curParams.linearCount + delta))
+        arrayParamsRef.current = { ...curParams, linearCount: nextVal }
+        onChangeRef.current?.((prev) =>
+          prev.mode === "linear" ? { ...prev, linearCount: nextVal } : prev
+        )
         if (dragState?.kind === "linear-xy" || dragState?.kind === "linear-z") {
           dragState.count = nextVal
         }
@@ -1389,16 +1389,29 @@ export function useViewportArrayPreview({
         if (!axis) return
         const minCount = dragState ? 2 : 1
         const maxCount = axis === "z" ? 20 : 50
-        let nextVal = minCount
-        onChangeRef.current?.((prev) => {
-          if (prev.mode !== "grid") return prev
-          const cur =
-            axis === "x" ? prev.countX : axis === "y" ? prev.countY : prev.countZ
-          nextVal = Math.max(minCount, Math.min(maxCount, cur + delta))
-          if (axis === "x") return { ...prev, countX: nextVal }
-          if (axis === "y") return { ...prev, countY: nextVal }
-          return { ...prev, countZ: nextVal }
-        })
+        const cur =
+          axis === "x"
+            ? curParams.countX
+            : axis === "y"
+              ? curParams.countY
+              : curParams.countZ
+        const nextVal = Math.max(minCount, Math.min(maxCount, cur + delta))
+        if (axis === "x") {
+          arrayParamsRef.current = { ...curParams, countX: nextVal }
+          onChangeRef.current?.((prev) =>
+            prev.mode === "grid" ? { ...prev, countX: nextVal } : prev
+          )
+        } else if (axis === "y") {
+          arrayParamsRef.current = { ...curParams, countY: nextVal }
+          onChangeRef.current?.((prev) =>
+            prev.mode === "grid" ? { ...prev, countY: nextVal } : prev
+          )
+        } else {
+          arrayParamsRef.current = { ...curParams, countZ: nextVal }
+          onChangeRef.current?.((prev) =>
+            prev.mode === "grid" ? { ...prev, countZ: nextVal } : prev
+          )
+        }
         if (dragState?.kind === "grid") {
           dragState.count = nextVal
         }

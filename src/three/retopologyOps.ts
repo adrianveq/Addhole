@@ -368,7 +368,9 @@ export function retopologyGeometry(
   for (const key of Object.keys(clean.attributes)) {
     if (key !== "position") clean.deleteAttribute(key)
   }
-  clean = mergeVertices(clean, 1e-5)
+  const preWeld = clean
+  clean = mergeVertices(preWeld, 1e-5)
+  preWeld.dispose()
 
   const posAttr = clean.getAttribute("position") as THREE.BufferAttribute | undefined
   const idxAttr = clean.getIndex()
@@ -385,6 +387,7 @@ export function retopologyGeometry(
   clean.dispose()
 
   let manifold: ManifoldInstance | null = null
+  let original: ManifoldInstance | null = null
   let simplified: ManifoldInstance | null = null
 
   try {
@@ -407,7 +410,8 @@ export function retopologyGeometry(
     const minSafeLen = Math.sqrt(totalArea / (0.5 * MAX_RETOPO_TRIS))
     targetLen = Math.max(minSafeLen, minDim * 0.02, Math.min(maxDim * 0.35, targetLen))
 
-    simplified = manifold.asOriginal().refineToLength(targetLen)
+    original = manifold.asOriginal()
+    simplified = original.refineToLength(targetLen)
     const outMesh = simplified.getMesh()
     const numProp = outMesh.numProp || 3
     const rawVerts = outMesh.vertProperties as Float32Array
@@ -437,6 +441,7 @@ export function retopologyGeometry(
     return baseGeometry.clone()
   } finally {
     if (simplified) simplified.delete()
+    if (original) original.delete()
     if (manifold) manifold.delete()
   }
 }

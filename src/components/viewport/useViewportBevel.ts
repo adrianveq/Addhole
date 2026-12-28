@@ -79,6 +79,7 @@ export interface UseViewportBevelOptions {
   activeBevelEntryId: string | null
   selectionScope: BevelSelectionScope
   showLiveRibbon: boolean
+  previewOnlyEdges?: BevelEdgeDescriptor[] | null
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   getCamera: () => THREE.Camera | null
   requestViewportRender: () => void
@@ -358,6 +359,7 @@ export function useViewportBevel({
   activeBevelEntryId,
   selectionScope,
   showLiveRibbon,
+  previewOnlyEdges = null,
   sceneRef,
   getCamera,
   requestViewportRender,
@@ -716,13 +718,31 @@ export function useViewportBevel({
       return
     }
 
-    const preview = buildBevelPreviewByEntry(topology, bevelEntries)
-
     const activeEntry =
       bevelEntries.find((e) => e.id === activeBevelEntryId) ?? bevelEntries[0] ?? null
     const activeIdx = activeEntry
       ? bevelEntries.findIndex((e) => e.id === activeEntry.id)
       : 0
+
+    const previewOnlySig =
+      previewOnlyEdges === null ? "all" : JSON.stringify(previewOnlyEdges)
+    const matchesPreviewOnly = (d: BevelEdgeDescriptor): boolean =>
+      previewOnlyEdges !== null &&
+      previewOnlyEdges.some(
+        (p) =>
+          p.closed === d.closed &&
+          p.sign === d.sign &&
+          Math.hypot(p.mid[0] - d.mid[0], p.mid[1] - d.mid[1], p.mid[2] - d.mid[2]) < 0.12
+      )
+    const previewEntries =
+      previewOnlyEdges !== null && activeEntry
+        ? bevelEntries.map((entry) =>
+            entry.id === activeEntry.id
+              ? { ...entry, edges: entry.edges.filter(matchesPreviewOnly) }
+              : entry
+          )
+        : bevelEntries
+    const preview = buildBevelPreviewByEntry(topology, previewEntries)
 
     const resVec = new THREE.Vector2(
       window.innerWidth || 1280,
@@ -888,7 +908,7 @@ export function useViewportBevel({
       slot.outlineMat.color.set(entryColor)
       slot.removedWedgeMat.color.set(entryColor)
 
-      const entryPreviewSig = `${entry.enabled ? 1 : 0}:${entry.profile}:${entry.sizeMm}:${entryLineSig}`
+      const entryPreviewSig = `${entry.enabled ? 1 : 0}:${entry.profile}:${entry.sizeMm}:${entryLineSig}:${isAct ? previewOnlySig : "all"}`
       if (slot.lastTopo !== topology || slot.previewSig !== entryPreviewSig) {
         slot.ribbon.geometry.dispose()
         slot.removedWedge.geometry.dispose()
@@ -999,6 +1019,7 @@ export function useViewportBevel({
     topology,
     bevelEntries,
     activeBevelEntryId,
+    previewOnlyEdges,
     syncBevelOverlayMatrix,
     requestViewportRender,
   ])

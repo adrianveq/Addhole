@@ -70,47 +70,57 @@ export function useAutosave({
 }: UseAutosaveOptions) {
   const callbacksRef = React.useRef({ onQuotaExceeded, onSaveSuccess })
   callbacksRef.current = { onQuotaExceeded, onSaveSuccess }
+  const hydrationPromiseRef = React.useRef<Promise<void> | null>(null)
+  const [hydrationFinished, setHydrationFinished] = React.useState(false)
   // Restore autosaved project from IndexedDB
   React.useEffect(() => {
-    if (hydratedRef.current) return
-    hydratedRef.current = true
-    ;(async () => {
-      const saved = await loadAutosaveFromIdb()
-      if (saved) {
-        try {
-          const restored = deserializeProjectPayload(saved)
-          const restoredGridSizeCm =
-            restored.gridSizeCm === 25 && !restored.printerLabel ? 20 : restored.gridSizeCm
-          const restoredGridDepthCm =
-            restored.gridDepthCm === 25 && !restored.printerLabel
-              ? restoredGridSizeCm
-              : restored.gridDepthCm
-          setPlateAxes(restored.plateAxes)
-          setGridSizeCm(restoredGridSizeCm)
-          setGridDepthCm(restoredGridDepthCm)
-          setGridStepCm(restored.gridStepCm)
-          setPlateSizeText(String(restoredGridSizeCm))
-          setPlateDepthText(String(restoredGridDepthCm))
-          setPlateStepText(String(restored.gridStepCm))
-          setPlatePrinterLabel(restored.printerLabel)
-          setPlateName(restored.plateName)
-          setMeasurements?.(restored.measurements)
-          syncLiveGeometries(restored.objects, null)
-          setObjects(restored.objects)
-          setSceneStructureRevision((revision) => revision + 1)
-          setSelectedIds(
-            restored.objects[0] ? [restored.objects[0].id] : []
-          )
-        } catch {
-          // Ignore corrupted autosave
+    let cancelled = false
+    if (!hydratedRef.current) {
+      hydratedRef.current = true
+      hydrationPromiseRef.current = (async () => {
+        const saved = await loadAutosaveFromIdb()
+        if (saved) {
+          try {
+            const restored = deserializeProjectPayload(saved)
+            const restoredGridSizeCm =
+              restored.gridSizeCm === 25 && !restored.printerLabel ? 20 : restored.gridSizeCm
+            const restoredGridDepthCm =
+              restored.gridDepthCm === 25 && !restored.printerLabel
+                ? restoredGridSizeCm
+                : restored.gridDepthCm
+            setPlateAxes(restored.plateAxes)
+            setGridSizeCm(restoredGridSizeCm)
+            setGridDepthCm(restoredGridDepthCm)
+            setGridStepCm(restored.gridStepCm)
+            setPlateSizeText(String(restoredGridSizeCm))
+            setPlateDepthText(String(restoredGridDepthCm))
+            setPlateStepText(String(restored.gridStepCm))
+            setPlatePrinterLabel(restored.printerLabel)
+            setPlateName(restored.plateName)
+            setMeasurements?.(restored.measurements)
+            syncLiveGeometries(restored.objects, null)
+            setObjects(restored.objects)
+            setSceneStructureRevision((revision) => revision + 1)
+            setSelectedIds(
+              restored.objects[0] ? [restored.objects[0].id] : []
+            )
+          } catch {
+            // Ignore corrupted autosave
+          }
         }
-      }
-    })()
+      })()
+    }
+    void (hydrationPromiseRef.current ?? Promise.resolve()).finally(() => {
+      if (!cancelled) setHydrationFinished(true)
+    })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   // Debounced incremental autosave (writes only changed geometry blobs + lightweight manifest)
   React.useEffect(() => {
-    if (editingGroupState) return
+    if (!hydrationFinished || editingGroupState) return
     let idleHandle: number | null = null
     const ric = (
       window as Window & {
@@ -159,5 +169,5 @@ export function useAutosave({
         cic(idleHandle)
       }
     }
-  }, [objects, measurements, gridSizeCm, gridDepthCm, gridStepCm, plateName, printerLabel, plateAxes, editingGroupState])
+  }, [hydrationFinished, objects, measurements, gridSizeCm, gridDepthCm, gridStepCm, plateName, printerLabel, plateAxes, editingGroupState])
 }

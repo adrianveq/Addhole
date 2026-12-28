@@ -268,6 +268,17 @@ export function BevelSection({
     entries.find((e) => e.id === activeEntryId) ?? entries[0] ?? null
 
   const sizeMm = activeEntry?.sizeMm ?? 1
+  const maxDimMm = selectedObj.baseDim
+    ? Math.max(
+        selectedObj.baseDim.x * Math.abs(selectedObj.scale.sx),
+        selectedObj.baseDim.y * Math.abs(selectedObj.scale.sy),
+        selectedObj.baseDim.z * Math.abs(selectedObj.scale.sz)
+      ) * 10
+    : 20
+  const sliderMaxMm = Math.min(
+    50,
+    Math.max(10, Math.ceil(Math.max(maxDimMm * 0.5, sizeMm) / 5) * 5)
+  )
   const [sizeInput, setSizeInput] = React.useState(() =>
     fmt(lengthToDisplay(sizeMm / 10, lengthUnit))
   )
@@ -746,10 +757,10 @@ export function BevelSection({
               type="range"
               aria-label={t("inspector.edges.size", { unit: lengthUnit })}
               min={0}
-              max={10}
+              max={sliderMaxMm}
               step={0.1}
               disabled={!activeEntry}
-              value={Math.min(10, Math.max(0, sizeMm))}
+              value={Math.min(sliderMaxMm, Math.max(0, sizeMm))}
               onPointerDown={onSizeDragStart}
               onPointerUp={onSizeDragEnd}
               onPointerCancel={onSizeDragEnd}
@@ -765,7 +776,7 @@ export function BevelSection({
                 accentColor: accent,
                 cursor: "pointer",
                 margin: 0,
-                ...rangePctStyle(Math.min(10, Math.max(0, sizeMm)), 0, 10),
+                ...rangePctStyle(Math.min(sliderMaxMm, Math.max(0, sizeMm)), 0, sliderMaxMm),
               }}
             />
             <div
@@ -777,7 +788,7 @@ export function BevelSection({
               }}
             >
               <span>{`0 ${lengthUnit}`}</span>
-              <span>{`${fmt(lengthToDisplay(10 / 10, lengthUnit))} ${lengthUnit}`}</span>
+              <span>{`${fmt(lengthToDisplay(sliderMaxMm / 10, lengthUnit))} ${lengthUnit}`}</span>
             </div>
           </div>
 

@@ -66,6 +66,7 @@ export function cloneSceneObject(o: SceneObject, retain = false): SceneObject {
     rot: { ...o.rot },
     baseDim: { ...o.baseDim },
     pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
+    torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
     transformHome: o.transformHome
       ? {
           scale: { ...o.transformHome.scale },

@@ -22,11 +22,16 @@ import {
   subtractKeepingVoids,
   symmetrizeBufferGeometry,
 } from "./geometryOps"
-import { applyBevelToGeometry } from "./bevelGeometry"
+import { applyBevelToGeometry, type BevelClampingWarning } from "./bevelGeometry"
 import { tryFastWatertightRepair, preserveWatertight } from "./meshWatertight"
 
 type GroupCsgResponse =
-  | { id: number; geometry: GeometryData; partCount: number }
+  | {
+      id: number
+      geometry: GeometryData
+      partCount: number
+      bevelWarnings?: BevelClampingWarning[]
+    }
   | {
       id: number
       parts: Array<{
@@ -93,13 +98,18 @@ function postProgress(id: number, progress: number, stage?: string, exact?: bool
   workerScope.postMessage({ id, progress, stage, exact }, [])
 }
 
-function postGeometry(id: number, geometry: THREE.BufferGeometry): void {
+function postGeometry(
+  id: number,
+  geometry: THREE.BufferGeometry,
+  extra?: { bevelWarnings?: BevelClampingWarning[] }
+): void {
   const data = packGeometry(geometry)
   workerScope.postMessage(
     {
       id,
       geometry: data,
       partCount: findConnectedComponents(geometry).length,
+      ...(extra?.bevelWarnings ? { bevelWarnings: extra.bevelWarnings } : {}),
     },
     [
       data.position.buffer,
@@ -243,7 +253,7 @@ workerScope.onmessage = async (event) => {
       try {
         const result = applyBevelToGeometry(unpacked, request.scale, request.entries)
         postProgress(id, 0.9)
-        postGeometry(id, result.geometry)
+        postGeometry(id, result.geometry, { bevelWarnings: result.warnings })
         result.geometry.dispose()
       } finally {
         unpacked.dispose()

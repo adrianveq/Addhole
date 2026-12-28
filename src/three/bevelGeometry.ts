@@ -14,15 +14,53 @@ import type {
   ManifoldInstance,
 } from "./manifoldTypes"
 import {
+  BevelClipPlane,
   BevelEdgeChain,
+  BevelEndWallProfile,
   BevelTopology,
+  dedupeClipPlanes,
   extractBevelTopology,
+  matchCollinearSegmentDistSq,
+  normalsMatchSubsegment,
   resolveEdgeDescriptor,
   segmentAsChain,
 } from "./bevelTopology"
 
-const FILLET_SEGMENTS = 6
+const FILLET_MIN_SEGMENTS = 5
+const FILLET_TARGET_STEP_MM = 0.75
+// Keep step angle below BEVEL_MIN_DIHEDRAL_RAD (20°) so baked fillets stay smooth (no phantom sharp edges).
+const FILLET_MAX_STEP_RAD = THREE.MathUtils.degToRad(18)
 const MITER_LIMIT = 2.2
+
+/**
+ * Computes scale-adaptive fillet arc subdivisions for a chain so small and large
+ * fillets share consistent strip spacing while capping triangle growth on dense curves.
+ */
+export function computeFilletSegments(
+  chain: BevelEdgeChain,
+  sizeMm: number,
+  segCount: number,
+  overrideSegments?: number
+): number {
+  if (overrideSegments !== undefined && Number.isFinite(overrideSegments)) {
+    return Math.round(clampNum(overrideSegments, 2, 32))
+  }
+  let maxArcLen = 0
+  let maxAlpha = 0
+  const count = Math.min(segCount, chain.segNormalsL.length, chain.segNormalsR.length)
+  for (let i = 0; i < count; i++) {
+    const cosAlpha = clampNum(chain.segNormalsL[i].dot(chain.segNormalsR[i]), -0.98, 0.98)
+    const alpha = Math.acos(cosAlpha)
+    const halfTan = Math.max(0.18, Math.tan(alpha * 0.5))
+    const arcLen = (sizeMm / halfTan) * alpha
+    if (arcLen > maxArcLen) maxArcLen = arcLen
+    if (alpha > maxAlpha) maxAlpha = alpha
+  }
+  const bySpacing = Math.ceil(maxArcLen / FILLET_TARGET_STEP_MM)
+  const byAngle = Math.ceil(maxAlpha / FILLET_MAX_STEP_RAD)
+  const maxSegs = segCount > 24 ? 12 : segCount > 12 ? 16 : 24
+  return Math.round(clampNum(Math.max(FILLET_MIN_SEGMENTS, bySpacing, byAngle), 4, maxSegs))
+}
 
 export interface BevelClampingWarning {
   entryId: string
@@ -86,7 +124,8 @@ function computeSegmentProfileOffsets(
   nR: THREE.Vector3,
   sizeMm: number,
   sign: BevelEdgeSign,
-  profile: BevelProfile
+  profile: BevelProfile,
+  filletSegments: number
 ): {
   offsets: THREE.Vector3[]
   ribbonOffsets: THREE.Vector3[]
@@ -141,8 +180,8 @@ function computeSegmentProfileOffsets(
 
   const sinAlpha = Math.max(1e-5, Math.sin(alpha))
   const arcPoints: THREE.Vector3[] = []
-  for (let j = 0; j <= FILLET_SEGMENTS; j++) {
-    const t = j / FILLET_SEGMENTS
+  for (let j = 0; j <= filletSegments; j++) {
+    const t = j / filletSegments
     const wL = Math.sin((1 - t) * alpha) / sinAlpha
     const wR = Math.sin(t * alpha) / sinAlpha
     const nInterp = new THREE.Vector3(
@@ -390,11 +429,149 @@ interface SweepRingsResult {
   inverted: boolean
 }
 
+function cloneWallProfile(p?: BevelEndWallProfile): BevelEndWallProfile | undefined {
+  if (!p) return undefined
+  return {
+    origin: p.origin.clone(),
+    outDir: p.outDir.clone(),
+    downDir: p.downDir.clone(),
+    extrudeDir: p.extrudeDir.clone(),
+    points2D: p.points2D.map(([x, y]) => [x, y]),
+  }
+}
+
+/**
+ * Builds an extruded watertight guard solid behind a curved/sloped end wall
+ * so `Manifold.difference(cutter, guard)` trims the bevel cutter flush against
+ * the exact wall profile while keeping a clean full-depth corner on the continuing face.
+ */
+function buildEndWallGuardManifold(
+  manifoldApi: ManifoldApi,
+  profile: BevelEndWallProfile,
+  sizeMm: number
+): ManifoldInstance | null {
+  const { Manifold, Mesh } = manifoldApi
+  const maxY = sizeMm + 2.0
+  const kept: Array<[number, number]> = []
+  for (const pt of profile.points2D) {
+    kept.push(pt)
+    if (pt[1] >= maxY && kept.length >= 2) break
+  }
+  if (kept.length < 2) return null
+
+  const yTop = -4.0
+  const lastPt = kept[kept.length - 1]
+  const yBot = Math.max(sizeMm + 6.0, lastPt[1] + 4.0)
+  let maxX2 = 0
+  for (const [x2] of kept) {
+    if (x2 > maxX2) maxX2 = x2
+  }
+  const xBack = maxX2 + sizeMm + 8.0
+
+  const rawPts: Array<[number, number]> = [
+    [0, yTop],
+    ...kept,
+    [lastPt[0], yBot],
+    [xBack, yBot],
+    [xBack, yTop],
+  ]
+  const pts2D: Array<[number, number]> = []
+  for (const p of rawPts) {
+    const prev = pts2D[pts2D.length - 1]
+    if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > 1e-4) {
+      pts2D.push(p)
+    }
+  }
+  if (
+    pts2D.length >= 2 &&
+    Math.hypot(
+      pts2D[0][0] - pts2D[pts2D.length - 1][0],
+      pts2D[0][1] - pts2D[pts2D.length - 1][1]
+    ) <= 1e-4
+  ) {
+    pts2D.pop()
+  }
+  const n = pts2D.length
+  if (n < 3) return null
+
+  const contour = pts2D.map(([x, y]) => new THREE.Vector2(x, y))
+  const capTris = THREE.ShapeUtils.triangulateShape(contour, [])
+  if (capTris.length === 0) return null
+
+  const zLo = -(sizeMm * 2 + 8.0)
+  const zHi = sizeMm * 2 + 8.0
+  const { origin, outDir, downDir, extrudeDir } = profile
+  const vertProperties = new Float32Array(n * 2 * 3)
+  for (let i = 0; i < n; i++) {
+    const [x2, y2] = pts2D[i]
+    const bx = origin.x + outDir.x * x2 + downDir.x * y2
+    const by = origin.y + outDir.y * x2 + downDir.y * y2
+    const bz = origin.z + outDir.z * x2 + downDir.z * y2
+    const loOff = i * 3
+    vertProperties[loOff] = bx + extrudeDir.x * zLo
+    vertProperties[loOff + 1] = by + extrudeDir.y * zLo
+    vertProperties[loOff + 2] = bz + extrudeDir.z * zLo
+    const hiOff = (i + n) * 3
+    vertProperties[hiOff] = bx + extrudeDir.x * zHi
+    vertProperties[hiOff + 1] = by + extrudeDir.y * zHi
+    vertProperties[hiOff + 2] = bz + extrudeDir.z * zHi
+  }
+
+  const tris: number[] = []
+  for (const [a, b, c] of capTris) {
+    tris.push(a, b, c)
+    tris.push(a + n, c + n, b + n)
+  }
+  for (let i = 0; i < n; i++) {
+    const next = (i + 1) % n
+    tris.push(i, next, next + n)
+    tris.push(i, next + n, i + n)
+  }
+
+  let signedSixVol = 0
+  for (let i = 0; i < tris.length; i += 3) {
+    const ia = tris[i] * 3
+    const ib = tris[i + 1] * 3
+    const ic = tris[i + 2] * 3
+    const ax = vertProperties[ia], ay = vertProperties[ia + 1], az = vertProperties[ia + 2]
+    const bx = vertProperties[ib], by = vertProperties[ib + 1], bz = vertProperties[ib + 2]
+    const cx = vertProperties[ic], cy = vertProperties[ic + 1], cz = vertProperties[ic + 2]
+    signedSixVol +=
+      ax * (by * cz - bz * cy) +
+      ay * (bz * cx - bx * cz) +
+      az * (bx * cy - by * cx)
+  }
+  if (Math.abs(signedSixVol) < 1e-6) return null
+  const triVerts = Uint32Array.from(tris)
+  if (signedSixVol < 0) {
+    for (let i = 0; i < triVerts.length; i += 3) {
+      const tmp = triVerts[i + 1]
+      triVerts[i + 1] = triVerts[i + 2]
+      triVerts[i + 2] = tmp
+    }
+  }
+
+  try {
+    const mesh = new Mesh({ numProp: 3, vertProperties, triVerts })
+    const m = new Manifold(mesh)
+    if (m.status() === "NoError" && m.volume() > 1e-6) return m
+    m.delete()
+    mesh.merge()
+    const m2 = new Manifold(mesh)
+    if (m2.status() === "NoError" && m2.volume() > 1e-6) return m2
+    m2.delete()
+  } catch {
+    return null
+  }
+  return null
+}
+
 function computeEndpointOverhang(
   chain: BevelEdgeChain,
   sizeMm: number,
   end: "start" | "end",
-  includeEndOverhang: boolean
+  includeEndOverhang: boolean,
+  hasPartnerAtEnd = false
 ): number {
   if (!includeEndOverhang) return 0
   if (chain.sign !== "convex") {
@@ -407,14 +584,30 @@ function computeEndpointOverhang(
       Math.min(sizeMm * slopeRatio + 0.15, Math.max(base, sizeMm * 3.0 + 0.15))
     )
   }
-  const baseOverhang = clampNum(sizeMm * 0.55, 0.12, 8.0)
+  const endType = end === "start" ? chain.startEndType : chain.endEndType
+  if (endType !== "free") {
+    if (!hasPartnerAtEnd) {
+      const wallProfile = end === "start" ? chain.startWallProfile : chain.endWallProfile
+      if (wallProfile) {
+        let maxRecede = 0
+        for (const [x2, y2] of wallProfile.points2D) {
+          if (y2 <= sizeMm + 1.5 && x2 > maxRecede) maxRecede = x2
+        }
+        return maxRecede + 0.25
+      }
+    }
+    return 0
+  }
   const slopeRatio =
     end === "start" ? (chain.startSlopeRatio ?? 0) : (chain.endSlopeRatio ?? 0)
-  if (slopeRatio <= 0) return baseOverhang
-  return Math.max(
-    baseOverhang,
-    Math.min(sizeMm * slopeRatio + 0.25, Math.max(baseOverhang, sizeMm * 3.0 + 0.25))
-  )
+  if (slopeRatio > 0) {
+    return Math.min(sizeMm * slopeRatio + 0.25, sizeMm * 3.0 + 0.25)
+  }
+  if (hasPartnerAtEnd) {
+    return clampNum(sizeMm * 0.55, 0.12, 8.0)
+  }
+  // Lone perpendicular free endpoint: minimal coplanar clearance only (zero overshoot).
+  return clampNum(sizeMm * 0.03, 0.04, 0.12)
 }
 
 function clipPolylineToHalfSpace(
@@ -509,36 +702,114 @@ function clipRibbonRingsToPlanes(
   })
 }
 
-function mergeConcaveClipPlanes(
-  a?: Array<{ normal: THREE.Vector3; originOffset: number }>,
-  b?: Array<{ normal: THREE.Vector3; originOffset: number }>
-): Array<{ normal: THREE.Vector3; originOffset: number }> | undefined {
-  if (!a?.length || !b?.length) return undefined
-  const kept: Array<{ normal: THREE.Vector3; originOffset: number }> = []
-  for (const pa of a) {
-    for (const pb of b) {
-      if (pa.normal.dot(pb.normal) > 0.99) {
-        kept.push({
-          normal: pa.normal.clone(),
-          originOffset: Math.min(pa.originOffset, pb.originOffset),
-        })
-        break
-      }
+function cloneClipPlanes(planes?: BevelClipPlane[]): BevelClipPlane[] | undefined {
+  if (!planes || planes.length === 0) return undefined
+  return planes.map((pl) => ({
+    normal: pl.normal.clone(),
+    originOffset: pl.originOffset,
+  }))
+}
+
+function mergeLateralClipPlanes(
+  planesA: BevelClipPlane[] | undefined,
+  ptsA: THREE.Vector3[],
+  planesB: BevelClipPlane[] | undefined,
+  ptsB: THREE.Vector3[]
+): BevelClipPlane[] | undefined {
+  const kept: BevelClipPlane[] = []
+  const doesntSlice = (pl: BevelClipPlane, pts: THREE.Vector3[]) => {
+    for (const p of pts) {
+      if (p.dot(pl.normal) > pl.originOffset + 1e-2) return false
+    }
+    return true
+  }
+  if (planesA) {
+    for (const pa of planesA) {
+      if (doesntSlice(pa, ptsB)) kept.push(pa)
     }
   }
-  return kept.length > 0 ? kept : undefined
+  if (planesB) {
+    for (const pb of planesB) {
+      if (doesntSlice(pb, ptsA)) kept.push(pb)
+    }
+  }
+  const deduped = dedupeClipPlanes(kept)
+  return deduped.length > 0 ? deduped : undefined
+}
+
+function syncConcaveClipPlanesField(chain: BevelEdgeChain): void {
+  if (chain.sign !== "concave") {
+    chain.concaveClipPlanes = undefined
+    return
+  }
+  const all = dedupeClipPlanes([
+    ...(chain.lateralClipPlanes ?? []),
+    ...(chain.closed ? [] : chain.startClipPlanes ?? []),
+    ...(chain.closed ? [] : chain.endClipPlanes ?? []),
+  ])
+  chain.concaveClipPlanes = all.length > 0 ? all : undefined
+}
+
+function buildOpenEndpointMap(
+  items: ResolvedSweepChain[]
+): Map<number, ResolvedSweepChain[]> {
+  const map = new Map<number, ResolvedSweepChain[]>()
+  for (const item of items) {
+    if (item.chain.closed || item.chain.vertexIds.length < 2) continue
+    const vStart = item.chain.vertexIds[0]
+    const vEnd = item.chain.vertexIds[item.chain.vertexIds.length - 1]
+    const a = map.get(vStart)
+    if (a) a.push(item)
+    else map.set(vStart, [item])
+    if (vEnd !== vStart) {
+      const b = map.get(vEnd)
+      if (b) b.push(item)
+      else map.set(vEnd, [item])
+    }
+  }
+  return map
+}
+
+function hasPartnerChainAtVertex(
+  item: ResolvedSweepChain,
+  vertId: number,
+  vertActiveChains: Map<number, ResolvedSweepChain[]>
+): boolean {
+  const list = vertActiveChains.get(vertId)
+  if (!list || list.length < 2) return false
+  return list.some((other) => other !== item)
+}
+
+function collectActiveClipPlanesForChain(
+  item: ResolvedSweepChain
+): BevelClipPlane[] {
+  const ch = item.chain
+  if (ch.sign === "concave") {
+    return dedupeClipPlanes([
+      ...(ch.lateralClipPlanes ?? []),
+      ...(ch.closed ? [] : ch.startClipPlanes ?? []),
+      ...(ch.closed ? [] : ch.endClipPlanes ?? []),
+    ])
+  }
+  return dedupeClipPlanes(ch.lateralClipPlanes ?? [])
 }
 
 function buildRingsForChain(
   chain: BevelEdgeChain,
   sizeMm: number,
   profile: BevelProfile,
-  includeEndOverhang: boolean
+  includeEndOverhang: boolean,
+  startHasPartner = false,
+  endHasPartner = false
 ): SweepRingsResult {
   const pts = chain.points
   const segCount = chain.closed ? pts.length : pts.length - 1
   const segDirs: THREE.Vector3[] = []
   const segProfiles: Array<ReturnType<typeof computeSegmentProfileOffsets>> = []
+  const filletSegments =
+    profile === "fillet"
+      ? computeFilletSegments(chain, sizeMm, segCount)
+      : FILLET_MIN_SEGMENTS
 
   for (let i = 0; i < segCount; i++) {
     const p0 = pts[i]
@@ -555,7 +826,8 @@ function buildRingsForChain(
         chain.segNormalsR[i],
         sizeMm,
         chain.sign,
-        profile
+        profile,
+        filletSegments
       )
     )
   }
@@ -570,13 +842,15 @@ function buildRingsForChain(
     chain,
     sizeMm,
     "start",
-    includeEndOverhang
+    includeEndOverhang,
+    startHasPartner
   )
   const endOverhang = computeEndpointOverhang(
     chain,
     sizeMm,
     "end",
-    includeEndOverhang
+    includeEndOverhang,
+    endHasPartner
   )
 
   if (chain.closed) {
@@ -734,13 +1008,22 @@ function buildSafeRingsForChain(
   chain: BevelEdgeChain,
   requestedSizeMm: number,
   profile: BevelProfile,
-  includeEndOverhang: boolean
+  includeEndOverhang: boolean,
+  startHasPartner = false,
+  endHasPartner = false
 ): { result: SweepRingsResult; appliedSizeMm: number; clamped: boolean } {
   const initialCap = Number.isFinite(chain.maxSafeSizeMm)
     ? Math.min(requestedSizeMm, chain.maxSafeSizeMm)
     : requestedSizeMm
   const trySize = Math.max(0.05, initialCap)
-  const first = buildRingsForChain(chain, trySize, profile, includeEndOverhang)
+  const first = buildRingsForChain(
+    chain,
+    trySize,
+    profile,
+    includeEndOverhang,
+    startHasPartner,
+    endHasPartner
+  )
   if (!first.inverted) {
     return {
       result: first,
@@ -756,7 +1039,14 @@ function buildSafeRingsForChain(
   let bestSize = lo
   for (let iter = 0; iter < 8; iter++) {
     const mid = 0.5 * (lo + hi)
-    const test = buildRingsForChain(chain, mid, profile, includeEndOverhang)
+    const test = buildRingsForChain(
+      chain,
+      mid,
+      profile,
+      includeEndOverhang,
+      startHasPartner,
+      endHasPartner
+    )
     if (!test.inverted) {
       best = test
       bestSize = mid
@@ -767,7 +1057,14 @@ function buildSafeRingsForChain(
   }
 
   if (!best) {
-    best = buildRingsForChain(chain, 0.05, profile, includeEndOverhang)
+    best = buildRingsForChain(
+      chain,
+      0.05,
+      profile,
+      includeEndOverhang,
+      startHasPartner,
+      endHasPartner
+    )
     bestSize = 0.05
   }
   return {
@@ -830,6 +1127,12 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
       endEndType: ch.startEndType,
       startSlopeRatio: ch.endSlopeRatio,
       endSlopeRatio: ch.startSlopeRatio,
+      startWallProfile: cloneWallProfile(ch.endWallProfile),
+      endWallProfile: cloneWallProfile(ch.startWallProfile),
+      startClipPlanes: cloneClipPlanes(ch.endClipPlanes),
+      endClipPlanes: cloneClipPlanes(ch.startClipPlanes),
+      lateralClipPlanes: cloneClipPlanes(ch.lateralClipPlanes),
+      concaveClipPlanes: cloneClipPlanes(ch.concaveClipPlanes),
     }
   }
 
@@ -883,6 +1186,12 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
         segTriL: [...group[i].chain.segTriL],
         segTriR: [...group[i].chain.segTriR],
         segmentIds: [...group[i].chain.segmentIds],
+        startClipPlanes: cloneClipPlanes(group[i].chain.startClipPlanes),
+        endClipPlanes: cloneClipPlanes(group[i].chain.endClipPlanes),
+        startWallProfile: cloneWallProfile(group[i].chain.startWallProfile),
+        endWallProfile: cloneWallProfile(group[i].chain.endWallProfile),
+        lateralClipPlanes: cloneClipPlanes(group[i].chain.lateralClipPlanes),
+        concaveClipPlanes: cloneClipPlanes(group[i].chain.concaveClipPlanes),
       }
 
       // Extend forward
@@ -896,6 +1205,13 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
         const nextOriented = orientChainFrom(group[nextIdx].chain, tailV)
         if (!canMiterJoin(merged, nextOriented)) break
         used[nextIdx] = 1
+        const prevPts = merged.points
+        merged.lateralClipPlanes = mergeLateralClipPlanes(
+          merged.lateralClipPlanes,
+          prevPts,
+          nextOriented.lateralClipPlanes,
+          nextOriented.points
+        )
         merged.vertexIds.push(...nextOriented.vertexIds.slice(1))
         merged.points.push(...nextOriented.points.slice(1))
         merged.segNormalsL.push(...nextOriented.segNormalsL)
@@ -914,12 +1230,9 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
         )
         merged.endEndType = nextOriented.endEndType
         merged.endSlopeRatio = nextOriented.endSlopeRatio
-        if (merged.sign === "concave") {
-          merged.concaveClipPlanes = mergeConcaveClipPlanes(
-            merged.concaveClipPlanes,
-            nextOriented.concaveClipPlanes
-          )
-        }
+        merged.endWallProfile = cloneWallProfile(nextOriented.endWallProfile)
+        merged.endClipPlanes = cloneClipPlanes(nextOriented.endClipPlanes)
+        syncConcaveClipPlanesField(merged)
       }
 
       // Extend backward if still open
@@ -938,6 +1251,13 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
         const prevOriented = orientChainFrom(rawPrev, prevStart)
         if (!canMiterJoin(prevOriented, merged)) break
         used[prevIdx] = 1
+        const curPts = merged.points
+        merged.lateralClipPlanes = mergeLateralClipPlanes(
+          prevOriented.lateralClipPlanes,
+          prevOriented.points,
+          merged.lateralClipPlanes,
+          curPts
+        )
         merged.vertexIds = [
           ...prevOriented.vertexIds.slice(0, -1),
           ...merged.vertexIds,
@@ -959,12 +1279,9 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
         )
         merged.startEndType = prevOriented.startEndType
         merged.startSlopeRatio = prevOriented.startSlopeRatio
-        if (merged.sign === "concave") {
-          merged.concaveClipPlanes = mergeConcaveClipPlanes(
-            merged.concaveClipPlanes,
-            prevOriented.concaveClipPlanes
-          )
-        }
+        merged.startWallProfile = cloneWallProfile(prevOriented.startWallProfile)
+        merged.startClipPlanes = cloneClipPlanes(prevOriented.startClipPlanes)
+        syncConcaveClipPlanesField(merged)
       }
 
       // Convert to closed loop if head === tail
@@ -975,6 +1292,11 @@ function stitchMiteredChains(items: ResolvedSweepChain[]): ResolvedSweepChain[] 
         merged.vertexIds.pop()
         merged.points.pop()
         merged.closed = true
+        merged.startWallProfile = undefined
+        merged.endWallProfile = undefined
+        merged.startClipPlanes = undefined
+        merged.endClipPlanes = undefined
+        syncConcaveClipPlanesField(merged)
       }
 
       result.push({
@@ -1039,6 +1361,45 @@ function resolveEnabledSweepChains(
         const segMatch = resolveSubsegmentOnly(topology, desc)
         if (segMatch) {
           chain = segmentAsChain(segMatch, topology)
+          const { sx, sy, sz } = topology.scale
+          const tStart = new THREE.Vector3(
+            desc.start[0] * sx,
+            desc.start[1] * sy,
+            desc.start[2] * sz
+          )
+          const tEnd = new THREE.Vector3(
+            desc.end[0] * sx,
+            desc.end[1] * sy,
+            desc.end[2] * sz
+          )
+          const p0 = chain.points[0]
+          const p1 = chain.points[1]
+          const fwdCost = p0.distanceTo(tStart) + p1.distanceTo(tEnd)
+          const revCost = p0.distanceTo(tEnd) + p1.distanceTo(tStart)
+          const pairedStart = fwdCost <= revCost ? tStart : tEnd
+          const pairedEnd = fwdCost <= revCost ? tEnd : tStart
+          const segDir = p1.clone().sub(p0)
+          if (segDir.lengthSq() > 1e-10) {
+            segDir.normalize()
+            const shavedStart = p0.clone().sub(pairedStart).dot(segDir)
+            if (shavedStart > 0.1 && chain.startEndType === "wall") {
+              chain.startEndType = "free"
+              chain.startClipPlanes = undefined
+              chain.startSlopeRatio = Math.max(
+                chain.startSlopeRatio ?? 0,
+                shavedStart / Math.max(0.05, entry.sizeMm)
+              )
+            }
+            const shavedEnd = pairedEnd.clone().sub(p1).dot(segDir)
+            if (shavedEnd > 0.1 && chain.endEndType === "wall") {
+              chain.endEndType = "free"
+              chain.endClipPlanes = undefined
+              chain.endSlopeRatio = Math.max(
+                chain.endSlopeRatio ?? 0,
+                shavedEnd / Math.max(0.05, entry.sizeMm)
+              )
+            }
+          }
         }
       }
 
@@ -1063,32 +1424,21 @@ function resolveSubsegmentOnly(
   const { sx, sy, sz } = topology.scale
   const targetStart = new THREE.Vector3(desc.start[0] * sx, desc.start[1] * sy, desc.start[2] * sz)
   const targetEnd = new THREE.Vector3(desc.end[0] * sx, desc.end[1] * sy, desc.end[2] * sz)
-  const descVec = targetEnd.clone().sub(targetStart)
-  const descLenSq = descVec.lengthSq()
-  if (descLenSq <= 1e-8) return null
-  const descDir = descVec.clone().multiplyScalar(1 / Math.sqrt(descLenSq))
-  const segMid = new THREE.Vector3()
-  const segDir = new THREE.Vector3()
-  const proj = new THREE.Vector3()
   let bestSeg = null
   let bestDistSq = 0.15 * 0.15
 
   for (const seg of topology.segments) {
     if (seg.sign !== desc.sign || seg.lengthMm <= 0.05) continue
-    segDir.subVectors(seg.end, seg.start)
-    const sLen = segDir.length()
-    if (sLen <= 1e-6) continue
-    segDir.multiplyScalar(1 / sLen)
-    if (Math.abs(segDir.dot(descDir)) < 0.95) continue
-
-    segMid.addVectors(seg.start, seg.end).multiplyScalar(0.5)
-    const t = Math.max(
-      0,
-      Math.min(1, segMid.clone().sub(targetStart).dot(descVec) / descLenSq)
+    if (!normalsMatchSubsegment(seg.normalL, seg.normalR, desc, topology.scale)) {
+      continue
+    }
+    const dSq = matchCollinearSegmentDistSq(
+      seg.start,
+      seg.end,
+      targetStart,
+      targetEnd
     )
-    proj.copy(targetStart).addScaledVector(descVec, t)
-    const dSq = segMid.distanceToSquared(proj)
-    if (dSq < bestDistSq) {
+    if (dSq !== null && dSq < bestDistSq) {
       bestDistSq = dSq
       bestSeg = seg
     }
@@ -1217,6 +1567,7 @@ export function buildBevelPreviewGeometries(
   entries: BevelModifierEntry[]
 ): BevelPreviewResult {
   const resolved = resolveEnabledSweepChains(topology, entries)
+  const vertActiveChains = buildOpenEndpointMap(resolved)
   const subRibbonCoords: number[] = []
   const uniRibbonCoords: number[] = []
   const subLineCoords: number[] = []
@@ -1236,11 +1587,25 @@ export function buildBevelPreviewGeometries(
   }
 
   for (const item of resolved) {
+    const startHasPartner =
+      !item.chain.closed &&
+      item.chain.vertexIds.length >= 2 &&
+      hasPartnerChainAtVertex(item, item.chain.vertexIds[0], vertActiveChains)
+    const endHasPartner =
+      !item.chain.closed &&
+      item.chain.vertexIds.length >= 2 &&
+      hasPartnerChainAtVertex(
+        item,
+        item.chain.vertexIds[item.chain.vertexIds.length - 1],
+        vertActiveChains
+      )
     const { result, appliedSizeMm, clamped } = buildSafeRingsForChain(
       item.chain,
       item.sizeMm,
       item.profile,
-      false
+      false,
+      startHasPartner,
+      endHasPartner
     )
     if (clamped) {
       warnings.push({
@@ -1250,9 +1615,10 @@ export function buildBevelPreviewGeometries(
       })
     }
 
+    const clipPlanes = collectActiveClipPlanesForChain(item)
     const ribbonRings =
-      item.chain.sign === "concave"
-        ? clipRibbonRingsToPlanes(result.ribbonRings, item.chain.concaveClipPlanes)
+      clipPlanes.length > 0
+        ? clipRibbonRingsToPlanes(result.ribbonRings, clipPlanes)
         : result.ribbonRings
     const { ringNormals } = result
     const ringCount = ribbonRings.length
@@ -1270,6 +1636,7 @@ export function buildBevelPreviewGeometries(
       const rNext = (r + 1) % ringCount
       const ringA = ribbonRings[r]
       const ringB = ribbonRings[rNext]
+      if (!ringA || !ringB || ringA.length < ribLen || ringB.length < ribLen) continue
       const nA = ringNormals[r]
       const nB = ringNormals[rNext]
 
@@ -1294,6 +1661,7 @@ export function buildBevelPreviewGeometries(
     if (!item.chain.closed) {
       for (const rIdx of [0, ringCount - 1]) {
         const ring = ribbonRings[rIdx]
+        if (!ring || ring.length < ribLen) continue
         const n = ringNormals[rIdx]
         for (let k = 0; k < ribLen - 1; k++) {
           pushPt(targetLines, ring[k], n, lift * 1.4)
@@ -1330,6 +1698,7 @@ export function buildBevelPreviewByEntry(
   entries: BevelModifierEntry[]
 ): BevelPreviewByEntryResult {
   const resolved = resolveEnabledSweepChains(topology, entries)
+  const vertActiveChains = buildOpenEndpointMap(resolved)
   const coordsByEntry = new Map<
     string,
     { ribbon: number[]; lines: number[]; removedWedge: number[] }
@@ -1354,11 +1723,25 @@ export function buildBevelPreviewByEntry(
   for (const item of resolved) {
     const bucket = coordsByEntry.get(item.entryId)
     if (!bucket) continue
+    const startHasPartner =
+      !item.chain.closed &&
+      item.chain.vertexIds.length >= 2 &&
+      hasPartnerChainAtVertex(item, item.chain.vertexIds[0], vertActiveChains)
+    const endHasPartner =
+      !item.chain.closed &&
+      item.chain.vertexIds.length >= 2 &&
+      hasPartnerChainAtVertex(
+        item,
+        item.chain.vertexIds[item.chain.vertexIds.length - 1],
+        vertActiveChains
+      )
     const { result, appliedSizeMm, clamped } = buildSafeRingsForChain(
       item.chain,
       item.sizeMm,
       item.profile,
-      false
+      false,
+      startHasPartner,
+      endHasPartner
     )
     if (clamped) {
       warnings.push({
@@ -1368,9 +1751,10 @@ export function buildBevelPreviewByEntry(
       })
     }
 
+    const clipPlanes = collectActiveClipPlanesForChain(item)
     const ribbonRings =
-      item.chain.sign === "concave"
-        ? clipRibbonRingsToPlanes(result.ribbonRings, item.chain.concaveClipPlanes)
+      clipPlanes.length > 0
+        ? clipRibbonRingsToPlanes(result.ribbonRings, clipPlanes)
         : result.ribbonRings
     const { ringNormals } = result
     const ringCount = ribbonRings.length
@@ -1384,6 +1768,7 @@ export function buildBevelPreviewByEntry(
       const rNext = (r + 1) % ringCount
       const ringA = ribbonRings[r]
       const ringB = ribbonRings[rNext]
+      if (!ringA || !ringB || ringA.length < ribLen || ringB.length < ribLen) continue
       const nA = ringNormals[r]
       const nB = ringNormals[rNext]
 
@@ -1406,6 +1791,7 @@ export function buildBevelPreviewByEntry(
     if (!item.chain.closed) {
       for (const rIdx of [0, ringCount - 1]) {
         const ring = ribbonRings[rIdx]
+        if (!ring || ring.length < ribLen) continue
         const n = ringNormals[rIdx]
         for (let k = 0; k < ribLen - 1; k++) {
           pushPt(bucket.lines, ring[k], n, lift * 1.4)
@@ -1420,10 +1806,13 @@ export function buildBevelPreviewByEntry(
       const pts = item.chain.points
       for (let r = 0; r < segCount; r++) {
         const rNext = (r + 1) % ringCount
-        const qLA = ribbonRings[r][0]
-        const qLB = ribbonRings[rNext][0]
-        const qRA = ribbonRings[r][ribLen - 1]
-        const qRB = ribbonRings[rNext][ribLen - 1]
+        const ringA = ribbonRings[r]
+        const ringB = ribbonRings[rNext]
+        if (!ringA || !ringB || ringA.length < ribLen || ringB.length < ribLen) continue
+        const qLA = ringA[0]
+        const qLB = ringB[0]
+        const qRA = ringA[ribLen - 1]
+        const qRB = ringB[ribLen - 1]
         const pA = pts[r]
         const pB = pts[rNext]
         const nA = ringNormals[r]
@@ -1449,6 +1838,7 @@ export function buildBevelPreviewByEntry(
       if (!item.chain.closed) {
         for (const rIdx of [0, ringCount - 1]) {
           const ring = ribbonRings[rIdx]
+          if (!ring || ring.length < ribLen) continue
           const p = pts[rIdx]
           const n = ringNormals[rIdx]
           for (let k = 0; k < ribLen - 1; k++) {
@@ -1704,7 +2094,9 @@ export function applyBevelToGeometry(
       stageResolved: ResolvedSweepChain[]
     ) => {
       if (stageResolved.length === 0) return
-      const orderedOps: Array<{ sign: "union" | "subtract"; manifold: ManifoldInstance }> = []
+      const unionOps: ManifoldInstance[] = []
+      const subtractOps: ManifoldInstance[] = []
+      const vertActiveChains = buildOpenEndpointMap(stageResolved)
 
       // Track open convex endpoints per welded vertex for optional unequal-size corner blends
       const concaveVertices = new Set<number>()
@@ -1764,11 +2156,25 @@ export function applyBevelToGeometry(
     }
 
     for (const item of stageResolved) {
+      const startHasPartner =
+        !item.chain.closed &&
+        item.chain.vertexIds.length >= 2 &&
+        hasPartnerChainAtVertex(item, item.chain.vertexIds[0], vertActiveChains)
+      const endHasPartner =
+        !item.chain.closed &&
+        item.chain.vertexIds.length >= 2 &&
+        hasPartnerChainAtVertex(
+          item,
+          item.chain.vertexIds[item.chain.vertexIds.length - 1],
+          vertActiveChains
+        )
       const { result, appliedSizeMm, clamped } = buildSafeRingsForChain(
         item.chain,
         item.sizeMm,
         item.profile,
-        true
+        true,
+        startHasPartner,
+        endHasPartner
       )
       if (clamped) {
         warnings.push({
@@ -1789,13 +2195,15 @@ export function applyBevelToGeometry(
           item.chain,
           appliedSizeMm,
           "start",
-          true
+          true,
+          startHasPartner
         )
         const endOverhang = computeEndpointOverhang(
           item.chain,
           appliedSizeMm,
           "end",
-          true
+          true,
+          endHasPartner
         )
         const pts = item.chain.points
         if (item.chain.startEndType === "free") {
@@ -1859,34 +2267,90 @@ export function applyBevelToGeometry(
         continue
       }
 
-      // Trim concave union tools flush against coplanar face extents and sloped free end faces
-      if (item.chain.sign === "concave" && item.chain.concaveClipPlanes?.length) {
-        for (const plane of item.chain.concaveClipPlanes) {
-          if (!toolManifold) break
-          const n = plane.normal
-          try {
-            const trimmed: ManifoldInstance = track(
-              toolManifold.trimByPlane([-n.x, -n.y, -n.z], -plane.originOffset)
-            )
-            if (trimmed.status() === "NoError" && !trimmed.isEmpty() && trimmed.volume() > 1e-6) {
-              toolManifold = trimmed
-            } else {
+      // Trim concave union tools and convex wall/rising-wall/sloped-end subtract tools flush
+      const clipPlanes = collectActiveClipPlanesForChain(item)
+      if (clipPlanes.length > 0) {
+        if (item.chain.sign === "concave") {
+          for (const plane of clipPlanes) {
+            if (!toolManifold) break
+            const n = plane.normal
+            try {
+              const trimmed: ManifoldInstance = track(
+                toolManifold.trimByPlane([-n.x, -n.y, -n.z], -plane.originOffset)
+              )
+              if (
+                trimmed.status() === "NoError" &&
+                !trimmed.isEmpty() &&
+                trimmed.volume() > 1e-6
+              ) {
+                toolManifold = trimmed
+              } else {
+                toolManifold = null
+              }
+            } catch {
               toolManifold = null
             }
-          } catch {
-            toolManifold = null
           }
-        }
-        if (!toolManifold) {
-          skippedChains++
-          continue
+          if (!toolManifold) {
+            skippedChains++
+            continue
+          }
+        } else {
+          for (const plane of clipPlanes) {
+            const n = plane.normal
+            try {
+              const trimmed: ManifoldInstance = track(
+                toolManifold.trimByPlane([-n.x, -n.y, -n.z], -plane.originOffset)
+              )
+              if (
+                trimmed.status() === "NoError" &&
+                !trimmed.isEmpty() &&
+                trimmed.volume() > 1e-6
+              ) {
+                toolManifold = trimmed
+              }
+            } catch {
+              // skip invalid clip plane instead of deleting the whole convex bevel
+            }
+          }
         }
       }
 
-      orderedOps.push({
-        sign: item.chain.sign === "concave" ? "union" : "subtract",
-        manifold: toolManifold,
-      })
+      // Trim open convex cutters against exact extruded end-wall profiles (barrel/fillet/slope)
+      if (!item.chain.closed && item.chain.sign === "convex") {
+        const wallGuards: BevelEndWallProfile[] = []
+        if (item.chain.startWallProfile && !startHasPartner) {
+          wallGuards.push(item.chain.startWallProfile)
+        }
+        if (item.chain.endWallProfile && !endHasPartner) {
+          wallGuards.push(item.chain.endWallProfile)
+        }
+        for (const wp of wallGuards) {
+          const guardRaw = buildEndWallGuardManifold(manifoldApi, wp, appliedSizeMm)
+          if (!guardRaw) continue
+          const guard = track(guardRaw)
+          try {
+            const trimmed: ManifoldInstance = track(
+              Manifold.difference(toolManifold, guard)
+            )
+            if (
+              trimmed.status() === "NoError" &&
+              !trimmed.isEmpty() &&
+              trimmed.volume() > 1e-6
+            ) {
+              toolManifold = trimmed
+            }
+          } catch {
+            // keep untrimmed cutter if boolean guard trim fails
+          }
+        }
+      }
+
+      if (item.chain.sign === "concave") {
+        unionOps.push(toolManifold)
+      } else {
+        subtractOps.push(toolManifold)
+      }
       appliedChains++
     }
 
@@ -1934,7 +2398,7 @@ export function applyBevelToGeometry(
       try {
         const cornerHull = Manifold.hull(allPts)
         if (cornerHull.status() === "NoError" && cornerHull.volume() > 1e-6) {
-          orderedOps.push({ sign: "subtract", manifold: track(cornerHull) })
+          subtractOps.push(track(cornerHull))
         } else {
           cornerHull.delete()
         }
@@ -1943,22 +2407,16 @@ export function applyBevelToGeometry(
       }
     }
 
-    // Execute CSG in bevel list order, batching consecutive same-sign ops for performance
-    let opIdx = 0
-    while (opIdx < orderedOps.length) {
-      const sign = orderedOps[opIdx].sign
-      const batch: ManifoldInstance[] = []
-      while (opIdx < orderedOps.length && orderedOps[opIdx].sign === sign) {
-        batch.push(orderedOps[opIdx].manifold)
-        opIdx++
-      }
-      if (sign === "union") {
-        solid = track(Manifold.union([solid, ...batch]))
-      } else {
-        const cutter =
-          batch.length === 1 ? batch[0] : track(Manifold.union(batch))
-        solid = track(Manifold.difference(solid, cutter))
-      }
+    // Deterministic within-stage ordering: union (concave) ops first, then subtract (convex) ops
+    if (unionOps.length > 0) {
+      solid = track(Manifold.union([solid, ...unionOps]))
+    }
+    if (subtractOps.length > 0) {
+      const cutter =
+        subtractOps.length === 1
+          ? subtractOps[0]
+          : track(Manifold.union(subtractOps))
+      solid = track(Manifold.difference(solid, cutter))
     }
     }
 
@@ -1986,6 +2444,16 @@ export function applyBevelToGeometry(
       stageGeom.dispose()
       if (stageTopo.tooDense) continue
 
+      const scaleNormalToScaled = (
+        n: [number, number, number]
+      ): [number, number, number] => {
+        const vx = n[0] / sx
+        const vy = n[1] / sy
+        const vz = n[2] / sz
+        const len = Math.hypot(vx, vy, vz)
+        if (len <= 1e-12) return n
+        return [vx / len, vy / len, vz / len]
+      }
       const scaledEntry: BevelModifierEntry = {
         ...entry,
         edges: entry.edges.map((d) => ({
@@ -1993,6 +2461,8 @@ export function applyBevelToGeometry(
           start: [d.start[0] * sx, d.start[1] * sy, d.start[2] * sz],
           end: [d.end[0] * sx, d.end[1] * sy, d.end[2] * sz],
           mid: [d.mid[0] * sx, d.mid[1] * sy, d.mid[2] * sz],
+          normalA: scaleNormalToScaled(d.normalA),
+          normalB: scaleNormalToScaled(d.normalB),
         })),
       }
       const stageResolved = resolveEnabledSweepChains(
@@ -2003,10 +2473,6 @@ export function applyBevelToGeometry(
       // Multi-segment / L-shaped chains have diagonal start->end chords, so match each base segment individually
       if (stageResolved.length === 0) {
         const seenChains = new Set<string>()
-        const segMid = new THREE.Vector3()
-        const segDir = new THREE.Vector3()
-        const baseDir = new THREE.Vector3()
-        const proj = new THREE.Vector3()
         const extraRaw: ResolvedSweepChain[] = []
         for (const desc of entry.edges) {
           const baseMatch = resolveEdgeDescriptor(topology, desc, false)
@@ -2021,24 +2487,14 @@ export function applyBevelToGeometry(
           for (let bi = 0; bi < segCount; bi++) {
             const bp0 = basePts[bi]
             const bp1 = basePts[(bi + 1) % basePts.length]
-            baseDir.subVectors(bp1, bp0)
-            const bLenSq = baseDir.lengthSq()
-            if (bLenSq <= 1e-8) continue
-            const bDirUnit = baseDir.clone().multiplyScalar(1 / Math.sqrt(bLenSq))
             for (const seg of stageTopo.segments) {
               if (seg.sign !== desc.sign || seg.lengthMm <= 0.05) continue
-              segDir.subVectors(seg.end, seg.start)
-              const sLen = segDir.length()
-              if (sLen <= 1e-6) continue
-              segDir.multiplyScalar(1 / sLen)
-              if (Math.abs(segDir.dot(bDirUnit)) < 0.95) continue
-              segMid.addVectors(seg.start, seg.end).multiplyScalar(0.5)
-              const t = Math.max(
-                0,
-                Math.min(1, segMid.clone().sub(bp0).dot(baseDir) / bLenSq)
-              )
-              proj.copy(bp0).addScaledVector(baseDir, t)
-              if (segMid.distanceToSquared(proj) < 0.15 * 0.15) {
+              if (!normalsMatchSubsegment(seg.normalL, seg.normalR, desc, topology.scale)) {
+                continue
+              }
+              if (
+                matchCollinearSegmentDistSq(seg.start, seg.end, bp0, bp1) !== null
+              ) {
                 const parent = stageTopo.chainMap.get(seg.chainId)
                 const ch = parent ?? segmentAsChain(seg, stageTopo)
                 if (!seenChains.has(ch.id)) {
