@@ -217,5 +217,5 @@ export async function generateTechnicalDrawingPdf(
 
   const blob = await svgsToA4PdfBlob(svgPages, orientation)
   const base = sanitizePdfFilename(title.trim() || defaultTitle)
-  return { blob, filename: `${base}_a4.pdf` }
+  return { blob, filename: `${base}.pdf` }
 }
