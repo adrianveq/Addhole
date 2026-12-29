@@ -5,11 +5,13 @@ import {
   LengthUnit,
   PlateAxisVisibility,
   PrimitiveKind,
+  SavedMeasurement,
   SnapAction,
   SvgModalState,
 } from "../types/editor"
 import { ConfirmModal } from "./modals/ConfirmModal"
 import type { ExportFormat } from "../utils/exportVolume"
+import type { ExportPartItem } from "../utils/projectFileActions"
 
 const ExportModal = React.lazy(() =>
   import("./modals/ExportModal").then((m) => ({ default: m.ExportModal }))
@@ -111,6 +113,9 @@ export function EditorModals({
   selectedIds,
   assemblyCsgCacheRef,
   getExportRoots,
+  measurements,
+  plateName,
+  buildDrawingPartsTask,
   onConfirmExport,
 }: {
   glass: React.CSSProperties
@@ -213,6 +218,12 @@ export function EditorModals({
     >
   >
   getExportRoots: (selectedOnly: boolean) => import("../types/editor").SceneObject[]
+  measurements: SavedMeasurement[]
+  plateName: string
+  buildDrawingPartsTask: (rootIds: string[]) => {
+    promise: Promise<ExportPartItem[]>
+    cancel: () => void
+  }
   onConfirmExport: (format: ExportFormat, scope: "selected" | "all") => void
 }) {
   const [hasOpenedAddMenu, setHasOpenedAddMenu] = React.useState(addMenuOpen)
@@ -378,6 +389,10 @@ export function EditorModals({
             selectedIds={selectedIds}
             assemblyCsgCacheRef={assemblyCsgCacheRef}
             getExportRoots={getExportRoots}
+            measurements={measurements}
+            lengthUnit={lengthUnit}
+            plateName={plateName}
+            buildDrawingPartsTask={buildDrawingPartsTask}
             onClose={() => setExportModalOpen(false)}
             onConfirmExport={onConfirmExport}
           />

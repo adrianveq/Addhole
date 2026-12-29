@@ -1,7 +1,7 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
 import * as THREE from "three"
-import { SceneObject } from "../../types/editor"
+import { SavedMeasurement, SceneObject } from "../../types/editor"
 import {
   EXPORT_MATERIALS,
   ExportFormat,
@@ -9,11 +9,13 @@ import {
   computeExportVolumeStats,
 } from "../../utils/exportVolume"
 import { safeGetItemWithLegacy, safeSetItem } from "../../utils/safeStorage"
-import { modalBackdrop } from "../../styles/uiStyles"
+import type { ExportPartItem } from "../../utils/projectFileActions"
+import { MODAL_WIDTH_LG, MODAL_WIDTH_MD, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
+import { ExportDrawingCard } from "./ExportDrawingCard"
 
 const STORAGE_FORMAT_KEY = "addhole.exportFormat"
 const LEGACY_STORAGE_FORMAT_KEY = "adivi.exportFormat"
@@ -246,6 +248,13 @@ export interface ExportModalProps {
     >
   >
   getExportRoots: (selectedOnly: boolean) => SceneObject[]
+  measurements: SavedMeasurement[]
+  lengthUnit: "mm" | "cm"
+  plateName: string
+  buildDrawingPartsTask: (rootIds: string[]) => {
+    promise: Promise<ExportPartItem[]>
+    cancel: () => void
+  }
   onClose: () => void
   onConfirmExport: (format: ExportFormat, scope: "selected" | "all") => void
 }
@@ -260,6 +269,10 @@ export function ExportModal({
   selectedIds,
   assemblyCsgCacheRef,
   getExportRoots,
+  measurements,
+  lengthUnit,
+  plateName,
+  buildDrawingPartsTask,
   onClose,
   onConfirmExport,
 }: ExportModalProps) {
@@ -325,40 +338,39 @@ export function ExportModal({
     },
   ]
 
-  const meshOptions: Array<{
+  const secondaryOptions: Array<{
     id: ExportFormat
     label: string
     desc: string
+    showPrintBadge?: boolean
   }> = [
     { id: "obj", label: "OBJ", desc: t("modal.export.objDesc") },
     { id: "glb", label: "GLB", desc: t("modal.export.glbDesc") },
+    {
+      id: "3mf",
+      label: "3MF",
+      desc: t("modal.export.threemfDesc"),
+      showPrintBadge: true,
+    },
   ]
 
-  const threeMfOption: {
-    id: ExportFormat
-    label: string
-    desc: string
-    showPrintBadge?: boolean
-  } = {
-    id: "3mf",
-    label: "3MF",
-    desc: t("modal.export.threemfDesc"),
-    showPrintBadge: true,
-  }
-
-  const renderFormatOption = (opt: {
-    id: ExportFormat
-    label: string
-    desc: string
-    showPrintBadge?: boolean
-    disabled?: boolean
-  }) => {
+  const renderFormatOption = (
+    opt: {
+      id: ExportFormat
+      label: string
+      desc: string
+      showPrintBadge?: boolean
+      disabled?: boolean
+    },
+    compact = false
+  ) => {
     const active = effectiveFormat === opt.id
     return (
       <button
         key={opt.id}
         type="button"
         disabled={opt.disabled}
+        title={opt.desc}
         onClick={() => {
           if (opt.disabled) return
           handleSelectFormat(opt.id)
@@ -367,8 +379,14 @@ export function ExportModal({
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 10,
-          padding: isPhoneLandscape ? "7px 10px" : "9px 12px",
+          gap: compact ? 6 : 10,
+          padding: compact
+            ? isPhoneLandscape
+              ? "7px 8px"
+              : "9px 10px"
+            : isPhoneLandscape
+              ? "7px 10px"
+              : "9px 12px",
           borderRadius: rSm,
           border: `1px solid ${active ? accentBorder : "rgba(255,255,255,0.12)"}`,
           background: active ? `${accent}2E` : "rgba(255,255,255,0.03)",
@@ -384,7 +402,7 @@ export function ExportModal({
             style={{
               display: "inline-flex",
               alignItems: "center",
-              gap: 6,
+              gap: compact ? 5 : 6,
             }}
           >
             <span style={{ fontSize: 13, fontWeight: 700 }}>{opt.label}</span>
@@ -392,7 +410,19 @@ export function ExportModal({
               <PrintFriendlyBadge title={t("inspector.text.printFriendly")} />
             )}
           </span>
-          <span style={{ fontSize: 11.5, color: "#94A3B8" }}>{opt.desc}</span>
+          {!compact && (
+            <span
+              style={{
+                fontSize: 11.5,
+                color: "#94A3B8",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {opt.desc}
+            </span>
+          )}
         </div>
         <span
           aria-hidden="true"
@@ -419,7 +449,10 @@ export function ExportModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: SHOW_EXPORT_VOLUME_PANEL && isPhoneLandscape ? 640 : 420,
+          maxWidth:
+            SHOW_EXPORT_VOLUME_PANEL && isPhoneLandscape
+              ? MODAL_WIDTH_LG
+              : MODAL_WIDTH_MD,
           borderRadius: radius,
           padding: isPhoneLandscape ? "12px 14px" : 18,
           display: "flex",
@@ -438,7 +471,7 @@ export function ExportModal({
         >
           <strong style={{ fontSize: 15, display: "inline-flex", alignItems: "center", gap: 7 }}>
             <Icon name="download" size={18} />
-            {t("modal.export.title", { count: activeRoots.length })}
+            {t("modal.export.title")}
           </strong>
           <button
             type="button"
@@ -517,14 +550,32 @@ export function ExportModal({
           </span>
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-              {stlOptions.map(renderFormatOption)}
+              {stlOptions.map((opt) => renderFormatOption(opt))}
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-              {meshOptions.map(renderFormatOption)}
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
+              {secondaryOptions.map((opt) => renderFormatOption(opt, true))}
             </div>
-            {renderFormatOption(threeMfOption)}
           </div>
         </div>
+
+        <div
+          style={{
+            height: 1,
+            background: "rgba(255,255,255,0.08)",
+          }}
+        />
+
+        <ExportDrawingCard
+          activeRoots={activeRoots}
+          activeScope={activeScope}
+          objects={objects}
+          measurements={measurements}
+          lengthUnit={lengthUnit}
+          plateName={plateName}
+          rSm={rSm}
+          isPhoneLandscape={isPhoneLandscape}
+          buildDrawingPartsTask={buildDrawingPartsTask}
+        />
         </div>
 
         {SHOW_EXPORT_VOLUME_PANEL && stats && (
@@ -642,9 +693,7 @@ export function ExportModal({
               opacity: activeRoots.length > 0 ? 1 : 0.45,
             }}
           >
-            {t("modal.export.confirmBtn", {
-              format: effectiveFormat === "zip" ? "ZIP" : effectiveFormat.toUpperCase(),
-            })}
+            {t("modal.export.confirmBtn", { count: activeRoots.length })}
           </button>
         </div>
       </div>

@@ -3,7 +3,7 @@ import changelogRaw from "../../../CHANGELOG.md?raw"
 import changelogPlRaw from "../../../CHANGELOG.pl.md?raw"
 import { APP_VERSION } from "../../constants/editorConfig"
 import { useLanguage } from "../../i18n/LanguageContext"
-import { ACCENT_GRADIENT, iconBtn, modalBackdrop } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, MODAL_WIDTH_LG, modalBackdrop } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
@@ -470,7 +470,7 @@ export function ChangelogModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: isPhoneLandscape ? 560 : 500,
+          maxWidth: MODAL_WIDTH_LG,
           height: isPhoneLandscape ? "calc(100dvh - 16px)" : 500,
           maxHeight: isPhoneLandscape ? "calc(100dvh - 16px)" : "88dvh",
           boxSizing: "border-box",

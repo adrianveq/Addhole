@@ -35,3 +35,23 @@ export function safeRemoveItem(key: string): void {
     // Ignore storage failures (private mode, sandboxed iframe)
   }
 }
+
+export function clearStoredSettings(excludeKeys: readonly string[] = []): void {
+  try {
+    if (typeof window === "undefined") return
+    const excluded = new Set(excludeKeys)
+    const keysToRemove: string[] = []
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i)
+      if (!key || excluded.has(key)) continue
+      if (key.startsWith("addhole") || key.startsWith("adivi")) {
+        keysToRemove.push(key)
+      }
+    }
+    for (const key of keysToRemove) {
+      window.localStorage.removeItem(key)
+    }
+  } catch {
+    // Ignore storage failures (private mode, sandboxed iframe)
+  }
+}

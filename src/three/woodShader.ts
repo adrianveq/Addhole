@@ -1,14 +1,14 @@
 import * as THREE from "three"
 
-const WOOD_CACHE_KEY = "addhole-wood-v3"
-const METAL_CACHE_KEY = "addhole-metal-v3"
-const STD_CACHE_KEY = "addhole-std-v3"
+const WOOD_CACHE_KEY = "addhole-wood-v5"
+const METAL_CACHE_KEY = "addhole-metal-v5"
+const STD_CACHE_KEY = "addhole-std-v5"
 
 export type SurfaceShaderMode = "none" | "wood" | "metal"
 
 const overhangUniforms = {
   uOverhangEnabled: { value: 1 },
-  uOverhangThreshold: { value: Math.sin((45 * Math.PI) / 180) },
+  uOverhangAngleDeg: { value: 45 },
 }
 let globalOverhangEnabled = true
 
@@ -16,7 +16,7 @@ export function setGlobalOverhangOverlay(enabled: boolean, angleDeg = 45): void 
   globalOverhangEnabled = enabled
   overhangUniforms.uOverhangEnabled.value = enabled ? 1 : 0
   const clamped = THREE.MathUtils.clamp(angleDeg, 15, 80)
-  overhangUniforms.uOverhangThreshold.value = Math.sin((clamped * Math.PI) / 180)
+  overhangUniforms.uOverhangAngleDeg.value = clamped
 }
 
 export function isGlobalOverhangEnabled(): boolean {
@@ -113,7 +113,7 @@ function ensureWoodShaderHook(material: THREE.MeshStandardMaterial): void {
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uOverhangEnabled = overhangUniforms.uOverhangEnabled
-    shader.uniforms.uOverhangThreshold = overhangUniforms.uOverhangThreshold
+    shader.uniforms.uOverhangAngleDeg = overhangUniforms.uOverhangAngleDeg
     shader.uniforms.uOverhangSelf = selfUniform
 
     const mode = material.userData.surfaceMode as SurfaceShaderMode | undefined
@@ -134,21 +134,31 @@ function ensureWoodShaderHook(material: THREE.MeshStandardMaterial): void {
       )
 
     const overhangFragDecls =
-      "varying float vOverhangWorldZ;\nuniform float uOverhangEnabled;\nuniform float uOverhangThreshold;\nuniform float uOverhangSelf;"
+      "varying float vOverhangWorldZ;\nuniform float uOverhangEnabled;\nuniform float uOverhangAngleDeg;\nuniform float uOverhangSelf;"
     const overhangFragCode = `
         if (uOverhangEnabled > 0.5 && uOverhangSelf > 0.5) {
           float ohZMask = smoothstep(0.15, 0.35, vOverhangWorldZ);
           if (ohZMask > 0.0) {
             float ohWorldNrmZ = dot(viewMatrix[2].xyz, nonPerturbedNormal);
             float ohDown = -ohWorldNrmZ;
-            float ohMask = smoothstep(uOverhangThreshold - 0.025, uOverhangThreshold + 0.025, ohDown) * ohZMask;
-            if (ohMask > 0.001) {
-              float tOh = clamp((ohDown - uOverhangThreshold) / max(0.05, 1.0 - uOverhangThreshold), 0.0, 1.0);
-              vec3 ohCol = mix(vec3(0.95, 0.34, 0.04), vec3(0.86, 0.05, 0.04), tOh);
-              float ohLuma = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
-              vec3 ohTint = ohCol * mix(0.62, 1.02, clamp(ohLuma * 1.4, 0.0, 1.0));
-              float ohStrength = mix(0.56, 0.78, tOh) * ohMask;
-              outgoingLight = mix(outgoingLight, ohTint, ohStrength);
+            if (ohDown > 0.0) {
+              float ohDeg = degrees(asin(clamp(ohDown, 0.0, 1.0)));
+              float ohStartDeg = uOverhangAngleDeg;
+              if (ohDeg > ohStartDeg) {
+                float tOh = clamp((ohDeg - ohStartDeg) / max(5.0, 90.0 - ohStartDeg), 0.0, 1.0);
+                float ohFadeIn = smoothstep(0.0, 0.08, tOh);
+                float ohStrength = 0.80 * pow(tOh, 0.85) * ohFadeIn * ohZMask;
+                if (ohStrength > 0.001) {
+                  vec3 ohCol = mix(
+                    mix(vec3(0.98, 0.60, 0.08), vec3(0.95, 0.30, 0.04), smoothstep(0.0, 0.45, tOh)),
+                    vec3(0.86, 0.05, 0.04),
+                    smoothstep(0.40, 1.0, tOh)
+                  );
+                  float ohLuma = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+                  vec3 ohTint = ohCol * mix(0.62, 1.02, clamp(ohLuma * 1.4, 0.0, 1.0));
+                  outgoingLight = mix(outgoingLight, ohTint, ohStrength);
+                }
+              }
             }
           }
         }`

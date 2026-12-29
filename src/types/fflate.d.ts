@@ -14,4 +14,8 @@ declare module "fflate" {
     files: Record<string, Uint8Array>,
     options?: { level?: number }
   ): Uint8Array
+  export function zlibSync(
+    data: Uint8Array,
+    options?: { level?: number }
+  ): Uint8Array
 }

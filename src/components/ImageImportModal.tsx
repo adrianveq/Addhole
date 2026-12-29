@@ -4,7 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { LengthUnit } from "../types/editor"
 import { fmt } from "../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
-import { ACCENT_GRADIENT, iconBtn, inp, lbl, modalBackdrop, rangePctStyle } from "../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, inp, lbl, MODAL_WIDTH_LG, modalBackdrop, rangePctStyle } from "../styles/uiStyles"
 import {
   buildLithophaneGeometry,
   buildShapeFromImageData,
@@ -581,7 +581,7 @@ export function ImageImportModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: isPhoneLandscape ? 740 : isMobile ? "100%" : 580,
+          maxWidth: isMobile ? "100%" : MODAL_WIDTH_LG,
           height: isPhoneLandscape ? "calc(100dvh - 16px)" : undefined,
           maxHeight: isPhoneLandscape ? "calc(100dvh - 16px)" : "calc(100dvh - 24px)",
           overflow: isPhoneLandscape ? "hidden" : undefined,

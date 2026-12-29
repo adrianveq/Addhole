@@ -1,7 +1,7 @@
 import * as React from "react"
 import { ConfirmDialogState } from "../../types/editor"
 import { useT } from "../../i18n/LanguageContext"
-import { modalBackdrop } from "../../styles/uiStyles"
+import { MODAL_WIDTH_SM, modalBackdrop } from "../../styles/uiStyles"
 
 export function ConfirmModal({
   glass,
@@ -26,7 +26,7 @@ export function ConfirmModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: 340,
+          maxWidth: MODAL_WIDTH_SM,
           borderRadius: radius,
           padding: 18,
           display: "flex",

@@ -15,7 +15,7 @@ import {
   recordDiagnosticEvent,
   setDiagnosticSceneStatsProvider,
 } from "./utils/diagnostics"
-import { safeGetItem, safeGetItemWithLegacy, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
+import { clearStoredSettings, safeGetItem, safeGetItemWithLegacy, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
 import { usePanelLayout } from "./hooks/usePanelLayout"
@@ -184,6 +184,7 @@ import {
 import { createTextShapeGeometry } from "./three/textShape"
 import { computeMinWorldZForGeometry } from "./three/meshBvh"
 import {
+  createGroupCsgExportTask,
   createGroupCsgTask,
   packGeometry,
   packSceneObject,
@@ -410,6 +411,14 @@ export function AddHoleModelViewer() {
   React.useEffect(() => {
     safeSetItem("addhole.overhangAngleDeg", String(overhangAngleDeg))
   }, [overhangAngleDeg])
+  const handleResetUiAll = React.useCallback(() => {
+    clearStoredSettings(["addhole_language"])
+    resetUiTheme()
+    setShowOverhangs(true)
+    setOverhangAngleDeg(45)
+    setShowWireframe(false)
+    setShowQuads(false)
+  }, [resetUiTheme])
   const [exportModalOpen, setExportModalOpen] = React.useState(false)
 
   // Snapshot settings
@@ -6291,6 +6300,23 @@ export function AddHoleModelViewer() {
     }
   }
 
+  const buildDrawingPartsTask = React.useCallback(
+    (rootIds: string[]) => {
+      if (!rootIds.length) {
+        return {
+          promise: Promise.resolve([]),
+          cancel: () => {},
+        }
+      }
+      return createGroupCsgExportTask({
+        type: "export",
+        objects: objects.map(packSceneObject),
+        objectIds: rootIds,
+      })
+    },
+    [objects]
+  )
+
   const handleConfirmExport = (format: ExportFormat, scope: "selected" | "all") => {
     setExportModalOpen(false)
     const hasSel = scope === "selected"
@@ -6525,12 +6551,21 @@ export function AddHoleModelViewer() {
           : objectsWithFolderGhost(objects, currentFolderId),
     [objects, currentFolderId, editingGroupState, editingVectorId]
   )
+  const displayPlateName =
+    plateName === "Plate" ? t("plate.defaultName") : plateName
+  const handleRenamePlate = React.useCallback(
+    (name: string) => {
+      if (name === displayPlateName && plateName === "Plate") return
+      setPlateName(name)
+    },
+    [displayPlateName, plateName]
+  )
   const breadcrumbs = React.useMemo(
     () =>
       folderBreadcrumbs(objects, currentFolderId).map((crumb) =>
-        crumb.id === null ? { ...crumb, name: plateName } : crumb
+        crumb.id === null ? { ...crumb, name: displayPlateName } : crumb
       ),
-    [objects, currentFolderId, plateName]
+    [objects, currentFolderId, displayPlateName]
   )
   const scaleRefLength = lengthUnit === "mm" ? bananaCm * 10 : bananaCm
   const refTooltip = customRefModel
@@ -6692,9 +6727,9 @@ export function AddHoleModelViewer() {
         gridDepthCm={gridDepthCm}
         gridStepCm={gridStepCm}
         plateAxes={plateAxes}
-        plateName={plateName}
+        plateName={displayPlateName}
         printerLabel={platePrinterLabel}
-        onRenamePlate={setPlateName}
+        onRenamePlate={handleRenamePlate}
         placementPreview={placementPreview}
         alignPreview={alignPreview}
         mirrorPreview={mirrorPreview}
@@ -7224,6 +7259,9 @@ export function AddHoleModelViewer() {
         selectedIds={selectedIds}
         assemblyCsgCacheRef={assemblyCsgCacheRef}
         getExportRoots={getExportRoots}
+        measurements={measurements}
+        plateName={plateName}
+        buildDrawingPartsTask={buildDrawingPartsTask}
         onConfirmExport={handleConfirmExport}
       />
 
@@ -7538,14 +7576,13 @@ export function AddHoleModelViewer() {
         onOpenChangelog={() => setChangelogModalOpen(true)}
         onNewProject={requestNewProject}
         onSaveProject={handleSaveProjectFile}
-        onExport={handleExportStl}
-        onExport3mf={handleExport3mf}
+        onExport={() => setExportModalOpen(true)}
         onSnapshot={executeSnapshot}
         onSnapshotSettings={() => setSnapshotModalOpen(true)}
         canSaveProject={objects.length > 0}
         uiTheme={uiTheme}
         onChangeUiTheme={patchUiTheme}
-        onResetUiTheme={resetUiTheme}
+        onResetUiTheme={handleResetUiAll}
         onTriggerFileInput={() => triggerFileInput()}
         addMenuOpen={addMenuOpen}
         setAddMenuOpen={setAddMenuOpen}

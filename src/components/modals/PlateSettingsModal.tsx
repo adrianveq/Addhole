@@ -15,6 +15,8 @@ import {
   iconBtn,
   inp,
   lbl,
+  MODAL_WIDTH_LG,
+  MODAL_WIDTH_MD,
   modalBackdrop,
   neutralChipBtn,
 } from "../../styles/uiStyles"
@@ -547,7 +549,7 @@ export function PlateSettingsModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: isPhoneLandscape ? 640 : 390,
+          maxWidth: isPhoneLandscape ? MODAL_WIDTH_LG : MODAL_WIDTH_MD,
           borderRadius: radius,
           padding: isPhoneLandscape ? "12px 14px" : 18,
           display: "flex",
@@ -801,6 +803,9 @@ export function PlateSettingsModal({
                   fontSize: 11.5,
                   whiteSpace: "nowrap",
                   cursor: "pointer",
+                  width: 24,
+                  flexShrink: 0,
+                  textAlign: "left",
                 }}
               >
                 {draftUnit}
@@ -861,8 +866,8 @@ export function PlateSettingsModal({
             }}
             title={
               isPl
-                ? "Podświetla w widoku 3D ściany pochylone bardziej niż podany kąt (miejsca, które przy druku 3D mogą wymagać podpór)."
-                : "Highlights surfaces tilted steeper than the set angle (areas that may need supports when 3D printing)."
+                ? "Podświetla ściany zwrócone w dół (gradient do czerwonego przy 90°)"
+                : "Highlights downward-facing surfaces (gradient to red at 90°)"
             }
           >
             <input
@@ -882,6 +887,11 @@ export function PlateSettingsModal({
           </label>
 
           <div
+            title={
+              isPl
+                ? "Kąt początkowy gradientu (°)"
+                : "Gradient start angle (°)"
+            }
             style={{
               display: "flex",
               alignItems: "center",
@@ -893,7 +903,7 @@ export function PlateSettingsModal({
             <StepperNumberInput
               className="addhole-num-input"
               type="number"
-              aria-label={isPl ? "Kąt progu nawisów (°)" : "Overhang angle threshold (°)"}
+              aria-label={isPl ? "Kąt początkowy nawisów (°)" : "Overhang start angle (°)"}
               min={15}
               max={80}
               step={1}
@@ -921,7 +931,18 @@ export function PlateSettingsModal({
               }}
               style={{ ...inp, minWidth: 0 }}
             />
-            <span style={{ color: "#94A3B8", fontSize: 12, whiteSpace: "nowrap" }}>°</span>
+            <span
+              style={{
+                color: "#94A3B8",
+                fontSize: 12,
+                whiteSpace: "nowrap",
+                width: 24,
+                flexShrink: 0,
+                textAlign: "left",
+              }}
+            >
+              °
+            </span>
           </div>
         </div>
 

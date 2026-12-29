@@ -1,6 +1,6 @@
 import * as React from "react"
 import { SnapAction } from "../../types/editor"
-import { ACCENT_GRADIENT, iconBtn, modalBackdrop } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, MODAL_WIDTH_MD, MODAL_WIDTH_SM, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
@@ -47,7 +47,7 @@ export function SnapshotModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: isPhoneLandscape ? 460 : 330,
+          maxWidth: isPhoneLandscape ? MODAL_WIDTH_MD : MODAL_WIDTH_SM,
           borderRadius: radius,
           padding: isPhoneLandscape ? "12px 14px" : 18,
           display: "flex",

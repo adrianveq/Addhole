@@ -12,6 +12,10 @@ export function rangePctStyle(
   return { "--range-pct": `${pct}%` } as React.CSSProperties
 }
 
+export const MODAL_WIDTH_SM = 340
+export const MODAL_WIDTH_MD = 420
+export const MODAL_WIDTH_LG = 560
+
 export const modalBackdrop: React.CSSProperties = {
   position: "absolute",
   inset: 0,

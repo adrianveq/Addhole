@@ -2,7 +2,7 @@ import * as React from "react"
 import { BevelMode, LengthUnit } from "../../types/editor"
 import { fmt } from "../../utils/format"
 import { lengthFromDisplay, lengthStep, lengthToDisplay } from "../../utils/dimUnits"
-import { ACCENT_GRADIENT, iconBtn, inp, lbl, modalBackdrop, neutralChipBtn } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, inp, lbl, MODAL_WIDTH_MD, modalBackdrop, neutralChipBtn } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
@@ -62,7 +62,7 @@ export function RoundedBoxModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: isPhoneLandscape ? 480 : 400,
+          maxWidth: MODAL_WIDTH_MD,
           borderRadius: radius,
           padding: isPhoneLandscape ? "12px 14px" : 18,
           display: "flex",

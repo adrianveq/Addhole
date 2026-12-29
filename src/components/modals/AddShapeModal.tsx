@@ -1,7 +1,7 @@
 import * as React from "react"
 import { PrimitiveKind } from "../../types/editor"
 import { createPrimitiveGeometry } from "../../three/geometryOps"
-import { iconBtn, modalBackdrop } from "../../styles/uiStyles"
+import { iconBtn, MODAL_WIDTH_LG, MODAL_WIDTH_MD, modalBackdrop } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon, ObjectMiniature } from "../Icon"
 import { safeGetItem, safeGetItemWithLegacy, safeSetItem } from "../../utils/safeStorage"
@@ -189,7 +189,7 @@ export function AddShapeModal({
         style={{
           ...glass,
           width: "100%",
-          maxWidth: isPhoneLandscape ? 660 : 430,
+          maxWidth: isPhoneLandscape ? MODAL_WIDTH_LG : MODAL_WIDTH_MD,
           opacity: draggingPrimitive ? 0 : 1,
           borderRadius: radius,
           padding: isPhoneLandscape ? "10px 12px" : 14,

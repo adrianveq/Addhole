@@ -30,7 +30,6 @@ export function TopToolbar({
   onNewProject,
   onSaveProject,
   onExport,
-  onExport3mf,
   onSnapshot,
   onSnapshotSettings,
   canSaveProject,
@@ -122,7 +121,6 @@ export function TopToolbar({
   onNewProject: () => void
   onSaveProject: () => void
   onExport: () => void
-  onExport3mf: () => void
   onSnapshot: () => void
   onSnapshotSettings: () => void
   canSaveProject: boolean
@@ -418,8 +416,7 @@ export function TopToolbar({
                 </button>
               </div>
               {menuItem(t("menu.save"), "save", onSaveProject, !canSaveProject)}
-              {menuItem(t("menu.exportStl"), "download", onExport, !canSaveProject)}
-              {menuItem(t("menu.export3mf"), "download", onExport3mf, !canSaveProject)}
+              {menuItem(t("bottom.exportLabel"), "download", onExport, !canSaveProject)}
 
               <div
                 style={{
@@ -453,6 +450,7 @@ export function TopToolbar({
                 </span>
                 <button
                   type="button"
+                  title={t("menu.resetUiTitle")}
                   onClick={onResetUiTheme}
                   style={{
                     background: "none",
@@ -464,7 +462,7 @@ export function TopToolbar({
                     cursor: "pointer",
                   }}
                 >
-                  {t("menu.reset")}
+                  {t("menu.resetUi")}
                 </button>
               </div>
               {(

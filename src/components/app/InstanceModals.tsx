@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useT } from "../../i18n/LanguageContext"
-import { modalBackdrop } from "../../styles/uiStyles"
+import { MODAL_WIDTH_SM, modalBackdrop } from "../../styles/uiStyles"
 
 export interface LinkConfirmPromptState {
   targetIds: string[]
@@ -57,7 +57,7 @@ export const InstanceModals = React.memo(function InstanceModals({
               ...glass,
               borderRadius: rSm + 4,
               padding: "18px 20px",
-              width: 360,
+              width: MODAL_WIDTH_SM,
               maxWidth: "90vw",
               display: "flex",
               flexDirection: "column",
@@ -137,7 +137,7 @@ export const InstanceModals = React.memo(function InstanceModals({
               ...glass,
               borderRadius: rSm + 4,
               padding: "18px 20px",
-              width: 340,
+              width: MODAL_WIDTH_SM,
               maxWidth: "90vw",
               display: "flex",
               flexDirection: "column",

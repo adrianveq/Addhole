@@ -120,7 +120,8 @@ interface BevelEntryVisualSlot {
 
 interface BevelOverlayRig {
   root: THREE.Group
-  guideLines: THREE.LineSegments
+  guideLines: LineSegments2
+  guideMat: LineMaterial
   hoverLines: LineSegments2
   hoverMat: LineMaterial
   entryGroup: THREE.Group
@@ -215,14 +216,18 @@ function createBevelOverlayRig(accentHex: string): BevelOverlayRig {
   const noRaycast = () => {}
   const accentColor = new THREE.Color(accentHex || "#22D3EE")
 
-  const guideMat = new THREE.LineBasicMaterial({
-    color: 0x94a3b8,
+  const guideColor = new THREE.Color(0xe2e8f0).lerp(accentColor, 0.35)
+  const guideMat = new LineMaterial({
+    color: guideColor.getHex(),
+    linewidth: 1.75,
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.52,
     depthTest: true,
     depthWrite: false,
+    resolution: new THREE.Vector2(window.innerWidth || 1280, window.innerHeight || 720),
   })
-  const guideLines = new THREE.LineSegments(new THREE.BufferGeometry(), guideMat)
+  const guideLines = new LineSegments2(makeEmptyLine2Geometry(), guideMat)
+  guideLines.visible = false
   guideLines.renderOrder = 8
   guideLines.raycast = noRaycast
 
@@ -286,6 +291,7 @@ function createBevelOverlayRig(accentHex: string): BevelOverlayRig {
   return {
     root,
     guideLines,
+    guideMat,
     hoverLines,
     hoverMat,
     entryGroup,
@@ -334,7 +340,7 @@ function disposeBevelOverlayRig(rig: BevelOverlayRig): void {
   rig.handleRoot.removeFromParent()
 }
 
-function buildUnscaledGuideGeometry(topo: BevelTopology): THREE.BufferGeometry {
+function buildUnscaledGuideCoords(topo: BevelTopology): Float32Array {
   const { sx, sy, sz } = topo.scale
   const invSx = 1 / sx
   const invSy = 1 / sy
@@ -346,9 +352,7 @@ function buildUnscaledGuideGeometry(topo: BevelTopology): THREE.BufferGeometry {
     out[i + 1] = src[i + 1] * invSy
     out[i + 2] = src[i + 2] * invSz
   }
-  const g = new THREE.BufferGeometry()
-  if (out.length > 0) g.setAttribute("position", new THREE.BufferAttribute(out, 3))
-  return g
+  return out
 }
 
 function buildUnscaledSegmentCoords(
@@ -632,6 +636,8 @@ export function useViewportBevel({
         rig.entrySlots[i].removedWedgeMat.color.set(col)
       }
     }
+    const guideColor = new THREE.Color(0xe2e8f0).lerp(new THREE.Color(activeBevelColor), 0.35)
+    rig.guideMat.color.copy(guideColor)
     rig.hoverMat.color.set(activeBevelColor)
     requestViewportRender()
   }, [accentHex, activeBevelColor, requestViewportRender])
@@ -656,6 +662,7 @@ export function useViewportBevel({
     if (st.renderer) {
       const rect = st.renderer.domElement.getBoundingClientRect()
       if (rect.width > 0 && rect.height > 0) {
+        rig.guideMat.resolution.set(rect.width, rect.height)
         rig.hoverMat.resolution.set(rect.width, rect.height)
         rig.handleStemMat.resolution.set(rect.width, rect.height)
         for (const slot of rig.entrySlots) {
@@ -757,8 +764,8 @@ export function useViewportBevel({
       st.scene.add(rigRef.current.handleRoot)
     }
     const rig = rigRef.current
-    rig.guideLines.geometry.dispose()
-    rig.guideLines.geometry = buildUnscaledGuideGeometry(topology)
+    setLine2Positions(rig.guideLines, buildUnscaledGuideCoords(topology))
+    rig.guideMat.opacity = topology.segments.length > 1500 ? 0.34 : 0.52
     hoverSegIdxRef.current = -1
     rig.hoverLines.visible = false
     syncBevelOverlayMatrix()
