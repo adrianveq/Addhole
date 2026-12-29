@@ -60,6 +60,7 @@ export function ExportDrawingCard({
     readStoredDrawingOrientation
   )
   const [busy, setBusy] = React.useState(false)
+  const [progressText, setProgressText] = React.useState("")
 
   const mountedRef = React.useRef(true)
   const activeCancelRef = React.useRef<(() => void) | null>(null)
@@ -130,6 +131,26 @@ export function ExportDrawingCard({
       onTaskStarted: (cancel) => {
         activeCancelRef.current = cancel
       },
+      onProgress: (info) => {
+        if (!mountedRef.current) return
+        if (info.stage === "prepare") {
+          setProgressText(
+            t("modal.drawing.progressPrepare", {
+              current: info.current,
+              total: info.total,
+            })
+          )
+        } else if (info.stage === "render") {
+          setProgressText(
+            t("modal.drawing.progressRender", {
+              current: info.current,
+              total: info.total,
+            })
+          )
+        } else {
+          setProgressText(t("modal.drawing.progressPdf"))
+        }
+      },
     })
   }
 
@@ -163,7 +184,10 @@ export function ExportDrawingCard({
       )
     } finally {
       activeCancelRef.current = null
-      if (mountedRef.current) setBusy(false)
+      if (mountedRef.current) {
+        setBusy(false)
+        setProgressText("")
+      }
     }
   }
 
@@ -182,7 +206,10 @@ export function ExportDrawingCard({
       )
     } finally {
       activeCancelRef.current = null
-      if (mountedRef.current) setBusy(false)
+      if (mountedRef.current) {
+        setBusy(false)
+        setProgressText("")
+      }
     }
   }
 
@@ -256,13 +283,15 @@ export function ExportDrawingCard({
             <span
               style={{
                 fontSize: 11.5,
-                color: "#94A3B8",
+                color: busy ? "#5EEAD4" : "#94A3B8",
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
               }}
             >
-              {t("modal.export.drawingDesc")}
+              {busy
+                ? progressText || t("modal.drawing.progressPdf")
+                : t("modal.export.drawingDesc")}
             </span>
           </div>
           <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
@@ -301,6 +330,25 @@ export function ExportDrawingCard({
             </button>
           </div>
         </div>
+
+        {busy && (
+          <div
+            role="progressbar"
+            aria-label={progressText || t("modal.drawing.progressPdf")}
+            style={{
+              height: 2,
+              width: "100%",
+              borderRadius: 999,
+              background: "rgba(255,255,255,0.08)",
+              overflow: "hidden",
+            }}
+          >
+            <div
+              className="addhole-progress-indeterminate"
+              style={{ background: "#14B8A6" }}
+            />
+          </div>
+        )}
 
         <div
           style={{

@@ -410,12 +410,12 @@ export function createBuildPlate(
     })
   )
   const xAxisGeometry = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-halfX, 0, 0.12),
-    new THREE.Vector3(halfX, 0, 0.12),
+    new THREE.Vector3(-halfX, 0, 0),
+    new THREE.Vector3(halfX, 0, 0),
   ])
   const yAxisGeometry = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(0, -halfY, 0.12),
-    new THREE.Vector3(0, halfY, 0.12),
+    new THREE.Vector3(0, -halfY, 0),
+    new THREE.Vector3(0, halfY, 0),
   ])
   const xAxisLine = new THREE.Line(
     xAxisGeometry,
@@ -436,7 +436,7 @@ export function createBuildPlate(
     })
   )
   const zAxisGeometry = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(0, 0, 0.12),
+    new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(0, 0, currentHalf * 2),
   ])
   const zAxisLine = new THREE.Line(
@@ -446,7 +446,7 @@ export function createBuildPlate(
       depthWrite: false,
       uniforms: {
         axisColor: { value: new THREE.Color(AXIS_COLORS.z) },
-        startZ: { value: 0.12 },
+        startZ: { value: 0 },
         endZ: { value: currentHalf * 2 },
       },
       vertexShader: `
@@ -655,18 +655,18 @@ export function createBuildPlate(
       plateMesh.geometry = next.planeG
       xAxisLine.geometry.dispose()
       xAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-next.halfX, 0, 0.12),
-        new THREE.Vector3(next.halfX, 0, 0.12),
+        new THREE.Vector3(-next.halfX, 0, 0),
+        new THREE.Vector3(next.halfX, 0, 0),
       ])
       yAxisLine.geometry.dispose()
       yAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, -next.halfY, 0.12),
-        new THREE.Vector3(0, next.halfY, 0.12),
+        new THREE.Vector3(0, -next.halfY, 0),
+        new THREE.Vector3(0, next.halfY, 0),
       ])
       const zLen = Math.max(newGridCm, newDepthCm) * 10
       zAxisLine.geometry.dispose()
       zAxisLine.geometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0, 0.12),
+        new THREE.Vector3(0, 0, 0),
         new THREE.Vector3(0, 0, zLen),
       ])
       const zMaterial = zAxisLine.material as THREE.ShaderMaterial

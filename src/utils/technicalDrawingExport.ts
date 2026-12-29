@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { normalizeMaterialType, type MaterialType } from "../three/materialTypes"
 import type { SavedMeasurement, SceneObject } from "../types/editor"
 import { descendantsOf, worldMatrixOf } from "./objectGroups"
 import type { ExportPartItem } from "./projectFileActions"
@@ -98,6 +99,18 @@ function resolveMeasurementsForRoot(
   return out
 }
 
+export interface DrawingProgressInfo {
+  stage: "prepare" | "render" | "pdf"
+  current: number
+  total: number
+}
+
+function yieldToMain(): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, 0)
+  })
+}
+
 export interface GenerateDrawingPdfParams {
   roots: SceneObject[]
   objects?: SceneObject[]
@@ -114,6 +127,36 @@ export interface GenerateDrawingPdfParams {
     cancel: () => void
   }
   onTaskStarted?: (cancel: () => void) => void
+  onProgress?: (info: DrawingProgressInfo) => void
+}
+
+function attachPartMaterials(
+  parts: ExportPartItem[],
+  root: SceneObject,
+  objects: SceneObject[]
+): ExportPartItem[] {
+  const rootMat = normalizeMaterialType(root.materialType)
+  if (parts.length === 1) {
+    return [{ ...parts[0], materialType: rootMat }]
+  }
+  const subtree = descendantsOf(objects, root.id).filter(
+    (o) => !o.isHole && !o.groupChildren?.length
+  )
+  const byName = new Map<string, MaterialType>()
+  for (const obj of subtree) {
+    const clean = obj.name.replace(/\.[^/.]+$/, "").trim().toLowerCase()
+    if (clean && !byName.has(clean)) {
+      byName.set(clean, normalizeMaterialType(obj.materialType))
+    }
+  }
+  return parts.map((p) => {
+    const clean = p.name.replace(/\.[^/.]+$/, "").trim().toLowerCase()
+    const matched = byName.get(clean)
+    return {
+      ...p,
+      materialType: matched ?? rootMat,
+    }
+  })
 }
 
 export async function generateTechnicalDrawingPdf(
@@ -132,6 +175,7 @@ export async function generateTechnicalDrawingPdf(
     labels,
     buildPartsForRootIds,
     onTaskStarted,
+    onProgress,
   } = params
 
   if (roots.length === 0) return null
@@ -148,22 +192,31 @@ export async function generateTechnicalDrawingPdf(
     manualMeasurements: DrawingManualMeasurement[]
   }> = []
 
-  for (const root of roots) {
+  const total = roots.length
+  for (let i = 0; i < total; i++) {
+    const root = roots[i]
+    onProgress?.({ stage: "prepare", current: i + 1, total })
     const task = buildPartsForRootIds([root.id])
     onTaskStarted?.(task.cancel)
     const parts = await task.promise
     try {
       if (!parts.length) continue
-      const bounds = computePartsBoundsMm(parts)
+      onProgress?.({ stage: "render", current: i + 1, total })
+      await yieldToMain()
+      const texturedParts = attachPartMaterials(parts, root, objects)
+      const bounds = computePartsBoundsMm(texturedParts)
       const layout = computeDrawingLayout(
         bounds.sizeX,
         bounds.sizeY,
         bounds.sizeZ,
         orientation
       )
-      const rendered = renderTechnicalDrawingViews(parts, bounds, layout, {
-        showHiddenLines: false,
-      })
+      const rendered = renderTechnicalDrawingViews(
+        texturedParts,
+        bounds,
+        layout,
+        { showHiddenLines: false }
+      )
       const manualMeasurements = resolveMeasurementsForRoot(
         root,
         objects,
@@ -215,6 +268,8 @@ export async function generateTechnicalDrawingPdf(
     })
   )
 
+  onProgress?.({ stage: "pdf", current: pageEntries.length, total: pageEntries.length })
+  await yieldToMain()
   const blob = await svgsToA4PdfBlob(svgPages, orientation)
   const base = sanitizePdfFilename(title.trim() || defaultTitle)
   return { blob, filename: `${base}.pdf` }

@@ -5,6 +5,7 @@ import {
   SceneObject,
 } from "../types/editor"
 import { mergeBakedGeometries } from "../three/geometryOps"
+import type { MaterialType } from "../three/materialTypes"
 import { copyDataViewBuffer } from "./appHelpers"
 import { downloadBlob } from "./format"
 import { serializeProjectPayload } from "./projectStorage"
@@ -13,6 +14,7 @@ export interface ExportPartItem {
   geometry: THREE.BufferGeometry
   color: string
   name: string
+  materialType?: MaterialType
 }
 
 export function buildExportFilename(

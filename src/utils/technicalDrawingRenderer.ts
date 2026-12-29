@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { WOOD_NOISE_GLSL } from "../three/woodShader"
 import type { ExportPartItem } from "./projectFileActions"
 import {
   type DrawingBoundsMm,
@@ -366,6 +367,46 @@ function computeIsoProjection(
   }
 }
 
+function createDrawingMaterialFill(
+  kind: "wood" | "metal"
+): THREE.ShaderMaterial {
+  const isWood = kind === "wood"
+  const expr = isWood
+    ? "addholeWoodGrain(vWoodPos)"
+    : "addholeBrushedMetal(vWoodPos)"
+  const shadeExpr = isWood
+    ? "smoothstep(0.84, 0.66, factor) * 0.14"
+    : "smoothstep(0.76, 0.48, factor) * 0.12"
+
+  return new THREE.ShaderMaterial({
+    vertexShader: `
+      varying vec3 vWoodPos;
+      varying vec3 vWoodNormal;
+      void main() {
+        vWoodPos = position;
+        vWoodNormal = normal;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      ${WOOD_NOISE_GLSL}
+      void main() {
+        float factor = ${expr};
+        float shade = ${shadeExpr};
+        gl_FragColor = vec4(0.059, 0.090, 0.165, shade);
+      }
+    `,
+    transparent: true,
+    depthTest: true,
+    depthFunc: THREE.LessEqualDepth,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+    side: THREE.FrontSide,
+  })
+}
+
 export function renderTechnicalDrawingViews(
   parts: ExportPartItem[],
   bounds: DrawingBoundsMm,
@@ -400,10 +441,24 @@ export function renderTechnicalDrawingViews(
   })
 
   const occluderScene = new THREE.Scene()
+  const texturedScene = new THREE.Scene()
+  const woodFillMat = parts.some((p) => p.materialType === "wood")
+    ? createDrawingMaterialFill("wood")
+    : null
+  const metalFillMat = parts.some((p) => p.materialType === "metal")
+    ? createDrawingMaterialFill("metal")
+    : null
+
   for (const part of parts) {
     const mesh = new THREE.Mesh(part.geometry, occluderMat)
     occluderScene.add(mesh)
+    if (part.materialType === "wood" && woodFillMat) {
+      texturedScene.add(new THREE.Mesh(part.geometry, woodFillMat))
+    } else if (part.materialType === "metal" && metalFillMat) {
+      texturedScene.add(new THREE.Mesh(part.geometry, metalFillMat))
+    }
   }
+  const hasTexturedParts = texturedScene.children.length > 0
 
   try {
     const renderSingleView = (cfg: {
@@ -460,6 +515,11 @@ export function renderTechnicalDrawingViews(
 
       // Pass 1: depth-only occluder mask for hidden-line removal
       renderer.render(occluderScene, cam)
+
+      // Pass 1b: subtle material texture fill (wood grain / brushed metal)
+      if (hasTexturedParts) {
+        renderer.render(texturedScene, cam)
+      }
 
       if (hasEdges) {
         // Pass 2: optional hidden dashed lines behind faces
@@ -577,6 +637,8 @@ export function renderTechnicalDrawingViews(
       isoScaleLabel: isoProj.scaleLabel,
     }
   } finally {
+    woodFillMat?.dispose()
+    metalFillMat?.dispose()
     occluderMat.dispose()
     renderer.dispose()
     renderer.forceContextLoss()

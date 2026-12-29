@@ -4,6 +4,22 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [Unreleased]
 
+## [0.2.8-alpha] - 2026-12-29
+### Dodano
+- **Eksport rysunku technicznego PDF (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`, `technicalDrawingRenderer.ts`, `technicalDrawingSheet.ts`, `technicalDrawingPdf.ts`)**: Dodano eksport dokumentacji technicznej PDF bezpośrednio w oknie Eksportu z rzutami ISO E (Przód/Bok/Góra), widokiem izometrycznym, wymiarami automatycznymi i ręcznymi, polami nazwy/autora, przełącznikiem orientacji (Poziomo/Pionowo), podglądem oraz pobieraniem (z testami w `technicalDrawingSheet.test.ts` i `technicalDrawingPdf.test.ts`).
+- **Subtelna faktura drewna i metalu w dokumentacji (`technicalDrawingRenderer.ts`, `woodShader.ts`, `technicalDrawingExport.ts`)**: Wyeksportowano `WOOD_NOISE_GLSL` z `woodShader.ts` i użyto tych samych funkcji proceduralnych co na modelu 3D (`addholeWoodGrain` oraz `addholeBrushedMetal`) jako bardzo delikatnej, przezroczystej nakładki (`smoothstep`) na rzutach PDF — bez przyciemniania białej powierzchni modelu.
+- **Wskaźnik postępu generowania PDF (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`, `translations.ts`)**: Dodano komunikaty etapów (`Przygotowanie modelu`, `Renderowanie rzutów`, `Tworzenie PDF`), cienki pasek postępu (klasa `.addhole-progress-indeterminate`) oraz `yieldToMain()` między ciężkimi krokami, aby interfejs nie zacinał się na złożonych modelach.
+- **Wykrywanie obiektów poza stołem i poprawki nawisów (`plateBounds.ts`, `woodShader.ts`, `ObjectsTreePanel.tsx`)**: Dodano pomocnik `plateBounds.ts` (z testami w `plateBounds.test.ts`) oraz usprawniono wizualizację nawisów i drzewo obiektów.
+
+### Zmieniono
+- **Kompaktowy układ okna Eksportu (`ExportModal.tsx`, `translations.ts`, `technicalDrawingExport.ts`)**: Przeniesiono `OBJ`, `GLB` i `3MF` (z ikonką `PrintFriendlyBadge`) do jednego wiersza pod `STL` / `STL (.zip)` z opisami na tooltipach, skrócono opis STL do `Jedna siatka` (`Single mesh`) oraz usunięto `A4` / `_a4` z etykiety i nazwy pobieranego pliku PDF.
+- **Osie stołu roboczego na poziomie `z = 0` (`sceneHelpers.ts`)**: Przesunięto linie osi X/Y/Z stołu roboczego z `z = 0.12` na `z = 0`.
+- **Tłumaczenia (`translations.ts`)**: Dodano klucze EN/PL dla rysunku technicznego, komunikatów postępu oraz zaktualizowanych etykiet eksportu (607 kluczy w każdym języku, pełna zgodność).
+
+### Poprawiono
+- **Dopracowanie UI na ekranach mobilnych i w poziomie (`Modals`, `TopToolbar.tsx`, `useViewportBevel.ts`)**: Poprawiono rozmiary, przewijanie i odstępy w oknach dialogowych oraz na pasku narzędzi.
+- **Błąd typów w teście (`plateBounds.test.ts`)**: Zmieniono `type` w obiekcie testowym z `"box"` na `"mesh"` i dodano brakujące pole `partCount: 1`, dzięki czemu `npm run typecheck:tests` przechodzi bez błędów.
+
 ## [0.2.7-alpha] - 2026-12-28
 ### Dodano
 - **Magnetyczne przyciąganie do obiektów (`magneticSnap.ts`, `ViewportCanvas.tsx`, `PlateSettingsModal.tsx`)**: Dodano niezależne **Przyciąganie do obiektów** (przełączane osobno od **Przyciągania do siatki** w ustawieniach stołu), które przyciąga modele do ścianek, krawędzi, środków, punktów i stołu roboczego (z testami w `magneticSnap.test.ts`).

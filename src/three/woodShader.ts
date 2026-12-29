@@ -23,7 +23,7 @@ export function isGlobalOverhangEnabled(): boolean {
   return globalOverhangEnabled
 }
 
-const WOOD_NOISE_GLSL = /* glsl */ `
+export const WOOD_NOISE_GLSL = /* glsl */ `
 varying vec3 vWoodPos;
 varying vec3 vWoodNormal;
 

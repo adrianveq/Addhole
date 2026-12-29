@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.8-alpha] - 2026-12-29
+### Added
+- **Technical Drawing PDF Export (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`, `technicalDrawingRenderer.ts`, `technicalDrawingSheet.ts`, `technicalDrawingPdf.ts`)**: Added technical drawing PDF export directly inside the Export modal with ISO Method E orthographic views (Front/Side/Top), isometric view, automatic/manual dimensions, title/author fields, Portrait/Landscape toggle, in-browser preview, and PDF download (with unit tests in `technicalDrawingSheet.test.ts` and `technicalDrawingPdf.test.ts`).
+- **Subtle Wood & Metal Material Textures in Drawings (`technicalDrawingRenderer.ts`, `woodShader.ts`, `technicalDrawingExport.ts`)**: Exported `WOOD_NOISE_GLSL` from `woodShader.ts` and reused the exact 3D model procedural grain (`addholeWoodGrain`) and brushed-metal (`addholeBrushedMetal`) functions as a delicate transparent overlay (`smoothstep` threshold) in technical drawing views without darkening the white model surface.
+- **Drawing Generation Progress Indicator (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`, `translations.ts`)**: Added live stage status (`Preparing model`, `Rendering views`, `Building PDF`), an indeterminate progress bar reusing `.addhole-progress-indeterminate`, and `yieldToMain()` pauses between heavy steps so the UI stays responsive on complex models.
+- **Build Plate Bounds Helper & Overhang Refinements (`plateBounds.ts`, `woodShader.ts`, `ObjectsTreePanel.tsx`)**: Added out-of-plate detection helpers (`plateBounds.ts`, `plateBounds.test.ts`) and refined overhang visualization and objects tree display.
+
+### Changed
+- **Compact Export Modal Layout (`ExportModal.tsx`, `translations.ts`, `technicalDrawingExport.ts`)**: Placed `OBJ`, `GLB`, and `3MF` (with `PrintFriendlyBadge`) in a single 3-column row under `STL` / `STL (.zip)` with descriptions moved to tooltips, shortened the STL description to `Single mesh` / `Jedna siatka`, and removed `A4` / `_a4` from the PDF label and downloaded filename.
+- **Build Plate Axis Alignment (`sceneHelpers.ts`)**: Positioned build plate X/Y/Z axis lines cleanly at `z = 0` (previously `z = 0.12`).
+- **Localization (`translations.ts`)**: Added EN/PL keys for technical drawing export, progress stages, and updated export labels (607 keys per language, exact parity).
+
+### Fixed
+- **Mobile & Landscape UI Polish (`Modals`, `TopToolbar.tsx`, `useViewportBevel.ts`)**: Refined modal sizing, scrolling, and spacing for mobile and landscape viewports.
+- **Test Typecheck Fix (`plateBounds.test.ts`)**: Changed mock object `type` from `"box"` to `"mesh"` and added missing `partCount: 1` so `npm run typecheck:tests` passes cleanly.
+
 ## [0.2.7-alpha] - 2026-12-28
 ### Added
 - **Magnetic Object Snapping (`magneticSnap.ts`, `ViewportCanvas.tsx`, `PlateSettingsModal.tsx`)**: Added independent **Object snap** (toggleable separately from **Grid snap** in Build Plate Settings) that snaps models to faces, edges, centers, vertices, and the build plate (with unit tests in `magneticSnap.test.ts`).

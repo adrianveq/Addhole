@@ -640,6 +640,9 @@ export const translations = {
     "modal.drawing.orientLandscape": "Orientation: Landscape (click for Portrait)",
     "modal.drawing.orientPortrait": "Orientation: Portrait (click for Landscape)",
     "modal.drawing.renderError": "Could not render drawing views.",
+    "modal.drawing.progressPrepare": "Preparing model ({current}/{total})…",
+    "modal.drawing.progressRender": "Rendering views ({current}/{total})…",
+    "modal.drawing.progressPdf": "Building PDF…",
   },
   pl: {
     // Menu główne i motyw
@@ -1277,6 +1280,9 @@ export const translations = {
     "modal.drawing.orientLandscape": "Orientacja: Poziomo (kliknij, aby zmienić na pionowo)",
     "modal.drawing.orientPortrait": "Orientacja: Pionowo (kliknij, aby zmienić na poziomo)",
     "modal.drawing.renderError": "Nie udało się wyrenderować rzutów.",
+    "modal.drawing.progressPrepare": "Przygotowanie modelu ({current}/{total})…",
+    "modal.drawing.progressRender": "Renderowanie rzutów ({current}/{total})…",
+    "modal.drawing.progressPdf": "Tworzenie PDF…",
   },
 } as const;
 

@@ -15,11 +15,12 @@ function makeBoxObj(
   return {
     id,
     name: id,
-    type: "box",
+    type: "mesh",
     parentId,
     color: "#ffffff",
     isHole: false,
     visible: true,
+    partCount: 1,
     geometry: new THREE.BoxGeometry(size, size, size),
     baseDim: { x: size, y: size, z: size },
     scale: { sx: 1, sy: 1, sz: 1 },
