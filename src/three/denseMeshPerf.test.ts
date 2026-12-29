@@ -172,6 +172,23 @@ describe("dense mesh performance optimizations (lossless)", () => {
     const contact = buildBottomContactGeometry(parts[0])
     expect(contact.getAttribute("position").count).toBe(6)
 
+    // When rotated 90° around X, the contact face should switch to the side now facing world -Z
+    const rot90X = new THREE.Matrix4().makeRotationX(Math.PI / 2)
+    const rotatedContact = buildBottomContactGeometry(parts[0], rot90X)
+    expect(rotatedContact.getAttribute("position").count).toBe(6)
+    const rp = rotatedContact.getAttribute("position")
+    const tmp = new THREE.Vector3()
+    for (let i = 0; i < rp.count; i++) {
+      tmp.set(rp.getX(i), rp.getY(i), rp.getZ(i)).applyMatrix4(rot90X)
+      // Box half-height after 90° X rotation is 5 (original depth/2) -> minZ = -5, offset -0.06
+      expect(tmp.z).toBeCloseTo(-5.06, 2)
+    }
+
+    // When rotated 45° around X (only an edge touches the bottom), no face should be highlighted
+    const rot45X = new THREE.Matrix4().makeRotationX(Math.PI / 4)
+    const edgeContact = buildBottomContactGeometry(parts[0], rot45X)
+    expect(edgeContact.getAttribute("position").count).toBe(0)
+
     box1.dispose()
     box2.dispose()
     n1.dispose()
@@ -180,6 +197,8 @@ describe("dense mesh performance optimizations (lossless)", () => {
     parts.forEach((p) => p.dispose())
     patch.dispose()
     contact.dispose()
+    rotatedContact.dispose()
+    edgeContact.dispose()
   })
 
   it("round-trips both incremental geomRef manifests and legacy v2 project payloads", () => {

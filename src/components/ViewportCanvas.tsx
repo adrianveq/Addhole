@@ -6686,6 +6686,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           mesh.geometry,
           mesh.matrixWorld
         )
+        mesh.userData.minWorldZ = minWorldZ
         mesh.userData.isTouchingBed =
           !obj.isHole && !obj.isGhostContext && Math.abs(minWorldZ) <= 0.18
       }
@@ -6698,9 +6699,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       const isTouchingBed = Boolean(obj.visible && mesh.userData.isTouchingBed)
       let bedContact = mesh.getObjectByName("bed_contact") as THREE.Mesh | undefined
       if (isTouchingBed) {
+        const e = mesh.matrixWorld.elements
+        const contactSig = `${e[0].toFixed(4)}_${e[1].toFixed(4)}_${e[2].toFixed(4)}_${e[4].toFixed(4)}_${e[5].toFixed(4)}_${e[6].toFixed(4)}_${e[8].toFixed(4)}_${e[9].toFixed(4)}_${e[10].toFixed(4)}`
         if (!bedContact) {
           bedContact = new THREE.Mesh(
-            buildBottomContactGeometry(obj.geometry),
+            buildBottomContactGeometry(
+              obj.geometry,
+              mesh.matrixWorld,
+              mesh.userData.minWorldZ
+            ),
             new THREE.MeshBasicMaterial({
               color: new THREE.Color(themeColorsRef.current.accentBorder),
               transparent: true,
@@ -6712,7 +6719,17 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             })
           )
           bedContact.name = "bed_contact"
+          bedContact.userData.contactSig = contactSig
           mesh.add(bedContact)
+        } else if (bedContact.userData.contactSig !== contactSig) {
+          const oldGeom = bedContact.geometry
+          bedContact.geometry = buildBottomContactGeometry(
+            obj.geometry,
+            mesh.matrixWorld,
+            mesh.userData.minWorldZ
+          )
+          bedContact.userData.contactSig = contactSig
+          oldGeom.dispose()
         }
         bedContact.visible = true
       } else if (bedContact) {

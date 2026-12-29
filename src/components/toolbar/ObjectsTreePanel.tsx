@@ -11,6 +11,7 @@ import {
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import { fmtTransform } from "../../utils/format"
 import { childrenOf } from "../../utils/objectGroups"
+import { partitionObjectsByPlate } from "../../utils/plateBounds"
 import {
   isObjectsPanelMeshEntry,
   PANEL_HINT_FLASH_MS,
@@ -28,6 +29,8 @@ export interface ObjectsTreePanelProps {
   accent: string
   accentBorder: string
   allObjects: SceneObject[]
+  gridSizeCm?: number
+  gridDepthCm?: number
   visibleListObjects: SceneObject[]
   currentFolderId: string | null
   setCurrentFolderId: (id: string | null) => void
@@ -102,6 +105,8 @@ export function ObjectsTreePanel({
   accent,
   accentBorder,
   allObjects,
+  gridSizeCm,
+  gridDepthCm,
   visibleListObjects,
   currentFolderId,
   setCurrentFolderId,
@@ -223,6 +228,22 @@ export function ObjectsTreePanel({
       ? childrenOf(allObjects, selectedObj.id).length
       : selectedObj.groupChildren?.length || 0
     : 0
+
+  const isRootLevel = !editingGroupState && !currentFolderId
+  const platePartition = React.useMemo(() => {
+    if (!isRootLevel || !gridSizeCm || !gridDepthCm) {
+      return { onPlate: visibleListObjects, outside: [] as SceneObject[] }
+    }
+    return partitionObjectsByPlate(
+      allObjects,
+      visibleListObjects,
+      gridSizeCm,
+      gridDepthCm
+    )
+  }, [isRootLevel, allObjects, visibleListObjects, gridSizeCm, gridDepthCm])
+  const hasOutsideObjects = platePartition.outside.length > 0
+  const allObjectsOutside =
+    hasOutsideObjects && platePartition.onPlate.length === 0
 
   const resolveDropTarget = (
     clientX: number,
@@ -1277,52 +1298,93 @@ export function ObjectsTreePanel({
                 whiteSpace: "nowrap",
               }}
             >
-              {breadcrumbs.map((crumb, bIdx) => {
-                const isLast = bIdx === breadcrumbs.length - 1
-                const label = crumb.name
-                return (
-                  <React.Fragment key={crumb.id ?? "scene"}>
-                    {bIdx > 0 && (
-                      <span
-                        style={{
-                          color: "#64748B",
-                          fontWeight: 600,
-                          flexShrink: 0,
-                        }}
-                      >
-                        /
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (crumb.id !== currentFolderId) {
-                          setCurrentFolderId(crumb.id)
-                          setSelectedIds(crumb.id ? [crumb.id] : [])
-                        }
-                      }}
-                      style={{
-                        background: "none",
-                        border: "none",
-                        padding: "0 2px",
-                        color: isLast ? accentBorder : "#CBD5E1",
-                        fontWeight: isLast ? 700 : 500,
-                        fontSize: 11.5,
-                        cursor: isLast ? "default" : "pointer",
-                        maxWidth: 110,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                        minWidth: 0,
-                        flexShrink: 1,
-                      }}
-                      title={label}
-                    >
-                      {label}
-                    </button>
-                  </React.Fragment>
-                )
-              })}
+              {allObjectsOutside ? (
+                <span
+                  style={{
+                    padding: "0 2px",
+                    color: accentBorder,
+                    fontWeight: 700,
+                    fontSize: 11.5,
+                    lineHeight: "16px",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                    minWidth: 0,
+                  }}
+                  title={t("objects.outside")}
+                >
+                  {t("objects.outside")}
+                </span>
+              ) : (
+                breadcrumbs.map((crumb, bIdx) => {
+                  const isLast = bIdx === breadcrumbs.length - 1
+                  const label = crumb.name
+                  return (
+                    <React.Fragment key={crumb.id ?? "scene"}>
+                      {bIdx > 0 && (
+                        <span
+                          style={{
+                            color: "#64748B",
+                            fontWeight: 600,
+                            flexShrink: 0,
+                          }}
+                        >
+                          /
+                        </span>
+                      )}
+                      {isLast ? (
+                        <span
+                          style={{
+                            padding: "0 2px",
+                            color: accentBorder,
+                            fontWeight: 700,
+                            fontSize: 11.5,
+                            lineHeight: "16px",
+                            maxWidth: 110,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            minWidth: 0,
+                            flexShrink: 1,
+                          }}
+                          title={label}
+                        >
+                          {label}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (crumb.id !== currentFolderId) {
+                              setCurrentFolderId(crumb.id)
+                              setSelectedIds(crumb.id ? [crumb.id] : [])
+                            }
+                          }}
+                          style={{
+                            background: "none",
+                            border: "none",
+                            padding: "0 2px",
+                            color: "#CBD5E1",
+                            fontWeight: 500,
+                            fontSize: 11.5,
+                            lineHeight: "16px",
+                            cursor: "pointer",
+                            maxWidth: 110,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                            minWidth: 0,
+                            flexShrink: 1,
+                          }}
+                          title={label}
+                        >
+                          {label}
+                        </button>
+                      )}
+                    </React.Fragment>
+                  )
+                })
+              )}
             </div>
           )}
           <div
@@ -1356,51 +1418,53 @@ export function ObjectsTreePanel({
               gap: 4,
             }}
           >
-            {visibleListObjects.map((o) => {
-              const sel = selectedIds.includes(o.id)
-              const isLinkedSibling =
-                !sel &&
-                Boolean(
-                  selectedObj?.instanceGroupId &&
-                    o.instanceGroupId === selectedObj.instanceGroupId
-                )
-              const directKids = o.isAssembly ? childrenOf(allObjects, o.id) : []
-              const isLegacyGroup = Boolean((o.groupChildren?.length || 0) > 1)
-              const isGroup =
-                !editingGroupState && (Boolean(o.isAssembly) || isLegacyGroup)
-              const firstChild = o.isAssembly
-                ? directKids[0] || null
-                : isLegacyGroup
-                  ? o.groupChildren![0]
-                  : null
-              const secondChild = o.isAssembly
-                ? directKids[1] || null
-                : isLegacyGroup
-                  ? o.groupChildren![1]
-                  : null
-              const isGroupExpanded = isGroup && collapsedGroups[o.id] === false
-              const groupCount = o.isAssembly
-                ? directKids.length
-                : o.groupChildren?.length || 0
+            {(() => {
+              const renderTopLevelObject = (
+                o: SceneObject,
+                siblings: SceneObject[]
+              ) => {
+                const sel = selectedIds.includes(o.id)
+                const isLinkedSibling =
+                  !sel &&
+                  Boolean(
+                    selectedObj?.instanceGroupId &&
+                      o.instanceGroupId === selectedObj.instanceGroupId
+                  )
+                const directKids = o.isAssembly ? childrenOf(allObjects, o.id) : []
+                const isLegacyGroup = Boolean((o.groupChildren?.length || 0) > 1)
+                const isGroup =
+                  !editingGroupState && (Boolean(o.isAssembly) || isLegacyGroup)
+                const firstChild = o.isAssembly
+                  ? directKids[0] || null
+                  : isLegacyGroup
+                    ? o.groupChildren![0]
+                    : null
+                const secondChild = o.isAssembly
+                  ? directKids[1] || null
+                  : isLegacyGroup
+                    ? o.groupChildren![1]
+                    : null
+                const isGroupExpanded = isGroup && collapsedGroups[o.id] === false
+                const groupCount = o.isAssembly
+                  ? directKids.length
+                  : o.groupChildren?.length || 0
 
-              return (
-                <div
-                  key={o.id}
-                  style={{
-                    position: "relative",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: 3,
-                  }}
-                >
+                return (
                   <div
-                    data-hierarchy-id={o.id}
-                    data-hierarchy-container={o.isAssembly ? "true" : undefined}
-                    onPointerDown={(e) => handleRowPointerDown(o.id, e)}
-                    onContextMenu={(e) => handleRowContextMenu(o.id, e)}
-                    onClick={(e) =>
-                      handleHierarchyItemClick(o, visibleListObjects, e)
-                    }
+                    key={o.id}
+                    style={{
+                      position: "relative",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 3,
+                    }}
+                  >
+                    <div
+                      data-hierarchy-id={o.id}
+                      data-hierarchy-container={o.isAssembly ? "true" : undefined}
+                      onPointerDown={(e) => handleRowPointerDown(o.id, e)}
+                      onContextMenu={(e) => handleRowContextMenu(o.id, e)}
+                      onClick={(e) => handleHierarchyItemClick(o, siblings, e)}
                     onDoubleClick={(e) => {
                       if (o.vectorData) {
                         e.stopPropagation()
@@ -1877,7 +1941,44 @@ export function ObjectsTreePanel({
                   )}
                 </div>
               )
-            })}
+              }
+
+              if (!hasOutsideObjects) {
+                return visibleListObjects.map((o) =>
+                  renderTopLevelObject(o, visibleListObjects)
+                )
+              }
+
+              return (
+                <>
+                  {platePartition.onPlate.map((o) =>
+                    renderTopLevelObject(o, platePartition.onPlate)
+                  )}
+                  {!allObjectsOutside && (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        lineHeight: "16px",
+                        color: accentBorder,
+                        height: 16,
+                        padding: "0 2px",
+                        marginTop: 2,
+                        whiteSpace: "nowrap",
+                      }}
+                      title={t("objects.outside")}
+                    >
+                      {t("objects.outside")}
+                    </div>
+                  )}
+                  {platePartition.outside.map((o) =>
+                    renderTopLevelObject(o, platePartition.outside)
+                  )}
+                </>
+              )
+            })()}
             {measurements.length > 0 &&
               (() => {
                 const anyVisible = measurements.some((m) => m.visible)

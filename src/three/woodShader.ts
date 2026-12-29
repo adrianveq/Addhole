@@ -1,8 +1,8 @@
 import * as THREE from "three"
 
-const WOOD_CACHE_KEY = "addhole-wood-v2"
-const METAL_CACHE_KEY = "addhole-metal-v2"
-const STD_CACHE_KEY = "addhole-std-v2"
+const WOOD_CACHE_KEY = "addhole-wood-v3"
+const METAL_CACHE_KEY = "addhole-metal-v3"
+const STD_CACHE_KEY = "addhole-std-v3"
 
 export type SurfaceShaderMode = "none" | "wood" | "metal"
 
@@ -123,30 +123,32 @@ function ensureWoodShaderHook(material: THREE.MeshStandardMaterial): void {
       .replace(
         "#include <common>",
         hasSurface
-          ? "#include <common>\nvarying vec3 vWoodPos;\nvarying vec3 vWoodNormal;\nvarying vec3 vOverhangWorldPos;"
-          : "#include <common>\nvarying vec3 vOverhangWorldPos;"
+          ? "#include <common>\nvarying vec3 vWoodPos;\nvarying vec3 vWoodNormal;\nvarying float vOverhangWorldZ;"
+          : "#include <common>\nvarying float vOverhangWorldZ;"
       )
       .replace(
         "#include <begin_vertex>",
         hasSurface
-          ? "#include <begin_vertex>\nvec3 addholeObjScale = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));\nvWoodPos = position * addholeObjScale;\nvWoodNormal = normal;\nvOverhangWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;"
-          : "#include <begin_vertex>\nvOverhangWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;"
+          ? "#include <begin_vertex>\nvec3 addholeObjScale = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));\nvWoodPos = position * addholeObjScale;\nvWoodNormal = normal;\nvOverhangWorldZ = (modelMatrix * vec4(transformed, 1.0)).z;"
+          : "#include <begin_vertex>\nvOverhangWorldZ = (modelMatrix * vec4(transformed, 1.0)).z;"
       )
 
     const overhangFragDecls =
-      "varying vec3 vOverhangWorldPos;\nuniform float uOverhangEnabled;\nuniform float uOverhangThreshold;\nuniform float uOverhangSelf;"
+      "varying float vOverhangWorldZ;\nuniform float uOverhangEnabled;\nuniform float uOverhangThreshold;\nuniform float uOverhangSelf;"
     const overhangFragCode = `
-        if (uOverhangEnabled > 0.5 && uOverhangSelf > 0.5 && vOverhangWorldPos.z > 0.25) {
-          vec3 ohCross = cross(dFdx(vOverhangWorldPos), dFdy(vOverhangWorldPos));
-          float ohLen = length(ohCross);
-          if (ohLen > 1e-8) {
-            vec3 ohNrm = ohCross / ohLen;
-            float ohDown = -ohNrm.z;
-            if (ohDown > uOverhangThreshold) {
+        if (uOverhangEnabled > 0.5 && uOverhangSelf > 0.5) {
+          float ohZMask = smoothstep(0.15, 0.35, vOverhangWorldZ);
+          if (ohZMask > 0.0) {
+            float ohWorldNrmZ = dot(viewMatrix[2].xyz, nonPerturbedNormal);
+            float ohDown = -ohWorldNrmZ;
+            float ohMask = smoothstep(uOverhangThreshold - 0.025, uOverhangThreshold + 0.025, ohDown) * ohZMask;
+            if (ohMask > 0.001) {
               float tOh = clamp((ohDown - uOverhangThreshold) / max(0.05, 1.0 - uOverhangThreshold), 0.0, 1.0);
-              vec3 ohCol = mix(vec3(0.96, 0.50, 0.24), vec3(0.90, 0.24, 0.22), tOh);
-              float ohStrength = mix(0.42, 0.62, tOh);
-              diffuseColor.rgb = mix(diffuseColor.rgb, ohCol, ohStrength);
+              vec3 ohCol = mix(vec3(0.95, 0.34, 0.04), vec3(0.86, 0.05, 0.04), tOh);
+              float ohLuma = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+              vec3 ohTint = ohCol * mix(0.62, 1.02, clamp(ohLuma * 1.4, 0.0, 1.0));
+              float ohStrength = mix(0.56, 0.78, tOh) * ohMask;
+              outgoingLight = mix(outgoingLight, ohTint, ohStrength);
             }
           }
         }`
@@ -167,19 +169,23 @@ function ensureWoodShaderHook(material: THREE.MeshStandardMaterial): void {
           "#include <color_fragment>",
           `#include <color_fragment>
         float addholeSurfaceFactor = ${factorExpr};
-        diffuseColor.rgb *= addholeSurfaceFactor;${overhangFragCode}`
+        diffuseColor.rgb *= addholeSurfaceFactor;`
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `#include <roughnessmap_fragment>
         roughnessFactor = clamp(roughnessFactor + (1.0 - addholeSurfaceFactor) * ${roughBoost}, 0.05, 1.0);`
         )
+        .replace(
+          "#include <opaque_fragment>",
+          `${overhangFragCode}\n#include <opaque_fragment>`
+        )
     } else {
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>\n${overhangFragDecls}`)
         .replace(
-          "#include <color_fragment>",
-          `#include <color_fragment>${overhangFragCode}`
+          "#include <opaque_fragment>",
+          `${overhangFragCode}\n#include <opaque_fragment>`
         )
     }
   }

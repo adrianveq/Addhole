@@ -7552,6 +7552,8 @@ export function AddHoleModelViewer() {
         marqueeSelectMode={marqueeSelectMode}
         setMarqueeSelectMode={setMarqueeSelectMode}
         allObjects={objects}
+        gridSizeCm={gridSizeCm}
+        gridDepthCm={gridDepthCm}
         currentFolderId={currentFolderId}
         setCurrentFolderId={setCurrentFolderId}
         navigateFolderBack={navigateFolderBack}
@@ -7757,6 +7759,9 @@ export function AddHoleModelViewer() {
         onTriggerRefModelInput={() => refModelInputRef.current?.click()}
         showGrid={showGrid}
         setShowGrid={setShowGrid}
+        showOverhangs={showOverhangs}
+        setShowOverhangs={setShowOverhangs}
+        overhangAngleDeg={overhangAngleDeg}
         showWireframe={showWireframe}
         setShowWireframe={setShowWireframe}
         sceneRef={sceneRef}

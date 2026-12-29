@@ -19,6 +19,9 @@ export const BottomBar = React.memo(function BottomBar({
   onTriggerRefModelInput,
   showGrid,
   setShowGrid,
+  showOverhangs,
+  setShowOverhangs,
+  overhangAngleDeg,
   showWireframe,
   setShowWireframe,
   sceneRef,
@@ -49,6 +52,9 @@ export const BottomBar = React.memo(function BottomBar({
   onTriggerRefModelInput: () => void
   showGrid: boolean
   setShowGrid: React.Dispatch<React.SetStateAction<boolean>>
+  showOverhangs: boolean
+  setShowOverhangs: React.Dispatch<React.SetStateAction<boolean>>
+  overhangAngleDeg: number
   showWireframe: boolean
   setShowWireframe: React.Dispatch<React.SetStateAction<boolean>>
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
@@ -133,6 +139,17 @@ export const BottomBar = React.memo(function BottomBar({
             style={subtleSqBtn(showGrid)}
           >
             <Icon name="grid" size={18} />
+          </button>
+
+          <button
+            type="button"
+            title={t("bottom.overhangTitle", { angle: overhangAngleDeg })}
+            aria-label={t("bottom.overhang")}
+            aria-pressed={showOverhangs}
+            onClick={() => setShowOverhangs((v) => !v)}
+            style={subtleSqBtn(showOverhangs)}
+          >
+            <Icon name="overhang" size={18} />
           </button>
 
           <button

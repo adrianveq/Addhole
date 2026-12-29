@@ -76,16 +76,77 @@ export function buildCornerBracketsGeometry(
 }
 
 export function buildBottomContactGeometry(
-  rawGeom: THREE.BufferGeometry
+  rawGeom: THREE.BufferGeometry,
+  matrixWorld?: THREE.Matrix4,
+  minWorldZOverride?: number
 ): THREE.BufferGeometry {
   const pos = rawGeom.getAttribute("position")
   if (!pos) return new THREE.BufferGeometry()
-  const bb = ensureBoundingBox(rawGeom)
-  const minZ = bb?.min.z ?? 0
+
+  let gx = 0
+  let gy = 0
+  let gz = 1
+  let tz = 0
+  let ox = 0
+  let oy = 0
+  let oz = -0.06
+  let hasMatrix = false
+
+  if (matrixWorld) {
+    const e = matrixWorld.elements
+    const isAffine =
+      e[3] === 0 && e[7] === 0 && e[11] === 0 && e[15] === 1
+    if (isAffine) {
+      gx = e[2]
+      gy = e[6]
+      gz = e[10]
+      tz = e[14]
+      hasMatrix = true
+      const det = matrixWorld.determinant()
+      if (Math.abs(det) > 1e-12) {
+        const inv = new THREE.Matrix4().copy(matrixWorld).invert().elements
+        ox = inv[8] * -0.06
+        oy = inv[9] * -0.06
+        oz = inv[10] * -0.06
+      } else {
+        const gLenSq = gx * gx + gy * gy + gz * gz
+        if (gLenSq > 1e-12) {
+          const s = -0.06 / gLenSq
+          ox = gx * s
+          oy = gy * s
+          oz = gz * s
+        }
+      }
+    }
+  }
+
+  let minZ = 0
+  if (typeof minWorldZOverride === "number" && Number.isFinite(minWorldZOverride)) {
+    minZ = minWorldZOverride
+  } else if (!hasMatrix) {
+    const bb = ensureBoundingBox(rawGeom)
+    minZ = bb?.min.z ?? 0
+  } else if (Math.abs(gx) <= 1e-12 && Math.abs(gy) <= 1e-12) {
+    const bb = ensureBoundingBox(rawGeom)
+    minZ = bb ? (gz >= 0 ? gz * bb.min.z : gz * bb.max.z) + tz : tz
+  } else {
+    minZ = Infinity
+    for (let i = 0; i < pos.count; i++) {
+      const wz = gx * pos.getX(i) + gy * pos.getY(i) + gz * pos.getZ(i) + tz
+      if (wz < minZ) minZ = wz
+    }
+    if (!Number.isFinite(minZ)) minZ = 0
+  }
+
   const index = rawGeom.index
   const triCount = index
     ? Math.floor(index.count / 3)
     : Math.floor(pos.count / 3)
+
+  const getWorldZ = (idx: number) =>
+    hasMatrix
+      ? gx * pos.getX(idx) + gy * pos.getY(idx) + gz * pos.getZ(idx) + tz
+      : pos.getZ(idx)
 
   let hitCount = 0
   for (let t = 0; t < triCount; t++) {
@@ -94,9 +155,9 @@ export function buildBottomContactGeometry(
     const ib = index ? index.getX(t3 + 1) : t3 + 1
     const ic = index ? index.getX(t3 + 2) : t3 + 2
     if (
-      Math.abs(pos.getZ(ia) - minZ) <= 0.18 &&
-      Math.abs(pos.getZ(ib) - minZ) <= 0.18 &&
-      Math.abs(pos.getZ(ic) - minZ) <= 0.18
+      Math.abs(getWorldZ(ia) - minZ) <= 0.18 &&
+      Math.abs(getWorldZ(ib) - minZ) <= 0.18 &&
+      Math.abs(getWorldZ(ic) - minZ) <= 0.18
     ) {
       hitCount++
     }
@@ -109,23 +170,20 @@ export function buildBottomContactGeometry(
     const ia = index ? index.getX(t3) : t3
     const ib = index ? index.getX(t3 + 1) : t3 + 1
     const ic = index ? index.getX(t3 + 2) : t3 + 2
-    const z0 = pos.getZ(ia)
-    const z1 = pos.getZ(ib)
-    const z2 = pos.getZ(ic)
     if (
-      Math.abs(z0 - minZ) <= 0.18 &&
-      Math.abs(z1 - minZ) <= 0.18 &&
-      Math.abs(z2 - minZ) <= 0.18
+      Math.abs(getWorldZ(ia) - minZ) <= 0.18 &&
+      Math.abs(getWorldZ(ib) - minZ) <= 0.18 &&
+      Math.abs(getWorldZ(ic) - minZ) <= 0.18
     ) {
-      coords[off++] = pos.getX(ia)
-      coords[off++] = pos.getY(ia)
-      coords[off++] = z0 - 0.06
-      coords[off++] = pos.getX(ib)
-      coords[off++] = pos.getY(ib)
-      coords[off++] = z1 - 0.06
-      coords[off++] = pos.getX(ic)
-      coords[off++] = pos.getY(ic)
-      coords[off++] = z2 - 0.06
+      coords[off++] = pos.getX(ia) + ox
+      coords[off++] = pos.getY(ia) + oy
+      coords[off++] = pos.getZ(ia) + oz
+      coords[off++] = pos.getX(ib) + ox
+      coords[off++] = pos.getY(ib) + oy
+      coords[off++] = pos.getZ(ib) + oz
+      coords[off++] = pos.getX(ic) + ox
+      coords[off++] = pos.getY(ic) + oy
+      coords[off++] = pos.getZ(ic) + oz
     }
   }
 

@@ -43,6 +43,8 @@ export function TopToolbar({
   marqueeSelectMode,
   setMarqueeSelectMode,
   allObjects,
+  gridSizeCm,
+  gridDepthCm,
   currentFolderId,
   setCurrentFolderId,
   navigateFolderBack,
@@ -133,6 +135,8 @@ export function TopToolbar({
   marqueeSelectMode: boolean
   setMarqueeSelectMode: React.Dispatch<React.SetStateAction<boolean>>
   allObjects: SceneObject[]
+  gridSizeCm?: number
+  gridDepthCm?: number
   currentFolderId: string | null
   setCurrentFolderId: (id: string | null) => void
   navigateFolderBack: () => void
@@ -762,6 +766,8 @@ export function TopToolbar({
         accent={accent}
         accentBorder={accentBorder}
         allObjects={allObjects}
+        gridSizeCm={gridSizeCm}
+        gridDepthCm={gridDepthCm}
         visibleListObjects={visibleListObjects}
         onOpenContextMenu={onOpenContextMenu}
         currentFolderId={currentFolderId}

@@ -390,9 +390,9 @@ export function Icon({
     ),
     overhang: (
       <>
-        <path d="M4 5h12l4 8H9L4 5z" />
-        <line x1="13" y1="15" x2="13" y2="21" />
-        <polyline points="10 18.5 13 21.5 16 18.5" />
+        <path d="M4 20V5h16v5H9.5v10" />
+        <line x1="14.5" y1="13" x2="14.5" y2="20" strokeDasharray="1.8 3.2" />
+        <line x1="19" y1="13" x2="19" y2="20" strokeDasharray="1.8 3.2" />
       </>
     ),
     quads: (
