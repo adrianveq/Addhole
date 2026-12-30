@@ -12,7 +12,6 @@ import { loadTextFont } from "../../three/textShape"
 import { useT } from "../../i18n/LanguageContext"
 import { inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
-import { AppearanceModeIcon } from "../AppearancePopover"
 import { RESET_ORANGE, miniChip } from "./shared"
 import { TextFontPicker, TextMmField, textFieldTitle } from "./TextControls"
 
@@ -22,7 +21,6 @@ export interface TextEditorSectionProps {
   lengthUnit: LengthUnit
   rSm: number
   accentBorder: string
-  appearanceColor: string
   patchObject: (
     id: string,
     fn: (o: SceneObject) => SceneObject,
@@ -47,7 +45,6 @@ export function TextEditorSection({
   lengthUnit,
   rSm,
   accentBorder,
-  appearanceColor,
   patchObject,
   patchTextData,
   syncTextObjectNameFromContent,
@@ -110,76 +107,6 @@ export function TextEditorSection({
         paddingBottom: 2,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "center",
-          alignItems: "flex-start",
-          gap: 8,
-        }}
-      >
-        {[
-          { kind: "solid", label: t("appearance.add") },
-          { kind: "hole", label: t("appearance.hole") },
-        ].map((option) => {
-          const active =
-            option.kind === "solid" ? !selectedObj.isHole : selectedObj.isHole
-          return (
-            <button
-              key={option.kind}
-              type="button"
-              title={
-                option.kind === "solid"
-                  ? t("appearance.setAsSolid")
-                  : t("appearance.setAsHole")
-              }
-              aria-label={option.label}
-              onClick={() => {
-                if (option.kind === "solid") {
-                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: false }))
-                } else {
-                  patchObject(selectedObj.id, (o) => ({ ...o, isHole: true }))
-                }
-              }}
-              style={{
-                width: 48,
-                minHeight: 44,
-                padding: "1px 4px",
-                border: "none",
-                borderRadius: rSm,
-                background: "transparent",
-                color: "#CBD5E1",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 5,
-                cursor: "pointer",
-              }}
-            >
-              <AppearanceModeIcon
-                kind={option.kind as "solid" | "hole"}
-                active={active}
-                accentBorder={accentBorder}
-                color={appearanceColor}
-                materialType={selectedObj.materialType}
-                isAssembly={selectedObj.isAssembly}
-                isHole={selectedObj.isHole}
-              />
-              <span
-                style={{
-                  color: active ? "#FFFFFF" : "#CBD5E1",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  lineHeight: 1,
-                }}
-              >
-                {option.label}
-              </span>
-            </button>
-          )
-        })}
-      </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <span style={textFieldTitle}>{t("inspector.text.content")}</span>
         <input

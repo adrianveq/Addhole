@@ -592,7 +592,6 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           lengthUnit={lengthUnit}
           rSm={rSm}
           accentBorder={accentBorder}
-          appearanceColor={appearanceColor}
           patchObject={patchObject}
           patchTextData={patchTextData}
           syncTextObjectNameFromContent={syncTextObjectNameFromContent}

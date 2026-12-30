@@ -24,6 +24,9 @@ const AddShapeModal = React.lazy(() =>
 const AboutModal = React.lazy(() =>
   import("./modals/AboutModal").then((m) => ({ default: m.AboutModal }))
 )
+const ShortcutsModal = React.lazy(() =>
+  import("./modals/ShortcutsModal").then((m) => ({ default: m.ShortcutsModal }))
+)
 const RoundedBoxModal = React.lazy(() =>
   import("./modals/RoundedBoxModal").then((m) => ({ default: m.RoundedBoxModal }))
 )
@@ -46,6 +49,8 @@ export function EditorModals({
   lengthUnit,
   aboutModalOpen,
   setAboutModalOpen,
+  shortcutsModalOpen,
+  setShortcutsModalOpen,
   changelogModalOpen,
   setChangelogModalOpen,
   addMenuOpen,
@@ -126,6 +131,8 @@ export function EditorModals({
   lengthUnit: LengthUnit
   aboutModalOpen: boolean
   setAboutModalOpen: React.Dispatch<React.SetStateAction<boolean>>
+  shortcutsModalOpen: boolean
+  setShortcutsModalOpen: React.Dispatch<React.SetStateAction<boolean>>
   changelogModalOpen: boolean
   setChangelogModalOpen: React.Dispatch<React.SetStateAction<boolean>>
   addMenuOpen: boolean
@@ -246,6 +253,17 @@ export function EditorModals({
               setAboutModalOpen(false)
               setChangelogModalOpen(false)
             }}
+          />
+        </React.Suspense>
+      )}
+
+      {shortcutsModalOpen && (
+        <React.Suspense fallback={null}>
+          <ShortcutsModal
+            glass={glass}
+            radius={radius}
+            accentBorder={accentBorder}
+            onClose={() => setShortcutsModalOpen(false)}
           />
         </React.Suspense>
       )}

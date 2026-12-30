@@ -26,6 +26,7 @@ export function TopToolbar({
   accentBorder,
   sqToolBtn,
   setAboutModalOpen,
+  onOpenShortcuts,
   onOpenChangelog,
   onNewProject,
   onSaveProject,
@@ -117,6 +118,7 @@ export function TopToolbar({
   accentBorder: string
   sqToolBtn: (active?: boolean) => React.CSSProperties
   setAboutModalOpen: React.Dispatch<React.SetStateAction<boolean>>
+  onOpenShortcuts: () => void
   onOpenChangelog: () => void
   onNewProject: () => void
   onSaveProject: () => void
@@ -572,6 +574,7 @@ export function TopToolbar({
                   })}
                 </div>
               </div>
+              {menuItem(t("menu.shortcuts"), "keyboard", onOpenShortcuts)}
               {menuItem(t("menu.info"), "info", () => setAboutModalOpen(true))}
               <a
                 href="https://www.adivi.pl/"

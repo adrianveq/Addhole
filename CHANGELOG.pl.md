@@ -2,7 +2,7 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
-## [0.2.91] - 2026-12-30
+## [0.2.91-alpha] - 2026-12-30
 ### Zmieniono
 - **Komunikat o zbyt gęstej siatce w Bevel (`BevelSection.tsx`, `useBevelActions.ts`, `translations.ts`)**: Scalono powielone klucze błędów gęstości siatki w Bevel do jednego krótkiego komunikatu `inspector.bevel.tooDense`, który od razu pokazuje oba limity bezpośrednio ze stałych `BEVEL_MAX_TRIANGLES` (`60k`) i `BEVEL_MAX_SHARP_SEGMENTS` (`8k`).
 

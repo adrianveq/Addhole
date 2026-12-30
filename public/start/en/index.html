@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#11161C" />
+    <title>Addhole: local STL, 3MF and SVG editor for 3D printing</title>
+    <meta
+      name="description"
+      content="Local browser 3D editor with no login. More capable than basic block builders, far simpler than heavy 3D suites. Multicolor 3MF for slicers, STL cutting, SVG, photos, and lithophanes."
+    />
+    <meta
+      name="keywords"
+      content="online STL editor, 3MF editor, multicolor 3MF slicer, cut hole in STL, SVG to 3D, image to 3D, drawing to 3D, lithophane maker, local browser 3D editor, no login"
+    />
+    <link rel="canonical" href="https://addhole.adivi.pl/en/start" />
+    <link rel="alternate" hreflang="en" href="https://addhole.adivi.pl/en/start" />
+    <link rel="alternate" hreflang="pl" href="https://addhole.adivi.pl/start" />
+    <link rel="alternate" hreflang="x-default" href="https://addhole.adivi.pl/en/start" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Addhole" />
+    <meta property="og:title" content="Addhole: local STL, 3MF and SVG editor for 3D printing" />
+    <meta
+      property="og:description"
+      content="Cut holes, slice and hollow STLs, turn drawings and photos into 3D models, and export multicolor 3MF straight to your slicer. Local, no account."
+    />
+    <meta property="og:url" content="https://addhole.adivi.pl/en/start" />
+    <meta property="og:image" content="https://addhole.adivi.pl/start/media/hero.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="stylesheet" href="/start/landing.css" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "SoftwareApplication",
+            "name": "Addhole",
+            "applicationCategory": "DesignApplication",
+            "operatingSystem": "Web Browser",
+            "inLanguage": "en",
+            "url": "https://addhole.adivi.pl/en",
+            "author": {
+              "@type": "Person",
+              "name": "Adrian Fałkowski",
+              "url": "https://www.adivi.pl/"
+            },
+            "description": "Local-first browser editor for STL and multicolor 3MF files. Simpler than heavy 3D modeling suites, more capable than basic block builders, with SVG and photo to 3D import plus PDF drawings.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "USD"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "How does Addhole compare to Tinkercad and Blender?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Compared to Tinkercad, Addhole runs completely locally with no account and adds advanced edge beveling, hollowing, deformers, and multicolor 3MF. Compared to Blender, it is much simpler and faster for everyday 3D print fixes, with built-in millimeter measuring, non-destructive modifiers, and quick hole cutting."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How do I cut a hole in an STL without installing software?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Open Addhole, drop in your STL, add a cylinder or another shape as a hole (or toggle any mesh with Q), group them with Ctrl+G, and export a watertight STL or 3MF."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How well does Addhole work with slicers and multicolor 3MF?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "It reads filament colors and negative parts from 3MF files. On export it welds shared vertices and assigns object-level colors so your slicer avoids unnecessary repair warnings."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I turn a drawing, SVG logo, or photo into a 3D model?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes. Import an SVG for multicolor extrusion, or load a PNG/JPG photo and turn it into a flat 3D shape or a printable lithophane."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Do I need an account or are files uploaded to a server?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "No. Everything runs locally in your browser with no sign-up. Projects autosave in IndexedDB and export as portable .aho files."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="nav">
+        <a class="brand" href="/start/en/index.html">
+          <img src="/icon-180.png" alt="Addhole" width="28" height="28" />
+          <span>Addhole</span>
+          <small>alpha</small>
+        </a>
+        <div class="nav-actions">
+          <a class="nav-link" href="#features">Features</a>
+          <a class="nav-link" href="/start/index.html" hreflang="pl">PL</a>
+          <a class="btn btn-sm" href="/en">Open editor</a>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <h1>Time to be a complete Addhole.</h1>
+          <p class="lead">
+            A local-first 3D print editor with no account and no cloud. More capable than basic
+            block builders, and far quicker to pick up than heavy 3D suites.
+          </p>
+          <div class="hero-actions">
+            <a class="btn" href="/en">Open Addhole</a>
+            <a class="text-link" href="#features">See real screenshots</a>
+          </div>
+          <p class="hero-meta">Runs on PC, tablet, and phone. STL, multicolor 3MF, OBJ, GLB, STEP, SVG drawings, PNG/JPG photos, and PDF technical sheets.</p>
+
+          <figure>
+            <img
+              class="shot"
+              src="/start/media/hero.png"
+              alt="Addhole editor showing a rounded 50 x 36 x 24 mm block with a cylindrical hole cut straight through it"
+              width="2560"
+              height="1520"
+              loading="eager"
+            />
+            <figcaption>Real screenshot from the editor: a rounded block with a cylinder hole grouped and cut locally in the browser.</figcaption>
+          </figure>
+        </section>
+
+        <section class="note">
+          <div class="note-inner">
+            <div class="note-copy">
+              <h2>Why and who it's for</h2>
+              <p>
+                I built Addhole for myself, my students, and anyone who 3D prints. Most everyday edits
+                are not designing an engine from scratch. They are widening a hole in a downloaded
+                STL, trimming a flat bottom, turning a drawing or photo into a solid, or adding text.
+              </p>
+              <p>
+                Instead of bouncing between a limited cloud tool, a heavy desktop suite, and your
+                slicer, you do it in one spot. By hand, in exact millimeters, with no login and
+                nothing uploaded anywhere.
+              </p>
+              <p class="note-sig">
+                <strong>Adrian Fałkowski, Adivi Studio</strong> ·
+                <a href="https://www.adivi.pl/" target="_blank" rel="noopener noreferrer">adivi.pl</a>
+              </p>
+            </div>
+            <img
+              class="author-photo-lg"
+              src="/start/media/adrian.jpg"
+              alt="Adrian Fałkowski, creator of Addhole"
+              width="280"
+              height="350"
+              loading="lazy"
+            />
+          </div>
+        </section>
+
+        <section class="rows" id="features">
+          <article class="row">
+            <figure>
+              <img
+                class="shot"
+                src="/start/media/cut.png"
+                alt="Addhole Cut tool showing a live slicing plane at 18 mm height with the discarded half previewed"
+                width="2560"
+                height="1520"
+                loading="lazy"
+              />
+            </figure>
+            <div>
+              <h3>Slice by plane, curve, or line</h3>
+              <p>
+                Split a model cleanly in half, drop the piece you do not need, or carve out an
+                irregular section with a curve directly on the mesh.
+              </p>
+              <ul>
+                <li>Live preview of the discarded side</li>
+                <li>Rotatable cut plane and percentage slider</li>
+                <li>Split models into separate printable parts</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="row rev">
+            <figure>
+              <img
+                class="shot"
+                src="/start/media/deform.png"
+                alt="Addhole Deform panel tapering a rounded cube by 65 percent"
+                width="2560"
+                height="1520"
+                loading="lazy"
+              />
+            </figure>
+            <div>
+              <h3>Deform, bevel, and hollow</h3>
+              <p>
+                More power than simple primitive builders, without digging through hundreds of
+                hidden menus. Every tweak updates live in 3D.
+              </p>
+              <ul>
+                <li>Taper, twist, and bend with selectable regions</li>
+                <li>Chamfer and fillet on individual edges</li>
+                <li>Hollow models out to save filament</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="row">
+            <figure>
+              <img
+                class="shot"
+                src="/start/media/shapes.png"
+                alt="Addhole Add Shape window showing 12 primitives, Solid and Hole toggle, and 2D/3D import options"
+                width="2560"
+                height="1520"
+                loading="lazy"
+              />
+            </figure>
+            <div>
+              <h3>From drawings, photos, and SVG to 3D</h3>
+              <p>
+                Start from a solid or a hole, drag shapes straight onto the plate, or drop in a
+                logo, sketch, or photo to make a printable part.
+              </p>
+              <ul>
+                <li>12 built-in primitives as solid or hole</li>
+                <li>Multicolor SVG extrusion, photo shapes, and lithophanes</li>
+                <li>3D text that conforms to curved surfaces</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="row rev">
+            <figure class="drawing-frame">
+              <img
+                class="drawing-sheet"
+                src="/start/media/drawing.png"
+                alt="PDF technical drawing of a Niko keychain generated in Addhole: 50 x 20 x 3.5 mm dimensions, front, side, top, and 3D views"
+                width="749"
+                height="483"
+                loading="lazy"
+              />
+            </figure>
+            <div>
+              <h3>Clean slicer round-trips and 3MF</h3>
+              <p>
+                Export straight for your slicer with colors preserved and welded geometry that
+                avoids needless repair warnings.
+              </p>
+              <ul>
+                <li>Watertight STL, STL (.zip), OBJ, GLB, and multicolor 3MF</li>
+                <li>Filament colors and negative parts in 3MF</li>
+                <li>PDF technical drawings with dimensions plus .aho files</li>
+              </ul>
+            </div>
+          </article>
+        </section>
+
+        <section class="faq-wrap">
+          <h2>Quick answers</h2>
+          <div class="faq">
+            <details>
+              <summary>How does Addhole compare to Tinkercad and Blender?</summary>
+              <p>Compared to Tinkercad, Addhole runs completely locally with no account or cloud, and adds advanced edge beveling, hollowing, deformers, and multicolor 3MF. Compared to Blender, it is much simpler and faster for everyday 3D printing work thanks to built-in millimeter measuring and easy, non-destructive cutting and modifiers.</p>
+            </details>
+            <details>
+              <summary>How do I cut a hole in an STL without installing software?</summary>
+              <p>Open Addhole, drop in your STL, add a shape as a hole (or toggle any selected mesh with Q), group both with Ctrl+G, and export.</p>
+            </details>
+            <details>
+              <summary>How well does it work with slicers and 3MF files?</summary>
+              <p>It reads filament colors and negative parts from 3MF files. On export it welds shared vertices and keeps object-level colors so your slicer avoids false repair warnings.</p>
+            </details>
+            <details>
+              <summary>Can I turn a drawing, SVG logo, or photo into a 3D model?</summary>
+              <p>Yes. Import an SVG for multicolor extrusion, or load a PNG/JPG photo and turn it into a 3D solid or a printable lithophane.</p>
+            </details>
+            <details>
+              <summary>Do I need an account and are files uploaded anywhere?</summary>
+              <p>No. The editor is free during alpha and runs locally on your machine. Autosave uses browser storage (IndexedDB), and you can save .aho project files to disk.</p>
+            </details>
+          </div>
+        </section>
+
+        <section class="bottom-cta">
+          <a class="btn" href="/en">Open Addhole</a>
+        </section>
+      </main>
+
+      <footer>
+        <div>Addhole · <a href="https://www.adivi.pl/" target="_blank" rel="noopener noreferrer">Adrian Fałkowski, Adivi Studio</a></div>
+        <div class="footer-links">
+          <a href="/en">Open editor</a>
+          <a href="/start/index.html" hreflang="pl">Polski</a>
+          <a href="mailto:adrian@adivi.pl">adrian@adivi.pl</a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

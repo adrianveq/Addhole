@@ -65,6 +65,7 @@ export interface UseKeyboardShortcutsOptions {
   canLayOnFace?: boolean
   toggleOrthoMode?: () => void
   selectAllInView?: () => void
+  openShortcuts?: () => void
 }
 
 /**
@@ -162,6 +163,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         canLayOnFace,
         toggleOrthoMode,
         selectAllInView,
+        openShortcuts,
       } = optsRef.current
       const target = e.target as HTMLElement | null
       const tag = target?.tagName
@@ -226,6 +228,11 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
       if (!ctrl && e.altKey && !e.shiftKey && (key === "h" || e.code === "KeyH")) {
         e.preventDefault()
         unhideAllObjects?.()
+        return
+      }
+      if (!ctrl && !e.altKey && e.key === "?") {
+        e.preventDefault()
+        openShortcuts?.()
         return
       }
       if (!ctrl && !e.altKey && (e.key === "/" || e.code === "NumpadDivide")) {

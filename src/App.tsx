@@ -298,6 +298,7 @@ export function AddHoleModelViewer() {
 
   // Modals & Popovers
   const [aboutModalOpen, setAboutModalOpen] = React.useState(false)
+  const [shortcutsModalOpen, setShortcutsModalOpen] = React.useState(false)
   const [changelogModalOpen, setChangelogModalOpen] = React.useState(false)
   const [addMenuOpen, setAddMenuOpen] = React.useState(false)
   const [roundedBoxModalOpen, setRoundedBoxModalOpen] = React.useState(false)
@@ -3439,6 +3440,7 @@ export function AddHoleModelViewer() {
         exportModalOpen ||
         changelogModalOpen ||
         aboutModalOpen ||
+        shortcutsModalOpen ||
         loadingText
     ),
     closeTopModal: () => {
@@ -3464,6 +3466,8 @@ export function AddHoleModelViewer() {
         setRoundedBoxModalOpen(false)
       } else if (changelogModalOpen) {
         setChangelogModalOpen(false)
+      } else if (shortcutsModalOpen) {
+        setShortcutsModalOpen(false)
       } else if (aboutModalOpen) {
         setAboutModalOpen(false)
       }
@@ -3561,6 +3565,9 @@ export function AddHoleModelViewer() {
       }
       const others = computeSoloOtherIds(objects, soloIds)
       setSelectedIds(children.filter((o) => !others.has(o.id)).map((o) => o.id))
+    },
+    openShortcuts: () => {
+      setShortcutsModalOpen(true)
     },
   })
 
@@ -6139,6 +6146,8 @@ export function AddHoleModelViewer() {
         lengthUnit={lengthUnit}
         aboutModalOpen={aboutModalOpen}
         setAboutModalOpen={setAboutModalOpen}
+        shortcutsModalOpen={shortcutsModalOpen}
+        setShortcutsModalOpen={setShortcutsModalOpen}
         changelogModalOpen={changelogModalOpen}
         setChangelogModalOpen={setChangelogModalOpen}
         addMenuOpen={addMenuOpen}
@@ -6545,6 +6554,7 @@ export function AddHoleModelViewer() {
         accentBorder={accentBorder}
         sqToolBtn={sqToolBtn}
         setAboutModalOpen={setAboutModalOpen}
+        onOpenShortcuts={() => setShortcutsModalOpen(true)}
         onOpenChangelog={() => setChangelogModalOpen(true)}
         onNewProject={requestNewProject}
         onSaveProject={handleSaveProjectFile}

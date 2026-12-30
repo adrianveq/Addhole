@@ -266,8 +266,20 @@ export function AboutModal({
                 {t("modal.about.createdBy")}
               </div>
               <div style={{ fontWeight: 700, color: "#E2E8F0" }}>
-                Adivi Adrian Fałkowski
+                Adrian Fałkowski, Adivi Studio
               </div>
+            </a>
+            <a
+              href={lang === "pl" ? "/start" : "/en/start"}
+              style={{
+                flexShrink: 0,
+                fontSize: 12,
+                color: accentBorder,
+                textDecoration: "none",
+                alignSelf: "flex-start",
+              }}
+            >
+              {lang === "pl" ? "Strona informacyjna Addhole" : "Addhole overview page"}
             </a>
           </div>
         ) : tab === "privacy" ? (

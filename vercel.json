@@ -2,6 +2,12 @@
   "rewrites": [
     { "source": "/u/script.js", "destination": "https://cloud.umami.is/script.js" },
     { "source": "/u/api/send", "destination": "https://api-gateway.umami.dev/api/send" },
+    { "source": "/start", "destination": "/start/index.html" },
+    { "source": "/start/", "destination": "/start/index.html" },
+    { "source": "/pl/start", "destination": "/start/index.html" },
+    { "source": "/pl/start/", "destination": "/start/index.html" },
+    { "source": "/en/start", "destination": "/start/en/index.html" },
+    { "source": "/en/start/", "destination": "/start/en/index.html" },
     { "source": "/pl", "destination": "/index.html" },
     { "source": "/pl/", "destination": "/index.html" },
     { "source": "/en", "destination": "/index.html" },
