@@ -1122,4 +1122,5 @@ export interface SceneControllerHandle {
   ) => void
   /** Fast path: move/scale/rotate in Three.js without a full React mesh sync. */
   syncSceneTransforms?: (objects: SceneObject[]) => void
+  requestSceneRender?: () => void
 }

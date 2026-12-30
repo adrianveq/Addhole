@@ -630,6 +630,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           inflateInput={inflateInput}
           setInflateInput={setInflateInput}
           inflateEditSessionRef={inflateEditSessionRef}
+          sceneRef={sceneRef}
           onConfirmBakeModifiers={onConfirmBakeModifiers}
           patchObject={patchObject}
         />

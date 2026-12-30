@@ -1,10 +1,14 @@
 import * as React from "react"
-import { clearedPrimitiveEdgeFields, SceneObject } from "../../types/editor"
+import { clearedPrimitiveEdgeFields, SceneControllerHandle, SceneObject } from "../../types/editor"
 import {
   applyInflateModifier,
   bakeInflateModifier,
   hasActiveDeform,
 } from "../../three/geometryOps"
+import {
+  createInflatePreviewSession,
+  InflatePreviewSession,
+} from "../../three/inflatePreview"
 import { hasActiveHollow } from "../../three/modifierStack"
 import { inp, rangePctStyle } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
@@ -37,6 +41,7 @@ export interface InflateSectionProps {
   inflateInput: string
   setInflateInput: React.Dispatch<React.SetStateAction<string>>
   inflateEditSessionRef: React.MutableRefObject<string | null>
+  sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   onConfirmBakeModifiers?: (targets: SceneObject[]) => Promise<boolean>
   patchObject: (
     id: string,
@@ -76,13 +81,47 @@ export function InflateSection({
   selectedObj,
   isSingleMeshSelected,
   accent,
+  accentBorder,
   inflateInput,
   setInflateInput,
   inflateEditSessionRef,
+  sceneRef,
   onConfirmBakeModifiers,
   patchObject,
 }: InflateSectionProps) {
   const t = useT()
+  const previewRef = React.useRef<InflatePreviewSession | null>(null)
+  const stopPreview = React.useCallback(() => {
+    if (previewRef.current) {
+      previewRef.current.dispose()
+      previewRef.current = null
+    }
+  }, [])
+  const updatePreview = React.useCallback(
+    (value: number) => {
+      const handle = sceneRef.current
+      if (!handle) return
+      if (!previewRef.current) {
+        const mesh = handle.meshMap.get(selectedObj.id)
+        if (!mesh) return
+        previewRef.current = createInflatePreviewSession(
+          handle.scene,
+          mesh,
+          selectedObj,
+          accentBorder,
+          handle.requestSceneRender
+        )
+      }
+      previewRef.current?.update(value)
+    },
+    [accentBorder, sceneRef, selectedObj]
+  )
+  React.useEffect(() => {
+    return () => {
+      stopPreview()
+    }
+  }, [selectedObj.id, stopPreview])
+
   const inflateDisabled =
     !isSingleMeshSelected ||
     selectedObj.isAssembly ||
@@ -236,6 +275,7 @@ export function InflateSection({
               onPointerUp={(event) => {
                 const val = Math.round(Number(event.currentTarget.value) * 100) / 100
                 inflateEditSessionRef.current = null
+                stopPreview()
                 setInflateInput(val.toFixed(2))
                 if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
                   void applyInflateWithBakeCheck(val, true)
@@ -252,6 +292,7 @@ export function InflateSection({
                 ) {
                   const val = Math.round(Number(event.currentTarget.value) * 100) / 100
                   inflateEditSessionRef.current = null
+                  stopPreview()
                   setInflateInput(val.toFixed(2))
                   if (Math.abs(val - (selectedObj.inflateMm ?? 0)) > 1e-6) {
                     void applyInflateWithBakeCheck(val, true)
@@ -260,10 +301,12 @@ export function InflateSection({
               }}
               onBlur={() => {
                 inflateEditSessionRef.current = null
+                stopPreview()
               }}
               onInput={(event: React.FormEvent<HTMLInputElement>) => {
                 const val = Number(event.currentTarget.value)
                 setInflateInput(val.toFixed(2))
+                updatePreview(val)
               }}
               onChange={() => {}}
               style={{
