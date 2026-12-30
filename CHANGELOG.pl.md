@@ -2,7 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
-## [Unreleased]
+## [0.2.91] - 2026-12-30
+### Zmieniono
+- **Komunikat o zbyt gęstej siatce w Bevel (`BevelSection.tsx`, `useBevelActions.ts`, `translations.ts`)**: Scalono powielone klucze błędów gęstości siatki w Bevel do jednego krótkiego komunikatu `inspector.bevel.tooDense`, który od razu pokazuje oba limity bezpośrednio ze stałych `BEVEL_MAX_TRIANGLES` (`60k`) i `BEVEL_MAX_SHARP_SEGMENTS` (`8k`).
+
 ### Poprawiono
 - **Przyciąganie tekstu zachowuje obrót (`textSurfaceSnap.ts`, `ViewportCanvas.tsx`)**: Poprawiono przeciąganie uchwytu przyciągania tekstu do powierzchni tak, aby zachowywało obrót tekstu w jego płaszczyźnie (np. o 90 stopni) na ściankach modelu oraz na stole roboczym zamiast resetować go do pozycji wyjściowej, a także dostosowano próbkowanie krzywizny do obróconej osi tekstu.
 - **Przesuwanie tekstu, szczelne wyginanie i artefakty przyciągania (`deformOps.ts`, `textShape.ts`, `textSurfaceSnap.ts`, `ViewportCanvas.tsx`, `magneticSnap.ts`, `translations.ts`, `WatertightWarningBanner.tsx`)**: Zastąpiono podział trójkątów powodujący pęknięcia (open edges) szczelnym cięciem płaszczyznami wzdłuż osi X, zaostrzono symetryczne próbkowanie krzywizny przy krawędziach, nadano priorytet uchwytom gizmo przed kostką przyciągania tekstu z płynnym offsetem i histerezą, usunięto wewnętrzne linie trójkątów styku oraz skakanie po wierzchołkach podczas przesuwania tekstu nad płaszczyznami i przetłumaczono angielskie dopiski w komunikatach o nieszczelności bryły.

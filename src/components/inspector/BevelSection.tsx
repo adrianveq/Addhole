@@ -8,6 +8,7 @@ import {
   type SceneObject,
 } from "../../types/editor"
 import type { BevelClampingWarning } from "../../three/bevelGeometry"
+import { BEVEL_MAX_SHARP_SEGMENTS, BEVEL_MAX_TRIANGLES } from "../../three/bevelTopology"
 import type { BevelTopologyStatus } from "../viewport/useViewportBevel"
 import { fmt } from "../../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
@@ -332,7 +333,8 @@ export function BevelSection({
           </div>
           <div style={{ fontSize: 11.5, color: "#FBBF24", lineHeight: 1.45 }}>
             {t("inspector.bevel.tooDense", {
-              count: Math.round(status.triCount / 1000),
+              max: Math.round(BEVEL_MAX_TRIANGLES / 1000),
+              maxEdges: Math.round(BEVEL_MAX_SHARP_SEGMENTS / 1000),
             })}
           </div>
         </>

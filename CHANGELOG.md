@@ -5,7 +5,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.91] - 2026-12-30
+### Changed
+- **Bevel Too-Dense Message (`BevelSection.tsx`, `useBevelActions.ts`, `translations.ts`)**: Consolidated duplicate Bevel density error strings into a single concise `inspector.bevel.tooDense` message that displays both actual limits directly from `BEVEL_MAX_TRIANGLES` (`60k`) and `BEVEL_MAX_SHARP_SEGMENTS` (`8k`).
+
 ### Fixed
 - **Text Surface Snap Preserves Rotation (`textSurfaceSnap.ts`, `ViewportCanvas.tsx`)**: Fixed dragging the text surface-snap handle so it preserves the text object's in-plane rotation (for example, 90 degrees) across mesh surfaces and the build plate instead of resetting it back to 0 degrees, and ensured curvature probing follows the rotated text axis.
 - **Text Movement, Watertight Bending & Magnetic Snap Polish (`deformOps.ts`, `textShape.ts`, `textSurfaceSnap.ts`, `ViewportCanvas.tsx`, `magneticSnap.ts`, `translations.ts`, `WatertightWarningBanner.tsx`)**: Replaced T-junction triangle bisection during text bending with watertight plane slicing along X so curved text remains manifold with zero open edges, tightened symmetric curvature probing to prevent false bending near rounded corners, prioritized gizmo handles over the text-snap cube with smooth screen-offset dragging and hysteresis, eliminated internal contact triangle lines and vertex-to-vertex jumping when dragging text over subdivided surfaces, and translated remaining English labels in Polish watertight warnings.

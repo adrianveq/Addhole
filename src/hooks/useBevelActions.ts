@@ -1,5 +1,9 @@
 import * as React from "react"
 import type { BevelClampingWarning } from "../three/bevelGeometry"
+import {
+  BEVEL_MAX_SHARP_SEGMENTS,
+  BEVEL_MAX_TRIANGLES,
+} from "../three/bevelTopology"
 import type { BevelTopologyStatus } from "../components/viewport/useViewportBevel"
 import {
   baseDimCmFromGeometry,
@@ -404,7 +408,12 @@ export function useBevelActions({
         if (msg.includes("BEVEL_NON_MANIFOLD")) {
           setBevelError(t("inspector.bevel.errNonManifold"))
         } else if (msg.includes("BEVEL_TOO_DENSE")) {
-          setBevelError(t("inspector.bevel.errTooDense"))
+          setBevelError(
+            t("inspector.bevel.tooDense", {
+              max: Math.round(BEVEL_MAX_TRIANGLES / 1000),
+              maxEdges: Math.round(BEVEL_MAX_SHARP_SEGMENTS / 1000),
+            })
+          )
         } else if (msg.includes("BEVEL_EMPTY_RESULT")) {
           setBevelError(t("inspector.bevel.errEmpty"))
         } else {
