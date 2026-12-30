@@ -8,7 +8,10 @@ import { mergeBakedGeometries } from "../three/geometryOps"
 import type { MaterialType } from "../three/materialTypes"
 import { copyDataViewBuffer } from "./appHelpers"
 import { downloadBlob } from "./format"
-import { serializeProjectPayload } from "./projectStorage"
+import {
+  encodeProjectFileBytes,
+  serializeProjectPayload,
+} from "./projectStorage"
 
 export interface ExportPartItem {
   geometry: THREE.BufferGeometry
@@ -50,8 +53,12 @@ export function saveProjectToFile(params: {
     params.gridDepthCm,
     params.printerLabel
   )
+  const bytes = encodeProjectFileBytes(payload)
   downloadBlob(
-    new Blob([JSON.stringify(payload)], { type: "application/json" }),
+    new Blob(
+      [copyDataViewBuffer(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength))],
+      { type: "application/gzip" }
+    ),
     `addhole_project_${new Date().toISOString().slice(0, 10)}.aho`
   )
 }

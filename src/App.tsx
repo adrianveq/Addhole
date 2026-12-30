@@ -32,6 +32,7 @@ import { useExportActions } from "./hooks/useExportActions"
 import { ModeBanners } from "./components/app/ModeBanners"
 import { HighPolyBanner } from "./components/app/HighPolyBanner"
 import { AutosaveQuotaBanner } from "./components/app/AutosaveQuotaBanner"
+import { AutosaveCorruptBanner } from "./components/app/AutosaveCorruptBanner"
 import { HiddenFileInputs } from "./components/app/HiddenFileInputs"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import {
@@ -149,6 +150,8 @@ import { LoadingOverlay } from "./components/app/LoadingOverlay"
 import { InstanceModals } from "./components/app/InstanceModals"
 import { useLanguage } from "./i18n/LanguageContext"
 import {
+  clearAutosaveFromIdb,
+  decodeProjectFileBytes,
   deserializeProjectPayload,
   saveIncrementalAutosaveToIdb,
   serializeProjectPayload,
@@ -718,6 +721,7 @@ export function AddHoleModelViewer() {
   const [lockProp, setLockProp] = React.useState(true)
   const [copiedShot, setCopiedShot] = React.useState(false)
   const [autosaveQuotaWarn, setAutosaveQuotaWarn] = React.useState(false)
+  const [autosaveCorruptWarn, setAutosaveCorruptWarn] = React.useState(false)
   const quotaWarnDismissedRef = React.useRef(false)
 
   useAutosave({
@@ -749,6 +753,10 @@ export function AddHoleModelViewer() {
     setSelectedIds,
     measurements,
     setMeasurements,
+    autosaveSuspended: autosaveCorruptWarn,
+    onCorruptAutosave: () => {
+      setAutosaveCorruptWarn(true)
+    },
     onQuotaExceeded: () => {
       if (!quotaWarnDismissedRef.current) {
         setAutosaveQuotaWarn(true)
@@ -5031,9 +5039,10 @@ export function AddHoleModelViewer() {
           const buf = await file.arrayBuffer()
           if (abortController.signal.aborted) continue
           const restored = deserializeProjectPayload(
-            JSON.parse(new TextDecoder().decode(buf))
+            decodeProjectFileBytes(buf)
           )
           if (abortController.signal.aborted) continue
+          setAutosaveCorruptWarn(false)
           setEditingGroupState(null)
           setCurrentFolderId(null)
           setGridSizeCm(restored.gridSizeCm)
@@ -6074,6 +6083,22 @@ export function AddHoleModelViewer() {
             </>
           )}
         </div>
+      )}
+
+      {autosaveCorruptWarn && (
+        <AutosaveCorruptBanner
+          glass={glass}
+          rSm={rSm}
+          bottom={(watertightIssue ? 104 : 58) + (highPolyObj ? 46 : 0) + (autosaveQuotaWarn ? 46 : 0)}
+          onResetAutosave={() => {
+            void clearAutosaveFromIdb().finally(() => {
+              setAutosaveCorruptWarn(false)
+            })
+          }}
+          onClose={() => {
+            setAutosaveCorruptWarn(false)
+          }}
+        />
       )}
 
       {autosaveQuotaWarn && (

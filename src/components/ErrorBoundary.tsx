@@ -5,11 +5,24 @@ import {
 } from "../utils/diagnostics"
 import { trackAppError } from "../utils/analytics"
 
+import { getSavedLanguage, translate } from "../i18n/LanguageContext"
+import type { TranslationKey } from "../i18n/translations"
+import { clearAutosaveFromIdb } from "../utils/projectStorage"
+
+function tr(key: TranslationKey, fallback: string): string {
+  try {
+    return translate(getSavedLanguage(), key)
+  } catch {
+    return fallback
+  }
+}
+
 interface ErrorBoundaryState {
   hasError: boolean
   message: string
   stack?: string
   copied: boolean
+  clearing: boolean
 }
 
 export class ErrorBoundary extends React.Component<
@@ -21,6 +34,7 @@ export class ErrorBoundary extends React.Component<
     message: "",
     stack: undefined,
     copied: false,
+    clearing: false,
   }
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
@@ -32,7 +46,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error("AddHole ErrorBoundary:", error)
+    console.error("Addhole ErrorBoundary:", error)
     recordDiagnosticError("ErrorBoundary", error, {
       componentStack: info.componentStack?.slice(0, 1000),
     })
@@ -55,6 +69,14 @@ export class ErrorBoundary extends React.Component<
       .catch(() => {})
   }
 
+  handleClearAndReload = () => {
+    if (this.state.clearing) return
+    this.setState({ clearing: true })
+    void clearAutosaveFromIdb().finally(() => {
+      window.location.reload()
+    })
+  }
+
   render() {
     if (!this.state.hasError) return this.props.children
     return (
@@ -73,12 +95,17 @@ export class ErrorBoundary extends React.Component<
           textAlign: "center",
         }}
       >
-        <h2 style={{ margin: 0, fontSize: 18 }}>Something went wrong</h2>
+        <h2 style={{ margin: 0, fontSize: 18 }}>
+          {tr("errorBoundary.title", "Something went wrong")}
+        </h2>
         <p style={{ margin: 0, fontSize: 13, color: "#94A3B8", maxWidth: 460 }}>
           {this.state.message}
         </p>
         <p style={{ margin: 0, fontSize: 12, color: "#64748B", maxWidth: 460 }}>
-          Your recent work is autosaved locally in your browser. Reloading should restore it.
+          {tr(
+            "errorBoundary.autosaveHint",
+            "Your recent work is autosaved locally in your browser. Reloading should restore it."
+          )}
         </p>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
           <button
@@ -94,7 +121,9 @@ export class ErrorBoundary extends React.Component<
               cursor: "pointer",
             }}
           >
-            {this.state.copied ? "Copied!" : "Copy error details"}
+            {this.state.copied
+              ? tr("errorBoundary.copied", "Copied!")
+              : tr("errorBoundary.copyDetails", "Copy error details")}
           </button>
           <button
             type="button"
@@ -109,7 +138,24 @@ export class ErrorBoundary extends React.Component<
               cursor: "pointer",
             }}
           >
-            Reload Addhole
+            {tr("errorBoundary.reload", "Reload Addhole")}
+          </button>
+          <button
+            type="button"
+            disabled={this.state.clearing}
+            onClick={this.handleClearAndReload}
+            style={{
+              padding: "8px 14px",
+              borderRadius: 6,
+              border: "1px solid rgba(239,68,68,0.45)",
+              background: "rgba(239,68,68,0.16)",
+              color: "#FCA5A5",
+              fontWeight: 600,
+              cursor: this.state.clearing ? "wait" : "pointer",
+              opacity: this.state.clearing ? 0.6 : 1,
+            }}
+          >
+            {tr("errorBoundary.clearAndReload", "Clear autosave & reload")}
           </button>
         </div>
       </div>

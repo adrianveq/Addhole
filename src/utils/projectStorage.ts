@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { gunzipSync, gzipSync } from "fflate"
 import { IDB_NAME, IDB_STORE } from "../constants/editorConfig"
 import {
   PlateAxisVisibility,
@@ -1061,6 +1062,54 @@ function collectManifestGeomRefs(data: unknown): Set<string> {
     }
   }
   return refs
+}
+
+export async function clearAutosaveFromIdb(): Promise<void> {
+  let db: IDBDatabase | null = null
+  try {
+    db = await openIdb()
+    await new Promise<void>((resolve, reject) => {
+      const tx = db!.transaction(IDB_STORE, "readwrite")
+      tx.objectStore(IDB_STORE).clear()
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+      tx.onabort = () =>
+        reject(tx.error ?? new DOMException("Transaction aborted", "AbortError"))
+    })
+    persistedIdbGeomKeys.clear()
+  } catch {
+    // Ignore storage errors (private mode, blocked IndexedDB)
+  } finally {
+    db?.close()
+  }
+}
+
+let persistentStorageRequested = false
+
+export function requestPersistentStorageOnce(): void {
+  if (persistentStorageRequested) return
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.storage?.persist !== "function"
+  ) {
+    return
+  }
+  persistentStorageRequested = true
+  void navigator.storage.persist().catch(() => {})
+}
+
+export function encodeProjectFileBytes(payload: unknown): Uint8Array {
+  const utf8 = new TextEncoder().encode(JSON.stringify(payload))
+  return gzipSync(utf8, { level: 1 })
+}
+
+export function decodeProjectFileBytes(input: ArrayBuffer | Uint8Array): unknown {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input)
+  const plain =
+    bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b
+      ? gunzipSync(bytes)
+      : bytes
+  return JSON.parse(new TextDecoder().decode(plain))
 }
 
 export async function loadAutosaveFromIdb(): Promise<any | null> {

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest"
 import * as THREE from "three"
 import type { SavedMeasurement, SceneObject } from "../types/editor"
 import {
+  decodeProjectFileBytes,
   deserializeProjectPayload,
+  encodeProjectFileBytes,
   serializeProjectPayload,
 } from "./projectStorage"
 
@@ -122,5 +124,42 @@ describe("projectStorage round-trip", () => {
     expect(obj.pos).toEqual({ x: 0, y: 0, z: 0 })
     expect(obj.rot).toEqual({ x: 0, y: 0, z: 45 })
     expect(obj.scale).toEqual({ sx: 1, sy: 1, sz: 1 })
+  })
+
+  it("encodes .aho project payloads as gzip and decodes both gzip and legacy JSON", () => {
+    const geom = new THREE.BoxGeometry(10, 20, 30)
+    const obj: SceneObject = {
+      id: "gzip-1",
+      name: "Gzip Box",
+      color: "#38bdf8",
+      opacity: 1,
+      isHole: false,
+      type: "mesh",
+      parentId: null,
+      partCount: 1,
+      visible: true,
+      geometry: geom,
+      baseDim: { x: 1, y: 2, z: 3 },
+      scale: { sx: 1, sy: 1, sz: 1 },
+      pos: { x: 0, y: 0, z: 0 },
+      rot: { x: 0, y: 0, z: 0 },
+    }
+    const payload = serializeProjectPayload([obj], 20, 1, "Plate")
+    const plainBytes = new TextEncoder().encode(JSON.stringify(payload))
+    const gzipBytes = encodeProjectFileBytes(payload)
+
+    expect(gzipBytes[0]).toBe(0x1f)
+    expect(gzipBytes[1]).toBe(0x8b)
+    expect(gzipBytes.length).toBeLessThan(plainBytes.length)
+
+    const fromGzip = deserializeProjectPayload(decodeProjectFileBytes(gzipBytes))
+    expect(fromGzip.objects).toHaveLength(1)
+    expect(fromGzip.objects[0].name).toBe("Gzip Box")
+
+    const fromLegacyJson = deserializeProjectPayload(
+      decodeProjectFileBytes(plainBytes.buffer)
+    )
+    expect(fromLegacyJson.objects).toHaveLength(1)
+    expect(fromLegacyJson.objects[0].id).toBe("gzip-1")
   })
 })

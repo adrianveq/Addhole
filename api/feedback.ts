@@ -56,14 +56,15 @@ function clientKey(req: VercelReq): string {
 
 function isAllowedOrigin(req: VercelReq): boolean {
   const origin = headerString(req.headers, "origin")
-  if (!origin) return true
+  const host = headerString(req.headers, "host")
+  const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host)
+  if (!origin) return isLocalHost
   let parsed: URL
   try {
     parsed = new URL(origin)
   } catch {
     return false
   }
-  const host = headerString(req.headers, "host")
   if (host && parsed.host.toLowerCase() === host.toLowerCase()) return true
   const normalized = parsed.origin.toLowerCase()
   if (DEFAULT_ALLOWED_ORIGINS.has(normalized)) return true

@@ -8,6 +8,7 @@ import {
 import {
   deserializeProjectPayload,
   loadAutosaveFromIdb,
+  requestPersistentStorageOnce,
   saveIncrementalAutosaveToIdb,
 } from "../utils/projectStorage"
 
@@ -36,8 +37,10 @@ interface UseAutosaveOptions {
   setSelectedIds: React.Dispatch<React.SetStateAction<string[]>>
   measurements?: SavedMeasurement[]
   setMeasurements?: React.Dispatch<React.SetStateAction<SavedMeasurement[]>>
+  autosaveSuspended?: boolean
   onQuotaExceeded?: () => void
   onSaveSuccess?: () => void
+  onCorruptAutosave?: () => void
 }
 
 export function useAutosave({
@@ -65,13 +68,43 @@ export function useAutosave({
   setSelectedIds,
   measurements = [],
   setMeasurements,
+  autosaveSuspended = false,
   onQuotaExceeded,
   onSaveSuccess,
+  onCorruptAutosave,
 }: UseAutosaveOptions) {
-  const callbacksRef = React.useRef({ onQuotaExceeded, onSaveSuccess })
-  callbacksRef.current = { onQuotaExceeded, onSaveSuccess }
+  const callbacksRef = React.useRef({
+    onQuotaExceeded,
+    onSaveSuccess,
+    onCorruptAutosave,
+  })
+  callbacksRef.current = { onQuotaExceeded, onSaveSuccess, onCorruptAutosave }
   const hydrationPromiseRef = React.useRef<Promise<void> | null>(null)
   const [hydrationFinished, setHydrationFinished] = React.useState(false)
+  const corruptDetectedRef = React.useRef(false)
+  const prevSuspendedRef = React.useRef(autosaveSuspended)
+  const didPostHydrationInitRef = React.useRef(false)
+  const hasPendingSaveRef = React.useRef(false)
+  const saveSeqRef = React.useRef(0)
+  const editingGroupRef = React.useRef(Boolean(editingGroupState))
+  editingGroupRef.current = Boolean(editingGroupState)
+
+  if (prevSuspendedRef.current && !autosaveSuspended) {
+    corruptDetectedRef.current = false
+  }
+  prevSuspendedRef.current = autosaveSuspended
+
+  // Warn before closing tab when a debounced autosave is pending or editing a group
+  React.useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (hasPendingSaveRef.current || editingGroupRef.current) {
+        event.preventDefault()
+        event.returnValue = ""
+      }
+    }
+    window.addEventListener("beforeunload", onBeforeUnload)
+    return () => window.removeEventListener("beforeunload", onBeforeUnload)
+  }, [])
   // Restore autosaved project from IndexedDB
   React.useEffect(() => {
     let cancelled = false
@@ -105,7 +138,8 @@ export function useAutosave({
               restored.objects[0] ? [restored.objects[0].id] : []
             )
           } catch {
-            // Ignore corrupted autosave
+            corruptDetectedRef.current = true
+            callbacksRef.current.onCorruptAutosave?.()
           }
         }
       })()
@@ -120,7 +154,12 @@ export function useAutosave({
 
   // Debounced incremental autosave (writes only changed geometry blobs + lightweight manifest)
   React.useEffect(() => {
-    if (!hydrationFinished || editingGroupState) return
+    if (!hydrationFinished || autosaveSuspended || corruptDetectedRef.current) return
+    if (editingGroupState) return
+    if (!didPostHydrationInitRef.current) {
+      didPostHydrationInitRef.current = true
+      return
+    }
     let idleHandle: number | null = null
     const ric = (
       window as Window & {
@@ -137,6 +176,9 @@ export function useAutosave({
       }
     ).cancelIdleCallback
 
+    const seq = ++saveSeqRef.current
+    hasPendingSaveRef.current = true
+
     const timer = window.setTimeout(() => {
       const runSave = () => {
         idleHandle = null
@@ -149,13 +191,20 @@ export function useAutosave({
           measurements,
           gridDepthCm,
           printerLabel
-        ).then((status) => {
-          if (status === "quota") {
-            callbacksRef.current.onQuotaExceeded?.()
-          } else if (status === "ok") {
-            callbacksRef.current.onSaveSuccess?.()
-          }
-        })
+        )
+          .then((status) => {
+            if (status === "quota") {
+              callbacksRef.current.onQuotaExceeded?.()
+            } else if (status === "ok") {
+              requestPersistentStorageOnce()
+              callbacksRef.current.onSaveSuccess?.()
+            }
+          })
+          .finally(() => {
+            if (saveSeqRef.current === seq) {
+              hasPendingSaveRef.current = false
+            }
+          })
       }
       if (typeof ric === "function") {
         idleHandle = ric(runSave, { timeout: 1500 })
@@ -169,5 +218,5 @@ export function useAutosave({
         cic(idleHandle)
       }
     }
-  }, [hydrationFinished, objects, measurements, gridSizeCm, gridDepthCm, gridStepCm, plateName, printerLabel, plateAxes, editingGroupState])
+  }, [hydrationFinished, autosaveSuspended, objects, measurements, gridSizeCm, gridDepthCm, gridStepCm, plateName, printerLabel, plateAxes, editingGroupState])
 }

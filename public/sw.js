@@ -1,12 +1,14 @@
-const CACHE_NAME = "addhole-v5"
-const MAX_RUNTIME_ENTRIES = 60
+const CACHE_NAME = /*__CACHE_NAME__*/ "addhole-v6"
+const PRECACHE_ASSETS = /*__PRECACHE_ASSETS__*/ []
+const MAX_RUNTIME_ENTRIES = 120
 const APP_SHELL = [
   "/",
   "/manifest.webmanifest",
   "/icon-16.png",
   "/icon-32.png",
   "/icon-192.png",
-  "/icon-512.png"
+  "/icon-512.png",
+  ...PRECACHE_ASSETS,
 ]
 const APP_SHELL_SET = new Set(APP_SHELL)
 
@@ -61,8 +63,10 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const copy = response.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put("/", copy))
+          if (response && response.ok) {
+            const copy = response.clone()
+            caches.open(CACHE_NAME).then((cache) => cache.put("/", copy))
+          }
           return response
         })
         .catch(() => caches.match("/"))

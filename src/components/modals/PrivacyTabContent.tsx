@@ -169,7 +169,6 @@ export function PrivacyTabContent({
           }}
         >
           <li>{t("modal.privacy.tpVercel")}</li>
-          <li>{t("modal.privacy.tpJsdelivr")}</li>
           <li>{t("modal.privacy.tpUmami")}</li>
           <li>{t("modal.privacy.tpEmail")}</li>
         </ul>

@@ -281,7 +281,6 @@ export async function parseStepToGeometry(
       }
       const s = document.createElement("script")
       s.src = `${OCCT_CDN}/occt-import-js.js`
-      s.crossOrigin = "anonymous"
       s.async = true
       s.onload = () => boot((window as OcctWindow).occtimportjs)
       s.onerror = () => fail(new Error("Failed to load STEP decoder"))
