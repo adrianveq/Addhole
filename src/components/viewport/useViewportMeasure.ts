@@ -2,6 +2,7 @@ import * as React from "react"
 import * as THREE from "three"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import {
+  MeasureSubMode,
   SavedMeasurement,
   SceneControllerHandle,
   SceneObject,
@@ -9,6 +10,7 @@ import {
 } from "../../types/editor"
 import {
   applyMeasureAxisLock,
+  applySubtleMeasureAngleSnap,
   computeMeasureMeshBox,
   createMeasureRig,
   type MeasurePoint,
@@ -16,6 +18,11 @@ import {
   snapMeasureHit,
   snapMeasureObjectKeyPoints,
 } from "../../three/measureTool"
+import {
+  computeTouchAutoOffset,
+  type MeasureFeaturePick,
+  pickMeasureFeature,
+} from "../../three/measureGeometry"
 import {
   type MeasureOverlayState,
   type SavedMeasurementScreenItem,
@@ -34,6 +41,7 @@ type MeasureSceneRef = {
 
 export interface UseViewportMeasureOptions {
   toolMode: ToolMode
+  measureSubMode?: MeasureSubMode
   selectedIds: string[]
   objects: SceneObject[]
   measurements: SavedMeasurement[]
@@ -53,6 +61,7 @@ export interface UseViewportMeasureOptions {
 
 export function useViewportMeasure({
   toolMode,
+  measureSubMode = "points",
   selectedIds,
   objects,
   measurements,
@@ -74,8 +83,13 @@ export function useViewportMeasure({
     getCamera: () => THREE.Camera
     controls: OrbitControls
   } | null>(null)
+  const measureSubModeRef = React.useRef<MeasureSubMode>(measureSubMode)
+  measureSubModeRef.current = measureSubMode
   const measureStateRef = React.useRef<{
     hover: MeasurePoint | null
+    hoverFeature: MeasureFeaturePick | null
+    activeFeatureKind: "edge" | "circle" | "arc" | null
+    touchAiming: boolean
     pointA: MeasurePoint | null
     pointB: MeasurePoint | null
     offset: THREE.Vector3
@@ -84,6 +98,9 @@ export function useViewportMeasure({
     rig: MeasureRig | null
   }>({
     hover: null,
+    hoverFeature: null,
+    activeFeatureKind: null,
+    touchAiming: false,
     pointA: null,
     pointB: null,
     offset: new THREE.Vector3(),
@@ -135,17 +152,17 @@ export function useViewportMeasure({
     const resolveSavedEndpoints = (m: SavedMeasurement) => {
       let a = new THREE.Vector3(m.pointA[0], m.pointA[1], m.pointA[2])
       let b = new THREE.Vector3(m.pointB[0], m.pointB[1], m.pointB[2])
-      if (m.objectIdA && m.localPointA) {
-        const meshA =
-          st.objectMap?.get(m.objectIdA) || st.meshMap?.get(m.objectIdA)
-        if (meshA) {
-          meshA.updateMatrixWorld(true)
-          a = new THREE.Vector3(
-            m.localPointA[0],
-            m.localPointA[1],
-            m.localPointA[2]
-          ).applyMatrix4(meshA.matrixWorld)
-        }
+      let worldChain: THREE.Vector3[] | null = null
+      const meshA = m.objectIdA
+        ? st.objectMap?.get(m.objectIdA) || st.meshMap?.get(m.objectIdA)
+        : undefined
+      if (meshA && m.localPointA) {
+        meshA.updateMatrixWorld(true)
+        a = new THREE.Vector3(
+          m.localPointA[0],
+          m.localPointA[1],
+          m.localPointA[2]
+        ).applyMatrix4(meshA.matrixWorld)
       }
       if (m.objectIdB && m.localPointB) {
         const meshB =
@@ -159,7 +176,19 @@ export function useViewportMeasure({
           ).applyMatrix4(meshB.matrixWorld)
         }
       }
-      return { a, b, dist: a.distanceTo(b) }
+      if (meshA && m.localChainPoints && m.localChainPoints.length >= 2) {
+        worldChain = m.localChainPoints.map((lp) =>
+          new THREE.Vector3(lp[0], lp[1], lp[2]).applyMatrix4(meshA.matrixWorld)
+        )
+      }
+      let dist = a.distanceTo(b)
+      if (m.kind === "edge" && worldChain && worldChain.length > 2) {
+        dist = 0
+        for (let i = 0; i < worldChain.length - 1; i++) {
+          dist += worldChain[i].distanceTo(worldChain[i + 1])
+        }
+      }
+      return { a, b, dist, worldChain }
     }
     const computeDimEndpoints = (
       a: THREE.Vector3,
@@ -201,21 +230,52 @@ export function useViewportMeasure({
     const savedItems: SavedMeasurementScreenItem[] = []
     for (const m of measurementsRef.current) {
       if (!m.visible || m.id === activeSavedMeasureIdRef.current) continue
-      const { a, b } = resolveSavedEndpoints(m)
+      const { a, b, dist: rawDist, worldChain } = resolveSavedEndpoints(m)
       const off = new THREE.Vector3(m.offset[0], m.offset[1], m.offset[2])
-      const { dimA: da, dimB: db, dist } = computeDimEndpoints(
+      const { dimA: da, dimB: db, dist: axisDist } = computeDimEndpoints(
         a,
         b,
         off,
         m.axis
       )
-      const midPt = new THREE.Vector3().addVectors(da, db).multiplyScalar(0.5)
-      const pA = projectPt(a)
-      const pB = projectPt(b)
-      const dA = projectPt(da)
-      const dB = projectPt(db)
-      const lbl = projectPt(midPt)
+      const dist = !m.axis && m.kind === "edge" && worldChain && worldChain.length > 2 ? rawDist : axisDist
+      const isCurvedEdge = m.kind === "edge" && !!worldChain && worldChain.length > 2
+      let anchorMid = new THREE.Vector3().addVectors(da, db).multiplyScalar(0.5)
+      let curveAnchorPt: THREE.Vector3 | null = null
+      if (isCurvedEdge && worldChain) {
+        let total = 0
+        for (let i = 0; i < worldChain.length - 1; i++) {
+          total += worldChain[i].distanceTo(worldChain[i + 1])
+        }
+        const half = total * 0.5
+        let acc = 0
+        curveAnchorPt = worldChain[0].clone()
+        for (let i = 0; i < worldChain.length - 1; i++) {
+          const seg = worldChain[i].distanceTo(worldChain[i + 1])
+          if (acc + seg >= half) {
+            const t = seg > 1e-8 ? (half - acc) / seg : 0
+            curveAnchorPt.lerpVectors(worldChain[i], worldChain[i + 1], t)
+            break
+          }
+          acc += seg
+        }
+        anchorMid = curveAnchorPt.clone().add(off)
+      }
+      const pA = projectPt(curveAnchorPt ?? a)
+      const pB = projectPt(curveAnchorPt ?? b)
+      const dA = projectPt(curveAnchorPt ? anchorMid : da)
+      const dB = projectPt(curveAnchorPt ? anchorMid : db)
+      const lbl = projectPt(anchorMid)
       if (!pA || !pB || !dA || !dB || !lbl) continue
+      let chainScreen: Array<{ x: number; y: number }> | undefined
+      if (worldChain && worldChain.length >= 2) {
+        const pts: Array<{ x: number; y: number }> = []
+        for (const wp of worldChain) {
+          const pp = projectPt(wp)
+          if (pp) pts.push(pp)
+        }
+        if (pts.length >= 2) chainScreen = pts
+      }
       savedItems.push({
         id: m.id,
         pointAScreen: pA,
@@ -225,6 +285,9 @@ export function useViewportMeasure({
         labelScreen: lbl,
         distanceCm: dist / 10,
         label: m.label,
+        kind: m.kind,
+        isCurvedEdge,
+        chainScreen,
       })
     }
     if (!active) {
@@ -253,21 +316,49 @@ export function useViewportMeasure({
             ms.axis
           )
         : null
-    const distanceCm = activeDim
+    const activeCurved =
+      ms.activeFeatureKind === "edge" &&
+      !!ms.hoverFeature?.isCurvedEdge &&
+      ms.hoverFeature.chainPoints.length > 2
+    let activeDistanceCm = activeDim
       ? activeDim.dist / 10
       : ms.pointA && endPt
         ? ms.pointA.point.distanceTo(endPt) / 10
         : 0
-    const dimA = activeDim ? activeDim.dimA : null
-    const dimB = activeDim ? activeDim.dimB : null
+    if (activeCurved && ms.hoverFeature) {
+      activeDistanceCm = ms.hoverFeature.valueMm / 10
+    }
+    let curveMidWorld: THREE.Vector3 | null = null
+    if (activeCurved && ms.hoverFeature) {
+      const pts = ms.hoverFeature.chainPoints
+      let total = 0
+      for (let i = 0; i < pts.length - 1; i++) total += pts[i].distanceTo(pts[i + 1])
+      const half = total * 0.5
+      let acc = 0
+      curveMidWorld = pts[0].clone()
+      for (let i = 0; i < pts.length - 1; i++) {
+        const seg = pts[i].distanceTo(pts[i + 1])
+        if (acc + seg >= half) {
+          const t = seg > 1e-8 ? (half - acc) / seg : 0
+          curveMidWorld.lerpVectors(pts[i], pts[i + 1], t)
+          break
+        }
+        acc += seg
+      }
+    }
+    const distanceCm = activeDistanceCm
+    const dimA = activeCurved && curveMidWorld ? curveMidWorld.clone().add(ms.offset) : activeDim ? activeDim.dimA : null
+    const dimB = activeCurved && curveMidWorld ? curveMidWorld.clone().add(ms.offset) : activeDim ? activeDim.dimB : null
     const mid =
-      dimA && dimB
-        ? new THREE.Vector3().addVectors(dimA, dimB).multiplyScalar(0.5)
-        : ms.pointA && endPt
-          ? new THREE.Vector3()
-              .addVectors(ms.pointA.point, endPt)
-              .multiplyScalar(0.5)
-          : null
+      activeCurved && curveMidWorld
+        ? curveMidWorld.clone().add(ms.offset)
+        : dimA && dimB
+          ? new THREE.Vector3().addVectors(dimA, dimB).multiplyScalar(0.5)
+          : ms.pointA && endPt
+            ? new THREE.Vector3()
+                .addVectors(ms.pointA.point, endPt)
+                .multiplyScalar(0.5)
+            : null
     const sameObj =
       !!ms.pointA?.objectId &&
       !!ms.pointB?.objectId &&
@@ -276,14 +367,37 @@ export function useViewportMeasure({
       !!ms.pointB && ms.confirmed && (sameObj || selectedIds.length > 0)
     const e0 = ms.hover?.edgePoints ? projectPt(ms.hover.edgePoints[0]) : null
     const e1 = ms.hover?.edgePoints ? projectPt(ms.hover.edgePoints[1]) : null
-    const hoverEdgeMid =
-      !ms.pointA && ms.hover?.edgePoints
+    const hf = ms.hoverFeature
+    let hoverChainScreen: Array<{ x: number; y: number }> | null = null
+    let hoverFeatureCenterScreen: { x: number; y: number } | null = null
+    if (hf && hf.chainPoints.length >= 2) {
+      const pts: Array<{ x: number; y: number }> = []
+      for (const cp of hf.chainPoints) {
+        const pp = projectPt(cp)
+        if (pp) pts.push(pp)
+      }
+      if (pts.length >= 2) hoverChainScreen = pts
+      if (hf.kind === "circle" || hf.kind === "arc") {
+        const centerWorld =
+          hf.kind === "arc"
+            ? hf.pointA
+            : new THREE.Vector3().addVectors(hf.pointA, hf.pointB).multiplyScalar(0.5)
+        hoverFeatureCenterScreen = projectPt(centerWorld)
+      }
+    }
+    const hoverEdgeMid = hf
+      ? new THREE.Vector3()
+          .addVectors(hf.pointA, hf.pointB)
+          .multiplyScalar(0.5)
+          .add(hf.autoOffset)
+      : !ms.pointA && ms.hover?.edgePoints
         ? new THREE.Vector3()
             .addVectors(ms.hover.edgePoints[0], ms.hover.edgePoints[1])
             .multiplyScalar(0.5)
         : null
-    const hoverEdgeDistanceCm =
-      !ms.pointA && ms.hover?.edgePoints
+    const hoverEdgeDistanceCm = hf
+      ? hf.valueMm / 10
+      : !ms.pointA && ms.hover?.edgePoints
         ? ms.hover.edgePoints[0].distanceTo(ms.hover.edgePoints[1]) / 10
         : 0
     const objectCentersScreen: Array<{
@@ -291,27 +405,28 @@ export function useViewportMeasure({
       y: number
       isMain?: boolean
     }> = []
-    {
+    if (measureSubModeRef.current === "points") {
       const box = new THREE.Box3()
       const center = new THREE.Vector3()
+      const fp = new THREE.Vector3()
       for (const target of collectMeasureKeyPointTargets(st)) {
         computeMeasureMeshBox(target, box)
         if (box.isEmpty()) continue
         box.getCenter(center)
         const pc = projectPt(center)
         if (pc) objectCentersScreen.push({ ...pc, isMain: true })
-        const facePts = [
-          new THREE.Vector3(center.x, center.y, box.max.z),
-          new THREE.Vector3(center.x, center.y, box.min.z),
-          new THREE.Vector3(box.min.x, center.y, center.z),
-          new THREE.Vector3(box.max.x, center.y, center.z),
-          new THREE.Vector3(center.x, box.min.y, center.z),
-          new THREE.Vector3(center.x, box.max.y, center.z),
-        ]
-        for (const fp of facePts) {
-          const pf = projectPt(fp)
-          if (pf) objectCentersScreen.push({ ...pf, isMain: false })
-        }
+        fp.set(center.x, center.y, box.max.z)
+        let pf = projectPt(fp); if (pf) objectCentersScreen.push({ ...pf, isMain: false })
+        fp.set(center.x, center.y, box.min.z)
+        pf = projectPt(fp); if (pf) objectCentersScreen.push({ ...pf, isMain: false })
+        fp.set(box.min.x, center.y, center.z)
+        pf = projectPt(fp); if (pf) objectCentersScreen.push({ ...pf, isMain: false })
+        fp.set(box.max.x, center.y, center.z)
+        pf = projectPt(fp); if (pf) objectCentersScreen.push({ ...pf, isMain: false })
+        fp.set(center.x, box.min.y, center.z)
+        pf = projectPt(fp); if (pf) objectCentersScreen.push({ ...pf, isMain: false })
+        fp.set(center.x, box.max.y, center.z)
+        pf = projectPt(fp); if (pf) objectCentersScreen.push({ ...pf, isMain: false })
       }
     }
     measureOverlayUpdaterRef.current?.({
@@ -319,10 +434,17 @@ export function useViewportMeasure({
       hoverScreen: projectPt(ms.hover?.point),
       objectCentersScreen,
       hoverEdgeScreen: e0 && e1 ? [e0, e1] : null,
+      hoverChainScreen,
+      hoverFeatureKind: hf?.kind ?? ms.activeFeatureKind ?? null,
+      hoverFeatureIsCurved: Boolean(hf?.isCurvedEdge),
+      hoverFeatureCenterScreen,
       hoverEdgeLabelScreen: projectPt(hoverEdgeMid),
       hoverEdgeDistanceCm,
-      pointAScreen: projectPt(ms.pointA?.point),
-      pointBScreen: projectPt(ms.pointB?.point),
+      activeKind: ms.activeFeatureKind ?? "distance",
+      activeIsCurved: activeCurved,
+      touchAiming: ms.touchAiming,
+      pointAScreen: projectPt(curveMidWorld ?? ms.pointA?.point),
+      pointBScreen: projectPt(curveMidWorld ?? ms.pointB?.point),
       dimAScreen: projectPt(dimA),
       dimBScreen: projectPt(dimB),
       labelScreen: projectPt(mid),
@@ -351,6 +473,22 @@ export function useViewportMeasure({
     publishMeasureOverlay()
   }, [toolMode, requestViewportRender, publishMeasureOverlay])
 
+  // Clear transient preview/selection whenever the measure sub-mode changes
+  React.useEffect(() => {
+    const ms = measureStateRef.current
+    activeSavedMeasureIdRef.current = null
+    ms.hover = null
+    ms.hoverFeature = null
+    ms.activeFeatureKind = null
+    ms.touchAiming = false
+    ms.pointA = null
+    ms.pointB = null
+    ms.offset.set(0, 0, 0)
+    ms.axis = null
+    ms.confirmed = false
+    updateMeasureOverlayAndRig()
+  }, [measureSubMode, updateMeasureOverlayAndRig])
+
   React.useEffect(() => {
     const st = sceneRef.current as MeasureSceneRef
     const mc = measureCameraRef.current
@@ -363,6 +501,9 @@ export function useViewportMeasure({
     if (toolMode !== "measure") {
       activeSavedMeasureIdRef.current = null
       measureStateRef.current.hover = null
+      measureStateRef.current.hoverFeature = null
+      measureStateRef.current.touchAiming = false
+      mc.controls.enabled = true
       updateMeasureOverlayAndRig()
       return
     }
@@ -370,12 +511,56 @@ export function useViewportMeasure({
     const dom = st.renderer.domElement
     const raycaster = new THREE.Raycaster()
     raycaster.firstHitOnly = true
-    let downPos: { pointerId: number; x: number; y: number } | null = null
+    const TOUCH_AIM_DELAY_MS = 220
+    const TOUCH_AIM_OFFSET_Y = -44
+    const TOUCH_MOVE_TOL_PX = 8
+    let downPos: {
+      pointerId: number
+      x: number
+      y: number
+      isTouch: boolean
+      aiming: boolean
+    } | null = null
+    let aimTimer: number | null = null
+    const cancelAimTimer = () => {
+      if (aimTimer !== null) {
+        window.clearTimeout(aimTimer)
+        aimTimer = null
+      }
+    }
+
+    const collectMeshes = (): THREE.Object3D[] => {
+      const meshes: THREE.Object3D[] = []
+      if (st.meshMap) {
+        for (const m of st.meshMap.values()) {
+          if (m.visible) meshes.push(m)
+        }
+      }
+      if (st.csgPreviewMap) {
+        for (const entry of st.csgPreviewMap.values()) {
+          if (entry.mesh.visible) meshes.push(entry.mesh)
+        }
+      }
+      return meshes
+    }
+
+    const toLocalTuple = (
+      objectId: string | null,
+      worldPt: THREE.Vector3
+    ): [number, number, number] | undefined => {
+      if (!objectId) return undefined
+      const mesh = st.objectMap?.get(objectId) || st.meshMap?.get(objectId)
+      if (!mesh) return undefined
+      mesh.updateMatrixWorld(true)
+      const lp = mesh.worldToLocal(worldPt.clone())
+      return [lp.x, lp.y, lp.z]
+    }
 
     const pickSnapPoint = (
       clientX: number,
       clientY: number,
-      shiftKey: boolean
+      shiftKey: boolean,
+      isTouch = false
     ): MeasurePoint | null => {
       const cam = mc.getCamera()
       if (!cam || !st.meshMap) return null
@@ -385,45 +570,84 @@ export function useViewportMeasure({
         -((clientY - rect.top) / rect.height) * 2 + 1
       )
       raycaster.setFromCamera(ndc, cam)
-      const meshes: THREE.Object3D[] = []
-      for (const m of st.meshMap.values()) {
-        if (m.visible) meshes.push(m)
-      }
-      if (st.csgPreviewMap) {
-        for (const entry of st.csgPreviewMap.values()) {
-          if (entry.mesh.visible) meshes.push(entry.mesh)
-        }
-      }
+      const meshes = collectMeshes()
       const keyPointTargets = collectMeasureKeyPointTargets(st)
       const hits = raycaster
         .intersectObjects(meshes, true)
         .filter((h) => h.object instanceof THREE.Mesh)
+      const snapPx = isTouch ? 30 : 12
       let snapped: MeasurePoint | null = snapMeasureObjectKeyPoints(
         keyPointTargets,
         ndc,
         cam,
         rect.width,
         rect.height,
-        12
+        snapPx
       )
       if (!snapped && hits.length > 0) {
-        snapped = snapMeasureHit(hits[0], cam, rect.height)
+        snapped = snapMeasureHit(hits[0], cam, rect.height, snapPx)
       }
       if (
         snapped &&
-        shiftKey &&
         measureStateRef.current.pointA &&
         !measureStateRef.current.pointB
       ) {
-        snapped = {
-          ...snapped,
-          point: applyMeasureAxisLock(
-            measureStateRef.current.pointA.point,
-            snapped.point
-          ),
+        if (shiftKey) {
+          snapped = {
+            ...snapped,
+            point: applyMeasureAxisLock(
+              measureStateRef.current.pointA.point,
+              snapped.point
+            ),
+          }
+        } else {
+          snapped = applySubtleMeasureAngleSnap(
+            measureStateRef.current.pointA,
+            snapped
+          )
         }
       }
       return snapped
+    }
+
+    const pickFeatureAt = (
+      clientX: number,
+      clientY: number,
+      mode: "edge" | "circle",
+      isTouch = false
+    ): MeasureFeaturePick | null => {
+      const cam = mc.getCamera()
+      if (!cam || !st.meshMap) return null
+      const rect = dom.getBoundingClientRect()
+      const cx = clientX - rect.left
+      const cy = clientY - rect.top
+      const ndc = new THREE.Vector2(
+        (cx / rect.width) * 2 - 1,
+        -(cy / rect.height) * 2 + 1
+      )
+      raycaster.setFromCamera(ndc, cam)
+      const meshes = collectMeshes()
+      const hits = raycaster
+        .intersectObjects(meshes, true)
+        .filter((h) => h.object instanceof THREE.Mesh)
+      const rayHit = hits.length > 0 ? hits[0] : null
+      const rayHitDist = rayHit ? rayHit.distance : null
+      const thresholdPx =
+        mode === "circle"
+          ? isTouch ? 38 : 18
+          : isTouch ? 36 : 16
+      return pickMeasureFeature({
+        meshes,
+        mode,
+        cursorX: cx,
+        cursorY: cy,
+        rectWidth: rect.width,
+        rectHeight: rect.height,
+        camera: cam,
+        thresholdPx,
+        rayHitDist,
+        rayHit,
+      })
     }
 
     const computeOffsetFromCursor = (
@@ -556,36 +780,296 @@ export function useViewportMeasure({
       }
     }
 
-    const onPointerMove = (e: PointerEvent) => {
+    const commitFeatureMeasurement = (feature: MeasureFeaturePick, isTouch: boolean) => {
       const ms = measureStateRef.current
-      if (ms.pointA && ms.pointB && !ms.confirmed) {
-        computeOffsetFromCursor(e.clientX, e.clientY, e.shiftKey)
+      const id = `meas-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+      const localA = toLocalTuple(feature.objectId, feature.pointA)
+      const localB = toLocalTuple(feature.objectId, feature.pointB)
+      const localChainPoints: Array<[number, number, number]> | undefined =
+        feature.chainPoints.length >= 2 &&
+        (feature.kind === "circle" || feature.kind === "arc" || feature.isCurvedEdge)
+          ? feature.chainPoints
+              .map((p) => toLocalTuple(feature.objectId, p))
+              .filter((p): p is [number, number, number] => Boolean(p))
+          : undefined
+      onSaveMeasurement?.({
+        id,
+        pointA: [feature.pointA.x, feature.pointA.y, feature.pointA.z],
+        pointB: [feature.pointB.x, feature.pointB.y, feature.pointB.z],
+        objectIdA: feature.objectId,
+        localPointA: localA,
+        objectIdB: feature.objectId,
+        localPointB: localB,
+        offset: [feature.autoOffset.x, feature.autoOffset.y, feature.autoOffset.z],
+        axis: null,
+        distanceCm: feature.valueMm,
+        visible: true,
+        kind: feature.kind,
+        localChainPoints: localChainPoints && localChainPoints.length >= 2 ? localChainPoints : undefined,
+      })
+      if (isTouch) {
+        // On touch, place immediately with a clear offset; user can drag the pill freely afterwards.
+        activeSavedMeasureIdRef.current = null
+        ms.activeFeatureKind = null
+        ms.hoverFeature = null
         ms.hover = null
+        ms.pointA = null
+        ms.pointB = null
+        ms.offset.set(0, 0, 0)
+        ms.confirmed = false
       } else {
-        ms.hover = pickSnapPoint(e.clientX, e.clientY, e.shiftKey)
+        // On desktop, let the user pull the dimension line freely before clicking to place it.
+        activeSavedMeasureIdRef.current = id
+        ms.activeFeatureKind = feature.kind
+        ms.hoverFeature = feature
+        ms.hover = null
+        ms.pointA = {
+          point: feature.pointA.clone(),
+          objectId: feature.objectId,
+          snapKind: feature.kind === "edge" ? "edge" : "center",
+        }
+        ms.pointB = {
+          point: feature.pointB.clone(),
+          objectId: feature.objectId,
+          snapKind: feature.kind === "edge" ? "edge" : "surface",
+        }
+        ms.offset.copy(feature.autoOffset)
+        ms.axis = null
+        ms.confirmed = false
       }
       updateMeasureOverlayAndRig()
+    }
+
+    const computeAxisAlignedFeatureOffset = (clientX: number, clientY: number) => {
+      const ms = measureStateRef.current
+      const cam = mc.getCamera()
+      if (!cam || !ms.pointA || !ms.pointB) return
+      const a = ms.pointA.point
+      const b = ms.pointB.point
+      const dir = new THREE.Vector3().subVectors(b, a)
+      if (dir.lengthSq() < 1e-8) {
+        ms.offset.set(0, 0, 0)
+        ms.axis = null
+        return
+      }
+      dir.normalize()
+      const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5)
+      const camDir = new THREE.Vector3()
+      cam.getWorldDirection(camDir)
+      const rect = dom.getBoundingClientRect()
+      const midNdc = mid.clone().project(cam)
+      const midScreenX = (midNdc.x + 1) * 0.5 * rect.width
+      const midScreenY = (-midNdc.y + 1) * 0.5 * rect.height
+      const cursorVecX = clientX - rect.left - midScreenX
+      const cursorVecY = clientY - rect.top - midScreenY
+      const cursorLen = Math.hypot(cursorVecX, cursorVecY)
+
+      const worldAxes = [
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(0, 0, 1),
+      ]
+      let bestOffsetDir: THREE.Vector3 | null = null
+      let bestAlign = -1
+      for (const ax of worldAxes) {
+        if (Math.abs(ax.dot(dir)) >= 0.92) continue
+        const perp = ax.clone().addScaledVector(dir, -ax.dot(dir))
+        if (perp.lengthSq() < 1e-6) continue
+        perp.normalize()
+        if (cursorLen <= 1e-3) {
+          bestOffsetDir = perp
+          break
+        }
+        const tipNdc = mid.clone().add(perp).project(cam)
+        const sx = (tipNdc.x + 1) * 0.5 * rect.width - midScreenX
+        const sy = (-tipNdc.y + 1) * 0.5 * rect.height - midScreenY
+        const sLen = Math.hypot(sx, sy)
+        const align =
+          sLen > 1e-3
+            ? Math.abs((cursorVecX * sx + cursorVecY * sy) / (cursorLen * sLen))
+            : 0
+        if (align > bestAlign) {
+          bestAlign = align
+          bestOffsetDir = perp
+        }
+      }
+
+      if (!bestOffsetDir) {
+        ms.offset.set(0, 0, 0)
+        ms.axis = null
+        return
+      }
+
+      const planeNorm = new THREE.Vector3()
+        .crossVectors(bestOffsetDir, camDir)
+        .cross(bestOffsetDir)
+        .normalize()
+      const offsetPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+        planeNorm.lengthSq() > 1e-6 ? planeNorm : camDir,
+        mid
+      )
+      const ndc = new THREE.Vector2(
+        ((clientX - rect.left) / rect.width) * 2 - 1,
+        -((clientY - rect.top) / rect.height) * 2 + 1
+      )
+      raycaster.setFromCamera(ndc, cam)
+      const hit = new THREE.Vector3()
+      if (raycaster.ray.intersectPlane(offsetPlane, hit)) {
+        const delta = hit.sub(mid)
+        ms.offset.copy(bestOffsetDir).multiplyScalar(delta.dot(bestOffsetDir))
+      }
+      // Keep axis null so circle diameter / edge length stays exact true length
+      ms.axis = null
+    }
+
+    let hoverMoveRaf: number | null = null
+    let pendingHoverEvt: { clientX: number; clientY: number; shiftKey: boolean } | null = null
+    const flushDesktopHover = () => {
+      hoverMoveRaf = null
+      const ev = pendingHoverEvt
+      pendingHoverEvt = null
+      if (!ev) return
+      const ms = measureStateRef.current
+      const mode = measureSubModeRef.current
+      if (ms.pointA && ms.pointB && !ms.confirmed) {
+        if (ms.activeFeatureKind) {
+          computeAxisAlignedFeatureOffset(ev.clientX, ev.clientY)
+        } else {
+          computeOffsetFromCursor(ev.clientX, ev.clientY, ev.shiftKey)
+        }
+        ms.hover = null
+      } else if (mode !== "points") {
+        ms.hover = null
+        ms.hoverFeature = pickFeatureAt(ev.clientX, ev.clientY, mode, false)
+      } else {
+        ms.hoverFeature = null
+        ms.hover = pickSnapPoint(ev.clientX, ev.clientY, ev.shiftKey, false)
+      }
+      updateMeasureOverlayAndRig()
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      const ms = measureStateRef.current
+      const mode = measureSubModeRef.current
+      if (e.pointerType === "touch") {
+        if (downPos && downPos.pointerId === e.pointerId) {
+          const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y)
+          if (!downPos.aiming && moved >= TOUCH_MOVE_TOL_PX) {
+            // Fast swipe: let OrbitControls rotate camera normally
+            cancelAimTimer()
+            downPos = null
+            return
+          }
+          if (downPos.aiming) {
+            e.preventDefault()
+            const aimY = e.clientY + TOUCH_AIM_OFFSET_Y
+            if (mode === "points") {
+              ms.hoverFeature = null
+              ms.hover = pickSnapPoint(e.clientX, aimY, false, true)
+            } else {
+              ms.hover = null
+              ms.hoverFeature = pickFeatureAt(e.clientX, aimY, mode, true)
+            }
+            updateMeasureOverlayAndRig()
+            return
+          }
+        }
+        return
+      }
+      pendingHoverEvt = { clientX: e.clientX, clientY: e.clientY, shiftKey: e.shiftKey }
+      if (hoverMoveRaf === null) {
+        hoverMoveRaf = window.requestAnimationFrame(flushDesktopHover)
+      }
     }
 
     const onPointerDown = (e: PointerEvent) => {
       if (e.button === 0) {
         if (downPos && downPos.pointerId !== e.pointerId) {
-          // Multi-touch (pinch-zoom/pan): cancel tap placement
+          // Multi-touch (pinch-zoom/pan): cancel tap/aim placement
+          cancelAimTimer()
+          if (downPos.aiming) {
+            mc.controls.enabled = true
+            measureStateRef.current.touchAiming = false
+            measureStateRef.current.hover = null
+            measureStateRef.current.hoverFeature = null
+            updateMeasureOverlayAndRig()
+          }
           downPos = null
         } else {
-          downPos = { pointerId: e.pointerId, x: e.clientX, y: e.clientY }
+          const isTouch = e.pointerType === "touch"
+          downPos = {
+            pointerId: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            isTouch,
+            aiming: false,
+          }
+          cancelAimTimer()
+          if (isTouch) {
+            const pId = e.pointerId
+            const sx = e.clientX
+            const sy = e.clientY
+            aimTimer = window.setTimeout(() => {
+              aimTimer = null
+              if (!downPos || downPos.pointerId !== pId) return
+              downPos.aiming = true
+              mc.controls.enabled = false
+              const ms = measureStateRef.current
+              ms.touchAiming = true
+              const mode = measureSubModeRef.current
+              const aimY = sy + TOUCH_AIM_OFFSET_Y
+              if (mode === "points") {
+                ms.hoverFeature = null
+                ms.hover = pickSnapPoint(sx, aimY, false, true)
+              } else {
+                ms.hover = null
+                ms.hoverFeature = pickFeatureAt(sx, aimY, mode, true)
+              }
+              navigator.vibrate?.(10)
+              updateMeasureOverlayAndRig()
+            }, TOUCH_AIM_DELAY_MS)
+          }
         }
+      }
+    }
+
+    const onPointerCancel = (e: PointerEvent) => {
+      if (downPos && downPos.pointerId === e.pointerId) {
+        cancelAimTimer()
+        if (downPos.aiming) {
+          mc.controls.enabled = true
+          measureStateRef.current.touchAiming = false
+          measureStateRef.current.hover = null
+          measureStateRef.current.hoverFeature = null
+          updateMeasureOverlayAndRig()
+        }
+        downPos = null
       }
     }
 
     const onPointerUp = (e: PointerEvent) => {
       if (e.button !== 0 || !downPos || downPos.pointerId !== e.pointerId) return
+      cancelAimTimer()
+      const wasAiming = downPos.aiming
+      const isTouch = downPos.isTouch
       const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y)
       downPos = null
-      if (moved >= 5) return
+      if (wasAiming) {
+        mc.controls.enabled = true
+        measureStateRef.current.touchAiming = false
+      } else if (moved >= (isTouch ? TOUCH_MOVE_TOL_PX : 5)) {
+        return
+      }
+      const targetY = wasAiming ? e.clientY + TOUCH_AIM_OFFSET_Y : e.clientY
       const ms = measureStateRef.current
+      const mode = measureSubModeRef.current
+
       if (ms.pointA && ms.pointB && !ms.confirmed) {
-        computeOffsetFromCursor(e.clientX, e.clientY, e.shiftKey)
+        if (ms.activeFeatureKind) {
+          computeAxisAlignedFeatureOffset(e.clientX, targetY)
+        } else {
+          computeOffsetFromCursor(e.clientX, targetY, e.shiftKey)
+        }
         if (activeSavedMeasureIdRef.current) {
           const dist = ms.axis
             ? Math.abs(ms.pointB.point[ms.axis] - ms.pointA.point[ms.axis])
@@ -598,6 +1082,8 @@ export function useViewportMeasure({
           )
           activeSavedMeasureIdRef.current = null
         }
+        ms.activeFeatureKind = null
+        ms.hoverFeature = null
         ms.pointA = null
         ms.pointB = null
         ms.offset.set(0, 0, 0)
@@ -606,7 +1092,24 @@ export function useViewportMeasure({
         updateMeasureOverlayAndRig()
         return
       }
-      const snapped = pickSnapPoint(e.clientX, e.clientY, e.shiftKey)
+
+      if (mode === "edge" || mode === "circle") {
+        const feature =
+          wasAiming && ms.hoverFeature
+            ? ms.hoverFeature
+            : pickFeatureAt(e.clientX, targetY, mode, isTouch)
+        if (feature) {
+          commitFeatureMeasurement(feature, isTouch)
+        } else {
+          ms.hoverFeature = null
+          updateMeasureOverlayAndRig()
+        }
+        return
+      }
+      const snapped =
+        wasAiming && ms.hover
+          ? ms.hover
+          : pickSnapPoint(e.clientX, targetY, e.shiftKey, isTouch)
       if (!snapped || snapped.objectId === null) {
         activeSavedMeasureIdRef.current = null
         ms.pointA = null
@@ -622,52 +1125,79 @@ export function useViewportMeasure({
         ms.pointB = null
         ms.offset.set(0, 0, 0)
         ms.confirmed = false
+        ms.hover = null
       } else {
         ms.pointB = snapped
-        ms.offset.set(0, 0, 0)
-        ms.confirmed = false
+        ms.activeFeatureKind = null
         const id = `meas-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-        activeSavedMeasureIdRef.current = id
-        const toLocalTuple = (
-          objectId: string | null,
-          worldPt: THREE.Vector3
-        ): [number, number, number] | undefined => {
-          if (!objectId) return undefined
-          const mesh =
-            st.objectMap?.get(objectId) || st.meshMap?.get(objectId)
-          if (!mesh) return undefined
-          mesh.updateMatrixWorld(true)
-          const lp = mesh.worldToLocal(worldPt.clone())
-          return [lp.x, lp.y, lp.z]
+        const cam = mc.getCamera()
+        if (isTouch) {
+          // On touch there is no cursor hover after lifting finger: auto-confirm with outward offset
+          const autoOff = cam
+            ? computeTouchAutoOffset(
+                ms.pointA.point,
+                ms.pointB.point,
+                ms.pointA.normal,
+                ms.pointB.normal,
+                cam
+              )
+            : new THREE.Vector3(0, 0, 4)
+          const dist = ms.pointA.point.distanceTo(ms.pointB.point)
+          onSaveMeasurement?.({
+            id,
+            pointA: [ms.pointA.point.x, ms.pointA.point.y, ms.pointA.point.z],
+            pointB: [ms.pointB.point.x, ms.pointB.point.y, ms.pointB.point.z],
+            objectIdA: ms.pointA.objectId ?? undefined,
+            localPointA: toLocalTuple(ms.pointA.objectId, ms.pointA.point),
+            objectIdB: ms.pointB.objectId ?? undefined,
+            localPointB: toLocalTuple(ms.pointB.objectId, ms.pointB.point),
+            offset: [autoOff.x, autoOff.y, autoOff.z],
+            axis: null,
+            distanceCm: dist,
+            visible: true,
+            kind: "distance",
+          })
+          activeSavedMeasureIdRef.current = null
+          ms.pointA = null
+          ms.pointB = null
+          ms.offset.set(0, 0, 0)
+          ms.axis = null
+          ms.hover = null
+          ms.confirmed = false
+        } else {
+          ms.offset.set(0, 0, 0)
+          ms.axis = null
+          ms.confirmed = false
+          activeSavedMeasureIdRef.current = id
+          const dist = ms.pointA.point.distanceTo(ms.pointB.point)
+          onSaveMeasurement?.({
+            id,
+            pointA: [ms.pointA.point.x, ms.pointA.point.y, ms.pointA.point.z],
+            pointB: [ms.pointB.point.x, ms.pointB.point.y, ms.pointB.point.z],
+            objectIdA: ms.pointA.objectId ?? undefined,
+            localPointA: toLocalTuple(ms.pointA.objectId, ms.pointA.point),
+            objectIdB: ms.pointB.objectId ?? undefined,
+            localPointB: toLocalTuple(ms.pointB.objectId, ms.pointB.point),
+            offset: [0, 0, 0],
+            axis: null,
+            distanceCm: dist,
+            visible: true,
+            kind: "distance",
+          })
         }
-        onSaveMeasurement?.({
-          id,
-          pointA: [
-            ms.pointA.point.x,
-            ms.pointA.point.y,
-            ms.pointA.point.z,
-          ],
-          pointB: [
-            ms.pointB.point.x,
-            ms.pointB.point.y,
-            ms.pointB.point.z,
-          ],
-          objectIdA: ms.pointA.objectId ?? undefined,
-          localPointA: toLocalTuple(ms.pointA.objectId, ms.pointA.point),
-          objectIdB: ms.pointB.objectId ?? undefined,
-          localPointB: toLocalTuple(ms.pointB.objectId, ms.pointB.point),
-          offset: [0, 0, 0],
-          distanceCm: ms.pointA.point.distanceTo(ms.pointB.point),
-          visible: true,
-        })
       }
       updateMeasureOverlayAndRig()
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        cancelAimTimer()
+        mc.controls.enabled = true
+        measureStateRef.current.touchAiming = false
+        measureStateRef.current.activeFeatureKind = null
         measureStateRef.current.pointA = null
         measureStateRef.current.pointB = null
+        measureStateRef.current.hoverFeature = null
         measureStateRef.current.offset.set(0, 0, 0)
         measureStateRef.current.confirmed = false
         updateMeasureOverlayAndRig()
@@ -677,13 +1207,21 @@ export function useViewportMeasure({
     dom.addEventListener("pointermove", onPointerMove)
     dom.addEventListener("pointerdown", onPointerDown, true)
     dom.addEventListener("pointerup", onPointerUp, true)
+    dom.addEventListener("pointercancel", onPointerCancel, true)
     window.addEventListener("keydown", onKeyDown)
     updateMeasureOverlayAndRig()
 
     return () => {
+      if (hoverMoveRaf !== null) {
+        window.cancelAnimationFrame(hoverMoveRaf)
+        hoverMoveRaf = null
+      }
+      cancelAimTimer()
+      mc.controls.enabled = true
       dom.removeEventListener("pointermove", onPointerMove)
       dom.removeEventListener("pointerdown", onPointerDown, true)
       dom.removeEventListener("pointerup", onPointerUp, true)
+      dom.removeEventListener("pointercancel", onPointerCancel, true)
       window.removeEventListener("keydown", onKeyDown)
     }
   }, [
@@ -744,7 +1282,7 @@ export function useViewportMeasure({
               ).applyMatrix4(meshB.matrixWorld)
             }
           }
-          const d =
+          let d =
             m.axis === "x"
               ? Math.abs(b.x - a.x)
               : m.axis === "y"
@@ -752,6 +1290,38 @@ export function useViewportMeasure({
                 : m.axis === "z"
                   ? Math.abs(b.z - a.z)
                   : a.distanceTo(b)
+          if (
+            !m.axis &&
+            m.kind === "edge" &&
+            m.objectIdA &&
+            m.localChainPoints &&
+            m.localChainPoints.length > 2
+          ) {
+            const meshA =
+              st.objectMap?.get(m.objectIdA) || st.meshMap?.get(m.objectIdA)
+            if (meshA) {
+              meshA.updateMatrixWorld(true)
+              let sum = 0
+              const prev = new THREE.Vector3(
+                m.localChainPoints[0][0],
+                m.localChainPoints[0][1],
+                m.localChainPoints[0][2]
+              ).applyMatrix4(meshA.matrixWorld)
+              const cur = new THREE.Vector3()
+              for (let i = 1; i < m.localChainPoints.length; i++) {
+                cur
+                  .set(
+                    m.localChainPoints[i][0],
+                    m.localChainPoints[i][1],
+                    m.localChainPoints[i][2]
+                  )
+                  .applyMatrix4(meshA.matrixWorld)
+                sum += prev.distanceTo(cur)
+                prev.copy(cur)
+              }
+              d = sum
+            }
+          }
           if (Math.abs(d - m.distanceCm) > 1e-3) {
             updates.push({ id: m.id, distanceCm: d })
           }

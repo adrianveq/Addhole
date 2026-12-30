@@ -4,6 +4,14 @@ import { snapCm } from "../utils/transformSnap"
 export const MEASURE_COLOR_HEX = 0xa855f7
 export const MEASURE_COLOR_CSS = "#A855F7"
 
+export function formatMeasurePrefix(
+  kind?: "distance" | "edge" | "circle" | "arc"
+): string {
+  if (kind === "circle") return "Ø "
+  if (kind === "arc") return "R "
+  return ""
+}
+
 /**
  * Finds the outermost assembly containing `objId` strictly inside `folderId`.
  * When `folderId` is null (root view), returns the top-level assembly.
@@ -49,18 +57,19 @@ const _line3 = new THREE.Line3()
 function worldSnapThreshold(
   hitPoint: THREE.Vector3,
   camera: THREE.Camera,
-  viewportHeightPx: number
+  viewportHeightPx: number,
+  snapPx = 12
 ): number {
   const dist = camera.position.distanceTo(hitPoint)
   const h = Math.max(200, viewportHeightPx)
   if ((camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
     const fovRad = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov)
     const worldHeight = 2 * Math.tan(fovRad / 2) * dist
-    return (worldHeight / h) * 12
+    return (worldHeight / h) * snapPx
   }
   const ortho = camera as THREE.OrthographicCamera
   const worldHeight = Math.abs(ortho.top - ortho.bottom) / Math.max(0.01, ortho.zoom)
-  return (worldHeight / h) * 12
+  return (worldHeight / h) * snapPx
 }
 
 /**
@@ -70,7 +79,8 @@ function worldSnapThreshold(
 export function snapMeasureHit(
   hit: THREE.Intersection,
   camera: THREE.Camera,
-  viewportHeightPx: number
+  viewportHeightPx: number,
+  snapPx = 12
 ): MeasurePoint {
   let objectId: string | null = null
   let cur: THREE.Object3D | null = hit.object
@@ -99,7 +109,7 @@ export function snapMeasureHit(
   _vB.fromBufferAttribute(posAttr, face.b).applyMatrix4(mesh.matrixWorld)
   _vC.fromBufferAttribute(posAttr, face.c).applyMatrix4(mesh.matrixWorld)
 
-  const threshold = worldSnapThreshold(hit.point, camera, viewportHeightPx)
+  const threshold = worldSnapThreshold(hit.point, camera, viewportHeightPx, snapPx)
 
   // 1. Vertex snap
   let bestVertDist = threshold
@@ -152,10 +162,10 @@ export function snapMeasureHit(
     }
   }
   if (bestEdge) {
-    return { point: bestEdge, objectId, snapKind: "edge", edgePoints: bestEdgeSeg }
+    return { point: bestEdge, objectId, snapKind: "edge", edgePoints: bestEdgeSeg, normal: worldNormal }
   }
 
-  return { point: hit.point.clone(), objectId, snapKind: "surface" }
+  return { point: hit.point.clone(), objectId, snapKind: "surface", normal: worldNormal }
 }
 
 const _keyBox = new THREE.Box3()
@@ -300,6 +310,102 @@ export function applyMeasureAxisLock(
     out.z = target.z
   }
   return out
+}
+
+const INV_SQRT2 = Math.SQRT1_2
+const SUBTLE_SNAP_AXES: Array<{ dir: THREE.Vector3; minCos: number }> = [
+  // Cardinal axes (0° / 90°): subtle 8° capture cone
+  { dir: new THREE.Vector3(1, 0, 0), minCos: Math.cos(THREE.MathUtils.degToRad(8)) },
+  { dir: new THREE.Vector3(0, 1, 0), minCos: Math.cos(THREE.MathUtils.degToRad(8)) },
+  { dir: new THREE.Vector3(0, 0, 1), minCos: Math.cos(THREE.MathUtils.degToRad(8)) },
+  // 45° diagonals in XY / XZ / YZ planes: tighter 5° capture cone
+  { dir: new THREE.Vector3(INV_SQRT2, INV_SQRT2, 0), minCos: Math.cos(THREE.MathUtils.degToRad(5)) },
+  { dir: new THREE.Vector3(INV_SQRT2, -INV_SQRT2, 0), minCos: Math.cos(THREE.MathUtils.degToRad(5)) },
+  { dir: new THREE.Vector3(INV_SQRT2, 0, INV_SQRT2), minCos: Math.cos(THREE.MathUtils.degToRad(5)) },
+  { dir: new THREE.Vector3(INV_SQRT2, 0, -INV_SQRT2), minCos: Math.cos(THREE.MathUtils.degToRad(5)) },
+  { dir: new THREE.Vector3(0, INV_SQRT2, INV_SQRT2), minCos: Math.cos(THREE.MathUtils.degToRad(5)) },
+  { dir: new THREE.Vector3(0, INV_SQRT2, -INV_SQRT2), minCos: Math.cos(THREE.MathUtils.degToRad(5)) },
+]
+
+/**
+ * Subtly snaps a surface/edge/midpoint target onto the exact 90° (X/Y/Z) or 45°
+ * ray from `anchor` ONLY when the aligned point stays physically on the real hit
+ * edge segment or face plane, preventing slightly slanted readings between parallel faces/edges.
+ * Leaves exact vertex/center snaps untouched so true geometry distances are never falsified.
+ */
+export function applySubtleMeasureAngleSnap(
+  anchor: MeasurePoint,
+  target: MeasurePoint
+): MeasurePoint {
+  if (target.snapKind === "vertex" || target.snapKind === "center") {
+    return target
+  }
+  const v = new THREE.Vector3().subVectors(target.point, anchor.point)
+  const len = v.length()
+  if (len < 0.05) return target
+  const vDir = v.clone().divideScalar(len)
+
+  let bestDir: THREE.Vector3 | null = null
+  let bestAbsCos = -1
+  for (const cand of SUBTLE_SNAP_AXES) {
+    const c = vDir.dot(cand.dir)
+    const absC = Math.abs(c)
+    if (absC >= cand.minCos && absC > bestAbsCos) {
+      bestAbsCos = absC
+      bestDir = c >= 0 ? cand.dir : cand.dir.clone().negate()
+    }
+  }
+  if (!bestDir) return target
+
+  const maxShift = Math.max(0.5, len * 0.22)
+
+  // 1. For edge/midpoint snaps, prefer exact coplanar intersection on the edge segment [e0, e1]
+  if (
+    (target.snapKind === "edge" || target.snapKind === "midpoint") &&
+    target.edgePoints
+  ) {
+    const [e0, e1] = target.edgePoints
+    const eVec = new THREE.Vector3().subVectors(e1, e0)
+    const eLenSq = eVec.lengthSq()
+    if (eLenSq > 1e-8) {
+      const r = new THREE.Vector3().subVectors(e0, anchor.point)
+      const b = bestDir.dot(eVec)
+      const denom = eLenSq - b * b
+      if (Math.abs(denom) > 1e-6) {
+        const c = bestDir.dot(r)
+        const f = eVec.dot(r)
+        const t = (b * c - f) / denom
+        const s = (c + b * t)
+        if (t >= -1e-4 && t <= 1 + 1e-4 && s > 0.05) {
+          const edgePt = e0.clone().addScaledVector(eVec, Math.max(0, Math.min(1, t)))
+          const rayPt = anchor.point.clone().addScaledVector(bestDir, s)
+          if (
+            edgePt.distanceTo(rayPt) <= 0.05 &&
+            edgePt.distanceTo(target.point) <= maxShift
+          ) {
+            return { ...target, point: edgePt }
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Otherwise project onto the hit triangle's actual face plane so the point stays on the geometry
+  if (target.normal && target.normal.lengthSq() > 0.25) {
+    const n = target.normal.clone().normalize()
+    const denom = bestDir.dot(n)
+    if (Math.abs(denom) >= 0.2) {
+      const s = new THREE.Vector3().subVectors(target.point, anchor.point).dot(n) / denom
+      if (s > 0.05) {
+        const planePt = anchor.point.clone().addScaledVector(bestDir, s)
+        if (planePt.distanceTo(target.point) <= maxShift) {
+          return { ...target, point: planePt }
+        }
+      }
+    }
+  }
+
+  return target
 }
 
 export interface MeasureRig {

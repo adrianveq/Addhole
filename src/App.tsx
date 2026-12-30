@@ -15,6 +15,13 @@ import {
   recordDiagnosticEvent,
   setDiagnosticSceneStatsProvider,
 } from "./utils/diagnostics"
+import {
+  trackAppError,
+  trackExport,
+  trackImport,
+  trackProjectSave,
+  trackToolUsed,
+} from "./utils/analytics"
 import { clearStoredSettings, safeGetItem, safeGetItemWithLegacy, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
@@ -54,6 +61,7 @@ import {
   DimUnit,
   EditingGroupState,
   EditorSnapshot,
+  MeasureSubMode,
   PrimitiveKind,
   PlateAxisVisibility,
   SavedMeasurement,
@@ -76,6 +84,7 @@ import {
 } from "./types/editor"
 import { hasActiveClipSection } from "./three/clippingPreview"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
+import { computePlateArrangement } from "./utils/plateArrange"
 import { loadTextFont, onTextFontLoaded } from "./three/textShape"
 import { scheduleManifoldWarmup } from "./three/manifoldRuntime"
 import { TypewriterGreeting } from "./components/TypewriterGreeting"
@@ -295,6 +304,7 @@ export function AddHoleModelViewer() {
   const [plateSettingsOpen, setPlateSettingsOpen] = React.useState(false)
   const [measurements, setMeasurements] = React.useState<SavedMeasurement[]>([])
   const [measureProportional, setMeasureProportional] = React.useState(true)
+  const [measureSubMode, setMeasureSubMode] = React.useState<MeasureSubMode>("points")
   const measurementsRef = React.useRef<SavedMeasurement[]>([])
   measurementsRef.current = measurements
   const commitObjectsRef = React.useRef<
@@ -1442,6 +1452,67 @@ export function AddHoleModelViewer() {
     )
   }, [selectedIds, commitObjects])
 
+  const handleAutoArrangePlate = React.useCallback(() => {
+    if (editingGroupState) return
+    commitObjects((prev) => {
+      const targetParentId = currentFolderId || null
+      const roots = prev.filter(
+        (o) =>
+          (o.parentId || null) === targetParentId &&
+          o.visible &&
+          !o.isGhostContext
+      )
+      if (!roots.length) return prev
+      const deltas = computePlateArrangement(prev, roots, gridSizeCm, gridDepthCm)
+      if (!deltas.size) return prev
+      let changed = false
+      const next = prev.map((o) => {
+        const delta = deltas.get(o.id)
+        if (!delta) return o
+        const dxCm = delta.dxMm / 10
+        const dyCm = delta.dyMm / 10
+        if (
+          !delta.rotateZDeg &&
+          Math.abs(dxCm) < 1e-4 &&
+          Math.abs(dyCm) < 1e-4
+        ) {
+          return o
+        }
+        changed = true
+        let nextRot = o.rot
+        if (delta.rotateZDeg) {
+          const euler = new THREE.Euler(
+            THREE.MathUtils.degToRad(o.rot.x),
+            THREE.MathUtils.degToRad(o.rot.y),
+            THREE.MathUtils.degToRad(o.rot.z),
+            "ZYX"
+          )
+          const qCur = new THREE.Quaternion().setFromEuler(euler)
+          const qZ = new THREE.Quaternion().setFromAxisAngle(
+            new THREE.Vector3(0, 0, 1),
+            THREE.MathUtils.degToRad(delta.rotateZDeg)
+          )
+          const out = new THREE.Euler().setFromQuaternion(qZ.multiply(qCur), "ZYX")
+          nextRot = {
+            x: Number(THREE.MathUtils.radToDeg(out.x).toFixed(3)),
+            y: Number(THREE.MathUtils.radToDeg(out.y).toFixed(3)),
+            z: Number(THREE.MathUtils.radToDeg(out.z).toFixed(3)),
+          }
+        }
+        return {
+          ...o,
+          rot: nextRot,
+          pos: {
+            ...o.pos,
+            x: Number((o.pos.x + dxCm).toFixed(3)),
+            y: Number((o.pos.y + dyCm).toFixed(3)),
+          },
+        }
+      })
+      return changed ? next : prev
+    })
+  }, [editingGroupState, currentFolderId, gridSizeCm, gridDepthCm, commitObjects])
+
   const isScaleModified = Boolean(selectedObj && isScaleAwayFromHome(selectedObj))
   const isPosModified = Boolean(selectedObj && isPosAwayFromHome(selectedObj))
   const isRotModified = Boolean(selectedObj && isRotAwayFromHome(selectedObj))
@@ -1789,6 +1860,7 @@ export function AddHoleModelViewer() {
   const selectToolMode = React.useCallback((mode: ToolMode) => {
     setEditingTextId(null)
     setToolMode(mode)
+    if (mode !== "transform") trackToolUsed(mode)
   }, [])
 
   React.useEffect(() => {
@@ -2221,6 +2293,7 @@ export function AddHoleModelViewer() {
     if (!target) return
     const targetId = target.id
     const pct = typeof percentOverride === "number" ? percentOverride : simplifyPercent
+    trackToolUsed("simplify")
     setLoadingText(`Simplifying mesh (${Math.round(pct)}%)...`)
     await new Promise((r) => setTimeout(r, 20))
     try {
@@ -2705,6 +2778,7 @@ export function AddHoleModelViewer() {
 
   const handleApplyArray = React.useCallback(() => {
     if (arrayParams.mode === "off" || !selectedIds.length) return
+    trackToolUsed("array")
     const inGroup = Boolean(editingGroupState)
 
     if (!inGroup) {
@@ -3412,6 +3486,7 @@ export function AddHoleModelViewer() {
       geom.computeVertexNormals()
       setCustomRefModel({ name: file.name, geometry: geom })
       setShowScaleRef(true)
+      trackImport("ref_model", file.size)
     } catch (err: any) {
       if (err?.name !== "AbortError") {
         alert(err?.message || t("app.err.refImport"))
@@ -3502,6 +3577,7 @@ export function AddHoleModelViewer() {
       (r) => (r.parentId ?? null) === currentFolderId && !r.isGhostContext
     )
     if (roots.length < 2) return
+    trackToolUsed("group_csg")
     const rootIds = roots.map((r) => r.id)
     const groupId = uid("grp")
     const groupName = nextGroupName(objects)
@@ -3864,6 +3940,7 @@ export function AddHoleModelViewer() {
         setOrganicCutState(effectiveState)
       }
       if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return
+      trackToolUsed("curve_cut")
       setCutError(null)
       setLoadingText("Cutting...")
       // Show overlay at once only for big meshes (blocking work); otherwise the delayed overlay avoids flicker on fast cuts.
@@ -5608,6 +5685,7 @@ export function AddHoleModelViewer() {
     isHole = false
   ) => {
     recordDiagnosticEvent("add_primitive", `${kind}${isHole ? " (hole)" : ""}`)
+    trackToolUsed(isHole ? "primitive_hole" : "primitive")
     if (kind === "roundedBox") {
       setAddMenuOpen(false)
       setRoundedBoxModalOpen(true)
@@ -5698,6 +5776,7 @@ export function AddHoleModelViewer() {
 
   const handleSaveProjectFile = () => {
     recordDiagnosticEvent("save_project", `${objects.length} objects`)
+    trackProjectSave()
     saveProjectToFile({
       objects,
       gridSizeCm,
@@ -5915,6 +5994,19 @@ export function AddHoleModelViewer() {
         alert(t("app.err.unsupportedFormat", { name: file.name }))
         continue
       }
+      const importFormat =
+        ext === "stl"
+          ? "stl"
+          : ext === "3mf"
+            ? "3mf"
+            : ext === "step" || ext === "stp"
+              ? "step"
+              : ext === "svg"
+                ? "svg"
+                : ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp"
+                  ? "image"
+                  : "aho"
+      trackImport(importFormat, file.size)
       const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
       const isProjectImport =
         ext === "ah3d" ||
@@ -6191,8 +6283,10 @@ export function AddHoleModelViewer() {
         await exportPartsToStlBlob(parts),
         buildExportFilename(roots, hasSel, "stl")
       )
+      trackExport("stl", { multi: roots.length > 1 })
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return
+      trackAppError("export_fail")
       console.error(error)
       alert(
         error instanceof Error
@@ -6215,8 +6309,10 @@ export function AddHoleModelViewer() {
         await exportPartsTo3mfBlob(parts),
         buildExportFilename(roots, hasSel, "3mf")
       )
+      trackExport("3mf", { multi: roots.length > 1 })
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return
+      trackAppError("export_fail")
       console.error(error)
       alert(
         error instanceof Error
@@ -6239,8 +6335,10 @@ export function AddHoleModelViewer() {
         await exportPartsToStlZipBlob(parts),
         buildExportFilename(roots, hasSel, "zip")
       )
+      trackExport("stl_zip", { multi: roots.length > 1 })
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return
+      trackAppError("export_fail")
       console.error(error)
       alert(
         error instanceof Error
@@ -6263,8 +6361,10 @@ export function AddHoleModelViewer() {
         await exportPartsToObjBlob(parts),
         buildExportFilename(roots, hasSel, "obj")
       )
+      trackExport("obj", { multi: roots.length > 1 })
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return
+      trackAppError("export_fail")
       console.error(error)
       alert(
         error instanceof Error
@@ -6287,8 +6387,10 @@ export function AddHoleModelViewer() {
         await exportPartsToGlbBlob(parts),
         buildExportFilename(roots, hasSel, "glb")
       )
+      trackExport("glb", { multi: roots.length > 1 })
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return
+      trackAppError("export_fail")
       console.error(error)
       alert(
         error instanceof Error
@@ -6714,6 +6816,7 @@ export function AddHoleModelViewer() {
     >
       <ViewportCanvas
         sceneRef={sceneRef}
+        measureSubMode={measureSubMode}
         measurements={measurements}
         onSaveMeasurement={handleSaveMeasurement}
         onUpdateMeasurementOffset={handleUpdateMeasurementOffset}
@@ -6807,6 +6910,7 @@ export function AddHoleModelViewer() {
         exitGroupIsolation={exitGroupIsolation}
         applyLayOnFace={applyLayOnFace}
         setPlateSettingsOpen={setPlateSettingsOpen}
+        onAutoArrangePlate={handleAutoArrangePlate}
         setContextMenu={setContextMenu}
         setMarqueeBox={setMarqueeBox}
         customRefModel={customRefModel}
@@ -7364,6 +7468,8 @@ export function AddHoleModelViewer() {
           onApplyArray={handleApplyArray}
           onResetArray={handleResetArray}
           canApplyArray={arrayCopyInfo.copies > 0}
+          measureSubMode={measureSubMode}
+          onMeasureSubModeChange={setMeasureSubMode}
           unbakedTools={unbakedTools}
         />
       )}

@@ -2,6 +2,7 @@ import * as React from "react"
 import { useT } from "../../i18n/LanguageContext"
 import type { SavedMeasurement, SceneObject } from "../../types/editor"
 import { downloadBlob } from "../../utils/format"
+import { trackAppError, trackExport } from "../../utils/analytics"
 import type { ExportPartItem } from "../../utils/projectFileActions"
 import { safeGetItem, safeSetItem } from "../../utils/safeStorage"
 import type { DrawingOrientation } from "../../utils/technicalDrawingSheet"
@@ -14,6 +15,72 @@ function readStoredDrawingOrientation(): DrawingOrientation {
   return safeGetItem(STORAGE_DRAWING_ORIENTATION_KEY) === "portrait"
     ? "portrait"
     : "landscape"
+}
+
+function initPreviewLoadingWindow(
+  win: Window | null,
+  heading: string,
+  statusText: string,
+  cancelLabel: string,
+  onCancel: () => void
+): void {
+  if (!win) return
+  try {
+    const doc = win.document
+    doc.open()
+    doc.write(`<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>${heading.replace(/[<>&"]/g, "")}</title>
+<style>
+  html,body{height:100%;margin:0;background:#1A2028;color:#F8FAFC;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;align-items:center;justify-content:center}
+  .card{width:min(360px,86vw);padding:22px 24px;border-radius:12px;background:#222933;border:1px solid rgba(255,255,255,.14);box-shadow:0 18px 48px rgba(0,0,0,.42);display:flex;flex-direction:column;gap:12px}
+  .title{font-size:15px;font-weight:700;letter-spacing:.01em}
+  .status{font-size:12.5px;color:#94A3B8;min-height:18px}
+  .track{height:3px;width:100%;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+  .bar{width:38%;height:100%;border-radius:999px;background:#5399A2;animation:slide 1.25s cubic-bezier(.4,0,.2,1) infinite}
+  .actions{display:flex;justify-content:flex-end;margin-top:2px}
+  .cancel{height:30px;padding:0 14px;border-radius:6px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#F8FAFC;font-size:12px;font-weight:600;cursor:pointer}
+  .cancel:hover{background:rgba(255,255,255,.15)}
+  @keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div id="ah-pdf-title" class="title"></div>
+    <div id="ah-pdf-status" class="status"></div>
+    <div class="track"><div class="bar"></div></div>
+    <div class="actions"><button id="ah-pdf-cancel" type="button" class="cancel"></button></div>
+  </div>
+</body>
+</html>`)
+    doc.close()
+    const titleEl = doc.getElementById("ah-pdf-title")
+    if (titleEl) titleEl.textContent = heading
+    const statusEl = doc.getElementById("ah-pdf-status")
+    if (statusEl) statusEl.textContent = statusText
+    const cancelBtn = doc.getElementById("ah-pdf-cancel")
+    if (cancelBtn) {
+      cancelBtn.textContent = cancelLabel
+      cancelBtn.addEventListener("click", () => {
+        onCancel()
+      })
+    }
+  } catch {
+    // Ignore cross-origin or blocked document writes
+  }
+}
+
+function updatePreviewLoadingStatus(win: Window | null, text: string): void {
+  if (!win || win.closed) return
+  try {
+    const el = win.document.getElementById("ah-pdf-status")
+    if (el) el.textContent = text
+  } catch {
+    // Ignore if window navigated away or is inaccessible
+  }
 }
 
 export interface ExportDrawingCardProps {
@@ -64,11 +131,30 @@ export function ExportDrawingCard({
 
   const mountedRef = React.useRef(true)
   const activeCancelRef = React.useRef<(() => void) | null>(null)
+  const abortControllerRef = React.useRef<AbortController | null>(null)
+  const previewWinRef = React.useRef<Window | null>(null)
+
+  const handleCancelGeneration = React.useCallback(() => {
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    activeCancelRef.current?.()
+    activeCancelRef.current = null
+    const win = previewWinRef.current
+    previewWinRef.current = null
+    if (win && !win.closed) {
+      win.close()
+    }
+    if (mountedRef.current) {
+      setBusy(false)
+      setProgressText("")
+    }
+  }, [])
 
   React.useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      abortControllerRef.current?.abort()
       activeCancelRef.current?.()
       activeCancelRef.current = null
     }
@@ -98,7 +184,10 @@ export function ExportDrawingCard({
     safeSetItem(STORAGE_DRAWING_AUTHOR_KEY, next)
   }
 
-  const runGeneratePdf = async () => {
+  const runGeneratePdf = async (
+    signal: AbortSignal,
+    onStatus?: (text: string) => void
+  ) => {
     const { generateTechnicalDrawingPdf } = await import(
       "../../utils/technicalDrawingExport"
     )
@@ -131,41 +220,56 @@ export function ExportDrawingCard({
       onTaskStarted: (cancel) => {
         activeCancelRef.current = cancel
       },
+      signal,
       onProgress: (info) => {
-        if (!mountedRef.current) return
-        if (info.stage === "prepare") {
-          setProgressText(
-            t("modal.drawing.progressPrepare", {
-              current: info.current,
-              total: info.total,
-            })
-          )
-        } else if (info.stage === "render") {
-          setProgressText(
-            t("modal.drawing.progressRender", {
-              current: info.current,
-              total: info.total,
-            })
-          )
-        } else {
-          setProgressText(t("modal.drawing.progressPdf"))
-        }
+        if (!mountedRef.current || signal.aborted) return
+        const text =
+          info.stage === "prepare"
+            ? t("modal.drawing.progressPrepare", {
+                current: info.current,
+                total: info.total,
+              })
+            : info.stage === "render"
+              ? t("modal.drawing.progressRender", {
+                  current: info.current,
+                  total: info.total,
+                })
+              : t("modal.drawing.progressPdf")
+        setProgressText(text)
+        onStatus?.(text)
       },
     })
   }
 
   const handlePreviewPdf = async () => {
     if (activeRoots.length === 0 || busy) return
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     const previewWin = window.open("", "_blank")
+    previewWinRef.current = previewWin
+    const initialStatus = t("modal.drawing.progressPrepare", {
+      current: 1,
+      total: activeRoots.length,
+    })
+    initPreviewLoadingWindow(
+      previewWin,
+      t("modal.export.drawingDesc"),
+      initialStatus,
+      t("modal.cancel"),
+      handleCancelGeneration
+    )
     setBusy(true)
+    setProgressText(initialStatus)
     try {
-      const result = await runGeneratePdf()
-      if (!result || !mountedRef.current) {
-        previewWin?.close()
+      const result = await runGeneratePdf(controller.signal, (text) => {
+        updatePreviewLoadingStatus(previewWin, text)
+      })
+      if (!result || !mountedRef.current || controller.signal.aborted) {
+        if (previewWin && !previewWin.closed) previewWin.close()
         return
       }
       const url = URL.createObjectURL(result.blob)
-      if (previewWin) {
+      if (previewWin && !previewWin.closed) {
         previewWin.location.href = url
       } else {
         const a = document.createElement("a")
@@ -176,13 +280,17 @@ export function ExportDrawingCard({
       }
       window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000)
     } catch (err) {
-      previewWin?.close()
+      if (previewWin && !previewWin.closed) previewWin.close()
       if (err instanceof Error && err.name === "AbortError") return
       console.error(err)
       alert(
         err instanceof Error ? err.message : t("modal.drawing.renderError")
       )
     } finally {
+      if (previewWinRef.current === previewWin) previewWinRef.current = null
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
       activeCancelRef.current = null
       if (mountedRef.current) {
         setBusy(false)
@@ -193,18 +301,31 @@ export function ExportDrawingCard({
 
   const handleDownloadPdf = async () => {
     if (activeRoots.length === 0 || busy) return
+    const controller = new AbortController()
+    abortControllerRef.current = controller
     setBusy(true)
+    setProgressText(
+      t("modal.drawing.progressPrepare", {
+        current: 1,
+        total: activeRoots.length,
+      })
+    )
     try {
-      const result = await runGeneratePdf()
-      if (!result || !mountedRef.current) return
+      const result = await runGeneratePdf(controller.signal)
+      if (!result || !mountedRef.current || controller.signal.aborted) return
       downloadBlob(result.blob, result.filename)
+      trackExport("pdf_drawing", { multi: activeRoots.length > 1 })
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") return
+      trackAppError("export_fail")
       console.error(err)
       alert(
         err instanceof Error ? err.message : t("modal.drawing.renderError")
       )
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null
+      }
       activeCancelRef.current = null
       if (mountedRef.current) {
         setBusy(false)
@@ -333,20 +454,46 @@ export function ExportDrawingCard({
 
         {busy && (
           <div
-            role="progressbar"
-            aria-label={progressText || t("modal.drawing.progressPdf")}
             style={{
-              height: 2,
-              width: "100%",
-              borderRadius: 999,
-              background: "rgba(255,255,255,0.08)",
-              overflow: "hidden",
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
             }}
           >
             <div
-              className="addhole-progress-indeterminate"
-              style={{ background: "#14B8A6" }}
-            />
+              role="progressbar"
+              aria-label={progressText || t("modal.drawing.progressPdf")}
+              style={{
+                flex: 1,
+                height: 3,
+                borderRadius: 999,
+                background: "rgba(255,255,255,0.12)",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                className="addhole-progress-indeterminate"
+                style={{ background: "#5399A2" }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleCancelGeneration}
+              style={{
+                height: 22,
+                padding: "0 8px",
+                borderRadius: Math.max(4, rSm - 2),
+                border: "1px solid rgba(255,255,255,0.18)",
+                background: "rgba(255,255,255,0.08)",
+                color: "#F8FAFC",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: "pointer",
+                flexShrink: 0,
+              }}
+            >
+              {t("modal.cancel")}
+            </button>
           </div>
         )}
 

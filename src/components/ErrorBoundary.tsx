@@ -3,6 +3,7 @@ import {
   buildDiagnosticReport,
   recordDiagnosticError,
 } from "../utils/diagnostics"
+import { trackAppError } from "../utils/analytics"
 
 interface ErrorBoundaryState {
   hasError: boolean
@@ -35,6 +36,7 @@ export class ErrorBoundary extends React.Component<
     recordDiagnosticError("ErrorBoundary", error, {
       componentStack: info.componentStack?.slice(0, 1000),
     })
+    trackAppError("crash")
   }
 
   handleCopyReport = () => {

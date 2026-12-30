@@ -241,6 +241,42 @@ function createPlateGearTexture(): THREE.CanvasTexture {
   return configurePlateCanvasTexture(c)
 }
 
+function createPlateArrangeTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas")
+  c.width = 128
+  c.height = 128
+  const ctx = c.getContext("2d")!
+  ctx.fillStyle = "rgba(9, 16, 29, 0.56)"
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.35)"
+  ctx.lineWidth = 3
+  ctx.beginPath()
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(14, 14, 100, 100, 16)
+  } else {
+    ctx.rect(14, 14, 100, 100)
+  }
+  ctx.fill()
+  ctx.stroke()
+
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.72)"
+  ctx.lineWidth = 4.5
+  const drawBlock = (x: number, y: number, w: number, h: number) => {
+    ctx.beginPath()
+    if (typeof ctx.roundRect === "function") {
+      ctx.roundRect(x, y, w, h, 5)
+    } else {
+      ctx.rect(x, y, w, h)
+    }
+    ctx.stroke()
+  }
+  drawBlock(34, 34, 25, 34)
+  drawBlock(69, 34, 25, 22)
+  drawBlock(34, 77, 25, 17)
+  drawBlock(69, 65, 25, 29)
+
+  return configurePlateCanvasTexture(c)
+}
+
 function buildPlateGeometries(
   gridSizeCm: number,
   majorStepCm: number,
@@ -544,13 +580,34 @@ export function createBuildPlate(
     gearMaterial
   )
   gearTab.renderOrder = -8
+  const arrangeMaterial = new THREE.MeshBasicMaterial({
+    map: createPlateArrangeTexture(),
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  })
+  const arrangeTab = new THREE.Mesh(
+    new THREE.PlaneGeometry(tabSize, tabSize),
+    arrangeMaterial
+  )
+  arrangeTab.renderOrder = -8
   const positionGearTab = () => {
     const scale = THREE.MathUtils.clamp(currentHalf / 100, 0.75, 60)
     const effectiveTab = tabSize * scale
+    const gap = effectiveTab * 0.16
     gearTab.scale.set(scale, scale, 1)
     gearTab.position.set(
       currentHalfX + effectiveTab * 0.65,
       currentHalfY - effectiveTab * 0.5,
+      0.05
+    )
+    arrangeTab.scale.set(scale, scale, 1)
+    arrangeTab.position.set(
+      currentHalfX + effectiveTab * 0.65,
+      currentHalfY - effectiveTab * 0.5 - effectiveTab - gap,
       0.05
     )
   }
@@ -631,6 +688,7 @@ export function createBuildPlate(
     zAxisLine,
     axisGroup,
     gearTab,
+    arrangeTab,
     nameLabel,
     printerLabelMesh
   )
@@ -638,6 +696,7 @@ export function createBuildPlate(
   return {
     group,
     gearTab,
+    arrangeTab,
     nameLabel,
     updateDimensions: (
       newGridCm: number,
@@ -691,6 +750,11 @@ export function createBuildPlate(
       gearMaterial.map?.dispose()
       gearMaterial.map = nextGearTex
       gearMaterial.needsUpdate = true
+
+      const nextArrangeTex = createPlateArrangeTexture()
+      arrangeMaterial.map?.dispose()
+      arrangeMaterial.map = nextArrangeTex
+      arrangeMaterial.needsUpdate = true
 
       const nextNameTex = createPlateNameTexture(currentName)
       nameMaterial.map?.dispose()

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ArrayToolMode, ToolMode } from "../types/editor"
+import { ArrayToolMode, MeasureSubMode, ToolMode } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
 import { axisInk } from "./inspector/shared"
@@ -56,6 +56,8 @@ export const TransformBar = React.memo(function TransformBar({
   onApplyArray,
   onResetArray,
   canApplyArray = false,
+  measureSubMode = "points",
+  onMeasureSubModeChange,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -105,11 +107,18 @@ export const TransformBar = React.memo(function TransformBar({
   onApplyArray?: () => void
   onResetArray?: () => void
   canApplyArray?: boolean
+  measureSubMode?: MeasureSubMode
+  onMeasureSubModeChange?: (mode: MeasureSubMode) => void
 }) {
   const t = useT()
   const [moreOpen, setMoreOpen] = React.useState(false)
   const moreRef = React.useRef<HTMLDivElement | null>(null)
-  const { width: viewportWidth, height: viewportHeight, isPhoneLandscape } = useViewportLayout()
+  const {
+    width: viewportWidth,
+    height: viewportHeight,
+    isPhoneLandscape,
+    isPortraitMobile,
+  } = useViewportLayout()
   const {
     transformOrder,
     secondaryOrder,
@@ -301,10 +310,9 @@ export const TransformBar = React.memo(function TransformBar({
   const rightBound = inspectorCollapsed
     ? 14 + 160 + 12
     : 14 + (inspectorPanelWidth ?? objectsPanelWidth ?? 308) + 12
-  const availableBarWidth =
-    viewportWidth <= 700
-      ? viewportWidth - 16
-      : Math.max(200, viewportWidth - 2 * Math.max(leftBound, rightBound))
+  const availableBarWidth = isPortraitMobile
+    ? viewportWidth - 16
+    : Math.max(200, viewportWidth - 2 * Math.max(leftBound, rightBound))
   const barCenterLeft: string | number = landLayout.active
     ? landLayout.centerX
     : "50%"
@@ -757,6 +765,80 @@ export const TransformBar = React.memo(function TransformBar({
             )}
           </div>
         )}
+
+      {toolMode === "measure" && !textToolActive && (
+        <div
+          className="addhole-transform-contextual"
+          style={{
+            ...glass,
+            height: 36,
+            borderRadius: rSm,
+            padding: 2,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 2,
+            position: "relative",
+            zIndex: 1,
+          }}
+        >
+          {(
+            [
+              {
+                id: "points" as const,
+                label: t("measure.mode.points"),
+                title: t("measure.mode.pointsTitle"),
+                icon: (
+                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="6.8" y1="13.2" x2="9.1" y2="10.9" strokeLinecap="butt" />
+                    <line x1="10.9" y1="9.1" x2="13.2" y2="6.8" strokeLinecap="butt" />
+                    <circle cx="4" cy="16" r="2.3" fill="currentColor" stroke="none" />
+                    <circle cx="16" cy="4" r="2.3" fill="currentColor" stroke="none" />
+                  </svg>
+                ),
+              },
+              {
+                id: "edge" as const,
+                label: t("measure.mode.edge"),
+                title: t("measure.mode.edgeTitle"),
+                icon: (
+                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round">
+                    <line x1="4.5" y1="15.5" x2="15.5" y2="4.5" />
+                    <line x1="2.7" y1="13.7" x2="6.3" y2="17.3" strokeWidth="1.7" />
+                    <line x1="13.7" y1="2.7" x2="17.3" y2="6.3" strokeWidth="1.7" />
+                  </svg>
+                ),
+              },
+              {
+                id: "circle" as const,
+                label: t("measure.mode.circle"),
+                title: t("measure.mode.circleTitle"),
+                icon: (
+                  <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                    <circle cx="10" cy="10" r="5.5" />
+                    <line x1="4.2" y1="15.8" x2="15.8" y2="4.2" />
+                  </svg>
+                ),
+              },
+            ] as const
+          ).map((item) => {
+            const active = measureSubMode === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                title={item.title}
+                aria-label={item.label}
+                aria-pressed={active}
+                onClick={() => onMeasureSubModeChange?.(item.id)}
+                style={toolBtnStyle(active, MEASURE_COLOR_CSS)}
+              >
+                {item.icon}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {toolMode === "scale" && showResetScaleButton && handleResetScale && (
         <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>

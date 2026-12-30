@@ -14,7 +14,7 @@ export function rangePctStyle(
 
 export const MODAL_WIDTH_SM = 340
 export const MODAL_WIDTH_MD = 420
-export const MODAL_WIDTH_LG = 560
+export const MODAL_WIDTH_LG = 500
 
 export const modalBackdrop: React.CSSProperties = {
   position: "absolute",

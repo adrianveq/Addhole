@@ -105,6 +105,98 @@ export interface DrawingProgressInfo {
   total: number
 }
 
+interface CachedPageEntry {
+  layout: ReturnType<typeof computeDrawingLayout>
+  bounds: ReturnType<typeof computePartsBoundsMm>
+  rendered: ReturnType<typeof renderTechnicalDrawingViews>
+  rootName: string
+  partCount: number
+  manualMeasurements: DrawingManualMeasurement[]
+}
+
+const MAX_PAGE_CACHE_ENTRIES = 32
+const MAX_PDF_CACHE_ENTRIES = 6
+
+const pageRenderCache = new Map<string, CachedPageEntry>()
+const fullPdfCache = new Map<string, { blob: Blob; filename: string }>()
+const geometryIds = new WeakMap<object, number>()
+let nextGeometryId = 1
+
+function getGeometryId(geo: unknown): number {
+  if (!geo || typeof geo !== "object") return 0
+  const existing = geometryIds.get(geo)
+  if (existing !== undefined) return existing
+  const id = nextGeometryId++
+  geometryIds.set(geo, id)
+  return id
+}
+
+function setBounded<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
+  if (map.has(key)) map.delete(key)
+  map.set(key, value)
+  while (map.size > limit) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
+}
+
+function createAbortError(): Error {
+  const err = new Error("Aborted")
+  err.name = "AbortError"
+  return err
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw createAbortError()
+}
+
+function buildRootRenderSignature(
+  root: SceneObject,
+  objects: SceneObject[],
+  measurements: SavedMeasurement[],
+  orientation: DrawingOrientation
+): string {
+  const subtree = [root, ...descendantsOf(objects, root.id)]
+  const subtreeIds = new Set(subtree.map((o) => o.id))
+  const objSig = subtree.map((o) => ({
+    id: o.id,
+    name: o.name,
+    type: o.type,
+    parentId: o.parentId,
+    geo: getGeometryId(o.geometry),
+    pos: o.pos,
+    rot: o.rot,
+    scale: o.scale,
+    color: o.color,
+    materialType: o.materialType ?? "plastic",
+    isHole: o.isHole,
+    visible: o.visible,
+    partCount: o.partCount,
+    groupChildren: o.groupChildren,
+  }))
+  const measSig = measurements
+    .filter(
+      (m) =>
+        m.visible !== false &&
+        ((m.objectIdA && subtreeIds.has(m.objectIdA)) ||
+          (m.objectIdB && subtreeIds.has(m.objectIdB)) ||
+          (!m.objectIdA && !m.objectIdB))
+    )
+    .map((m) => ({
+      id: m.id,
+      a: m.pointA,
+      b: m.pointB,
+      la: m.localPointA,
+      lb: m.localPointB,
+      oa: m.objectIdA,
+      ob: m.objectIdB,
+      axis: m.axis ?? null,
+      label: m.label,
+    }))
+  return JSON.stringify({ orientation, objSig, measSig })
+}
+
 function yieldToMain(): Promise<void> {
   return new Promise((resolve) => {
     window.setTimeout(resolve, 0)
@@ -128,6 +220,7 @@ export interface GenerateDrawingPdfParams {
   }
   onTaskStarted?: (cancel: () => void) => void
   onProgress?: (info: DrawingProgressInfo) => void
+  signal?: AbortSignal
 }
 
 function attachPartMaterials(
@@ -176,33 +269,66 @@ export async function generateTechnicalDrawingPdf(
     buildPartsForRootIds,
     onTaskStarted,
     onProgress,
+    signal,
   } = params
 
   if (roots.length === 0) return null
+  throwIfAborted(signal)
 
   const dateStr = new Date().toISOString().slice(0, 10)
   const customPrefix = titleEdited ? title.trim() : ""
 
-  const pageEntries: Array<{
-    layout: ReturnType<typeof computeDrawingLayout>
-    bounds: ReturnType<typeof computePartsBoundsMm>
-    rendered: ReturnType<typeof renderTechnicalDrawingViews>
-    pageTitle: string
-    partCount: number
-    manualMeasurements: DrawingManualMeasurement[]
-  }> = []
+  const rootSigs = roots.map((root) =>
+    buildRootRenderSignature(root, objects, measurements, orientation)
+  )
+  const pdfSig = JSON.stringify({
+    rootSigs,
+    title: title.trim(),
+    titleEdited,
+    defaultTitle,
+    author,
+    lengthUnit,
+    dateStr,
+    labels,
+  })
+  const cachedPdf = fullPdfCache.get(pdfSig)
+  if (cachedPdf) {
+    setBounded(fullPdfCache, pdfSig, cachedPdf, MAX_PDF_CACHE_ENTRIES)
+    return cachedPdf
+  }
+
+  const pageEntries: Array<CachedPageEntry & { pageTitle: string }> = []
 
   const total = roots.length
   for (let i = 0; i < total; i++) {
+    throwIfAborted(signal)
     const root = roots[i]
+    const rootSig = rootSigs[i]
+    const rootName = root.name.replace(/\.[^/.]+$/, "")
+    const pageTitle =
+      roots.length === 1
+        ? title.trim() || rootName
+        : customPrefix
+          ? `${customPrefix} - ${rootName}`
+          : rootName
+
+    const cachedPage = pageRenderCache.get(rootSig)
+    if (cachedPage) {
+      setBounded(pageRenderCache, rootSig, cachedPage, MAX_PAGE_CACHE_ENTRIES)
+      pageEntries.push({ ...cachedPage, pageTitle })
+      continue
+    }
+
     onProgress?.({ stage: "prepare", current: i + 1, total })
     const task = buildPartsForRootIds([root.id])
     onTaskStarted?.(task.cancel)
     const parts = await task.promise
     try {
+      throwIfAborted(signal)
       if (!parts.length) continue
       onProgress?.({ stage: "render", current: i + 1, total })
       await yieldToMain()
+      throwIfAborted(signal)
       const texturedParts = attachPartMaterials(parts, root, objects)
       const bounds = computePartsBoundsMm(texturedParts)
       const layout = computeDrawingLayout(
@@ -223,26 +349,22 @@ export async function generateTechnicalDrawingPdf(
         measurements,
         bounds
       )
-      const rootName = root.name.replace(/\.[^/.]+$/, "")
-      const pageTitle =
-        roots.length === 1
-          ? title.trim() || rootName
-          : customPrefix
-            ? `${customPrefix} — ${rootName}`
-            : rootName
-      pageEntries.push({
+      const entry: CachedPageEntry = {
         layout,
         bounds,
         rendered,
-        pageTitle,
+        rootName,
         partCount: parts.length,
         manualMeasurements,
-      })
+      }
+      setBounded(pageRenderCache, rootSig, entry, MAX_PAGE_CACHE_ENTRIES)
+      pageEntries.push({ ...entry, pageTitle })
     } finally {
       for (const p of parts) p.geometry.dispose()
     }
   }
 
+  throwIfAborted(signal)
   if (pageEntries.length === 0) return null
 
   const svgPages = pageEntries.map((entry, idx) =>
@@ -270,7 +392,10 @@ export async function generateTechnicalDrawingPdf(
 
   onProgress?.({ stage: "pdf", current: pageEntries.length, total: pageEntries.length })
   await yieldToMain()
+  throwIfAborted(signal)
   const blob = await svgsToA4PdfBlob(svgPages, orientation)
   const base = sanitizePdfFilename(title.trim() || defaultTitle)
-  return { blob, filename: `${base}.pdf` }
+  const result = { blob, filename: `${base}.pdf` }
+  setBounded(fullPdfCache, pdfSig, result, MAX_PDF_CACHE_ENTRIES)
+  return result
 }

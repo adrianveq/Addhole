@@ -38,6 +38,7 @@ import {
   CutPlaneState,
   CutToolMode,
   LineCutState,
+  MeasureSubMode,
   OrganicCutState,
   SavedMeasurement,
   primitiveHasActiveEdgeBevel,
@@ -287,6 +288,7 @@ export interface ViewportCanvasProps {
   exitGroupIsolation: (nextSelectedIdsAfterExit?: string[]) => Promise<void>
   applyLayOnFace: (objId: string, worldFaceNormal: THREE.Vector3) => void
   setPlateSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>
+  onAutoArrangePlate?: () => void
   setContextMenu: React.Dispatch<React.SetStateAction<null | { x: number; y: number }>>
   setMarqueeBox: React.Dispatch<
     React.SetStateAction<null | { x: number; y: number; w: number; h: number }>
@@ -336,6 +338,7 @@ export interface ViewportCanvasProps {
   ) => void
   cutDeleteHover?: boolean
   onMeasureScale?: (objectId: string | null, factor: number) => void
+  measureSubMode?: MeasureSubMode
   measurements?: SavedMeasurement[]
   onSaveMeasurement?: (entry: Omit<SavedMeasurement, "id" | "visible"> & { id?: string }) => void
   onUpdateMeasurementOffset?: (
@@ -378,6 +381,10 @@ export interface ViewportCanvasProps {
 
 export function ViewportCanvas(props: ViewportCanvasProps) {
   const t = useT()
+  const tRef = React.useRef(t)
+  tRef.current = t
+  const onAutoArrangePlateRef = React.useRef(props.onAutoArrangePlate)
+  onAutoArrangePlateRef.current = props.onAutoArrangePlate
   const {
     sceneRef,
     bgHex,
@@ -460,6 +467,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     lineCutState,
     onLineCutChange,
     cutDeleteHover = false,
+    measureSubMode = "points",
     measurements = [],
     onSaveMeasurement,
     onUpdateMeasurementOffset,
@@ -794,6 +802,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     updateMeasureOverlayAndRig,
   } = useViewportMeasure({
     toolMode,
+    measureSubMode,
     selectedIds,
     objects,
     measurements,
@@ -1658,6 +1667,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     let touchLongPressStart: null | { x: number; y: number } = null
     let touchLongPressFired = false
     let pendingGearTabClick: { pointerId: number; x: number; y: number } | null = null
+    let pendingArrangeTabClick: { pointerId: number; x: number; y: number } | null = null
     const TAP_MOVE_PX = 5
     let pendingAdditiveTap: null | {
       id: string
@@ -1721,6 +1731,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           bevelHandleDragging ||
           bevelPointerDown ||
           pendingGearTabClick ||
+          pendingArrangeTabClick ||
           marqueeState ||
           dragPreviewActiveRef.current
         ) {
@@ -2230,17 +2241,25 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
 
       pendingGearTabClick = null
+      pendingArrangeTabClick = null
       if (e.button === 0 && plateObj.group.visible) {
         const gearHits = raycaster.intersectObject(plateObj.gearTab, false)
-        if (gearHits.length > 0) {
+        const arrangeHits = raycaster.intersectObject(plateObj.arrangeTab, false)
+        if (gearHits.length > 0 || arrangeHits.length > 0) {
           const meshHits = withFirstHitOnly(raycaster, () =>
             raycaster.intersectObjects(getInteractiveMeshes(), false)
           )
-          if (
-            meshHits.length === 0 ||
-            gearHits[0].distance <= meshHits[0].distance
-          ) {
+          const nearestMeshDist = meshHits.length > 0 ? meshHits[0].distance : Infinity
+          if (gearHits.length > 0 && gearHits[0].distance <= nearestMeshDist) {
             pendingGearTabClick = {
+              pointerId: e.pointerId,
+              x: e.clientX,
+              y: e.clientY,
+            }
+            clearTouchLongPressTracking()
+            touchLongPressFired = false
+          } else if (arrangeHits.length > 0 && arrangeHits[0].distance <= nearestMeshDist) {
+            pendingArrangeTabClick = {
               pointerId: e.pointerId,
               x: e.clientX,
               y: e.clientY,
@@ -2994,6 +3013,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       ) {
         pendingGearTabClick = null
       }
+      if (
+        pendingArrangeTabClick &&
+        e.pointerId === pendingArrangeTabClick.pointerId &&
+        Math.hypot(
+          e.clientX - pendingArrangeTabClick.x,
+          e.clientY - pendingArrangeTabClick.y
+        ) > (e.pointerType === "touch" ? 12 : TAP_MOVE_PX)
+      ) {
+        pendingArrangeTabClick = null
+      }
 
       if (bevelHandleDragging) {
         bevelHandlersRef.current.updateBevelHandleDrag(e.clientX, e.clientY)
@@ -3495,10 +3524,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         lastRigHoveredId = nextRigHoverId
         lastGizmoHoveredId = nextGizmoHoverId
 
-        const tabHover =
+        const gearTabHover =
           overCanvas &&
           plateObj.group.visible &&
           raycaster.intersectObject(plateObj.gearTab, false).length > 0
+        const arrangeTabHover =
+          overCanvas &&
+          plateObj.group.visible &&
+          !gearTabHover &&
+          raycaster.intersectObject(plateObj.arrangeTab, false).length > 0
+        const tabHover = gearTabHover || arrangeTabHover
         renderer.domElement.style.cursor =
           sceneRef.current?.isEditingVector && sceneRef.current.toolMode === "pen"
             ? "crosshair"
@@ -3507,6 +3542,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             : sceneRef.current?.marqueeSelectMode
               ? "crosshair"
               : "default"
+        renderer.domElement.title = gearTabHover
+          ? tRef.current("plate.settingsTooltip")
+          : arrangeTabHover
+            ? tRef.current("plate.arrangeTooltip")
+            : ""
         if (hoverVisualChanged) {
           requestSceneRender()
         }
@@ -4116,6 +4156,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           return
         }
       }
+      if (pendingArrangeTabClick && e.pointerId === pendingArrangeTabClick.pointerId) {
+        const arrangeDown = pendingArrangeTabClick
+        pendingArrangeTabClick = null
+        const arrangeTapTol = e.pointerType === "touch" ? 12 : TAP_MOVE_PX
+        if (
+          !endedTouchLongPress &&
+          !touchPinchActive &&
+          Math.hypot(e.clientX - arrangeDown.x, e.clientY - arrangeDown.y) <= arrangeTapTol
+        ) {
+          onAutoArrangePlateRef.current?.()
+          return
+        }
+      }
 
       if (sceneRef.current?.toolMode === "measure") {
         return
@@ -4359,6 +4412,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
         pendingGearTabClick = null
       }
+      if (pendingArrangeTabClick && e.pointerId === pendingArrangeTabClick.pointerId) {
+        pendingArrangeTabClick = null
+      }
 
       if (bevelHandleDragging) {
         bevelHandleDragging = false
@@ -4371,9 +4427,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           controls.enabled = true
         }
         bevelPointerDown = null
-      }
-      if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
-        pendingGearTabClick = null
       }
       if (e.pointerId === touchLongPressPointerId) {
         clearTouchLongPressTracking()
@@ -8435,104 +8488,115 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           const item = measurements.find((m) => m.id === id)
           const mc = sceneRef.current
           const cam = measureCameraRef.current?.getCamera()
+          const controls = measureCameraRef.current?.controls
           const dom = mc?.renderer?.domElement
           if (!item || !cam || !dom) return
-          const a = new THREE.Vector3(...item.pointA)
-          const b = new THREE.Vector3(...item.pointB)
+          let a = new THREE.Vector3(...item.pointA)
+          let b = new THREE.Vector3(...item.pointB)
+          if (item.objectIdA && item.localPointA) {
+            const meshA = mc?.objectMap?.get(item.objectIdA) || mc?.meshMap?.get(item.objectIdA)
+            if (meshA) {
+              meshA.updateMatrixWorld(true)
+              a = new THREE.Vector3(...item.localPointA).applyMatrix4(meshA.matrixWorld)
+            }
+          }
+          if (item.objectIdB && item.localPointB) {
+            const meshB = mc?.objectMap?.get(item.objectIdB) || mc?.meshMap?.get(item.objectIdB)
+            if (meshB) {
+              meshB.updateMatrixWorld(true)
+              b = new THREE.Vector3(...item.localPointB).applyMatrix4(meshB.matrixWorld)
+            }
+          }
           const dir = new THREE.Vector3().subVectors(b, a)
           if (dir.lengthSq() < 1e-8) return
           dir.normalize()
           const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5)
+          const startOffset = new THREE.Vector3(...item.offset)
+          const rect = dom.getBoundingClientRect()
+          if (controls) controls.enabled = false
+
           const axisVec: Record<"x" | "y" | "z", THREE.Vector3> = {
             x: new THREE.Vector3(1, 0, 0),
             y: new THREE.Vector3(0, 1, 0),
             z: new THREE.Vector3(0, 0, 1),
           }
-          const deltas = {
-            x: Math.abs(b.x - a.x),
-            y: Math.abs(b.y - a.y),
-            z: Math.abs(b.z - a.z),
-          }
-          const activeAxes = (["x", "y", "z"] as const).filter((k) => deltas[k] > 0.05)
-          const startOffset = new THREE.Vector3(...item.offset)
-          const startX = startEvt.clientX
-          const startY = startEvt.clientY
-          const rect = dom.getBoundingClientRect()
+          const camDir = new THREE.Vector3()
+          cam.getWorldDirection(camDir)
           const midNdc = mid.clone().project(cam)
           const midScreenX = ((midNdc.x + 1) * 0.5) * rect.width
           const midScreenY = ((-midNdc.y + 1) * 0.5) * rect.height
-          let fixedDir: THREE.Vector3 | null =
-            startOffset.lengthSq() > 1e-6 ? startOffset.clone().normalize() : null
-          let fixedAxis: "x" | "y" | "z" | null = item.axis ?? null
-          if (!fixedDir) {
-            const cursorVecX = startX - rect.left - midScreenX
-            const cursorVecY = startY - rect.top - midScreenY
-            const cursorLen = Math.hypot(cursorVecX, cursorVecY)
-            const screenAlignFor = (v: THREE.Vector3) => {
-              if (cursorLen <= 1e-3) return 0
-              const tipNdc = mid.clone().add(v).project(cam)
+          const fixedAxis: "x" | "y" | "z" | null = item.axis ?? null
+
+          const projectOntoAxis = (cx: number, cy: number, axisDir: THREE.Vector3): number | null => {
+            const planeNorm = new THREE.Vector3()
+              .crossVectors(axisDir, camDir)
+              .cross(axisDir)
+              .normalize()
+            const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
+              planeNorm.lengthSq() > 1e-6 ? planeNorm : camDir,
+              mid
+            )
+            const rc = new THREE.Raycaster()
+            const ndc = new THREE.Vector2(
+              ((cx - rect.left) / rect.width) * 2 - 1,
+              -((cy - rect.top) / rect.height) * 2 + 1
+            )
+            rc.setFromCamera(ndc, cam)
+            const hit = new THREE.Vector3()
+            if (!rc.ray.intersectPlane(plane, hit)) return null
+            return hit.sub(mid).dot(axisDir)
+          }
+
+          const pickBestPerpAxis = (cx: number, cy: number): THREE.Vector3 | null => {
+            const vx = cx - rect.left - midScreenX
+            const vy = cy - rect.top - midScreenY
+            const vLen = Math.hypot(vx, vy)
+            let best: THREE.Vector3 | null = null
+            let bestAlign = -1
+            for (const k of ["x", "y", "z"] as const) {
+              if (fixedAxis && k === fixedAxis) continue
+              const ax = axisVec[k]
+              if (!fixedAxis && Math.abs(ax.dot(dir)) >= 0.92) continue
+              const perp = fixedAxis
+                ? ax.clone()
+                : ax.clone().addScaledVector(dir, -ax.dot(dir))
+              if (perp.lengthSq() < 1e-6) continue
+              perp.normalize()
+              if (vLen <= 1e-3) {
+                best = perp
+                break
+              }
+              const tipNdc = mid.clone().add(perp).project(cam)
               const sx = ((tipNdc.x + 1) * 0.5) * rect.width - midScreenX
               const sy = ((-tipNdc.y + 1) * 0.5) * rect.height - midScreenY
               const sLen = Math.hypot(sx, sy)
-              return sLen > 1e-3 ? Math.abs((cursorVecX * sx + cursorVecY * sy) / (cursorLen * sLen)) : 0
-            }
-            if (startEvt.shiftKey || activeAxes.length === 0) {
-              fixedAxis = null
-              let bestAlign = -1
-              for (const k of ["x", "y", "z"] as const) {
-                const ax = axisVec[k]
-                if (Math.abs(ax.dot(dir)) >= 0.92) continue
-                const perpAx = ax.clone().addScaledVector(dir, -ax.dot(dir))
-                if (perpAx.lengthSq() < 1e-6) continue
-                perpAx.normalize()
-                const align = screenAlignFor(perpAx)
-                if (align > bestAlign) {
-                  bestAlign = align
-                  fixedDir = perpAx
-                }
-              }
-            } else if (activeAxes.length === 1) {
-              fixedAxis = activeAxes[0]
-              let bestAlign = -1
-              for (const k of ["x", "y", "z"] as const) {
-                if (k === fixedAxis) continue
-                const align = screenAlignFor(axisVec[k])
-                if (align > bestAlign) {
-                  bestAlign = align
-                  fixedDir = axisVec[k].clone()
-                }
-              }
-            } else {
-              fixedAxis = null
-              let bestAlign = -1
-              for (const k of ["x", "y", "z"] as const) {
-                const ax = axisVec[k]
-                if (Math.abs(ax.dot(dir)) >= 0.92) continue
-                const perpAx = ax.clone().addScaledVector(dir, -ax.dot(dir))
-                if (perpAx.lengthSq() < 1e-6) continue
-                perpAx.normalize()
-                const align = screenAlignFor(perpAx)
-                if (align > bestAlign) {
-                  bestAlign = align
-                  fixedDir = perpAx
-                }
+              const align = sLen > 1e-3 ? Math.abs((vx * sx + vy * sy) / (vLen * sLen)) : 0
+              if (align > bestAlign) {
+                bestAlign = align
+                best = perp
               }
             }
+            return best
           }
-          if (!fixedDir) return
-          const tipNdc = mid.clone().add(fixedDir).project(cam)
-          const sx = ((tipNdc.x + 1) * 0.5) * rect.width - midScreenX
-          const sy = ((-tipNdc.y + 1) * 0.5) * rect.height - midScreenY
-          const sLen = Math.hypot(sx, sy)
-          if (sLen <= 1e-3) return
+
+          // For axis-locked measurements, keep dragging along the existing perpendicular axis.
+          // For circle/arc/edge/free measurements, snap cleanly to whichever perpendicular world axis
+          // (X, Y, or Z) aligns best with the cursor so extension lines always stay orthogonal.
+          const lockedAxisDir =
+            fixedAxis && startOffset.lengthSq() > 1e-6
+              ? startOffset.clone().normalize()
+              : null
+
           const onMove = (ev: PointerEvent) => {
-            const dx = ev.clientX - startX
-            const dy = ev.clientY - startY
-            const signedPixels = (dx * sx + dy * sy) / sLen
-            const offset = startOffset.clone().addScaledVector(fixedDir!, signedPixels / sLen)
+            const axisDir = lockedAxisDir ?? pickBestPerpAxis(ev.clientX, ev.clientY)
+            if (!axisDir) return
+            const distAlong = projectOntoAxis(ev.clientX, ev.clientY, axisDir)
+            if (distAlong === null) return
+            const offset = axisDir.clone().multiplyScalar(distAlong)
             onUpdateMeasurementOffset?.(id, [offset.x, offset.y, offset.z], fixedAxis, item.distanceCm)
           }
           const onUp = () => {
+            if (controls) controls.enabled = true
             window.removeEventListener("pointermove", onMove, true)
             window.removeEventListener("pointerup", onUp, true)
             window.removeEventListener("pointercancel", onUp, true)

@@ -1,27 +1,57 @@
 import * as React from "react"
 import { APP_VERSION } from "../../constants/editorConfig"
-import { FONT_LICENSE_ENTRIES, SIL_OFL_1_1_TEXT } from "../../data/fontLicenses"
+import {
+  FONT_LICENSE_ENTRIES,
+  OPEN_SOURCE_LIBRARIES,
+  SIL_OFL_1_1_TEXT,
+} from "../../data/fontLicenses"
 import { useLanguage } from "../../i18n/LanguageContext"
 import { iconBtn, MODAL_WIDTH_LG, modalBackdrop } from "../../styles/uiStyles"
 import { buildDiagnosticReport } from "../../utils/diagnostics"
 import { Icon } from "../Icon"
 import { ChangelogContent } from "./ChangelogModal"
+import { PrivacyTabContent } from "./PrivacyTabContent"
 import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
 
-function renderAccentUnderscore(
+function renderAccentToken(
   text: string,
-  token: string,
   color: string
 ): React.ReactNode {
-  const idx = text.indexOf(token)
-  if (idx === -1) return text
-  return (
-    <>
-      {text.slice(0, idx)}
-      <span style={{ color }}>_</span>
-      {text.slice(idx + 1)}
-    </>
-  )
+  const plIdx = text.indexOf("_holerę")
+  if (plIdx !== -1) {
+    return (
+      <>
+        {text.slice(0, plIdx)}
+        <span style={{ color }}>_</span>
+        {text.slice(plIdx + 1)}
+      </>
+    )
+  }
+  const enIdx = text.indexOf("W-hole")
+  if (enIdx !== -1) {
+    return (
+      <>
+        {text.slice(0, enIdx + 1)}
+        <span style={{ color }}>-</span>
+        {text.slice(enIdx + 2)}
+      </>
+    )
+  }
+  return text
+}
+
+function renderBoldText(text: string): React.ReactNode {
+  const tokens = text.split(/(\*\*[^*]+\*\*)/g)
+  return tokens.map((token, idx) => {
+    if (token.startsWith("**") && token.endsWith("**") && token.length > 4) {
+      return (
+        <strong key={idx} style={{ color: "#E2E8F0", fontWeight: 600 }}>
+          {token.slice(2, -2)}
+        </strong>
+      )
+    }
+    return <React.Fragment key={idx}>{token}</React.Fragment>
+  })
 }
 
 export function AboutModal({
@@ -39,13 +69,13 @@ export function AboutModal({
   rSm: number
   accent: string
   accentBorder: string
-  initialTab?: "info" | "licenses" | "changelog"
+  initialTab?: "info" | "privacy" | "licenses" | "changelog"
   onClose: () => void
   onOpenChangelog?: () => void
 }) {
   const { lang, t } = useLanguage()
   const isPhoneLandscape = useIsPhoneLandscape()
-  const [tab, setTab] = React.useState<"info" | "licenses" | "changelog">(initialTab)
+  const [tab, setTab] = React.useState<"info" | "privacy" | "licenses" | "changelog">(initialTab)
 
   React.useEffect(() => {
     setTab(initialTab)
@@ -141,15 +171,17 @@ export function AboutModal({
             <Icon name="x" size={16} />
           </button>
         </div>
-        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-          {(["info", "licenses", "changelog"] as const).map((key) => {
+        <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
+          {(["info", "privacy", "licenses", "changelog"] as const).map((key) => {
             const active = tab === key
             const labelKey =
               key === "info"
                 ? "modal.about.tabInfo"
-                : key === "licenses"
-                  ? "modal.about.tabLicenses"
-                  : "modal.about.tabChangelog"
+                : key === "privacy"
+                  ? "modal.about.tabPrivacy"
+                  : key === "licenses"
+                    ? "modal.about.tabLicenses"
+                    : "modal.about.tabChangelog"
             return (
               <button
                 key={key}
@@ -201,14 +233,11 @@ export function AboutModal({
               }}
             >
               <div style={{ color: "#E2E8F0", fontWeight: 700, fontSize: 13 }}>
-                {renderAccentUnderscore(
-                  t("modal.about.headline"),
-                  "_holerę",
-                  accentBorder
-                )}
+                {renderAccentToken(t("modal.about.headline"), accentBorder)}
               </div>
-              <div>{t("modal.about.body")}</div>
-              <div>{t("modal.about.body2")}</div>
+              <div>{renderBoldText(t("modal.about.body"))}</div>
+              <div>{renderBoldText(t("modal.about.body2"))}</div>
+              <div>{renderBoldText(t("modal.about.body3"))}</div>
             </div>
             <a
               href="https://www.adivi.pl/"
@@ -237,10 +266,16 @@ export function AboutModal({
                 {t("modal.about.createdBy")}
               </div>
               <div style={{ fontWeight: 700, color: "#E2E8F0" }}>
-                Adrian Fałkowski - Adivi Studio
+                Adivi Adrian Fałkowski
               </div>
             </a>
           </div>
+        ) : tab === "privacy" ? (
+          <PrivacyTabContent
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
+          />
         ) : tab === "changelog" ? (
           <ChangelogContent
             rSm={rSm}
@@ -284,8 +319,13 @@ export function AboutModal({
                     border: "1px solid rgba(255,255,255,0.08)",
                   }}
                 >
-                  <div style={{ fontWeight: 600, color: "#E2E8F0" }}>
-                    {entry.family}
+                  <div style={{ fontWeight: 600, color: "#E2E8F0", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                    <span>{entry.family}</span>
+                    {entry.license && (
+                      <span style={{ fontSize: 10, fontWeight: 600, color: accentBorder }}>
+                        {entry.license}
+                      </span>
+                    )}
                   </div>
                   <div style={{ fontSize: 11, color: "#B4C0D0" }}>
                     {entry.copyright}
@@ -322,14 +362,7 @@ export function AboutModal({
                 gap: 6,
               }}
             >
-              {[
-                { name: "Three.js", license: "MIT License" },
-                { name: "manifold-3d", license: "Apache License 2.0" },
-                { name: "three-bvh-csg & three-mesh-bvh", license: "MIT License" },
-                { name: "opentype.js", license: "MIT License" },
-                { name: "fflate", license: "MIT License" },
-                { name: "React", license: "MIT License" },
-              ].map((lib) => (
+              {OPEN_SOURCE_LIBRARIES.map((lib) => (
                 <div
                   key={lib.name}
                   style={{
@@ -340,10 +373,22 @@ export function AboutModal({
                   }}
                 >
                   <div style={{ fontWeight: 600, color: "#E2E8F0" }}>
-                    {lib.name}
+                    {lib.url ? (
+                      <a
+                        href={lib.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: "#E2E8F0", textDecoration: "underline", textDecorationColor: "rgba(255,255,255,0.28)" }}
+                      >
+                        {lib.name}
+                      </a>
+                    ) : (
+                      lib.name
+                    )}
                   </div>
                   <div style={{ fontSize: 11, color: "#B4C0D0" }}>
                     {lib.license}
+                    {lib.note ? ` · ${lib.note}` : ""}
                   </div>
                 </div>
               ))}

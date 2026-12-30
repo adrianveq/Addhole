@@ -2,6 +2,7 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 import { LengthUnit, PlateAxisVisibility } from "../../types/editor"
 import { fmt } from "../../utils/format"
+import { trackPlatePreset } from "../../utils/analytics"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import {
   PRINTER_PRESETS,
@@ -353,10 +354,10 @@ function PrinterPresetPicker({
             {renderSpecialOption("default")}
             {renderSpecialOption("large")}
             {renderSpecialOption("xlarge")}
-            {renderGroupHeading(isPl ? "Drukarki 3D – FDM" : "3D Printers – FDM")}
+            {renderGroupHeading(isPl ? "Drukarki 3D - FDM" : "3D Printers - FDM")}
             {fdmPresets.map(renderPresetOption)}
             {renderGroupHeading(
-              isPl ? "Drukarki 3D – Żywiczne (SLA)" : "3D Printers – Resin (SLA)"
+              isPl ? "Drukarki 3D - Żywiczne (SLA)" : "3D Printers - Resin (SLA)"
             )}
             {resinPresets.map(renderPresetOption)}
           </div>,
@@ -473,6 +474,7 @@ export function PlateSettingsModal({
   }
 
   const handlePresetSelect = (preset: PrinterPreset | null) => {
+    trackPlatePreset(preset ? preset.type : "custom")
     if (!preset) {
       setIsCustomMode(true)
       setPlatePrinterLabel("")
@@ -489,6 +491,7 @@ export function PlateSettingsModal({
   }
 
   const handleSelectSpecial = (kind: "default" | "large" | "xlarge") => {
+    trackPlatePreset("special")
     setIsCustomMode(false)
     setPlatePrinterLabel("")
     if (kind === "large") {

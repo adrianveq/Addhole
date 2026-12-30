@@ -2,7 +2,7 @@ import * as React from "react"
 import { LengthUnit } from "../types/editor"
 import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
 import { fmtTransform } from "../utils/format"
-import { MEASURE_COLOR_CSS } from "../three/measureTool"
+import { formatMeasurePrefix, MEASURE_COLOR_CSS } from "../three/measureTool"
 import { dimensionArrow } from "./viewport/CalloutOverlays"
 import { useT } from "../i18n/LanguageContext"
 
@@ -15,6 +15,9 @@ export interface SavedMeasurementScreenItem {
   labelScreen: { x: number; y: number }
   distanceCm: number
   label?: string
+  kind?: "distance" | "edge" | "circle" | "arc"
+  isCurvedEdge?: boolean
+  chainScreen?: Array<{ x: number; y: number }>
 }
 
 export interface MeasureOverlayProps {
@@ -22,8 +25,15 @@ export interface MeasureOverlayProps {
   hoverScreen: { x: number; y: number } | null
   objectCentersScreen?: Array<{ x: number; y: number; isMain?: boolean }>
   hoverEdgeScreen?: [{ x: number; y: number }, { x: number; y: number }] | null
+  hoverChainScreen?: Array<{ x: number; y: number }> | null
+  hoverFeatureKind?: "edge" | "circle" | "arc" | null
+  hoverFeatureIsCurved?: boolean
+  hoverFeatureCenterScreen?: { x: number; y: number } | null
   hoverEdgeLabelScreen?: { x: number; y: number } | null
   hoverEdgeDistanceCm?: number
+  activeKind?: "distance" | "edge" | "circle" | "arc"
+  activeIsCurved?: boolean
+  touchAiming?: boolean
   pointAScreen: { x: number; y: number } | null
   pointBScreen: { x: number; y: number } | null
   dimAScreen?: { x: number; y: number } | null
@@ -45,8 +55,15 @@ export interface MeasureOverlayState {
   hoverScreen: { x: number; y: number } | null
   objectCentersScreen?: Array<{ x: number; y: number; isMain?: boolean }>
   hoverEdgeScreen: [{ x: number; y: number }, { x: number; y: number }] | null
+  hoverChainScreen?: Array<{ x: number; y: number }> | null
+  hoverFeatureKind?: "edge" | "circle" | "arc" | null
+  hoverFeatureIsCurved?: boolean
+  hoverFeatureCenterScreen?: { x: number; y: number } | null
   hoverEdgeLabelScreen?: { x: number; y: number } | null
   hoverEdgeDistanceCm?: number
+  activeKind?: "distance" | "edge" | "circle" | "arc"
+  activeIsCurved?: boolean
+  touchAiming?: boolean
   pointAScreen: { x: number; y: number } | null
   pointBScreen: { x: number; y: number } | null
   dimAScreen: { x: number; y: number } | null
@@ -113,8 +130,15 @@ export function MeasureOverlay({
   hoverScreen,
   objectCentersScreen,
   hoverEdgeScreen,
+  hoverChainScreen,
+  hoverFeatureKind,
+  hoverFeatureIsCurved = false,
+  hoverFeatureCenterScreen,
   hoverEdgeLabelScreen,
   hoverEdgeDistanceCm = 0,
+  activeKind = "distance",
+  activeIsCurved = false,
+  touchAiming = false,
   pointAScreen,
   pointBScreen,
   dimAScreen,
@@ -203,98 +227,147 @@ export function MeasureOverlay({
       >
         {savedItems.map((item) => {
           const isFlashing = flashingMeasure?.id === item.id
+          const isCurved = Boolean(item.isCurvedEdge)
           return (
           <React.Fragment key={isFlashing ? `${item.id}-f-${flashingMeasure!.seq}` : item.id}>
-            <line
-              x1={item.pointAScreen.x}
-              y1={item.pointAScreen.y}
-              x2={item.dimAScreen.x}
-              y2={item.dimAScreen.y}
-              stroke={isFlashing ? "#E9D5FF" : "#94A3B8"}
-              strokeWidth={isFlashing ? 1.5 : 1}
-              opacity={isFlashing ? 0.85 : 0.45}
-            />
-            <line
-              x1={item.pointBScreen.x}
-              y1={item.pointBScreen.y}
-              x2={item.dimBScreen.x}
-              y2={item.dimBScreen.y}
-              stroke={isFlashing ? "#E9D5FF" : "#94A3B8"}
-              strokeWidth={isFlashing ? 1.5 : 1}
-              opacity={isFlashing ? 0.85 : 0.45}
-            />
-            <line
-              x1={item.dimAScreen.x}
-              y1={item.dimAScreen.y}
-              x2={item.dimBScreen.x}
-              y2={item.dimBScreen.y}
-              stroke={MEASURE_COLOR_CSS}
-              strokeWidth={1.5}
-              strokeLinecap="round"
-              opacity={isFlashing ? 1 : 0.9}
-              style={isFlashing ? { animation: "measureFlashLine 0.65s ease-out" } : undefined}
-            />
-            {onStartDragSavedMeasurementOffset && (
-              <line
-                x1={item.dimAScreen.x}
-                y1={item.dimAScreen.y}
-                x2={item.dimBScreen.x}
-                y2={item.dimBScreen.y}
-                stroke="transparent"
-                strokeWidth={12}
+            {item.chainScreen && item.chainScreen.length >= 2 && (
+              <polyline
+                points={item.chainScreen.map((p) => `${p.x},${p.y}`).join(" ")}
+                fill="none"
+                stroke={isFlashing ? "#E9D5FF" : MEASURE_COLOR_CSS}
+                strokeWidth={isFlashing ? 3 : isCurved ? 2.2 : 1.5}
+                strokeOpacity={isFlashing ? 0.95 : isCurved ? 0.85 : 0.45}
+                strokeLinejoin="round"
                 strokeLinecap="round"
-                style={{ pointerEvents: "stroke", cursor: "grab" }}
-                onPointerDown={(e) => {
-                  e.preventDefault()
-                  block(e)
-                  onStartDragSavedMeasurementOffset(item.id, e)
-                }}
-                onPointerUp={block}
-                onClick={block}
               />
             )}
-            <path
-              d={dimensionArrow(
-                item.dimAScreen.x,
-                item.dimAScreen.y,
-                item.dimBScreen.x,
-                item.dimBScreen.y,
-                true
-              )}
-              fill={MEASURE_COLOR_CSS}
-              opacity={0.9}
-            />
-            <path
-              d={dimensionArrow(
-                item.dimAScreen.x,
-                item.dimAScreen.y,
-                item.dimBScreen.x,
-                item.dimBScreen.y,
-                false
-              )}
-              fill={MEASURE_COLOR_CSS}
-              opacity={0.9}
-            />
-            <circle
-              cx={item.pointAScreen.x}
-              cy={item.pointAScreen.y}
-              r={3.5}
-              fill={MEASURE_COLOR_CSS}
-              stroke="#F8FAFC"
-              strokeWidth={1.25}
-            />
-            <circle
-              cx={item.pointBScreen.x}
-              cy={item.pointBScreen.y}
-              r={3.5}
-              fill={MEASURE_COLOR_CSS}
-              stroke="#F8FAFC"
-              strokeWidth={1.25}
-            />
+            {isCurved ? (
+              <>
+                <line
+                  x1={item.pointAScreen.x}
+                  y1={item.pointAScreen.y}
+                  x2={item.labelScreen.x}
+                  y2={item.labelScreen.y}
+                  stroke={isFlashing ? "#E9D5FF" : MEASURE_COLOR_CSS}
+                  strokeWidth={1.25}
+                  strokeDasharray="3 3"
+                  opacity={0.75}
+                />
+                <circle
+                  cx={item.pointAScreen.x}
+                  cy={item.pointAScreen.y}
+                  r={3.5}
+                  fill={MEASURE_COLOR_CSS}
+                  stroke="#F8FAFC"
+                  strokeWidth={1.25}
+                />
+              </>
+            ) : (
+              <>
+                <line
+                  x1={item.pointAScreen.x}
+                  y1={item.pointAScreen.y}
+                  x2={item.dimAScreen.x}
+                  y2={item.dimAScreen.y}
+                  stroke={isFlashing ? "#E9D5FF" : "#94A3B8"}
+                  strokeWidth={isFlashing ? 1.5 : 1}
+                  opacity={isFlashing ? 0.85 : 0.45}
+                />
+                <line
+                  x1={item.pointBScreen.x}
+                  y1={item.pointBScreen.y}
+                  x2={item.dimBScreen.x}
+                  y2={item.dimBScreen.y}
+                  stroke={isFlashing ? "#E9D5FF" : "#94A3B8"}
+                  strokeWidth={isFlashing ? 1.5 : 1}
+                  opacity={isFlashing ? 0.85 : 0.45}
+                />
+                <line
+                  x1={item.dimAScreen.x}
+                  y1={item.dimAScreen.y}
+                  x2={item.dimBScreen.x}
+                  y2={item.dimBScreen.y}
+                  stroke={MEASURE_COLOR_CSS}
+                  strokeWidth={1.5}
+                  strokeLinecap="round"
+                  opacity={isFlashing ? 1 : 0.9}
+                  style={isFlashing ? { animation: "measureFlashLine 0.65s ease-out" } : undefined}
+                />
+                {onStartDragSavedMeasurementOffset && (
+                  <line
+                    x1={item.dimAScreen.x}
+                    y1={item.dimAScreen.y}
+                    x2={item.dimBScreen.x}
+                    y2={item.dimBScreen.y}
+                    stroke="transparent"
+                    strokeWidth={28}
+                    strokeLinecap="round"
+                    style={{ pointerEvents: "stroke", cursor: "grab", touchAction: "none" }}
+                    onPointerDown={(e) => {
+                      e.preventDefault()
+                      block(e)
+                      onStartDragSavedMeasurementOffset(item.id, e)
+                    }}
+                    onPointerUp={block}
+                    onClick={block}
+                  />
+                )}
+                <path
+                  d={dimensionArrow(
+                    item.dimAScreen.x,
+                    item.dimAScreen.y,
+                    item.dimBScreen.x,
+                    item.dimBScreen.y,
+                    true
+                  )}
+                  fill={MEASURE_COLOR_CSS}
+                  opacity={0.9}
+                />
+                <path
+                  d={dimensionArrow(
+                    item.dimAScreen.x,
+                    item.dimAScreen.y,
+                    item.dimBScreen.x,
+                    item.dimBScreen.y,
+                    false
+                  )}
+                  fill={MEASURE_COLOR_CSS}
+                  opacity={0.9}
+                />
+                <circle
+                  cx={item.pointAScreen.x}
+                  cy={item.pointAScreen.y}
+                  r={3.5}
+                  fill={MEASURE_COLOR_CSS}
+                  stroke="#F8FAFC"
+                  strokeWidth={1.25}
+                />
+                <circle
+                  cx={item.pointBScreen.x}
+                  cy={item.pointBScreen.y}
+                  r={3.5}
+                  fill={MEASURE_COLOR_CSS}
+                  stroke="#F8FAFC"
+                  strokeWidth={1.25}
+                />
+              </>
+            )}
           </React.Fragment>
           )
         })}
-        {active && pointAScreen && pointBScreen && dimAScreen && dimBScreen && (
+        {active && activeIsCurved && pointAScreen && labelScreen && (
+          <line
+            x1={pointAScreen.x}
+            y1={pointAScreen.y}
+            x2={labelScreen.x}
+            y2={labelScreen.y}
+            stroke={MEASURE_COLOR_CSS}
+            strokeWidth={1.25}
+            strokeDasharray="3 3"
+            opacity={0.85}
+          />
+        )}
+        {active && !activeIsCurved && pointAScreen && pointBScreen && dimAScreen && dimBScreen && (
           <>
             <line
               x1={pointAScreen.x}
@@ -316,7 +389,7 @@ export function MeasureOverlay({
             />
           </>
         )}
-        {lineA && lineB && (
+        {!activeIsCurved && lineA && lineB && (
           <>
             <line
               x1={lineA.x}
@@ -345,6 +418,37 @@ export function MeasureOverlay({
             )}
           </>
         )}
+        {hoverChainScreen && hoverChainScreen.length >= 2 && (
+          <polyline
+            points={hoverChainScreen.map((p) => `${p.x},${p.y}`).join(" ")}
+            fill="none"
+            stroke="#E9D5FF"
+            strokeWidth={4}
+            strokeOpacity={0.85}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        )}
+        {hoverFeatureCenterScreen && (hoverFeatureKind === "circle" || hoverFeatureKind === "arc") && (
+          <g opacity={0.9}>
+            <line
+              x1={hoverFeatureCenterScreen.x - 6}
+              y1={hoverFeatureCenterScreen.y}
+              x2={hoverFeatureCenterScreen.x + 6}
+              y2={hoverFeatureCenterScreen.y}
+              stroke="#E9D5FF"
+              strokeWidth={1.6}
+            />
+            <line
+              x1={hoverFeatureCenterScreen.x}
+              y1={hoverFeatureCenterScreen.y - 6}
+              x2={hoverFeatureCenterScreen.x}
+              y2={hoverFeatureCenterScreen.y + 6}
+              stroke="#E9D5FF"
+              strokeWidth={1.6}
+            />
+          </g>
+        )}
         {hoverEdgeScreen && (
           <line
             x1={hoverEdgeScreen[0].x}
@@ -368,14 +472,33 @@ export function MeasureOverlay({
           />
         ))}
         {hoverScreen && (!pointBScreen || confirmed) && (
-          <circle
-            cx={hoverScreen.x}
-            cy={hoverScreen.y}
-            r={5}
-            fill="rgba(168, 85, 247, 0.35)"
-            stroke="#E9D5FF"
-            strokeWidth={2}
-          />
+          <g>
+            {touchAiming && (
+              <>
+                <circle
+                  cx={hoverScreen.x}
+                  cy={hoverScreen.y}
+                  r={18}
+                  fill="rgba(168, 85, 247, 0.14)"
+                  stroke={MEASURE_COLOR_CSS}
+                  strokeWidth={1.5}
+                  strokeDasharray="4 3"
+                />
+                <line x1={hoverScreen.x - 24} y1={hoverScreen.y} x2={hoverScreen.x - 9} y2={hoverScreen.y} stroke="#E9D5FF" strokeWidth={1.5} />
+                <line x1={hoverScreen.x + 9} y1={hoverScreen.y} x2={hoverScreen.x + 24} y2={hoverScreen.y} stroke="#E9D5FF" strokeWidth={1.5} />
+                <line x1={hoverScreen.x} y1={hoverScreen.y - 24} x2={hoverScreen.x} y2={hoverScreen.y - 9} stroke="#E9D5FF" strokeWidth={1.5} />
+                <line x1={hoverScreen.x} y1={hoverScreen.y + 9} x2={hoverScreen.x} y2={hoverScreen.y + 24} stroke="#E9D5FF" strokeWidth={1.5} />
+              </>
+            )}
+            <circle
+              cx={hoverScreen.x}
+              cy={hoverScreen.y}
+              r={touchAiming ? 6 : 5}
+              fill="rgba(168, 85, 247, 0.35)"
+              stroke="#E9D5FF"
+              strokeWidth={2}
+            />
+          </g>
         )}
         {pointAScreen && (
           <circle
@@ -402,7 +525,9 @@ export function MeasureOverlay({
       {savedItems.map((item) => {
         const isFlashing = flashingMeasure?.id === item.id
         const displaySaved = lengthToDisplay(item.distanceCm, lengthUnit)
-        const itemText = item.label || fmtTransform(displaySaved)
+        const itemText =
+          item.label ||
+          `${item.isCurvedEdge ? "L " : formatMeasurePrefix(item.kind)}${fmtTransform(displaySaved)}`
         const isEditingThis = editingSavedId === item.id
         const commitSaved = () => {
           const parsed = parseFloat(savedDraft.replace(",", "."))
@@ -469,7 +594,40 @@ export function MeasureOverlay({
               <button
                 type="button"
                 title={t("measure.clickToScale")}
+                onPointerDown={(e) => {
+                  block(e)
+                  if (!onStartDragSavedMeasurementOffset || e.button !== 0) return
+                  savedDragMovedRef.current = false
+                  const sx = e.clientX
+                  const sy = e.clientY
+                  const pid = e.pointerId
+                  let dragging = false
+                  const onMove = (ev: PointerEvent) => {
+                    if (ev.pointerId !== pid) return
+                    if (!dragging && Math.hypot(ev.clientX - sx, ev.clientY - sy) >= 5) {
+                      dragging = true
+                      savedDragMovedRef.current = true
+                      onStartDragSavedMeasurementOffset(item.id, e)
+                      window.removeEventListener("pointermove", onMove, true)
+                      window.removeEventListener("pointerup", onEnd, true)
+                      window.removeEventListener("pointercancel", onEnd, true)
+                    }
+                  }
+                  const onEnd = (ev: PointerEvent) => {
+                    if (ev.pointerId !== pid) return
+                    window.removeEventListener("pointermove", onMove, true)
+                    window.removeEventListener("pointerup", onEnd, true)
+                    window.removeEventListener("pointercancel", onEnd, true)
+                  }
+                  window.addEventListener("pointermove", onMove, true)
+                  window.addEventListener("pointerup", onEnd, true)
+                  window.addEventListener("pointercancel", onEnd, true)
+                }}
                 onClick={() => {
+                  if (savedDragMovedRef.current) {
+                    savedDragMovedRef.current = false
+                    return
+                  }
                   setSavedDraft(fmtTransform(displaySaved))
                   setEditingSavedId(item.id)
                   requestAnimationFrame(() => {
@@ -486,7 +644,8 @@ export function MeasureOverlay({
                   padding: "0 8px",
                   fontSize: 12,
                   fontWeight: 700,
-                  cursor: "pointer",
+                  cursor: onStartDragSavedMeasurementOffset ? "grab" : "pointer",
+                  touchAction: "none",
                   boxShadow: `0 0 0 1px ${MEASURE_COLOR_CSS}, 0 4px 14px rgba(0,0,0,0.35)`,
                   whiteSpace: "nowrap",
                   ...(isFlashing ? { animation: "measureFlashPill 0.65s ease-out" } : {}),
@@ -500,7 +659,7 @@ export function MeasureOverlay({
       })}
       {active &&
         !showLabel &&
-        hoverEdgeScreen &&
+        (hoverEdgeScreen || (hoverChainScreen && hoverChainScreen.length >= 2)) &&
         hoverEdgeLabelScreen &&
         hoverEdgeDistanceCm > 0 && (
           <div
@@ -530,6 +689,7 @@ export function MeasureOverlay({
                 whiteSpace: "nowrap",
               }}
             >
+              {hoverFeatureIsCurved ? "L " : formatMeasurePrefix(hoverFeatureKind ?? undefined)}
               {fmtTransform(lengthToDisplay(hoverEdgeDistanceCm, lengthUnit))}
             </div>
           </div>
@@ -610,6 +770,7 @@ export function MeasureOverlay({
                 whiteSpace: "nowrap",
               }}
             >
+              {activeIsCurved ? "L " : formatMeasurePrefix(activeKind)}
               {formatted}
             </button>
           )}

@@ -292,7 +292,7 @@ export const BottomBar = React.memo(function BottomBar({
             title={t("menu.snapshotSettings")}
             onClick={() => setSnapshotModalOpen(true)}
             style={{
-              width: 26,
+              width: 28,
               height: "100%",
               border: "none",
               borderLeft: "1px solid rgba(255,255,255,0.14)",
@@ -305,7 +305,7 @@ export const BottomBar = React.memo(function BottomBar({
               padding: 0,
             }}
           >
-            <Icon name="gear" size={18} />
+            <Icon name="gear" size={14} />
           </button>
         </div>
 

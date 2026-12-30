@@ -4,10 +4,24 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [Unreleased]
 
+## [0.2.9-alpha] - 2026-12-30
+### Dodano
+- **Tryby narzędzia Miarka: Krawędź i Okrąg Ø (`measureGeometry.ts`, `useViewportMeasure.ts`, `MeasureOverlay.tsx`, `measureTool.ts`, `TransformBar.tsx`, `ObjectsTreePanel.tsx`)**: Dodano podtryby **Punkty**, **Krawędź** i **Okrąg Ø** do mierzenia długości prostych krawędzi oraz średnic okręgów / promieni łuków z podświetleniem geometrii, prefiksami na liście obiektów i testami jednostkowymi (`measureGeometry.test.ts`).
+- **Automatyczne rozmieszczanie modeli na stole (`plateArrange.ts`, `sceneHelpers.ts`, `App.tsx`, `ViewportCanvas.tsx`)**: Dodano przycisk automatycznego układania obok ikony ustawień stołu roboczego do równego rozmieszczania modeli na polu roboczym (z testami w `plateArrange.test.ts`).
+- **Anonimowe statystyki Umami bez cookies i zakładka Prywatność (`analytics.ts`, `analytics.test.ts`, `PrivacyTabContent.tsx`, `AboutModal.tsx`, `fontLicenses.ts`, `vercel.json`)**: Dodano lekką analitykę bez plików cookie przez Umami Cloud (proxy `/u/*` w `vercel.json`, zliczanie przedziałów czasu sesji, formatów eksportu i importu, użytych narzędzi, presetów stołu, zapisów `.aho`, instalacji PWA i typów błędów bez zbierania IP, nazw plików i treści modeli), nową zakładkę **Prywatność** (EN/PL) z natychmiastowym przełącznikiem opt-out i danymi administratora (`Adivi Adrian Fałkowski`) oraz uzupełniono licencje (`Roboto` Apache 2.0, `occt-import-js` MIT, `Open CASCADE Technology / OCCT` LGPL-2.1).
+- **Anulowanie generowania dokumentacji technicznej PDF (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`)**: Dodano obsługę anulowania (`AbortController` i przycisk **Anuluj**) wraz z podglądem bieżącego etapu podczas tworzenia i podglądu rysunku technicznego PDF.
+
+### Zmieniono
+- **Lokalny font Inter i zaostrzone CSP (`index.html`, `src/styles.css`, `vercel.json`, `public/sw.js`)**: Usunięto zewnętrzne ładowanie Google Fonts i podpięto lokalne pliki `Inter` z `public/fonts/`, usunięto `fonts.googleapis.com` oraz `fonts.gstatic.com` z CSP i wykluczono `/u/` z cache Service Workera.
+- **Opis w oknie Info i dopracowanie tekstów UI (`AboutModal.tsx`, `translations.ts`, `ChangelogModal.tsx`, `WatertightWarningBanner.tsx`, `BottomBar.tsx`, `README.md`, `index.html`)**: Odświeżono opis programu i README z pogrubieniami (`**...**`), skrócono teksty w zakładce Prywatność, poprawiono proporcje ikony ustawień zrzutu na dolnym pasku, usunięto pauzy i półpauzy z tekstów interfejsu i historii zmian oraz zweryfikowano pełną zgodność tłumaczeń EN/PL (637 kluczy w każdym języku).
+
+### Poprawiono
+- **Błędy TypeScript funkcji serverless na Vercelu (`api/feedback.ts`)**: Dodano minimalną deklarację `process.env`, jawnie otypowano parametr `(s: string)` w `.map(...)`, eliminując błędy TS na Vercelu bez instalacji `@types/node`, oraz ujednolicono domyślny e-mail na `adrian@adivi.pl`.
+
 ## [0.2.8-alpha] - 2026-12-29
 ### Dodano
 - **Eksport rysunku technicznego PDF (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`, `technicalDrawingRenderer.ts`, `technicalDrawingSheet.ts`, `technicalDrawingPdf.ts`)**: Dodano eksport dokumentacji technicznej PDF bezpośrednio w oknie Eksportu z rzutami ISO E (Przód/Bok/Góra), widokiem izometrycznym, wymiarami automatycznymi i ręcznymi, polami nazwy/autora, przełącznikiem orientacji (Poziomo/Pionowo), podglądem oraz pobieraniem (z testami w `technicalDrawingSheet.test.ts` i `technicalDrawingPdf.test.ts`).
-- **Subtelna faktura drewna i metalu w dokumentacji (`technicalDrawingRenderer.ts`, `woodShader.ts`, `technicalDrawingExport.ts`)**: Wyeksportowano `WOOD_NOISE_GLSL` z `woodShader.ts` i użyto tych samych funkcji proceduralnych co na modelu 3D (`addholeWoodGrain` oraz `addholeBrushedMetal`) jako bardzo delikatnej, przezroczystej nakładki (`smoothstep`) na rzutach PDF — bez przyciemniania białej powierzchni modelu.
+- **Subtelna faktura drewna i metalu w dokumentacji (`technicalDrawingRenderer.ts`, `woodShader.ts`, `technicalDrawingExport.ts`)**: Wyeksportowano `WOOD_NOISE_GLSL` z `woodShader.ts` i użyto tych samych funkcji proceduralnych co na modelu 3D (`addholeWoodGrain` oraz `addholeBrushedMetal`) jako bardzo delikatnej, przezroczystej nakładki (`smoothstep`) na rzutach PDF, bez przyciemniania białej powierzchni modelu.
 - **Wskaźnik postępu generowania PDF (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`, `translations.ts`)**: Dodano komunikaty etapów (`Przygotowanie modelu`, `Renderowanie rzutów`, `Tworzenie PDF`), cienki pasek postępu (klasa `.addhole-progress-indeterminate`) oraz `yieldToMain()` między ciężkimi krokami, aby interfejs nie zacinał się na złożonych modelach.
 - **Wykrywanie obiektów poza stołem i poprawki nawisów (`plateBounds.ts`, `woodShader.ts`, `ObjectsTreePanel.tsx`)**: Dodano pomocnik `plateBounds.ts` (z testami w `plateBounds.test.ts`) oraz usprawniono wizualizację nawisów i drzewo obiektów.
 
@@ -38,7 +52,7 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [0.2.6-alpha] - 2026-12-26
 ### Dodano
-- **Narzędzie Szyk — Liniowy, Siatka i Kołowy (`ArraySection`, `useViewportArrayPreview`, `arrayOps.ts`)**: Dodano nieniszczący podgląd szyku 3D na żywo w narzędziu **Przesuń i Szyk** (również z menu kontekstowego **Szyk...** oraz paska `TransformBar`) z trybami **Liniowy** (krok/całość), **Siatka** (szczelina/zakres X/Y/Z z przesunięciem co drugiego rzędu o 50%) oraz **Kołowy** (promień, kąt, skok spirali, środek obrotu przy promieniu lub na środku stołu `0,0`, obracanie kopii), interaktywnymi kapsułkami liczby kopii w 3D (`−` / `+` / scroll) i etykietami przeciągania, opcjami **Połącz jako instancje** i **Grupuj wynik** przy zatwierdzaniu, limitem kopii oraz osobną historią Cofnij/Ponów dla zmian szyku (z testami jednostkowymi w `arrayOps.test.ts`).
+- **Narzędzie Szyk: Liniowy, Siatka i Kołowy (`ArraySection`, `useViewportArrayPreview`, `arrayOps.ts`)**: Dodano nieniszczący podgląd szyku 3D na żywo w narzędziu **Przesuń i Szyk** (również z menu kontekstowego **Szyk...** oraz paska `TransformBar`) z trybami **Liniowy** (krok/całość), **Siatka** (szczelina/zakres X/Y/Z z przesunięciem co drugiego rzędu o 50%) oraz **Kołowy** (promień, kąt, skok spirali, środek obrotu przy promieniu lub na środku stołu `0,0`, obracanie kopii), interaktywnymi kapsułkami liczby kopii w 3D (`−` / `+` / scroll) i etykietami przeciągania, opcjami **Połącz jako instancje** i **Grupuj wynik** przy zatwierdzaniu, limitem kopii oraz osobną historią Cofnij/Ponów dla zmian szyku (z testami jednostkowymi w `arrayOps.test.ts`).
 - **Responsywne menu przepełnienia w `TransformBar`**: Dodano menu **Więcej narzędzi** na węższych ekranach i przy szerokich panelach, aby narzędzia drugorzędne pozostawały łatwo dostępne bez nachodzenia na boczne panele.
 - **Blokada poziomego przekroju w cięciu krzywą (`autoLoopCut.ts`, `useViewportOrganicCut.ts`)**: Przytrzymanie `Shift` podczas podglądu/przesuwania pętli Auto-Loop blokuje płaszczyznę cięcia w poziomie (oś świata Z, `forcedNormalLocal`).
 
@@ -129,7 +143,7 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [0.2.1] - 2026-12-18
 ### Zmieniono
-- **Ujednolicone pola krokowe `−` / `+`**: Wszystkie duże przyciski `−` / `+` w szerokich polach inspektora i okien dialogowych (`BevelSection`, `EdgeBevelSection`, `HollowSection`, `RemeshAndMeshSection` — `Remesh` i `Clay Polish`, `PrimitiveDimensionsSection`, `TextControls`, `InflateSection`, `DeformSection` oraz `RoundedBoxModal`) korzystają teraz z jednej klasy `.adivi-stepper-input--segmented` / `.adivi-stepper-btn` ze spójnymi stanami hover, active i disabled oraz prostymi wewnętrznymi narożnikami pola liczbowego (`border-radius: 0`).
+- **Ujednolicone pola krokowe `−` / `+`**: Wszystkie duże przyciski `−` / `+` w szerokich polach inspektora i okien dialogowych (`BevelSection`, `EdgeBevelSection`, `HollowSection`, `RemeshAndMeshSection`: `Remesh` i `Clay Polish`, `PrimitiveDimensionsSection`, `TextControls`, `InflateSection`, `DeformSection` oraz `RoundedBoxModal`) korzystają teraz z jednej klasy `.adivi-stepper-input--segmented` / `.adivi-stepper-btn` ze spójnymi stanami hover, active i disabled oraz prostymi wewnętrznymi narożnikami pola liczbowego (`border-radius: 0`).
 - **Wyrównanie ikony dyszy**: Nieznacznie przesunięto ikonę dyszy w górę w `PrintFriendlyBadge` dla lepszego wyrównania w pionie.
 
 ### Poprawiono
@@ -186,7 +200,7 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [0.1.92] - 2026-12-14
 ### Poprawiono
-- **Przesunięcie przy edycji wymiaru (Miarka)**: Naprawiono niezgodność jednostek (`cm` vs `mm`) i kolejność rotacji Eulera (`ZYX`) w `handleScaleMeasurement` i `onScaleByFactor` podczas edycji pomiaru między dwoma różnymi obiektami lub grupami — wpisanie docelowej odległości poprawnie przesuwa zaznaczony obiekt/grupę zamiast błędnego skoku lub skalowania.
+- **Przesunięcie przy edycji wymiaru (Miarka)**: Naprawiono niezgodność jednostek (`cm` vs `mm`) i kolejność rotacji Eulera (`ZYX`) w `handleScaleMeasurement` i `onScaleByFactor` podczas edycji pomiaru między dwoma różnymi obiektami lub grupami: wpisanie docelowej odległości poprawnie przesuwa zaznaczony obiekt/grupę zamiast błędnego skoku lub skalowania.
 
 ## [0.1.91] - 2026-12-14
 ### Zmieniono
@@ -247,7 +261,7 @@ Wszystkie istotne zmiany w projekcie są dokumentowane w tym pliku.
 
 ## [0.1.76] - 2026-12-11
 ### Dodano
-- Dodano narzędzie **Retopologia** (`Retopo`) w panelu Pompuj & Siatka z 5 poziomami gęstości (1–5) i obsługą resetu, równomiernie przebudowujące trójkąty powierzchni z zachowaniem ostrych krawędzi.
+- Dodano narzędzie **Retopologia** (`Retopo`) w panelu Pompuj & Siatka z 5 poziomami gęstości (1-5) i obsługą resetu, równomiernie przebudowujące trójkąty powierzchni z zachowaniem ostrych krawędzi.
 
 ## [0.1.75] - 2026-12-11
 ### Zmieniono

@@ -4,9 +4,11 @@ import { AddHoleModelViewer } from "./App"
 import { ErrorBoundary } from "./components/ErrorBoundary"
 import { LanguageProvider } from "./i18n/LanguageContext"
 import { installGlobalErrorListeners } from "./utils/diagnostics"
+import { initAnalytics } from "./utils/analytics"
 import "./styles.css"
 
 installGlobalErrorListeners()
+initAnalytics()
 
 window.addEventListener("vite:preloadError", (event) => {
   try {

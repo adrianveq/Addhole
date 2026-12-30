@@ -283,6 +283,10 @@ export function serializeProjectPayload(
       distanceCm: m.distanceCm,
       visible: m.visible !== false,
       label: m.label,
+      ...(m.kind ? { kind: m.kind } : {}),
+      ...(m.localChainPoints && m.localChainPoints.length >= 2
+        ? { localChainPoints: m.localChainPoints.map((p) => [...p] as [number, number, number]) }
+        : {}),
     })),
     objects: objects.map((o) => ({
       id: o.id,
@@ -709,6 +713,26 @@ export function deserializeProjectPayload(data: any): {
             distanceCm: finiteNum(m.distanceCm, 0),
             visible: m.visible !== false,
             label: typeof m.label === "string" ? m.label : undefined,
+            kind:
+              m.kind === "distance" ||
+              m.kind === "edge" ||
+              m.kind === "circle" ||
+              m.kind === "arc"
+                ? m.kind
+                : undefined,
+            localChainPoints:
+              Array.isArray(m.localChainPoints) && m.localChainPoints.length >= 2
+                ? m.localChainPoints
+                    .filter((p: unknown) => Array.isArray(p) && p.length === 3)
+                    .map(
+                      (p: number[]) =>
+                        [
+                          finiteNum(p[0], 0),
+                          finiteNum(p[1], 0),
+                          finiteNum(p[2], 0),
+                        ] as [number, number, number]
+                    )
+                : undefined,
           }))
       : [],
     plateName:
@@ -775,6 +799,10 @@ export function buildIncrementalAutosaveManifest(
       distanceCm: m.distanceCm,
       visible: m.visible !== false,
       label: m.label,
+      ...(m.kind ? { kind: m.kind } : {}),
+      ...(m.localChainPoints && m.localChainPoints.length >= 2
+        ? { localChainPoints: m.localChainPoints.map((p) => [...p] as [number, number, number]) }
+        : {}),
     })),
     objects: objects.map((o) => ({
       id: o.id,

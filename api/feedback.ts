@@ -1,3 +1,5 @@
+declare const process: { env: Record<string, string | undefined> }
+
 interface FeedbackBody {
   email?: unknown
   message?: unknown
@@ -71,7 +73,7 @@ function isAllowedOrigin(req: VercelReq): boolean {
   if (extra) {
     const allowed = extra
       .split(",")
-      .map((s) => s.trim().toLowerCase())
+      .map((s: string) => s.trim().toLowerCase())
       .filter(Boolean)
     if (allowed.includes(normalized)) return true
   }
@@ -152,7 +154,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
 
   const discordUrl = process.env.DISCORD_WEBHOOK_URL
   const resendKey = process.env.RESEND_API_KEY
-  const toEmail = process.env.FEEDBACK_TO_EMAIL || "info.adivi@gmail.com"
+  const toEmail = process.env.FEEDBACK_TO_EMAIL || "adrian@adivi.pl"
   const fromEmail =
     process.env.FEEDBACK_FROM_EMAIL || "Addhole Feedback <onboarding@resend.dev>"
 

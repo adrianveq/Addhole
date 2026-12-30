@@ -113,7 +113,7 @@ function groupEntriesByDate(entries: ChangelogEntry[]): ChangelogDateGroup[] {
     if (group.entries.length > 1) {
       const newest = group.entries[0].version
       const oldest = group.entries[group.entries.length - 1].version
-      group.label = `v${oldest} – v${newest}`
+      group.label = `v${oldest} - v${newest}`
     }
   }
 

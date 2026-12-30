@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.9-alpha] - 2026-12-30
+### Added
+- **Measure Tool Modes: Edge & Circle/Arc (`measureGeometry.ts`, `useViewportMeasure.ts`, `MeasureOverlay.tsx`, `measureTool.ts`, `TransformBar.tsx`, `ObjectsTreePanel.tsx`)**: Added **Points**, **Edge**, and **Circle Ø** sub-modes inside the Measure tool to measure straight edge lengths and fitted circle diameters / arc radii with visual highlights, prefixes in the objects tree, and unit tests (`measureGeometry.test.ts`).
+- **Auto-Arrange on Build Plate (`plateArrange.ts`, `sceneHelpers.ts`, `App.tsx`, `ViewportCanvas.tsx`)**: Added an auto-arrange action tab directly next to the build plate settings icon to pack models neatly onto the plate (with unit tests in `plateArrange.test.ts`).
+- **Cookieless Umami Analytics & Privacy Tab (`analytics.ts`, `analytics.test.ts`, `PrivacyTabContent.tsx`, `AboutModal.tsx`, `fontLicenses.ts`, `vercel.json`)**: Added privacy-first, cookieless usage analytics via Umami Cloud proxied through `/u/*` (tracking session duration buckets, export/import formats, deduplicated tool usage, plate presets, project saves, PWA installs, and capped error categories without cookies, IP storage, filenames, or model contents), a new EN/PL **Privacy** tab with an instant opt-out toggle and full service provider/legal notices (`Adivi Adrian Fałkowski`), and complete license notices for `Roboto` (`Apache License 2.0`), `occt-import-js` (`MIT`), and `Open CASCADE Technology (OCCT)` (`LGPL-2.1`).
+- **Cancellable PDF Technical Drawing Generation (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`)**: Added cancellation support (`AbortController` and **Cancel** button) with live progress status during PDF technical drawing generation and preview.
+
+### Changed
+- **Self-Hosted Inter Font & Tightened CSP (`index.html`, `src/styles.css`, `vercel.json`, `public/sw.js`)**: Removed external Google Fonts requests and switched UI typography to the bundled local `Inter` `.ttf` files in `public/fonts/`, removed `fonts.googleapis.com` and `fonts.gstatic.com` from CSP, and excluded `/u/` from Service Worker caching.
+- **About / Info Description & UI Copy Polish (`AboutModal.tsx`, `translations.ts`, `ChangelogModal.tsx`, `WatertightWarningBanner.tsx`, `BottomBar.tsx`, `README.md`, `index.html`)**: Refreshed the EN/PL app description and README with bold highlights (`**...**`), tightened Privacy copy, refined the bottom snapshot settings button icon sizing, removed em-dashes and en-dashes across user-facing copy and changelogs, and verified EN/PL translation parity (637 keys per language).
+
+### Fixed
+- **Vercel Serverless TypeScript Errors (`api/feedback.ts`)**: Added a minimal `process.env` declaration, explicitly typed the `.map((s: string) => ...)` callback so Vercel builds with zero TypeScript errors without requiring `@types/node`, and aligned the fallback email to `adrian@adivi.pl`.
+
 ## [0.2.8-alpha] - 2026-12-29
 ### Added
 - **Technical Drawing PDF Export (`ExportDrawingCard.tsx`, `technicalDrawingExport.ts`, `technicalDrawingRenderer.ts`, `technicalDrawingSheet.ts`, `technicalDrawingPdf.ts`)**: Added technical drawing PDF export directly inside the Export modal with ISO Method E orthographic views (Front/Side/Top), isometric view, automatic/manual dimensions, title/author fields, Portrait/Landscape toggle, in-browser preview, and PDF download (with unit tests in `technicalDrawingSheet.test.ts` and `technicalDrawingPdf.test.ts`).
@@ -41,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.6-alpha] - 2026-12-26
 ### Added
-- **Array Tool — Linear, Grid & Radial (`ArraySection`, `useViewportArrayPreview`, `arrayOps.ts`)**: Added non-destructive live 3D array preview inside the **Move & Array** tool (also accessible from the context menu **Array...** and `TransformBar`) supporting **Linear** (step/total), **Grid** (X/Y/Z gap/span with 50% alternate-row stagger), and **Radial** (radius, angle, helix step, pivot at radius or plate center `0,0`, rotate copies) modes, plus interactive 3D count pills (`−` / `+` / scroll) and drag overlays, optional **Link as instances** and **Group result** on apply, max copy cap, and dedicated Undo/Redo history for array edits (with unit tests in `arrayOps.test.ts`).
+- **Array Tool: Linear, Grid & Radial (`ArraySection`, `useViewportArrayPreview`, `arrayOps.ts`)**: Added non-destructive live 3D array preview inside the **Move & Array** tool (also accessible from the context menu **Array...** and `TransformBar`) supporting **Linear** (step/total), **Grid** (X/Y/Z gap/span with 50% alternate-row stagger), and **Radial** (radius, angle, helix step, pivot at radius or plate center `0,0`, rotate copies) modes, plus interactive 3D count pills (`−` / `+` / scroll) and drag overlays, optional **Link as instances** and **Group result** on apply, max copy cap, and dedicated Undo/Redo history for array edits (with unit tests in `arrayOps.test.ts`).
 - **Responsive Overflow Menu in `TransformBar`**: Added a **More tools** overflow menu on narrow screens/panels so secondary tools stay accessible without clipping or overlapping floating sidebars.
 - **Horizontal Cross-Section Lock in Curve Cut (`autoLoopCut.ts`, `useViewportOrganicCut.ts`)**: Holding `Shift` during Auto-Loop hover/slide now locks the slice plane to a horizontal world-Z cross-section (`forcedNormalLocal`).
 
@@ -250,7 +264,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.76] - 2026-12-11
 ### Added
-- Added **Retopology** (`Retopo`) tool in the Inflate & Remesh panel with 5 density levels (1–5) and reset support, rebuilding surface triangles evenly while preserving sharp edges.
+- Added **Retopology** (`Retopo`) tool in the Inflate & Remesh panel with 5 density levels (1-5) and reset support, rebuilding surface triangles evenly while preserving sharp edges.
 
 ## [0.1.75] - 2026-12-11
 ### Changed

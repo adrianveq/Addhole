@@ -898,6 +898,12 @@ let thumbnailCamera: THREE.OrthographicCamera | null = null
 let thumbnailMesh: THREE.Mesh | null = null
 let thumbnailMaterial: THREE.MeshStandardMaterial | null = null
 let emptyThumbnailGeometry: THREE.BufferGeometry | null = null
+let thumbnailRendererSize = 0
+const thumbnailCache = new WeakMap<
+  THREE.BufferGeometry,
+  Map<string, ImageData>
+>()
+const MAX_THUMBNAIL_VARIANTS_PER_GEOM = 6
 
 const MeshMiniature = React.memo(function MeshMiniature({
   geometry,
@@ -928,6 +934,15 @@ const MeshMiniature = React.memo(function MeshMiniature({
       canvas.width = resolution
       canvas.height = resolution
       context.clearRect(0, 0, resolution, resolution)
+
+      const cacheKey = `${color}|${resolution}|${isHole ? 1 : 0}`
+      const geomCache = thumbnailCache.get(geometry)
+      const cached = geomCache?.get(cacheKey)
+      if (cached) {
+        context.putImageData(cached, 0, 0)
+        hasRenderedRef.current = true
+        return
+      }
 
       if (!geometry.boundingBox) geometry.computeBoundingBox()
       const box = geometry.boundingBox
@@ -1008,10 +1023,28 @@ const MeshMiniature = React.memo(function MeshMiniature({
       material.depthWrite = !wantTransparent
       material.emissive.set(wantTransparent ? "#7F1D1D" : "#000000")
       material.emissiveIntensity = wantTransparent ? 0.12 : 0
-      renderer.setSize(resolution, resolution, false)
+      if (thumbnailRendererSize !== resolution) {
+        renderer.setSize(resolution, resolution, false)
+        thumbnailRendererSize = resolution
+      }
       try {
         renderer.render(scene, camera)
         context.drawImage(renderer.domElement, 0, 0, resolution, resolution)
+        try {
+          const snapshot = context.getImageData(0, 0, resolution, resolution)
+          let map = thumbnailCache.get(geometry)
+          if (!map) {
+            map = new Map()
+            thumbnailCache.set(geometry, map)
+          }
+          if (map.size >= MAX_THUMBNAIL_VARIANTS_PER_GEOM) {
+            const oldestKey = map.keys().next().value
+            if (oldestKey !== undefined) map.delete(oldestKey)
+          }
+          map.set(cacheKey, snapshot)
+        } catch {
+          // Ignore getImageData errors if canvas is tainted
+        }
       } finally {
         previewGeometry.dispose()
         mesh.geometry = emptyGeometry

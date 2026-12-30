@@ -980,6 +980,8 @@ export interface EditingGroupState {
   otherObjects: SceneObject[]
 }
 
+export type MeasureSubMode = "points" | "edge" | "circle"
+
 /** One undo step: objects plus folder navigation. */
 export interface SavedMeasurement {
   id: string
@@ -994,6 +996,9 @@ export interface SavedMeasurement {
   distanceCm: number
   visible: boolean
   label?: string
+  kind?: "distance" | "edge" | "circle" | "arc"
+  /** Optional local-space polyline points for rendering circle/arc/curved-edge highlights. */
+  localChainPoints?: Array<[number, number, number]>
 }
 
 export interface EditorSnapshot {

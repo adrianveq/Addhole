@@ -34,7 +34,7 @@ export function WatertightWarningBanner({
     <div
       role="alert"
       className={`addhole-mode-banner${hasOtherBottomBanner ? " addhole-mode-banner--stacked" : ""}`}
-      title={`${objectName} — ${detail}`}
+      title={`${objectName}: ${detail}`}
       style={{
         ...glass,
         position: "absolute",

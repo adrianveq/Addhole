@@ -1,4 +1,4 @@
-const CACHE_NAME = "addhole-v4"
+const CACHE_NAME = "addhole-v5"
 const MAX_RUNTIME_ENTRIES = 60
 const APP_SHELL = [
   "/",
@@ -48,6 +48,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return
   const url = new URL(event.request.url)
   if (url.origin !== self.location.origin) return
+  if (url.pathname.startsWith("/u/")) return
 
   if (event.request.mode === "navigate") {
     event.respondWith(

@@ -1,9 +1,41 @@
 export interface FontLicenseEntry {
   family: string
   copyright: string
+  license?: string
   reservedName?: string
   url?: string
 }
+
+export interface LibraryLicenseEntry {
+  name: string
+  license: string
+  note?: string
+  url?: string
+}
+
+export const OPEN_SOURCE_LIBRARIES: LibraryLicenseEntry[] = [
+  { name: "Three.js", license: "MIT License" },
+  {
+    name: "manifold-3d",
+    license: "Apache License 2.0 (The Manifold Authors)",
+    url: "https://github.com/elalish/manifold",
+  },
+  { name: "three-bvh-csg & three-mesh-bvh", license: "MIT License" },
+  { name: "opentype.js", license: "MIT License" },
+  { name: "fflate", license: "MIT License" },
+  { name: "React", license: "MIT License" },
+  {
+    name: "occt-import-js",
+    license: "MIT License",
+    url: "https://github.com/kovacsv/occt-import-js",
+  },
+  {
+    name: "Open CASCADE Technology (OCCT)",
+    license: "GNU LGPL 2.1 with OCCT Exception",
+    note: "Loaded dynamically via occt-import-js for STEP import",
+    url: "https://www.opencascade.com/",
+  },
+]
 
 export const FONT_LICENSE_ENTRIES: FontLicenseEntry[] = [
   {
@@ -25,6 +57,7 @@ export const FONT_LICENSE_ENTRIES: FontLicenseEntry[] = [
   {
     family: "Roboto",
     copyright: "Copyright 2011 The Roboto Project Authors (Christian Robertson)",
+    license: "Apache License 2.0",
   },
   {
     family: "Orbitron",

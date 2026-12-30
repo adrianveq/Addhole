@@ -10,6 +10,7 @@ import {
 } from "../../types/editor"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import { fmtTransform } from "../../utils/format"
+import { formatMeasurePrefix } from "../../three/measureTool"
 import { childrenOf } from "../../utils/objectGroups"
 import { partitionObjectsByPlate } from "../../utils/plateBounds"
 import {
@@ -1294,6 +1295,7 @@ export function ObjectsTreePanel({
                 fontSize: 11.5,
                 height: 16,
                 minWidth: 0,
+                flexShrink: 0,
                 overflow: "hidden",
                 whiteSpace: "nowrap",
               }}
@@ -2199,7 +2201,48 @@ export function ObjectsTreePanel({
                                     flexShrink: 0,
                                   }}
                                 >
-                                  <Icon name="measure" size={12} />
+                                  {m.kind === "circle" ? (
+                                    <svg
+                                      width="13"
+                                      height="13"
+                                      viewBox="0 0 16 16"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.8"
+                                      strokeLinecap="round"
+                                    >
+                                      <circle cx="8" cy="8" r="4.5" />
+                                      <line x1="3.1" y1="12.9" x2="12.9" y2="3.1" />
+                                    </svg>
+                                  ) : m.kind === "arc" ? (
+                                    <svg
+                                      width="13"
+                                      height="13"
+                                      viewBox="0 0 16 16"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.8"
+                                      strokeLinecap="round"
+                                    >
+                                      <circle cx="8" cy="8" r="4.5" />
+                                    </svg>
+                                  ) : m.kind === "edge" ? (
+                                    <svg
+                                      width="13"
+                                      height="13"
+                                      viewBox="0 0 16 16"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeWidth="1.8"
+                                      strokeLinecap="round"
+                                    >
+                                      <line x1="3.6" y1="12.4" x2="12.4" y2="3.6" />
+                                      <line x1="2.2" y1="11" x2="5" y2="13.8" strokeWidth="1.5" />
+                                      <line x1="11" y1="2.2" x2="13.8" y2="5" strokeWidth="1.5" />
+                                    </svg>
+                                  ) : (
+                                    <Icon name="measure" size={12} />
+                                  )}
                                 </span>
                                 {editingMeasureId === m.id ? (
                                   <input
@@ -2285,7 +2328,12 @@ export function ObjectsTreePanel({
                                       cursor: "text",
                                     }}
                                   >
-                                    {m.label || `${formattedDist} ${lengthUnit}`}
+                                    {m.label ||
+                                      `${
+                                        m.kind === "circle" || m.kind === "edge"
+                                          ? ""
+                                          : formatMeasurePrefix(m.kind)
+                                      }${formattedDist} ${lengthUnit}`}
                                   </span>
                                 )}
                               </span>
