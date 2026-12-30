@@ -6444,8 +6444,8 @@ export function AddHoleModelViewer() {
                     e.stopPropagation()
                     setLang(lang === "pl" ? "en" : "pl")
                   }}
-                  title={lang === "pl" ? "Switch to English (EN)" : "PrzeĹ‚Ä…cz na polski (PL)"}
-                  aria-label={lang === "pl" ? "Switch to English (EN)" : "PrzeĹ‚Ä…cz na polski (PL)"}
+                  title={lang === "pl" ? "Switch to English (EN)" : "Przełącz na polski (PL)"}
+                  aria-label={lang === "pl" ? "Switch to English (EN)" : "Przełącz na polski (PL)"}
                   style={{
                     background: "none",
                     border: "1px solid rgba(255,255,255,0.16)",
