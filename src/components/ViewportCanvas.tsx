@@ -877,7 +877,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     organicCutState: organicCutState ?? {
       points: [],
       closed: false,
-      marginMm: 2,
+      marginMm: 5,
       flatnessPct: 0,
       kerfMm: 0.04,
       autoLoopPoints: 12,
@@ -900,7 +900,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       frontB: null,
       backA: null,
       backB: null,
-      marginMm: 3,
+      marginMm: 5,
       kerfMm: 0.04,
     },
     cutDeleteHover,

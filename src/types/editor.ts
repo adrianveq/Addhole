@@ -37,7 +37,7 @@ export const DEFAULT_LINE_CUT_STATE: LineCutState = {
   frontB: null,
   backA: null,
   backB: null,
-  marginMm: 3,
+  marginMm: 5,
   kerfMm: 0.04,
   invertDeleteSide: false,
 }
@@ -71,7 +71,7 @@ export interface OrganicCutState {
 export const DEFAULT_ORGANIC_CUT_STATE: OrganicCutState = {
   points: [],
   closed: false,
-  marginMm: 2,
+  marginMm: 5,
   flatnessPct: 0,
   kerfMm: 0.04,
   autoLoopPoints: 6,

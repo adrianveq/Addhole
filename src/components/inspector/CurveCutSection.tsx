@@ -214,18 +214,18 @@ export function CurveCutSection({
             <span style={sectionTitle}>{t("inspector.cut.curveMargin")}</span>
             <button
               type="button"
-              disabled={Math.abs(organicCutState.marginMm - 2) < 0.05}
+              disabled={Math.abs(organicCutState.marginMm - 5) < 0.05}
               title={t("inspector.cut.resetParam")}
               aria-label={t("inspector.cut.resetMargin")}
               onClick={() =>
-                setOrganicCutState((prev) => ({ ...prev, marginMm: 2 }))
+                setOrganicCutState((prev) => ({ ...prev, marginMm: 5 }))
               }
               style={{
                 ...miniChip(),
                 color: RESET_ORANGE,
-                opacity: Math.abs(organicCutState.marginMm - 2) >= 0.05 ? 1 : 0.35,
+                opacity: Math.abs(organicCutState.marginMm - 5) >= 0.05 ? 1 : 0.35,
                 cursor:
-                  Math.abs(organicCutState.marginMm - 2) >= 0.05
+                  Math.abs(organicCutState.marginMm - 5) >= 0.05
                     ? "pointer"
                     : "default",
               }}

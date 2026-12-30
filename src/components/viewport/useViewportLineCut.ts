@@ -627,7 +627,7 @@ export function useViewportLineCut({
           const worldDiag = bb && !bb.isEmpty()
             ? bb.getSize(new THREE.Vector3()).length() * avgWorldScale(mesh.matrixWorld)
             : 0
-          const autoMargin = Math.min(15, Math.max(3, Math.ceil(worldDiag * 0.03)))
+          const autoMargin = Math.min(15, Math.max(5, Math.ceil(worldDiag * 0.03)))
           onChangeRef.current?.((prev) => ({
             ...prev,
             ...blade,

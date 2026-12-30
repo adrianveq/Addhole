@@ -78,18 +78,18 @@ export function LineCutSection({
             <span style={sectionTitle}>{t("inspector.cut.curveMargin")}</span>
             <button
               type="button"
-              disabled={Math.abs(lineCutState.marginMm - 3) < 0.05}
+              disabled={Math.abs(lineCutState.marginMm - 5) < 0.05}
               title={t("inspector.cut.resetParam")}
               aria-label={t("inspector.cut.resetMargin")}
               onClick={() =>
-                setLineCutState((prev) => ({ ...prev, marginMm: 3 }))
+                setLineCutState((prev) => ({ ...prev, marginMm: 5 }))
               }
               style={{
                 ...miniChip(),
                 color: RESET_ORANGE,
-                opacity: Math.abs(lineCutState.marginMm - 3) >= 0.05 ? 1 : 0.35,
+                opacity: Math.abs(lineCutState.marginMm - 5) >= 0.05 ? 1 : 0.35,
                 cursor:
-                  Math.abs(lineCutState.marginMm - 3) >= 0.05 ? "pointer" : "default",
+                  Math.abs(lineCutState.marginMm - 5) >= 0.05 ? "pointer" : "default",
               }}
             >
               <Icon name="reset" size={10} />

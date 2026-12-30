@@ -246,6 +246,10 @@ export function useViewportOrganicCut({
   const altSlidingRef = React.useRef<{
     pointerId: number
     wasControlsEnabled: boolean
+    startX: number
+    startY: number
+    anchorLocalPos: THREE.Vector3
+    anchorLocalNormal: THREE.Vector3
   } | null>(null)
   const pointerDownRef = React.useRef<{
     pointerId: number
@@ -1194,6 +1198,10 @@ export function useViewportOrganicCut({
           altSlidingRef.current = {
             pointerId: e.pointerId,
             wasControlsEnabled: controls ? controls.enabled : true,
+            startX: e.clientX,
+            startY: e.clientY,
+            anchorLocalPos: hit.localPos.clone(),
+            anchorLocalNormal: hit.localNormal.clone(),
           }
           if (controls) controls.enabled = false
           updateAutoLoopHover(e.clientX, e.clientY, true, e.shiftKey)
@@ -1291,8 +1299,67 @@ export function useViewportOrganicCut({
       }
 
       if (altSlidingRef.current) {
-        if (e.pointerId !== altSlidingRef.current.pointerId) return
-        updateAutoLoopHover(e.clientX, e.clientY, false, e.shiftKey)
+        const slide = altSlidingRef.current
+        if (e.pointerId !== slide.pointerId) return
+        const dragDx = e.clientX - slide.startX
+        const dragDy = e.clientY - slide.startY
+        const dragDist = Math.hypot(dragDx, dragDy)
+        const minOrientPx = isTouch ? 10 : 6
+        if (dragDist >= minOrientPx) {
+          const mesh = getTargetMesh()
+          const cam = cameraRef.current?.getCamera()
+          if (mesh && cam) {
+            const triCount = mesh.geometry.index
+              ? Math.floor(mesh.geometry.index.count / 3)
+              : Math.floor((mesh.geometry.getAttribute("position")?.count ?? 0) / 3)
+            const now = performance.now()
+            if (now - lastHoverMoveRef.current >= (triCount > 100_000 ? 50 : 25)) {
+              lastHoverMoveRef.current = now
+              let planeNormalWorld: THREE.Vector3
+              if (e.shiftKey) {
+                planeNormalWorld = new THREE.Vector3(0, 0, 1)
+              } else {
+                const viewDir = new THREE.Vector3()
+                cam.getWorldDirection(viewDir)
+                const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion)
+                const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion)
+                const dragDirWorld = camRight
+                  .multiplyScalar(dragDx)
+                  .addScaledVector(camUp, -dragDy)
+                  .normalize()
+                planeNormalWorld = new THREE.Vector3()
+                  .crossVectors(dragDirWorld, viewDir)
+                  .normalize()
+              }
+              const invRot = new THREE.Quaternion()
+              mesh.matrixWorld.decompose(new THREE.Vector3(), invRot, new THREE.Vector3())
+              invRot.invert()
+              const planeNormalLocal = planeNormalWorld
+                .clone()
+                .applyQuaternion(invRot)
+                .normalize()
+              const slice = sliceMeshLoopClosestToPoint(
+                mesh.geometry,
+                slide.anchorLocalPos,
+                planeNormalLocal
+              )
+              if (slice && slice.isClosed && slice.points.length >= 3) {
+                const ptCount = stateRef.current.autoLoopPoints
+                autoLoopPreviewRef.current = {
+                  points: resampleSlicePolyline(slice.points, ptCount, planeNormalLocal),
+                  rawLoop: slice.points,
+                  perimeterMm: slice.perimeter,
+                  bestAngleRad: 0,
+                  planeNormal: planeNormalLocal,
+                  isClosed: true,
+                }
+                rebuildVisuals()
+              }
+            }
+          }
+        } else {
+          updateAutoLoopHover(e.clientX, e.clientY, false, e.shiftKey)
+        }
         e.stopPropagation()
         return
       }

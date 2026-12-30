@@ -650,6 +650,18 @@ export function detectAutoLoopOnMesh(
   let best = runSearch(true) ?? runSearch(false)
   if (!best) return null
 
+  // Gentle bias toward clean horizontal bands (e.g. skirt/waist stripes) when
+  // horizontal cross-section perimeter is within 12% of the best angled loop.
+  // True diagonal limbs (arms/legs/necks) have much smaller cross-sections than
+  // horizontal slices, so they still snap cleanly perpendicular to the limb axis.
+  const horizCand = evaluateNormal(new THREE.Vector3(0, 0, 1), 0, false)
+  if (
+    horizCand &&
+    horizCand.slice.perimeter <= best.slice.perimeter * 1.12
+  ) {
+    best = horizCand
+  }
+
   // Stage 2: 2-axis fine refinement around minimum perimeter plane
   for (const fineRad of [(10 * Math.PI) / 180, (4 * Math.PI) / 180, (1.5 * Math.PI) / 180]) {
     const bestBasisRef =
