@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { normalizeMaterialType, type MaterialType } from "../three/materialTypes"
 import type { SavedMeasurement, SceneObject } from "../types/editor"
+import { groupTouchingDrawingRoots } from "./drawingContactGroups"
 import { descendantsOf, worldMatrixOf } from "./objectGroups"
 import type { ExportPartItem } from "./projectFileActions"
 import { svgsToA4PdfBlob } from "./technicalDrawingPdf"
@@ -40,18 +41,19 @@ function pointWithinBounds(
   )
 }
 
-function resolveMeasurementsForRoot(
-  root: SceneObject,
+function resolveMeasurementsForRoots(
+  clusterRoots: SceneObject[],
   objects: SceneObject[],
   measurements: SavedMeasurement[],
   bounds: DrawingBoundsMm
 ): DrawingManualMeasurement[] {
   if (measurements.length === 0) return []
   const byId = new Map(objects.map((o) => [o.id, o]))
-  const subtreeIds = new Set<string>([
-    root.id,
-    ...descendantsOf(objects, root.id).map((d) => d.id),
-  ])
+  const subtreeIds = new Set<string>()
+  for (const root of clusterRoots) {
+    subtreeIds.add(root.id)
+    for (const d of descendantsOf(objects, root.id)) subtreeIds.add(d.id)
+  }
 
   const out: DrawingManualMeasurement[] = []
   for (const m of measurements) {
@@ -151,14 +153,21 @@ function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw createAbortError()
 }
 
-function buildRootRenderSignature(
-  root: SceneObject,
+function buildClusterRenderSignature(
+  clusterRoots: SceneObject[],
   objects: SceneObject[],
   measurements: SavedMeasurement[],
   orientation: DrawingOrientation
 ): string {
-  const subtree = [root, ...descendantsOf(objects, root.id)]
-  const subtreeIds = new Set(subtree.map((o) => o.id))
+  const seenIds = new Set<string>()
+  const subtree: SceneObject[] = []
+  for (const root of clusterRoots) {
+    for (const o of [root, ...descendantsOf(objects, root.id)]) {
+      if (seenIds.has(o.id)) continue
+      seenIds.add(o.id)
+      subtree.push(o)
+    }
+  }
   const objSig = subtree.map((o) => ({
     id: o.id,
     name: o.name,
@@ -179,8 +188,8 @@ function buildRootRenderSignature(
     .filter(
       (m) =>
         m.visible !== false &&
-        ((m.objectIdA && subtreeIds.has(m.objectIdA)) ||
-          (m.objectIdB && subtreeIds.has(m.objectIdB)) ||
+        ((m.objectIdA && seenIds.has(m.objectIdA)) ||
+          (m.objectIdB && seenIds.has(m.objectIdB)) ||
           (!m.objectIdA && !m.objectIdB))
     )
     .map((m) => ({
@@ -223,23 +232,25 @@ export interface GenerateDrawingPdfParams {
   signal?: AbortSignal
 }
 
-function attachPartMaterials(
+function attachClusterPartMaterials(
   parts: ExportPartItem[],
-  root: SceneObject,
+  clusterRoots: SceneObject[],
   objects: SceneObject[]
 ): ExportPartItem[] {
-  const rootMat = normalizeMaterialType(root.materialType)
-  if (parts.length === 1) {
-    return [{ ...parts[0], materialType: rootMat }]
+  const fallbackMat = normalizeMaterialType(clusterRoots[0]?.materialType)
+  if (parts.length === 1 && clusterRoots.length === 1) {
+    return [{ ...parts[0], materialType: fallbackMat }]
   }
-  const subtree = descendantsOf(objects, root.id).filter(
-    (o) => !o.isHole && !o.groupChildren?.length
-  )
   const byName = new Map<string, MaterialType>()
-  for (const obj of subtree) {
-    const clean = obj.name.replace(/\.[^/.]+$/, "").trim().toLowerCase()
-    if (clean && !byName.has(clean)) {
-      byName.set(clean, normalizeMaterialType(obj.materialType))
+  for (const root of clusterRoots) {
+    const subtree = [root, ...descendantsOf(objects, root.id)].filter(
+      (o) => !o.isHole && !o.groupChildren?.length
+    )
+    for (const obj of subtree) {
+      const clean = obj.name.replace(/\.[^/.]+$/, "").trim().toLowerCase()
+      if (clean && !byName.has(clean)) {
+        byName.set(clean, normalizeMaterialType(obj.materialType))
+      }
     }
   }
   return parts.map((p) => {
@@ -247,7 +258,7 @@ function attachPartMaterials(
     const matched = byName.get(clean)
     return {
       ...p,
-      materialType: matched ?? rootMat,
+      materialType: matched ?? fallbackMat,
     }
   })
 }
@@ -278,11 +289,12 @@ export async function generateTechnicalDrawingPdf(
   const dateStr = new Date().toISOString().slice(0, 10)
   const customPrefix = titleEdited ? title.trim() : ""
 
-  const rootSigs = roots.map((root) =>
-    buildRootRenderSignature(root, objects, measurements, orientation)
+  const clusters = groupTouchingDrawingRoots(roots, objects)
+  const clusterSigs = clusters.map((cluster) =>
+    buildClusterRenderSignature(cluster, objects, measurements, orientation)
   )
   const pdfSig = JSON.stringify({
-    rootSigs,
+    clusterSigs,
     title: title.trim(),
     titleEdited,
     defaultTitle,
@@ -299,28 +311,28 @@ export async function generateTechnicalDrawingPdf(
 
   const pageEntries: Array<CachedPageEntry & { pageTitle: string }> = []
 
-  const total = roots.length
+  const total = clusters.length
   for (let i = 0; i < total; i++) {
     throwIfAborted(signal)
-    const root = roots[i]
-    const rootSig = rootSigs[i]
-    const rootName = root.name.replace(/\.[^/.]+$/, "")
+    const cluster = clusters[i]
+    const clusterSig = clusterSigs[i]
+    const rootName = cluster[0].name.replace(/\.[^/.]+$/, "")
     const pageTitle =
-      roots.length === 1
-        ? title.trim() || rootName
+      total === 1
+        ? title.trim() || (cluster.length === 1 ? rootName : defaultTitle)
         : customPrefix
           ? `${customPrefix} - ${rootName}`
           : rootName
 
-    const cachedPage = pageRenderCache.get(rootSig)
+    const cachedPage = pageRenderCache.get(clusterSig)
     if (cachedPage) {
-      setBounded(pageRenderCache, rootSig, cachedPage, MAX_PAGE_CACHE_ENTRIES)
+      setBounded(pageRenderCache, clusterSig, cachedPage, MAX_PAGE_CACHE_ENTRIES)
       pageEntries.push({ ...cachedPage, pageTitle })
       continue
     }
 
     onProgress?.({ stage: "prepare", current: i + 1, total })
-    const task = buildPartsForRootIds([root.id])
+    const task = buildPartsForRootIds(cluster.map((r) => r.id))
     onTaskStarted?.(task.cancel)
     const parts = await task.promise
     try {
@@ -329,7 +341,7 @@ export async function generateTechnicalDrawingPdf(
       onProgress?.({ stage: "render", current: i + 1, total })
       await yieldToMain()
       throwIfAborted(signal)
-      const texturedParts = attachPartMaterials(parts, root, objects)
+      const texturedParts = attachClusterPartMaterials(parts, cluster, objects)
       const bounds = computePartsBoundsMm(texturedParts)
       const layout = computeDrawingLayout(
         bounds.sizeX,
@@ -343,8 +355,8 @@ export async function generateTechnicalDrawingPdf(
         layout,
         { showHiddenLines: false }
       )
-      const manualMeasurements = resolveMeasurementsForRoot(
-        root,
+      const manualMeasurements = resolveMeasurementsForRoots(
+        cluster,
         objects,
         measurements,
         bounds
@@ -357,7 +369,7 @@ export async function generateTechnicalDrawingPdf(
         partCount: parts.length,
         manualMeasurements,
       }
-      setBounded(pageRenderCache, rootSig, entry, MAX_PAGE_CACHE_ENTRIES)
+      setBounded(pageRenderCache, clusterSig, entry, MAX_PAGE_CACHE_ENTRIES)
       pageEntries.push({ ...entry, pageTitle })
     } finally {
       for (const p of parts) p.geometry.dispose()

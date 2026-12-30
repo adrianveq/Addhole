@@ -6186,7 +6186,10 @@ export function AddHoleModelViewer() {
               ),
             }
           }
-          if (abortController.signal.aborted) continue
+          if (abortController.signal.aborted) {
+            for (const p of partsResult.parts) p.geometry.dispose()
+            continue
+          }
           const { buildSceneObjectsFromImportedParts } = await import(
             "./utils/importPartsHelper"
           )

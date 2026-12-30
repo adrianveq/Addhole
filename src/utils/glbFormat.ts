@@ -75,7 +75,9 @@ export async function parseGlbToParts(
 
     const flipWinding = node.matrixWorld.determinant() < 0
     const positions = new Float32Array(triCount * 9)
-    const linearColors = new Float32Array(triCount * 9)
+    const hasMultiMaterial = matList.length > 1 && srcGeom.groups.length > 0
+    const firstMatHex = `#${matColor.getHexString(THREE.SRGBColorSpace).toUpperCase()}`
+    const linearColors = vColor || hasMultiMaterial ? new Float32Array(triCount * 9) : null
 
     let uniformHex: string | null = null
     let isUniform = true
@@ -88,15 +90,17 @@ export async function parseGlbToParts(
       const c = index ? index.getX(start + 2) : start + 2
       const idxs = flipWinding ? [a, c, b] : [a, b, c]
 
-      const grp = srcGeom.groups.find(
-        (g: { start: number; count: number; materialIndex?: number }) =>
-          start >= g.start && start < g.start + g.count
-      )
-      const activeMat = grp ? matList[grp.materialIndex ?? 0] ?? firstMat : firstMat
-      if (activeMat && "color" in activeMat && activeMat.color instanceof THREE.Color) {
-        matColor.copy(activeMat.color)
-      } else {
-        matColor.copy(defaultLinColor)
+      if (hasMultiMaterial) {
+        const grp = srcGeom.groups.find(
+          (g: { start: number; count: number; materialIndex?: number }) =>
+            start >= g.start && start < g.start + g.count
+        )
+        const activeMat = grp ? matList[grp.materialIndex ?? 0] ?? firstMat : firstMat
+        if (activeMat && "color" in activeMat && activeMat.color instanceof THREE.Color) {
+          matColor.copy(activeMat.color)
+        } else {
+          matColor.copy(defaultLinColor)
+        }
       }
 
       for (let k = 0; k < 3; k++) {
@@ -106,27 +110,26 @@ export async function parseGlbToParts(
         positions[write + 1] = vTmp.y
         positions[write + 2] = vTmp.z
 
-        // Per glTF 2.0 spec, COLOR_0 multiplies baseColorFactor
-        if (vColor) {
-          outColor.setRGB(
-            matColor.r * vColor.getX(vi),
-            matColor.g * vColor.getY(vi),
-            matColor.b * vColor.getZ(vi)
-          )
-        } else {
-          outColor.copy(matColor)
-        }
+        if (linearColors) {
+          // Per glTF 2.0 spec, COLOR_0 multiplies baseColorFactor
+          if (vColor) {
+            outColor.setRGB(
+              matColor.r * vColor.getX(vi),
+              matColor.g * vColor.getY(vi),
+              matColor.b * vColor.getZ(vi)
+            )
+          } else {
+            outColor.copy(matColor)
+          }
 
-        const hex = `#${outColor.getHexString(THREE.SRGBColorSpace).toUpperCase()}`
-        if (uniformHex === null) {
-          uniformHex = hex
-        } else if (uniformHex !== hex) {
-          isUniform = false
-        }
+          const hex = `#${outColor.getHexString(THREE.SRGBColorSpace).toUpperCase()}`
+          if (uniformHex === null) uniformHex = hex
+          else if (uniformHex !== hex) isUniform = false
 
-        linearColors[write] = outColor.r
-        linearColors[write + 1] = outColor.g
-        linearColors[write + 2] = outColor.b
+          linearColors[write] = outColor.r
+          linearColors[write + 1] = outColor.g
+          linearColors[write + 2] = outColor.b
+        }
         write += 3
       }
     }
@@ -135,7 +138,7 @@ export async function parseGlbToParts(
 
     const geom = new THREE.BufferGeometry()
     geom.setAttribute("position", new THREE.BufferAttribute(positions, 3))
-    if (!isUniform) {
+    if (linearColors && !isUniform) {
       geom.setAttribute("color", new THREE.BufferAttribute(linearColors, 3))
     }
     geom.computeVertexNormals()
@@ -144,7 +147,7 @@ export async function parseGlbToParts(
     parts.push({
       geometry: compacted,
       name: node.name || `${fallbackName} ${parts.length + 1}`,
-      color: uniformHex ?? `#${matColor.getHexString(THREE.SRGBColorSpace).toUpperCase()}`,
+      color: uniformHex ?? firstMatHex,
     })
   })
 

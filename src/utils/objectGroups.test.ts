@@ -6,6 +6,7 @@ import {
   assemblyHasVisibleHole,
   assemblyShowsUnifiedPreview,
   childrenOf,
+  computeToolFocusDimmedIds,
   computeViewportGhostIds,
   descendantsOf,
   groupSelectionAtCenter,
@@ -24,6 +25,7 @@ import {
   createVectorShapeGeometry,
   evaluateAssemblyCsg,
 } from "../three/geometryOps"
+import { projectClippedSegmentToScreen } from "../components/viewport/useViewportBevel"
 
 function makeBoxObj(
   id: string,
@@ -587,5 +589,69 @@ describe("viewport ghost and bevel group navigation helpers", () => {
       folderId: null,
       selectedId: "grp-sibling",
     })
+  })
+
+  it("computeToolFocusDimmedIds dims non-selected models only in bevel/cut for a single non-assembly non-ghost solid", () => {
+    const objs = makeHierarchy()
+    const baseGhosts = computeViewportGhostIds(objs, "grp-outer")
+
+    // Bevel on a single solid inside a group dims all other objects (including sibling tekst)
+    const bevelDimmed = computeToolFocusDimmedIds(objs, ["base"], "bevel", baseGhosts)
+    expect(bevelDimmed.has("base")).toBe(false)
+    expect(bevelDimmed.has("tekst")).toBe(true)
+    expect(bevelDimmed.has("hole")).toBe(true)
+    expect(bevelDimmed.has("grp-inner")).toBe(true)
+
+    // Switching selection switches which object is not dimmed
+    const switchedDimmed = computeToolFocusDimmedIds(objs, ["tekst"], "bevel", baseGhosts)
+    expect(switchedDimmed.has("tekst")).toBe(false)
+    expect(switchedDimmed.has("base")).toBe(true)
+
+    // Cut behaves the same
+    const cutDimmed = computeToolFocusDimmedIds(objs, ["tekst"], "cut", baseGhosts)
+    expect(cutDimmed.has("tekst")).toBe(false)
+    expect(cutDimmed.has("base")).toBe(true)
+
+    // Empty when selecting an assembly
+    expect(computeToolFocusDimmedIds(objs, ["grp-inner"], "bevel", baseGhosts).size).toBe(0)
+
+    // Empty when multiple objects are selected
+    expect(computeToolFocusDimmedIds(objs, ["base", "tekst"], "bevel", baseGhosts).size).toBe(0)
+
+    // Empty when selected object is ghosted
+    expect(computeToolFocusDimmedIds(objs, ["loose"], "bevel", baseGhosts).size).toBe(0)
+
+    // Empty in transform / move modes
+    expect(computeToolFocusDimmedIds(objs, ["base"], "transform", baseGhosts).size).toBe(0)
+    expect(computeToolFocusDimmedIds(objs, ["base"], "move", baseGhosts).size).toBe(0)
+  })
+
+  it("projectClippedSegmentToScreen clips segments crossing the near plane and drops fully behind segments", () => {
+    // Simple identity-like projection where clip.x = x, clip.y = y, clip.w = z
+    const m = [
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 0, 1,
+      0, 0, 0, 0,
+    ]
+    const halfW = 500
+    const halfH = 400
+
+    // Both behind camera (w <= 1e-4) -> null
+    expect(projectClippedSegmentToScreen(0, 0, -5, 1, 1, -2, m, halfW, halfH)).toBeNull()
+
+    // One endpoint behind camera (z = -1) and one in front (z = 1) -> clipped near w = 1e-4
+    const clippedA = projectClippedSegmentToScreen(0, 0, -1, 0, 0, 1, m, halfW, halfH)
+    expect(clippedA).not.toBeNull()
+    expect(clippedA!.sax).toBeCloseTo(halfW, 2)
+    expect(clippedA!.say).toBeCloseTo(halfH, 2)
+    expect(clippedA!.sbx).toBeCloseTo(halfW, 2)
+    expect(clippedA!.sby).toBeCloseTo(halfH, 2)
+
+    // Symmetric case: second endpoint behind camera
+    const clippedB = projectClippedSegmentToScreen(0.5, 0, 2, 0.5, 0, -2, m, halfW, halfH)
+    expect(clippedB).not.toBeNull()
+    expect(Number.isFinite(clippedB!.sbx)).toBe(true)
+    expect(Number.isFinite(clippedB!.sby)).toBe(true)
   })
 })

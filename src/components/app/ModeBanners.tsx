@@ -144,6 +144,9 @@ export const ModeBanners = React.memo(function ModeBanners({
               flexWrap: "nowrap",
               gap: 4,
               fontSize: 11.5,
+              height: 16,
+              minWidth: 0,
+              overflow: "hidden",
               whiteSpace: "nowrap",
             }}
           >
@@ -163,39 +166,62 @@ export const ModeBanners = React.memo(function ModeBanners({
                       /
                     </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (crumb.id !== currentFolderId) {
-                        setCurrentFolderId(crumb.id)
-                        setSelectedIds(crumb.id ? [crumb.id] : [])
-                      }
-                    }}
-                    style={{
-                      background: "none",
-                      border: "none",
-                      padding: "0 2px",
-                      color: isLast ? accentBorder : "#CBD5E1",
-                      fontWeight: isLast ? 700 : 500,
-                      fontSize: 11.5,
-                      cursor: isLast ? "default" : "pointer",
-                      maxWidth: 110,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                      minWidth: 0,
-                      flexShrink: 1,
-                    }}
-                    title={label}
-                  >
-                    {label}
-                  </button>
+                  {isLast ? (
+                    <span
+                      style={{
+                        padding: "0 2px",
+                        color: accentBorder,
+                        fontWeight: 700,
+                        fontSize: 11.5,
+                        lineHeight: "16px",
+                        maxWidth: 110,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        minWidth: 0,
+                        flexShrink: 1,
+                      }}
+                      title={label}
+                    >
+                      {label}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (crumb.id !== currentFolderId) {
+                          setCurrentFolderId(crumb.id)
+                          setSelectedIds(crumb.id ? [crumb.id] : [])
+                        }
+                      }}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        padding: "0 2px",
+                        color: "#CBD5E1",
+                        fontWeight: 500,
+                        fontSize: 11.5,
+                        lineHeight: "16px",
+                        cursor: "pointer",
+                        maxWidth: 110,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        minWidth: 0,
+                        flexShrink: 1,
+                      }}
+                      title={label}
+                    >
+                      {label}
+                    </button>
+                  )}
                 </React.Fragment>
               )
             })}
           </div>
           <button
             type="button"
+            title={t("objects.stepUp")}
             onClick={() => navigateFolderBack()}
             style={{
               height: 24,
@@ -207,10 +233,16 @@ export const ModeBanners = React.memo(function ModeBanners({
               color: "#FFF",
               fontSize: 12,
               fontWeight: 700,
+              lineHeight: 1,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 4,
               cursor: "pointer",
+              boxSizing: "border-box",
             }}
           >
-            Done
+            <span style={{ lineHeight: 1 }}>{t("objects.done")}</span>
           </button>
         </div>
       )}

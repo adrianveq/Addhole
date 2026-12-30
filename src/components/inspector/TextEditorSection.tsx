@@ -11,7 +11,9 @@ import {
 import { loadTextFont } from "../../three/textShape"
 import { useT } from "../../i18n/LanguageContext"
 import { inp, rangePctStyle } from "../../styles/uiStyles"
+import { Icon } from "../Icon"
 import { AppearanceModeIcon } from "../AppearancePopover"
+import { RESET_ORANGE, miniChip } from "./shared"
 import { TextFontPicker, TextMmField, textFieldTitle } from "./TextControls"
 
 export interface TextEditorSectionProps {
@@ -480,40 +482,54 @@ export function TextEditorSection({
                 justifyContent: "space-between",
               }}
             >
-              <span style={textFieldTitle}>
-                {t("inspector.text.letterSpacing")}
-              </span>
-              <button
-                type="button"
-                title="0%"
-                onClick={() => {
-                  if (letterSpacingRafRef.current !== null) {
-                    window.cancelAnimationFrame(letterSpacingRafRef.current)
-                    letterSpacingRafRef.current = null
-                  }
-                  pendingLetterSpacingRef.current = null
-                  setLetterSpacingDraftPct(null)
-                  if (clampedPct === 0 && storeLetterSpacingPct === 0) return
-                  textEditSessionRef.current = null
-                  patchTextData({ letterSpacing: 0 })
-                  textEditSessionRef.current = null
-                }}
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span style={textFieldTitle}>
+                  {t("inspector.text.letterSpacing")}
+                </span>
+                <button
+                  type="button"
+                  disabled={clampedPct === 0 && storeLetterSpacingPct === 0}
+                  title={t("inspector.cut.resetParam")}
+                  aria-label={`${t("inspector.cut.resetParam")}: ${t("inspector.text.letterSpacing")}`}
+                  onClick={() => {
+                    if (letterSpacingRafRef.current !== null) {
+                      window.cancelAnimationFrame(letterSpacingRafRef.current)
+                      letterSpacingRafRef.current = null
+                    }
+                    pendingLetterSpacingRef.current = null
+                    setLetterSpacingDraftPct(null)
+                    if (clampedPct === 0 && storeLetterSpacingPct === 0) return
+                    textEditSessionRef.current = null
+                    patchTextData({ letterSpacing: 0 })
+                    textEditSessionRef.current = null
+                  }}
+                  style={{
+                    ...miniChip(),
+                    color: RESET_ORANGE,
+                    opacity:
+                      clampedPct === 0 && storeLetterSpacingPct === 0
+                        ? 0.35
+                        : 1,
+                    cursor:
+                      clampedPct === 0 && storeLetterSpacingPct === 0
+                        ? "default"
+                        : "pointer",
+                  }}
+                >
+                  <Icon name="reset" size={10} />
+                </button>
+              </div>
+              <span
                 style={{
-                  background: "none",
-                  border: "none",
-                  padding: 0,
                   fontSize: 11.5,
                   fontWeight: 700,
                   color: accentBorder,
-                  cursor: letterSpacingPct !== 0 ? "pointer" : "default",
                 }}
               >
-                <span style={{ fontWeight: 700 }}>
-                  {letterSpacingPct > 0
-                    ? `+${letterSpacingPct}%`
-                    : `${letterSpacingPct}%`}
-                </span>
-              </button>
+                {letterSpacingPct > 0
+                  ? `+${letterSpacingPct}%`
+                  : `${letterSpacingPct}%`}
+              </span>
             </div>
             <input
               type="range"
@@ -603,33 +619,43 @@ export function TextEditorSection({
                 justifyContent: "space-between",
               }}
             >
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <span
+                  style={textFieldTitle}
+                  title={t("inspector.text.surfaceOffsetHint")}
+                >
+                  {t("inspector.text.surfaceOffset", { unit: lengthUnit })}
+                </span>
+                <button
+                  type="button"
+                  disabled={Math.abs(offsetMm) < 1e-4}
+                  title={t("inspector.cut.resetParam")}
+                  aria-label={`${t("inspector.cut.resetParam")}: ${t("inspector.text.surfaceOffset", { unit: lengthUnit })}`}
+                  onClick={() => {
+                    if (Math.abs(offsetMm) < 1e-4) return
+                    textEditSessionRef.current = null
+                    patchTextData({ surfaceOffsetMm: 0 })
+                    textEditSessionRef.current = null
+                  }}
+                  style={{
+                    ...miniChip(),
+                    color: RESET_ORANGE,
+                    opacity: Math.abs(offsetMm) < 1e-4 ? 0.35 : 1,
+                    cursor: Math.abs(offsetMm) < 1e-4 ? "default" : "pointer",
+                  }}
+                >
+                  <Icon name="reset" size={10} />
+                </button>
+              </div>
               <span
-                style={textFieldTitle}
-                title={t("inspector.text.surfaceOffsetHint")}
-              >
-                {t("inspector.text.surfaceOffset", { unit: lengthUnit })}
-              </span>
-              <button
-                type="button"
-                title="0"
-                onClick={() => {
-                  if (Math.abs(offsetMm) < 1e-4) return
-                  textEditSessionRef.current = null
-                  patchTextData({ surfaceOffsetMm: 0 })
-                  textEditSessionRef.current = null
-                }}
                 style={{
-                  background: "none",
-                  border: "none",
-                  padding: 0,
                   fontSize: 11.5,
                   fontWeight: 700,
                   color: accentBorder,
-                  cursor: Math.abs(offsetMm) >= 1e-4 ? "pointer" : "default",
                 }}
               >
-                <span style={{ fontWeight: 700 }}>{formattedOffset}</span>
-              </button>
+                {formattedOffset}
+              </span>
             </div>
             <input
               type="range"

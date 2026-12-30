@@ -1160,13 +1160,16 @@ export function ObjectsTreePanel({
                       color: "#FFF",
                       fontSize: 12,
                       fontWeight: 700,
+                      lineHeight: 1,
                       display: "inline-flex",
                       alignItems: "center",
+                      justifyContent: "center",
                       gap: 4,
                       cursor: "pointer",
+                      boxSizing: "border-box",
                     }}
                   >
-                    <span>{t("objects.done")}</span>
+                    <span style={{ lineHeight: 1 }}>{t("objects.done")}</span>
                   </button>
                 )}
                 {canGroupSelected && (

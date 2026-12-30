@@ -17,6 +17,8 @@ const UNIT_TO_MM: Record<string, number> = {
   meter: 1000,
 }
 
+const SKIP_SUBTYPES = new Set(["modifier_part", "support_enforcer", "support_blocker"])
+
 export interface ImportedMeshPart {
   geometry: THREE.BufferGeometry
   name: string
@@ -74,18 +76,12 @@ function yieldToMain(): Promise<void> {
 function escapeXml(raw: string): string {
   return raw.replace(/[&<>"']/g, (char) => {
     switch (char) {
-      case "&":
-        return "&amp;"
-      case "<":
-        return "&lt;"
-      case ">":
-        return "&gt;"
-      case '"':
-        return "&quot;"
-      case "'":
-        return "&apos;"
-      default:
-        return char
+      case "&": return "&amp;"
+      case "<": return "&lt;"
+      case ">": return "&gt;"
+      case '"': return "&quot;"
+      case "'": return "&apos;"
+      default: return char
     }
   })
 }
@@ -119,6 +115,60 @@ function parseXmlAttrs(attrText: string): Record<string, string> {
   return out
 }
 
+function readAttr(attrText: string, name: string): string | undefined {
+  const needle = `${name}=`
+  let from = 0
+  while (from < attrText.length) {
+    const idx = attrText.indexOf(needle, from)
+    if (idx === -1) return undefined
+    if (idx > 0 && attrText.charCodeAt(idx - 1) > 32) {
+      from = idx + needle.length
+      continue
+    }
+    const q = attrText[idx + needle.length]
+    if (q === '"' || q === "'") {
+      const end = attrText.indexOf(q, idx + needle.length + 1)
+      return end === -1 ? undefined : attrText.slice(idx + needle.length + 1, end)
+    }
+    from = idx + needle.length
+  }
+  return undefined
+}
+
+function sliceTagContent(xml: string, tag: string): string | null {
+  const openRe = new RegExp(`<(?:\\w+:)?${tag}(?=[\\s>/])[^>]*>`, "i")
+  const openMatch = openRe.exec(xml)
+  if (!openMatch || openMatch[0].endsWith("/>")) return null
+  const contentStart = openMatch.index + openMatch[0].length
+  const closeRe = new RegExp(`</(?:\\w+:)?${tag}\\s*>`, "gi")
+  closeRe.lastIndex = contentStart
+  const closeMatch = closeRe.exec(xml)
+  return closeMatch ? xml.slice(contentStart, closeMatch.index) : null
+}
+
+function forEachTagBlock(
+  xml: string,
+  tag: string,
+  cb: (attrs: string, body: string) => void
+): void {
+  const openRe = new RegExp(`<(?:\\w+:)?${tag}(?=[\\s>/])([^>]*)>`, "gi")
+  const closeRe = new RegExp(`</(?:\\w+:)?${tag}\\s*>`, "gi")
+  let openMatch: RegExpExecArray | null
+  while ((openMatch = openRe.exec(xml)) !== null) {
+    const attrs = openMatch[1] ?? ""
+    if (openMatch[0].endsWith("/>")) {
+      cb(attrs.slice(0, -1), "")
+      continue
+    }
+    const contentStart = openRe.lastIndex
+    closeRe.lastIndex = contentStart
+    const closeMatch = closeRe.exec(xml)
+    if (!closeMatch) break
+    cb(attrs, xml.slice(contentStart, closeMatch.index))
+    openRe.lastIndex = closeRe.lastIndex
+  }
+}
+
 function normalizeZipPath(raw: string): string {
   return raw.replace(/\\/g, "/").replace(/^\/+/, "").toLowerCase()
 }
@@ -146,123 +196,32 @@ function getMaterialColor(material: THREE.Material | undefined): THREE.Color {
 function normalizeHexColor(raw: string | undefined | null): string | null {
   if (!raw) return null
   const trimmed = raw.trim().replace(/^["']|["']$/g, "")
-  if (!trimmed) return null
-  if (/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(trimmed)) {
-    return trimmed.slice(0, 7).toUpperCase()
-  }
+  if (/^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(trimmed)) return trimmed.slice(0, 7).toUpperCase()
   if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
-    const r = trimmed[1]
-    const g = trimmed[2]
-    const b = trimmed[3]
-    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase()
+    return `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`.toUpperCase()
   }
-  if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(trimmed)) {
-    return `#${trimmed.slice(0, 6)}`.toUpperCase()
-  }
+  if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(trimmed)) return `#${trimmed.slice(0, 6)}`.toUpperCase()
   return null
-}
-
-function parseHexToLinearColor(hex: string, target = new THREE.Color()): THREE.Color {
-  return target.setStyle(hex, THREE.SRGBColorSpace)
 }
 
 function parse3mfTransform(value: string | undefined | null): THREE.Matrix4 {
   if (!value) return new THREE.Matrix4()
-  const parts = value.trim().split(/[\s,]+/).map(Number)
-  if (parts.length !== 12 || parts.some((n) => !Number.isFinite(n))) {
-    return new THREE.Matrix4()
-  }
+  const p = value.trim().split(/[\s,]+/).map(Number)
+  if (p.length !== 12 || p.some((n) => !Number.isFinite(n))) return new THREE.Matrix4()
   return new THREE.Matrix4().set(
-    parts[0], parts[3], parts[6], parts[9],
-    parts[1], parts[4], parts[7], parts[10],
-    parts[2], parts[5], parts[8], parts[11],
+    p[0], p[3], p[6], p[9],
+    p[1], p[4], p[7], p[10],
+    p[2], p[5], p[8], p[11],
     0, 0, 0, 1
   )
-}
-
-/**
- * Decodes Bambu Studio / OrcaSlicer `paint_color` and PrusaSlicer
- * `slic3rpe:mmu_segmentation` triangle attribute strings (TriangleSelector::deserialize).
- * Returns the dominant 1-based extruder/filament slot (0 = unpainted).
- */
-export function decodeTrianglePaintExtruder(hexStr: string | undefined | null): number {
-  if (!hexStr) return 0
-  const s = hexStr.trim()
-  if (!s.length || s.length > 4096) return 0
-  if (!/^[0-9a-fA-F]+$/.test(s)) return 0
-
-  let cursor = s.length - 1
-  const slotWeights = new Map<number, number>()
-  const MAX_DEPTH = 16
-
-  const readNibble = (): number => {
-    if (cursor < 0) return -1
-    const v = parseInt(s[cursor--], 16)
-    return Number.isFinite(v) ? v : -1
-  }
-
-  let valid = true
-  const visit = (depth: number, weight: number): void => {
-    if (!valid || depth > MAX_DEPTH) {
-      valid = false
-      return
-    }
-    const nibble = readNibble()
-    if (nibble < 0) {
-      valid = false
-      return
-    }
-    const splitSides = nibble & 0x03
-    const state = (nibble >> 2) & 0x03
-    if (splitSides === 0) {
-      let slot = state
-      if (state === 3) {
-        const ext = readNibble()
-        if (ext < 0) {
-          valid = false
-          return
-        }
-        slot = ext + 3
-      }
-      if (slot > 0) {
-        slotWeights.set(slot, (slotWeights.get(slot) ?? 0) + weight)
-      }
-      return
-    }
-    const childCount = splitSides + 1
-    const childWeight = weight / childCount
-    for (let i = 0; i < childCount; i++) {
-      visit(depth + 1, childWeight)
-      if (!valid) return
-    }
-  }
-
-  visit(0, 1)
-  if (slotWeights.size === 0) return 0
-
-  let bestSlot = 0
-  let bestWeight = -1
-  for (const [slot, w] of slotWeights.entries()) {
-    if (w > bestWeight) {
-      bestWeight = w
-      bestSlot = slot
-    }
-  }
-  return bestSlot
 }
 
 export function export3mf(meshes: Export3mfMeshItem[]): Blob {
   const materialColors = new Map<string, number>()
   const objects: string[] = []
   const buildItems: string[] = []
+  const exported: Array<{ objectId: number; groupId?: string; groupName?: string }> = []
   let nextObjectId = 2
-
-  interface ExportedEntry {
-    objectId: number
-    groupId?: string
-    groupName?: string
-  }
-  const exported: ExportedEntry[] = []
 
   for (const { mesh, name, groupId, groupName } of meshes) {
     mesh.updateWorldMatrix(true, false)
@@ -303,6 +262,8 @@ export function export3mf(meshes: Export3mfMeshItem[]): Blob {
     const seenTris = new Set<string>()
     const meshTris: Array<{ a: number; b: number; c: number; colorIndex: number }> = []
     const colorCounts = new Map<number, number>()
+    const hasMultiMaterial = materials.length > 1 && geometry.groups.length > 0
+    const defaultMaterialColor = getMaterialColor(materials[0])
 
     for (let triangle = 0; triangle < triangleCount; triangle++) {
       const start = triangle * 3
@@ -324,20 +285,19 @@ export function export3mf(meshes: Export3mfMeshItem[]): Blob {
       if (seenTris.has(triKey)) continue
       seenTris.add(triKey)
 
-      const group = geometry.groups.find(
-        (item) => start >= item.start && start < item.start + item.count
-      )
-      const material = materials[group?.materialIndex ?? 0] ?? materials[0]
-      const materialColor = getMaterialColor(material)
-
       if (vertexColor) {
         color.setRGB(
           (vertexColor.getX(origA) + vertexColor.getX(origB) + vertexColor.getX(origC)) / 3,
           (vertexColor.getY(origA) + vertexColor.getY(origB) + vertexColor.getY(origC)) / 3,
           (vertexColor.getZ(origA) + vertexColor.getZ(origB) + vertexColor.getZ(origC)) / 3
         )
+      } else if (hasMultiMaterial) {
+        const group = geometry.groups.find(
+          (item) => start >= item.start && start < item.start + item.count
+        )
+        color.copy(getMaterialColor(materials[group?.materialIndex ?? 0] ?? materials[0]))
       } else {
-        color.copy(materialColor)
+        color.copy(defaultMaterialColor)
       }
 
       const hex = `#${color.getHexString(THREE.SRGBColorSpace).toUpperCase()}`
@@ -362,26 +322,19 @@ export function export3mf(meshes: Export3mfMeshItem[]): Blob {
     }
     const isUniformColor = colorCounts.size === 1
 
-    const triangles: string[] = []
-    for (const tri of meshTris) {
-      if (isUniformColor || tri.colorIndex === dominantColorIndex) {
-        triangles.push(`<triangle v1="${tri.a}" v2="${tri.b}" v3="${tri.c}"/>`)
-      } else {
-        triangles.push(
-          `<triangle v1="${tri.a}" v2="${tri.b}" v3="${tri.c}" pid="1" p1="${tri.colorIndex}" p2="${tri.colorIndex}" p3="${tri.colorIndex}"/>`
-        )
-      }
-    }
+    const triangles = meshTris.map((tri) =>
+      isUniformColor || tri.colorIndex === dominantColorIndex
+        ? `<triangle v1="${tri.a}" v2="${tri.b}" v3="${tri.c}"/>`
+        : `<triangle v1="${tri.a}" v2="${tri.b}" v3="${tri.c}" pid="1" p1="${tri.colorIndex}" p2="${tri.colorIndex}" p3="${tri.colorIndex}"/>`
+    )
 
-    const safeName = escapeXml(name)
     const objectId = nextObjectId++
     objects.push(
-      `<object id="${objectId}" type="model" name="${safeName}" pid="1" pindex="${dominantColorIndex}"><mesh><vertices>${vertices.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh></object>`
+      `<object id="${objectId}" type="model" name="${escapeXml(name)}" pid="1" pindex="${dominantColorIndex}"><mesh><vertices>${vertices.join("")}</vertices><triangles>${triangles.join("")}</triangles></mesh></object>`
     )
     exported.push({ objectId, groupId, groupName })
   }
 
-  // Group assemblies with 2+ exported parts into composite <object><components>...</components></object>
   const groupMembers = new Map<string, { name: string; ids: number[] }>()
   for (const entry of exported) {
     if (!entry.groupId) continue
@@ -395,21 +348,19 @@ export function export3mf(meshes: Export3mfMeshItem[]): Blob {
 
   const emittedGroups = new Set<string>()
   for (const entry of exported) {
-    if (entry.groupId) {
-      const g = groupMembers.get(entry.groupId)!
-      if (g.ids.length >= 2) {
-        if (emittedGroups.has(entry.groupId)) continue
-        emittedGroups.add(entry.groupId)
-        const compId = nextObjectId++
-        const comps = g.ids.map((oid) => `<component objectid="${oid}"/>`).join("")
-        objects.push(
-          `<object id="${compId}" type="model" name="${escapeXml(g.name)}"><components>${comps}</components></object>`
-        )
-        buildItems.push(`<item objectid="${compId}"/>`)
-        continue
-      }
+    const g = entry.groupId ? groupMembers.get(entry.groupId) : undefined
+    if (entry.groupId && g && g.ids.length >= 2) {
+      if (emittedGroups.has(entry.groupId)) continue
+      emittedGroups.add(entry.groupId)
+      const compId = nextObjectId++
+      const comps = g.ids.map((oid) => `<component objectid="${oid}"/>`).join("")
+      objects.push(
+        `<object id="${compId}" type="model" name="${escapeXml(g.name)}"><components>${comps}</components></object>`
+      )
+      buildItems.push(`<item objectid="${compId}"/>`)
+    } else {
+      buildItems.push(`<item objectid="${entry.objectId}"/>`)
     }
-    buildItems.push(`<item objectid="${entry.objectId}"/>`)
   }
 
   const materialBases = Array.from(materialColors.entries())
@@ -432,29 +383,20 @@ export function export3mf(meshes: Export3mfMeshItem[]): Blob {
 }
 
 // ============================================================================
-// Streaming Pure-TS 3MF Parser (Standard + Production Extension + Bambu/Orca/Prusa)
+// Pure-TS 3MF Parser (Standard + Production Extension p:path + Bambu / Orca)
 // ============================================================================
 
-interface Parsed3mfTriangle {
-  v1: number
-  v2: number
-  v3: number
+interface TriangleColorOverride {
   pid?: string
   p1?: number
   p2?: number
   p3?: number
-  paintExtruder: number
 }
 
 interface Parsed3mfMesh {
   vertices: Float32Array
-  triangles: Parsed3mfTriangle[]
-}
-
-interface Parsed3mfComponent {
-  objectId: string
-  path?: string
-  transform: THREE.Matrix4
+  indices: Int32Array
+  triColors?: Map<number, TriangleColorOverride>
 }
 
 interface Parsed3mfObject {
@@ -463,158 +405,132 @@ interface Parsed3mfObject {
   pid?: string
   pindex?: number
   mesh?: Parsed3mfMesh
-  components: Parsed3mfComponent[]
-}
-
-interface Parsed3mfBuildItem {
-  objectId: string
-  path?: string
-  transform: THREE.Matrix4
+  components: Array<{ objectId: string; path?: string; transform: THREE.Matrix4 }>
 }
 
 interface Parsed3mfModel {
-  path: string
   unitScale: number
   colorGroups: Map<string, string[]>
   objects: Map<string, Parsed3mfObject>
-  buildItems: Parsed3mfBuildItem[]
+  buildItems: Array<{ objectId: string; path?: string; transform: THREE.Matrix4 }>
 }
 
-interface SlicerPartMeta {
+interface BambuPartMeta {
   name?: string
   extruder?: number
   subtype?: string
-  volumes?: Array<{ firstid: number; lastid: number; extruder?: number; name?: string }>
 }
 
-interface SlicerObjectMeta {
+interface BambuObjectMeta {
   name?: string
   extruder?: number
-  parts: Map<string, SlicerPartMeta>
+  parts: Map<string, BambuPartMeta>
 }
 
-interface SlicerMetadata {
+interface BambuMetadata {
   filamentColors: string[]
-  objects: Map<string, SlicerObjectMeta>
+  objects: Map<string, BambuObjectMeta>
 }
 
-function parseModelXml(xml: string, path: string): Parsed3mfModel {
-  const modelTagMatch = /<(?:\w+:)?model\b([^>]*)>/i.exec(xml)
-  const modelAttrs = modelTagMatch ? parseXmlAttrs(modelTagMatch[1]) : {}
-  const unitScale = UNIT_TO_MM[(modelAttrs.unit || "millimeter").toLowerCase()] ?? 1
+function parseColorGroup(xml: string, groupTag: string, entryTag: string, colorAttr: string, target: Map<string, string[]>): void {
+  forEachTagBlock(xml, groupTag, (attrs, body) => {
+    const id = parseXmlAttrs(attrs).id
+    if (!id) return
+    const colors: string[] = []
+    const re = new RegExp(`<(?:\\w+:)?${entryTag}\\b([^>]*)\\/?>`, "gi")
+    let m: RegExpExecArray | null
+    while ((m = re.exec(body)) !== null) {
+      colors.push(normalizeHexColor(readAttr(m[1], colorAttr)) ?? "#FFFFFF")
+    }
+    target.set(id, colors)
+  })
+}
+
+function parseModelXml(xml: string): Parsed3mfModel {
+  const modelTag = /<(?:\w+:)?model\b([^>]*)>/i.exec(xml)
+  const unit = modelTag ? parseXmlAttrs(modelTag[1]).unit || "millimeter" : "millimeter"
+  const unitScale = UNIT_TO_MM[unit.toLowerCase()] ?? 1
 
   const colorGroups = new Map<string, string[]>()
-
-  const bmRe = /<(?:\w+:)?basematerials\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?basematerials>/gi
-  let m: RegExpExecArray | null
-  while ((m = bmRe.exec(xml)) !== null) {
-    const attrs = parseXmlAttrs(m[1])
-    if (!attrs.id) continue
-    const colors: string[] = []
-    const baseRe = /<(?:\w+:)?base\b([^>]*)\/?>/gi
-    let bm: RegExpExecArray | null
-    while ((bm = baseRe.exec(m[2])) !== null) {
-      const bAttrs = parseXmlAttrs(bm[1])
-      colors.push(normalizeHexColor(bAttrs.displaycolor) ?? "#FFFFFF")
-    }
-    colorGroups.set(attrs.id, colors)
-  }
-
-  const cgRe = /<(?:\w+:)?colorgroup\b([^>]*)>([\s\S]*?)<\/(?:\w+:)?colorgroup>/gi
-  while ((m = cgRe.exec(xml)) !== null) {
-    const attrs = parseXmlAttrs(m[1])
-    if (!attrs.id) continue
-    const colors: string[] = []
-    const cRe = /<(?:\w+:)?color\b([^>]*)\/?>/gi
-    let cm: RegExpExecArray | null
-    while ((cm = cRe.exec(m[2])) !== null) {
-      const cAttrs = parseXmlAttrs(cm[1])
-      colors.push(normalizeHexColor(cAttrs.color) ?? "#FFFFFF")
-    }
-    colorGroups.set(attrs.id, colors)
-  }
+  parseColorGroup(xml, "basematerials", "base", "displaycolor", colorGroups)
+  parseColorGroup(xml, "colorgroup", "color", "color", colorGroups)
 
   const objects = new Map<string, Parsed3mfObject>()
-  const objRe = /<(?:\w+:)?object\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:\w+:)?object>)/gi
-  while ((m = objRe.exec(xml)) !== null) {
-    const oAttrs = parseXmlAttrs(m[1])
-    const body = m[2] ?? ""
-    if (!oAttrs.id) continue
-
+  forEachTagBlock(xml, "object", (rawAttrs, body) => {
+    const attrs = parseXmlAttrs(rawAttrs)
+    if (!attrs.id) return
+    const pindexNum = attrs.pindex !== undefined && attrs.pindex !== "" ? Number(attrs.pindex) : undefined
     const obj: Parsed3mfObject = {
-      id: oAttrs.id,
-      name: oAttrs.name || undefined,
-      pid: oAttrs.pid || undefined,
-      pindex:
-        oAttrs.pindex !== undefined && oAttrs.pindex !== ""
-          ? Number(oAttrs.pindex)
-          : undefined,
+      id: attrs.id,
+      name: attrs.name || undefined,
+      pid: attrs.pid || undefined,
+      pindex: Number.isFinite(pindexNum) ? pindexNum : undefined,
       components: [],
     }
 
-    const meshMatch = /<(?:\w+:)?mesh\b[^>]*>([\s\S]*?)<\/(?:\w+:)?mesh>/i.exec(body)
-    if (meshMatch) {
-      const meshBody = meshMatch[1]
+    const meshBody = sliceTagContent(body, "mesh")
+    if (meshBody !== null) {
       const verts: number[] = []
-      const vertsMatch = /<(?:\w+:)?vertices\b[^>]*>([\s\S]*?)<\/(?:\w+:)?vertices>/i.exec(meshBody)
-      if (vertsMatch) {
+      const vertsBody = sliceTagContent(meshBody, "vertices")
+      if (vertsBody !== null) {
         const vRe = /<(?:\w+:)?vertex\b([^>]*)\/?>/gi
         let vm: RegExpExecArray | null
-        while ((vm = vRe.exec(vertsMatch[1])) !== null) {
-          const va = parseXmlAttrs(vm[1])
-          const x = Number(va.x)
-          const y = Number(va.y)
-          const z = Number(va.z)
-          verts.push(
-            Number.isFinite(x) ? x : 0,
-            Number.isFinite(y) ? y : 0,
-            Number.isFinite(z) ? z : 0
-          )
+        while ((vm = vRe.exec(vertsBody)) !== null) {
+          const x = Number(readAttr(vm[1], "x"))
+          const y = Number(readAttr(vm[1], "y"))
+          const z = Number(readAttr(vm[1], "z"))
+          verts.push(Number.isFinite(x) ? x : 0, Number.isFinite(y) ? y : 0, Number.isFinite(z) ? z : 0)
         }
       }
 
-      const tris: Parsed3mfTriangle[] = []
-      const trisMatch = /<(?:\w+:)?triangles\b[^>]*>([\s\S]*?)<\/(?:\w+:)?triangles>/i.exec(meshBody)
-      if (trisMatch) {
+      const triIdx: number[] = []
+      let triColors: Map<number, TriangleColorOverride> | undefined
+      const trisBody = sliceTagContent(meshBody, "triangles")
+      if (trisBody !== null) {
         const tRe = /<(?:\w+:)?triangle\b([^>]*)\/?>/gi
         let tm: RegExpExecArray | null
-        while ((tm = tRe.exec(trisMatch[1])) !== null) {
-          const ta = parseXmlAttrs(tm[1])
-          const v1 = Number(ta.v1)
-          const v2 = Number(ta.v2)
-          const v3 = Number(ta.v3)
-          if (!Number.isInteger(v1) || !Number.isInteger(v2) || !Number.isInteger(v3)) {
-            continue
+        let ti = 0
+        while ((tm = tRe.exec(trisBody)) !== null) {
+          const ta = tm[1]
+          const v1 = Number(readAttr(ta, "v1"))
+          const v2 = Number(readAttr(ta, "v2"))
+          const v3 = Number(readAttr(ta, "v3"))
+          if (!Number.isInteger(v1) || !Number.isInteger(v2) || !Number.isInteger(v3)) continue
+          triIdx.push(v1, v2, v3)
+          if (ta.includes("p")) {
+            const pid = readAttr(ta, "pid")
+            const p1Raw = readAttr(ta, "p1")
+            const p2Raw = readAttr(ta, "p2")
+            const p3Raw = readAttr(ta, "p3")
+            if (pid || p1Raw !== undefined || p2Raw !== undefined || p3Raw !== undefined) {
+              const p1 = p1Raw !== undefined && p1Raw !== "" ? Number(p1Raw) : undefined
+              const p2 = p2Raw !== undefined && p2Raw !== "" ? Number(p2Raw) : undefined
+              const p3 = p3Raw !== undefined && p3Raw !== "" ? Number(p3Raw) : undefined
+              if (!triColors) triColors = new Map()
+              triColors.set(ti, {
+                pid: pid ? decodeXmlEntities(pid) : undefined,
+                p1: Number.isFinite(p1) ? p1 : undefined,
+                p2: Number.isFinite(p2) ? p2 : undefined,
+                p3: Number.isFinite(p3) ? p3 : undefined,
+              })
+            }
           }
-          const paintRaw = ta.paint_color || ta["slic3rpe:mmu_segmentation"] || ta.mmu_segmentation
-          const paintExtruder = paintRaw ? decodeTrianglePaintExtruder(paintRaw) : 0
-          const p1 = ta.p1 !== undefined && ta.p1 !== "" ? Number(ta.p1) : undefined
-          const p2 = ta.p2 !== undefined && ta.p2 !== "" ? Number(ta.p2) : undefined
-          const p3 = ta.p3 !== undefined && ta.p3 !== "" ? Number(ta.p3) : undefined
-          tris.push({
-            v1,
-            v2,
-            v3,
-            pid: ta.pid || undefined,
-            p1: Number.isFinite(p1) ? p1 : undefined,
-            p2: Number.isFinite(p2) ? p2 : undefined,
-            p3: Number.isFinite(p3) ? p3 : undefined,
-            paintExtruder,
-          })
+          ti++
         }
       }
 
       obj.mesh = {
         vertices: Float32Array.from(verts),
-        triangles: tris,
+        indices: Int32Array.from(triIdx),
+        triColors,
       }
     }
 
-    const compsMatch = /<(?:\w+:)?components\b[^>]*>([\s\S]*?)<\/(?:\w+:)?components>/i.exec(body)
-    if (compsMatch) {
+    const compsBody = sliceTagContent(body, "components")
+    if (compsBody !== null) {
       const cRe = /<(?:\w+:)?component\b([^>]*)\/?>/gi
       let cm: RegExpExecArray | null
-      while ((cm = cRe.exec(compsMatch[1])) !== null) {
+      while ((cm = cRe.exec(compsBody)) !== null) {
         const ca = parseXmlAttrs(cm[1])
         if (!ca.objectid) continue
         const compPath = ca["p:path"] || ca.path
@@ -627,14 +543,14 @@ function parseModelXml(xml: string, path: string): Parsed3mfModel {
     }
 
     objects.set(obj.id, obj)
-  }
+  })
 
-  const buildItems: Parsed3mfBuildItem[] = []
-  const buildMatch = /<(?:\w+:)?build\b[^>]*>([\s\S]*?)<\/(?:\w+:)?build>/i.exec(xml)
-  if (buildMatch) {
+  const buildItems: Parsed3mfModel["buildItems"] = []
+  const buildBody = sliceTagContent(xml, "build")
+  if (buildBody !== null) {
     const iRe = /<(?:\w+:)?item\b([^>]*)\/?>/gi
     let im: RegExpExecArray | null
-    while ((im = iRe.exec(buildMatch[1])) !== null) {
+    while ((im = iRe.exec(buildBody)) !== null) {
       const ia = parseXmlAttrs(im[1])
       if (!ia.objectid) continue
       const itemPath = ia["p:path"] || ia.path
@@ -646,28 +562,30 @@ function parseModelXml(xml: string, path: string): Parsed3mfModel {
     }
   }
 
-  return { path, unitScale, colorGroups, objects, buildItems }
+  return { unitScale, colorGroups, objects, buildItems }
 }
 
-function parseMetadataEntries(body: string): Record<string, string> {
+function parseMetadataEntries(xml: string): Record<string, string> {
   const out: Record<string, string> = {}
   const re = /<metadata\b([^>]*)\/?>/gi
   let m: RegExpExecArray | null
-  while ((m = re.exec(body)) !== null) {
+  while ((m = re.exec(xml)) !== null) {
     const a = parseXmlAttrs(m[1])
-    if (a.key && a.value !== undefined) {
-      out[a.key] = a.value
-    }
+    if (a.key && a.value !== undefined) out[a.key] = a.value
   }
   return out
 }
 
-function parseSlicerMetadata(zipByLower: Map<string, Uint8Array>): SlicerMetadata {
+function parseExtruderIndex(raw: string | undefined): number | undefined {
+  const n = raw ? Number(raw) : NaN
+  return Number.isInteger(n) && n > 0 ? n : undefined
+}
+
+function parseBambuMetadata(zipByLower: Map<string, Uint8Array>): BambuMetadata {
   const decoder = new TextDecoder()
   const filamentColors: string[] = []
-  const objects = new Map<string, SlicerObjectMeta>()
+  const objects = new Map<string, BambuObjectMeta>()
 
-  // Bambu Studio / OrcaSlicer project_settings.config (JSON)
   const projBytes = zipByLower.get("metadata/project_settings.config")
   if (projBytes) {
     try {
@@ -684,105 +602,34 @@ function parseSlicerMetadata(zipByLower: Map<string, Uint8Array>): SlicerMetadat
     }
   }
 
-  // PrusaSlicer Slic3r_PE.config (INI-style)
-  if (filamentColors.length === 0) {
-    const prusaBytes = zipByLower.get("metadata/slic3r_pe.config")
-    if (prusaBytes) {
-      const text = decoder.decode(prusaBytes)
-      const match = /^extruder_colour\s*=\s*(.+)$/m.exec(text)
-      if (match) {
-        const list = match[1].split(/[;,]/).map((s) => normalizeHexColor(s))
-        for (const col of list) {
-          if (col) filamentColors.push(col)
-        }
-      }
-    }
-  }
-
-  // Bambu Studio / OrcaSlicer model_settings.config (XML)
   const modelSettingsBytes = zipByLower.get("metadata/model_settings.config")
   if (modelSettingsBytes) {
     const xml = decoder.decode(modelSettingsBytes)
-    const objRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi
-    let m: RegExpExecArray | null
-    while ((m = objRe.exec(xml)) !== null) {
-      const oa = parseXmlAttrs(m[1])
-      if (!oa.id) continue
-      const body = m[2]
-      const bodyWithoutParts = body.replace(/<part\b[\s\S]*?<\/part>/gi, "")
-      const objMetaMap = parseMetadataEntries(bodyWithoutParts)
-      const objExtruder = objMetaMap.extruder ? Number(objMetaMap.extruder) : undefined
-      const objMeta: SlicerObjectMeta = {
+    forEachTagBlock(xml, "object", (rawObjAttrs, body) => {
+      const oa = parseXmlAttrs(rawObjAttrs)
+      if (!oa.id) return
+      const objMetaMap = parseMetadataEntries(body.replace(/<part\b[\s\S]*?<\/part>/gi, ""))
+      const objMeta: BambuObjectMeta = {
         name: objMetaMap.name || undefined,
-        extruder: Number.isInteger(objExtruder) && (objExtruder as number) > 0 ? objExtruder : undefined,
+        extruder: parseExtruderIndex(objMetaMap.extruder),
         parts: new Map(),
       }
-      const partRe = /<part\b([^>]*)>([\s\S]*?)<\/part>/gi
-      let pm: RegExpExecArray | null
-      while ((pm = partRe.exec(body)) !== null) {
-        const pa = parseXmlAttrs(pm[1])
-        if (!pa.id) continue
-        const pMeta = parseMetadataEntries(pm[2])
-        const pExt = pMeta.extruder ? Number(pMeta.extruder) : undefined
+      forEachTagBlock(body, "part", (rawPartAttrs, partBody) => {
+        const pa = parseXmlAttrs(rawPartAttrs)
+        if (!pa.id) return
+        const pMeta = parseMetadataEntries(partBody)
         objMeta.parts.set(pa.id, {
           name: pMeta.name || undefined,
-          extruder: Number.isInteger(pExt) && (pExt as number) > 0 ? pExt : undefined,
+          extruder: parseExtruderIndex(pMeta.extruder),
           subtype: pa.subtype || undefined,
         })
-      }
+      })
       objects.set(oa.id, objMeta)
-    }
-  }
-
-  // PrusaSlicer Slic3r_PE_model.config (XML)
-  const prusaModelBytes = zipByLower.get("metadata/slic3r_pe_model.config")
-  if (prusaModelBytes) {
-    const xml = decoder.decode(prusaModelBytes)
-    const objRe = /<object\b([^>]*)>([\s\S]*?)<\/object>/gi
-    let m: RegExpExecArray | null
-    while ((m = objRe.exec(xml)) !== null) {
-      const oa = parseXmlAttrs(m[1])
-      if (!oa.id) continue
-      const body = m[2]
-      const objMeta = objects.get(oa.id) ?? { parts: new Map<string, SlicerPartMeta>() }
-      const objWithoutVols = body.replace(/<volume\b[\s\S]*?<\/volume>/gi, "")
-      const oMeta = parseMetadataEntries(objWithoutVols)
-      if (!objMeta.name && oMeta.name) objMeta.name = oMeta.name
-      if (!objMeta.extruder && oMeta.extruder) {
-        const e = Number(oMeta.extruder)
-        if (Number.isInteger(e) && e > 0) objMeta.extruder = e
-      }
-      const volRe = /<volume\b([^>]*)>([\s\S]*?)<\/volume>/gi
-      let vm: RegExpExecArray | null
-      const volumes: Array<{ firstid: number; lastid: number; extruder?: number; name?: string }> = []
-      while ((vm = volRe.exec(body)) !== null) {
-        const va = parseXmlAttrs(vm[1])
-        const vMeta = parseMetadataEntries(vm[2])
-        const firstid = Number(va.firstid)
-        const lastid = Number(va.lastid)
-        const ext = vMeta.extruder ? Number(vMeta.extruder) : undefined
-        if (Number.isFinite(firstid) && Number.isFinite(lastid)) {
-          volumes.push({
-            firstid,
-            lastid,
-            extruder: Number.isInteger(ext) && (ext as number) > 0 ? ext : undefined,
-            name: vMeta.name || undefined,
-          })
-        }
-      }
-      if (volumes.length > 0) {
-        const existingPart = objMeta.parts.get(oa.id) ?? {}
-        existingPart.volumes = volumes
-        objMeta.parts.set(oa.id, existingPart)
-      }
-      objects.set(oa.id, objMeta)
-    }
+    })
   }
 
   return { filamentColors, objects }
 }
-
-const SKIP_SUBTYPES = new Set(["modifier_part", "support_enforcer", "support_blocker"])
 
 export async function parse3mfToParts(
   buffer: ArrayBuffer,
@@ -808,16 +655,12 @@ export async function parse3mfToParts(
   let rootModelPath: string | undefined
   const relsBytes = zipByLower.get("_rels/.rels")
   if (relsBytes) {
-    const relsXml = decoder.decode(relsBytes)
     const relRe = /<Relationship\b([^>]*)\/?>/gi
+    const relsXml = decoder.decode(relsBytes)
     let rm: RegExpExecArray | null
     while ((rm = relRe.exec(relsXml)) !== null) {
       const ra = parseXmlAttrs(rm[1])
-      if (
-        ra.Type ===
-          "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" &&
-        ra.Target
-      ) {
+      if (ra.Type === "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" && ra.Target) {
         const normalized = normalizeZipPath(ra.Target)
         if (zipByLower.has(normalized)) {
           rootModelPath = normalized
@@ -826,267 +669,202 @@ export async function parse3mfToParts(
       }
     }
   }
-  if (!rootModelPath && zipByLower.has("3d/3dmodel.model")) {
-    rootModelPath = "3d/3dmodel.model"
-  }
-  if (!rootModelPath) {
-    rootModelPath = Array.from(zipByLower.keys()).find((p) =>
-      /^3d\/.*\.model$/i.test(p)
-    )
-  }
-  if (!rootModelPath) {
-    throw new Error("No 3D model found in 3MF")
-  }
+  if (!rootModelPath && zipByLower.has("3d/3dmodel.model")) rootModelPath = "3d/3dmodel.model"
+  if (!rootModelPath) rootModelPath = Array.from(zipByLower.keys()).find((p) => /^3d\/.*\.model$/i.test(p))
+  if (!rootModelPath) throw new Error("No 3D model found in 3MF")
 
   onProgress?.(18, "Parsing 3MF model...")
   await yieldToMain()
-  throwIfAborted(signal)
 
   const models = new Map<string, Parsed3mfModel>()
-  const modelPaths = Array.from(zipByLower.keys()).filter((p) =>
-    /^3d\/.*\.model$/i.test(p)
-  )
-  for (const p of modelPaths) {
+  const modelPaths = Array.from(zipByLower.keys()).filter((p) => /^3d\/.*\.model$/i.test(p))
+  for (let mi = 0; mi < modelPaths.length; mi++) {
+    throwIfAborted(signal)
+    const p = modelPaths[mi]
     const bytes = zipByLower.get(p)
     if (!bytes) continue
-    models.set(p, parseModelXml(decoder.decode(bytes), p))
+    models.set(p, parseModelXml(decoder.decode(bytes)))
+    onProgress?.(18 + Math.round(((mi + 1) / Math.max(1, modelPaths.length)) * 27), "Parsing 3MF model...")
+    if (modelPaths.length > 1 && mi + 1 < modelPaths.length) await yieldToMain()
   }
 
-  const slicerMeta = parseSlicerMetadata(zipByLower)
+  const bambuMeta = parseBambuMetadata(zipByLower)
   const rootModel = models.get(rootModelPath)
-  if (!rootModel) {
-    throw new Error("Invalid 3MF model XML")
+  if (!rootModel) throw new Error("Invalid 3MF model XML")
+
+  const getExtruderHex = (extruder1Based: number | undefined): string | null =>
+    extruder1Based && extruder1Based >= 1 ? bambuMeta.filamentColors[extruder1Based - 1] ?? null : null
+
+  interface MeshCtx {
+    name?: string
+    extruder?: number
+    pid?: string
+    pindex?: number
+    subtype?: string
+    colorGroups: Map<string, string[]>
   }
-
-  onProgress?.(45, "Processing 3MF meshes...")
-  await yieldToMain()
-  throwIfAborted(signal)
-
-  const parts: ImportedMeshPart[] = []
-  let rootName: string | undefined
-
-  const getExtruderHex = (extruder1Based: number | undefined): string | null => {
-    if (!extruder1Based || extruder1Based < 1) return null
-    return slicerMeta.filamentColors[extruder1Based - 1] ?? null
-  }
-
-  const emitMesh = (
-    model: Parsed3mfModel,
-    obj: Parsed3mfObject,
-    transform: THREE.Matrix4,
-    ctx: {
-      name?: string
-      extruder?: number
-      pid?: string
-      pindex?: number
-      subtype?: string
-      volumes?: SlicerPartMeta["volumes"]
-      colorGroups: Map<string, string[]>
-    }
-  ): void => {
-    if (!obj.mesh || obj.mesh.triangles.length === 0) return
-    const subtype = (ctx.subtype || "").toLowerCase()
-    if (SKIP_SUBTYPES.has(subtype)) return
-    const isHole = subtype === "negative_part"
-
-    const scale = model.unitScale
-    const rawVerts = obj.mesh.vertices
-    const vertCount = Math.floor(rawVerts.length / 3)
-    const tris = obj.mesh.triangles
-    const triCount = tris.length
-
-    const flipWinding = transform.determinant() < 0
-    const positions = new Float32Array(triCount * 9)
-    const linearColors = new Float32Array(triCount * 9)
-    const vTmp = new THREE.Vector3()
-    const cTmp = new THREE.Color()
-
-    const fallbackHex =
-      getExtruderHex(ctx.extruder) ??
-      (ctx.pid && ctx.pindex !== undefined
-        ? ctx.colorGroups.get(ctx.pid)?.[ctx.pindex] ??
-          model.colorGroups.get(ctx.pid)?.[ctx.pindex]
-        : undefined) ??
-      DEFAULT_IMPORT_COLOR
-
-    let uniformHex: string | null = null
-    let isUniform = true
-    let writePos = 0
-
-    // Pre-resolve volume lookup if PrusaSlicer ranges exist
-    const volumes = ctx.volumes
-    const resolveVolumeExtruder = (triIdx: number): number | undefined => {
-      if (!volumes) return undefined
-      for (let i = 0; i < volumes.length; i++) {
-        const vol = volumes[i]
-        if (triIdx >= vol.firstid && triIdx <= vol.lastid) {
-          return vol.extruder
-        }
-      }
-      return undefined
-    }
-
-    const resolveGroupHex = (pid: string | undefined, idx: number | undefined): string | null => {
-      if (!pid || idx === undefined || idx < 0) return null
-      const list = model.colorGroups.get(pid) ?? ctx.colorGroups.get(pid)
-      return list?.[idx] ?? null
-    }
-
-    for (let ti = 0; ti < triCount; ti++) {
-      const tri = tris[ti]
-      if (
-        tri.v1 < 0 || tri.v1 >= vertCount ||
-        tri.v2 < 0 || tri.v2 >= vertCount ||
-        tri.v3 < 0 || tri.v3 >= vertCount
-      ) {
-        continue
-      }
-      const idxs = flipWinding ? [tri.v1, tri.v3, tri.v2] : [tri.v1, tri.v2, tri.v3]
-
-      const volExt = resolveVolumeExtruder(ti)
-      const paintHex = tri.paintExtruder > 0 ? getExtruderHex(tri.paintExtruder) : null
-      const triPid = tri.pid || ctx.pid || obj.pid
-      const p1Idx = tri.p1 ?? ctx.pindex ?? obj.pindex
-      const p2Idx = tri.p2 ?? p1Idx
-      const p3Idx = tri.p3 ?? p1Idx
-      const pIdxs = flipWinding ? [p1Idx, p3Idx, p2Idx] : [p1Idx, p2Idx, p3Idx]
-
-      for (let k = 0; k < 3; k++) {
-        const vi = idxs[k] * 3
-        vTmp
-          .set(rawVerts[vi], rawVerts[vi + 1], rawVerts[vi + 2])
-          .applyMatrix4(transform)
-          .multiplyScalar(scale)
-        positions[writePos] = vTmp.x
-        positions[writePos + 1] = vTmp.y
-        positions[writePos + 2] = vTmp.z
-
-        const hex =
-          paintHex ??
-          resolveGroupHex(triPid, pIdxs[k]) ??
-          getExtruderHex(volExt) ??
-          getExtruderHex(ctx.extruder) ??
-          fallbackHex
-
-        if (uniformHex === null) {
-          uniformHex = hex
-        } else if (uniformHex !== hex) {
-          isUniform = false
-        }
-
-        parseHexToLinearColor(hex, cTmp)
-        linearColors[writePos] = cTmp.r
-        linearColors[writePos + 1] = cTmp.g
-        linearColors[writePos + 2] = cTmp.b
-        writePos += 3
-      }
-    }
-
-    if (writePos === 0) return
-
-    const finalPos = writePos === positions.length ? positions : positions.slice(0, writePos)
-    const geom = new THREE.BufferGeometry()
-    geom.setAttribute("position", new THREE.BufferAttribute(finalPos, 3))
-    if (!isUniform) {
-      const finalCol = writePos === linearColors.length ? linearColors : linearColors.slice(0, writePos)
-      geom.setAttribute("color", new THREE.BufferAttribute(finalCol, 3))
-    }
-    geom.computeVertexNormals()
-    const compacted = compactIndexedGeometry(geom, true)
-
-    parts.push({
-      geometry: compacted,
-      name: ctx.name || obj.name || `Part ${parts.length + 1}`,
-      color: uniformHex ?? fallbackHex,
-      ...(isHole ? { isHole: true } : {}),
-    })
-  }
+  const tasks: Array<{ model: Parsed3mfModel; obj: Parsed3mfObject; transform: THREE.Matrix4; ctx: MeshCtx }> = []
 
   const walkObject = (
     modelPath: string,
     objectId: string,
     worldTransform: THREE.Matrix4,
-    inherited: {
-      rootObjMeta?: SlicerObjectMeta
-      name?: string
-      extruder?: number
-      pid?: string
-      pindex?: number
-      subtype?: string
-      colorGroups: Map<string, string[]>
-    },
+    inherited: MeshCtx & { rootObjMeta?: BambuObjectMeta },
     ancestors: Set<string>
   ): void => {
     const visitKey = `${modelPath}#${objectId}`
     if (ancestors.has(visitKey)) return
     const model = models.get(modelPath)
-    if (!model) return
-    const obj = model.objects.get(objectId)
-    if (!obj) return
+    const obj = model?.objects.get(objectId)
+    if (!model || !obj) return
 
     const nextAncestors = new Set(ancestors).add(visitKey)
-    const slicerObjMeta = inherited.rootObjMeta ?? slicerMeta.objects.get(objectId)
-    const partMeta = slicerObjMeta?.parts.get(objectId)
-
+    const isComponentChild = Boolean(inherited.rootObjMeta)
+    const slicerObjMeta = inherited.rootObjMeta ?? bambuMeta.objects.get(objectId)
     const mergedGroups = new Map(inherited.colorGroups)
     for (const [gid, cols] of model.colorGroups.entries()) {
       if (!mergedGroups.has(gid)) mergedGroups.set(gid, cols)
     }
 
-    const nextCtx = {
-      rootObjMeta: slicerObjMeta,
-      name: partMeta?.name || slicerObjMeta?.name || obj.name || inherited.name,
-      extruder: partMeta?.extruder ?? slicerObjMeta?.extruder ?? inherited.extruder,
-      pid: obj.pid ?? inherited.pid,
-      pindex: obj.pindex ?? inherited.pindex,
-      subtype: partMeta?.subtype ?? inherited.subtype,
-      volumes: partMeta?.volumes,
-      colorGroups: mergedGroups,
+    if (obj.mesh) {
+      const partMeta = slicerObjMeta?.parts.get(objectId)
+      tasks.push({
+        model,
+        obj,
+        transform: worldTransform,
+        ctx: {
+          name: partMeta?.name || (isComponentChild ? obj.name : slicerObjMeta?.name || obj.name) || inherited.name,
+          extruder: partMeta?.extruder ?? (!isComponentChild ? slicerObjMeta?.extruder : undefined) ?? inherited.extruder,
+          pid: obj.pid ?? inherited.pid,
+          pindex: obj.pindex ?? inherited.pindex,
+          subtype: partMeta?.subtype ?? inherited.subtype,
+          colorGroups: mergedGroups,
+        },
+      })
     }
 
-    if (obj.mesh) {
-      emitMesh(model, obj, worldTransform, nextCtx)
-    }
-    for (const comp of obj.components) {
-      const targetModelPath = comp.path || modelPath
-      const childTransform = worldTransform.clone().multiply(comp.transform)
-      walkObject(targetModelPath, comp.objectId, childTransform, nextCtx, nextAncestors)
+    if (obj.components.length > 0) {
+      const childCtx = {
+        rootObjMeta: slicerObjMeta,
+        name: (!isComponentChild ? slicerObjMeta?.name : undefined) || obj.name || inherited.name,
+        extruder: (!isComponentChild ? slicerObjMeta?.extruder : undefined) ?? inherited.extruder,
+        pid: obj.pid ?? inherited.pid,
+        pindex: obj.pindex ?? inherited.pindex,
+        subtype: inherited.subtype,
+        colorGroups: mergedGroups,
+      }
+      for (const comp of obj.components) {
+        walkObject(comp.path || modelPath, comp.objectId, worldTransform.clone().multiply(comp.transform), childCtx, nextAncestors)
+      }
     }
   }
 
+  let rootName: string | undefined
   if (rootModel.buildItems.length > 0) {
     if (rootModel.buildItems.length === 1) {
       const item = rootModel.buildItems[0]
-      const meta = slicerMeta.objects.get(item.objectId)
-      const obj = rootModel.objects.get(item.objectId)
-      rootName = meta?.name || obj?.name || undefined
+      rootName = bambuMeta.objects.get(item.objectId)?.name || rootModel.objects.get(item.objectId)?.name || undefined
     }
     for (const item of rootModel.buildItems) {
-      const targetPath = item.path || rootModelPath
-      walkObject(
-        targetPath,
-        item.objectId,
-        item.transform,
-        { colorGroups: rootModel.colorGroups },
-        new Set()
-      )
+      walkObject(item.path || rootModelPath, item.objectId, item.transform, { colorGroups: rootModel.colorGroups }, new Set())
     }
   } else {
     for (const objId of rootModel.objects.keys()) {
-      walkObject(
-        rootModelPath,
-        objId,
-        new THREE.Matrix4(),
-        { colorGroups: rootModel.colorGroups },
-        new Set()
-      )
+      walkObject(rootModelPath, objId, new THREE.Matrix4(), { colorGroups: rootModel.colorGroups }, new Set())
     }
   }
 
-  if (parts.length === 0) {
-    throw new Error("No mesh found in 3MF")
+  const parts: ImportedMeshPart[] = []
+  const vTmp = new THREE.Vector3()
+  const cTmp = new THREE.Color()
+
+  try {
+    for (let ti = 0; ti < tasks.length; ti++) {
+      throwIfAborted(signal)
+      const { model, obj, transform, ctx } = tasks[ti]
+      const mesh = obj.mesh
+      const subtype = (ctx.subtype || "").toLowerCase()
+      if (mesh && mesh.indices.length >= 3 && !SKIP_SUBTYPES.has(subtype)) {
+        const resolveGroupHex = (pid: string | undefined, idx: number | undefined): string | null =>
+          pid && idx !== undefined && idx >= 0 ? (model.colorGroups.get(pid) ?? ctx.colorGroups.get(pid))?.[idx] ?? null : null
+
+        const objectLevelHex =
+          getExtruderHex(ctx.extruder) ??
+          resolveGroupHex(ctx.pid, ctx.pindex) ??
+          bambuMeta.filamentColors[0] ??
+          DEFAULT_IMPORT_COLOR
+
+        const rawVerts = mesh.vertices
+        const vertCount = Math.floor(rawVerts.length / 3)
+        const indices = mesh.indices
+        const triCount = Math.floor(indices.length / 3)
+        const flipWinding = transform.determinant() < 0
+        const triColors = mesh.triColors
+        const positions = new Float32Array(triCount * 9)
+        const linearColors = triColors ? new Float32Array(triCount * 9) : null
+        let uniformHex: string | null = null
+        let isUniform = true
+        let writePos = 0
+
+        for (let t = 0; t < triCount; t++) {
+          const b = t * 3
+          const i1 = indices[b]
+          const i2 = indices[b + 1]
+          const i3 = indices[b + 2]
+          if (i1 < 0 || i1 >= vertCount || i2 < 0 || i2 >= vertCount || i3 < 0 || i3 >= vertCount) continue
+          const idxs = flipWinding ? [i1, i3, i2] : [i1, i2, i3]
+          const tc = triColors?.get(t)
+          const p1 = tc?.p1
+          const p2 = tc?.p2 ?? p1
+          const p3 = tc?.p3 ?? p1
+          const pIdxs = flipWinding ? [p1, p3, p2] : [p1, p2, p3]
+          const triPid = tc?.pid || ctx.pid
+
+          for (let k = 0; k < 3; k++) {
+            const vi = idxs[k] * 3
+            vTmp.set(rawVerts[vi], rawVerts[vi + 1], rawVerts[vi + 2]).applyMatrix4(transform).multiplyScalar(model.unitScale)
+            positions[writePos] = vTmp.x
+            positions[writePos + 1] = vTmp.y
+            positions[writePos + 2] = vTmp.z
+
+            if (linearColors) {
+              const hex = resolveGroupHex(triPid, pIdxs[k]) ?? objectLevelHex
+              if (uniformHex === null) uniformHex = hex
+              else if (uniformHex !== hex) isUniform = false
+              cTmp.setStyle(hex, THREE.SRGBColorSpace)
+              linearColors[writePos] = cTmp.r
+              linearColors[writePos + 1] = cTmp.g
+              linearColors[writePos + 2] = cTmp.b
+            }
+            writePos += 3
+          }
+        }
+
+        if (writePos > 0) {
+          const geom = new THREE.BufferGeometry()
+          geom.setAttribute("position", new THREE.BufferAttribute(writePos === positions.length ? positions : positions.slice(0, writePos), 3))
+          if (linearColors && !isUniform) {
+            geom.setAttribute("color", new THREE.BufferAttribute(writePos === linearColors.length ? linearColors : linearColors.slice(0, writePos), 3))
+          }
+          geom.computeVertexNormals()
+          parts.push({
+            geometry: compactIndexedGeometry(geom, true),
+            name: ctx.name || obj.name || `Part ${parts.length + 1}`,
+            color: uniformHex ?? objectLevelHex,
+            ...(subtype === "negative_part" ? { isHole: true } : {}),
+          })
+        }
+      }
+
+      onProgress?.(45 + Math.round(((ti + 1) / Math.max(1, tasks.length)) * 50), "Processing 3MF meshes...")
+      if (tasks.length > 1 && ti + 1 < tasks.length) await yieldToMain()
+    }
+  } catch (err) {
+    for (const p of parts) p.geometry.dispose()
+    throw err
   }
 
+  if (parts.length === 0) throw new Error("No mesh found in 3MF")
   onProgress?.(100, "Done")
   return { parts, rootName }
 }
@@ -1096,9 +874,7 @@ export async function parse3mfToGeometry(
   options?: ImportProgressOptions
 ): Promise<THREE.BufferGeometry> {
   const { parts } = await parse3mfToParts(buffer, options)
-  if (parts.length === 1) {
-    return parts[0].geometry
-  }
+  if (parts.length === 1) return parts[0].geometry
   const solids = parts.filter((p) => !p.isHole)
   const chosen = solids.length > 0 ? solids : parts
   try {
@@ -1110,8 +886,6 @@ export async function parse3mfToGeometry(
       }))
     )
   } finally {
-    for (const p of parts) {
-      p.geometry.dispose()
-    }
+    for (const p of parts) p.geometry.dispose()
   }
 }

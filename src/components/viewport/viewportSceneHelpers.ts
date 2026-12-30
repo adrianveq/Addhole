@@ -21,6 +21,7 @@ import {
   assemblyShowsUnifiedPreview,
   assemblySolidDisplayColor,
   childrenOf,
+  computeToolFocusDimmedIds,
   computeViewportGhostIds,
   descendantMeshIds,
   isDescendantOfFolder,
@@ -470,6 +471,16 @@ export function applySceneTransformSync({
   st.latestObjects = objects
   const selSet = new Set(selectedIds)
   const ghostIds = computeViewportGhostIds(objects, currentFolderId, editingVectorId)
+  const focusDimmedIds = computeToolFocusDimmedIds(
+    objects,
+    selectedIds,
+    st.toolMode,
+    ghostIds
+  )
+  const visualDimmedIds =
+    focusDimmedIds.size > 0
+      ? new Set([...ghostIds, ...focusDimmedIds])
+      : ghostIds
 
   for (const obj of objects) {
     if (obj.isAssembly) {
@@ -530,7 +541,7 @@ export function applySceneTransformSync({
         csgPreviewMap: st.csgPreviewMap,
         assemblyCsgCacheRef,
         selectedIds,
-        ghostIds,
+        ghostIds: visualDimmedIds,
         onRequestAssemblyCsg,
       })
     } else {

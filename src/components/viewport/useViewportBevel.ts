@@ -404,6 +404,48 @@ function distSqPointToSeg2D(
   return dx * dx + dy * dy
 }
 
+export function projectClippedSegmentToScreen(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  m: ArrayLike<number>,
+  halfW: number,
+  halfH: number
+): { sax: number; say: number; sbx: number; sby: number } | null {
+  const NEAR_W = 1e-4
+  let axc = m[0] * ax + m[4] * ay + m[8] * az + m[12]
+  let ayc = m[1] * ax + m[5] * ay + m[9] * az + m[13]
+  let aw = m[3] * ax + m[7] * ay + m[11] * az + m[15]
+  let bxc = m[0] * bx + m[4] * by + m[8] * bz + m[12]
+  let byc = m[1] * bx + m[5] * by + m[9] * bz + m[13]
+  let bw = m[3] * bx + m[7] * by + m[11] * bz + m[15]
+
+  if (aw <= NEAR_W && bw <= NEAR_W) return null
+  if (aw <= NEAR_W) {
+    const t = (NEAR_W - aw) / (bw - aw)
+    axc = axc + (bxc - axc) * t
+    ayc = ayc + (byc - ayc) * t
+    aw = NEAR_W
+  } else if (bw <= NEAR_W) {
+    const t = (NEAR_W - bw) / (aw - bw)
+    bxc = bxc + (axc - bxc) * t
+    byc = byc + (ayc - byc) * t
+    bw = NEAR_W
+  }
+
+  const invAw = 1 / aw
+  const invBw = 1 / bw
+  return {
+    sax: (axc * invAw + 1) * halfW,
+    say: (1 - ayc * invAw) * halfH,
+    sbx: (bxc * invBw + 1) * halfW,
+    sby: (1 - byc * invBw) * halfH,
+  }
+}
+
 function worldUnitsPerPixelAt(
   worldPos: THREE.Vector3,
   camera: THREE.Camera,
@@ -679,8 +721,10 @@ export function useViewportBevel({
       hideHandleLabel()
       return
     }
-    targetNode.updateMatrixWorld(true)
+    targetNode.updateWorldMatrix(true, false)
     rig.root.matrix.copy(targetNode.matrixWorld)
+    rig.root.matrixWorldNeedsUpdate = true
+    rig.root.updateMatrixWorld(true)
     rig.root.visible = true
 
     // Position 3D drag handle in world space with constant screen size
@@ -1143,6 +1187,12 @@ export function useViewportBevel({
       camInScaled: new THREE.Vector3(),
       midScaled: new THREE.Vector3(),
       midWorld: new THREE.Vector3(),
+      aWorld: new THREE.Vector3(),
+      bWorld: new THREE.Vector3(),
+      tmpOnRay: new THREE.Vector3(),
+      tmpOnSeg: new THREE.Vector3(),
+      tmpOnSegScaled: new THREE.Vector3(),
+      tmpDelta: new THREE.Vector3(),
       raycaster: new THREE.Raycaster(),
       pointerNdc: new THREE.Vector2(),
     }),
@@ -1256,7 +1306,7 @@ export function useViewportBevel({
       const targetNode = st.meshMap?.get(objId) || st.objectMap?.get(objId)
       if (!targetNode) return false
 
-      targetNode.updateMatrixWorld(true)
+      targetNode.updateWorldMatrix(true, false)
       const baseWorld = anchor.localPoint.clone().applyMatrix4(targetNode.matrixWorld)
       return beginBevelDragFromAnchor(
         anchor.entryId,
@@ -1356,7 +1406,7 @@ export function useViewportBevel({
       const thresholdPx = isTouch ? 24 : 12
       const thresholdSq = thresholdPx * thresholdPx
 
-      targetNode.updateMatrixWorld(true)
+      targetNode.updateWorldMatrix(true, false)
       cam.updateMatrixWorld()
 
       const {
@@ -1365,8 +1415,12 @@ export function useViewportBevel({
         worldToScaled,
         mvp,
         camInScaled,
-        midScaled,
-        midWorld,
+        aWorld,
+        bWorld,
+        tmpOnRay,
+        tmpOnSeg,
+        tmpOnSegScaled,
+        tmpDelta,
         raycaster,
         pointerNdc,
       } = pickTemps
@@ -1382,7 +1436,6 @@ export function useViewportBevel({
       const orthoViewScaled = isOrthoCam
         ? raycaster.ray.direction.clone().negate().transformDirection(worldToScaled)
         : null
-      const tmpDelta = new THREE.Vector3()
 
       let occDist = Infinity
       let hitFaceNormalScaled: THREE.Vector3 | null = null
@@ -1424,27 +1477,20 @@ export function useViewportBevel({
         const p6 = i * 6
         const ax = pos[p6], ay = pos[p6 + 1], az = pos[p6 + 2]
         const bx = pos[p6 + 3], by = pos[p6 + 4], bz = pos[p6 + 5]
-        const mx = 0.5 * (ax + bx)
-        const my = 0.5 * (ay + by)
-        const mz = 0.5 * (az + bz)
 
-        const vx = orthoViewScaled ? orthoViewScaled.x : camInScaled.x - mx
-        const vy = orthoViewScaled ? orthoViewScaled.y : camInScaled.y - my
-        const vz = orthoViewScaled ? orthoViewScaled.z : camInScaled.z - mz
-        const n3 = i * 3
-        const dA = vx * nA[n3] + vy * nA[n3 + 1] + vz * nA[n3 + 2]
-        const dB = vx * nB[n3] + vy * nB[n3 + 1] + vz * nB[n3 + 2]
-        if (dA < -0.15 && dB < -0.15) continue
-
-        const aw = m[3] * ax + m[7] * ay + m[11] * az + m[15]
-        const bw = m[3] * bx + m[7] * by + m[11] * bz + m[15]
-        if (aw <= 1e-4 || bw <= 1e-4) continue
-        const invAw = 1 / aw
-        const invBw = 1 / bw
-        const sax = ((m[0] * ax + m[4] * ay + m[8] * az + m[12]) * invAw + 1) * halfW
-        const say = (1 - (m[1] * ax + m[5] * ay + m[9] * az + m[13]) * invAw) * halfH
-        const sbx = ((m[0] * bx + m[4] * by + m[8] * bz + m[12]) * invBw + 1) * halfW
-        const sby = (1 - (m[1] * bx + m[5] * by + m[9] * bz + m[13]) * invBw) * halfH
+        const proj = projectClippedSegmentToScreen(
+          ax,
+          ay,
+          az,
+          bx,
+          by,
+          bz,
+          m,
+          halfW,
+          halfH
+        )
+        if (!proj) continue
+        const { sax, say, sbx, sby } = proj
 
         if (
           localX < Math.min(sax, sbx) - thresholdPx ||
@@ -1458,12 +1504,25 @@ export function useViewportBevel({
         const dSq = distSqPointToSeg2D(localX, localY, sax, say, sbx, sby)
         if (dSq > thresholdSq) continue
 
-        midScaled.set(mx, my, mz)
-        midWorld.copy(midScaled).applyMatrix4(scaledToWorld)
+        aWorld.set(ax, ay, az).applyMatrix4(scaledToWorld)
+        bWorld.set(bx, by, bz).applyMatrix4(scaledToWorld)
+        raycaster.ray.distanceSqToSegment(aWorld, bWorld, tmpOnRay, tmpOnSeg)
+        tmpOnSegScaled.copy(tmpOnSeg).applyMatrix4(worldToScaled)
+
+        const vx = orthoViewScaled ? orthoViewScaled.x : camInScaled.x - tmpOnSegScaled.x
+        const vy = orthoViewScaled ? orthoViewScaled.y : camInScaled.y - tmpOnSegScaled.y
+        const vz = orthoViewScaled ? orthoViewScaled.z : camInScaled.z - tmpOnSegScaled.z
+        const n3 = i * 3
+        const dA = vx * nA[n3] + vy * nA[n3 + 1] + vz * nA[n3 + 2]
+        const dB = vx * nB[n3] + vy * nB[n3 + 1] + vz * nB[n3 + 2]
+        if (dA < -0.15 && dB < -0.15) continue
+
         const camDist = isOrthoCam
-          ? tmpDelta.subVectors(midWorld, raycaster.ray.origin).dot(raycaster.ray.direction)
-          : cam.position.distanceTo(midWorld)
-        if (occDist < Infinity && camDist > occDist + 3.0) continue
+          ? tmpDelta.subVectors(tmpOnSeg, raycaster.ray.origin).dot(raycaster.ray.direction)
+          : cam.position.distanceTo(tmpOnSeg)
+        const wpp = worldUnitsPerPixelAt(tmpOnSeg, cam, rect.height)
+        const occTol = Math.min(8.0, Math.max(1.2, wpp * thresholdPx * 0.75))
+        if (occDist < Infinity && camDist > occDist + occTol) continue
 
         const score = dSq + camDist * 1e-4
         if (score < bestScore) {
@@ -1804,7 +1863,7 @@ export function useViewportBevel({
         bisector.z / sz
       )
 
-      targetNode.updateMatrixWorld(true)
+      targetNode.updateWorldMatrix(true, false)
       const baseWorld = localPoint.clone().applyMatrix4(targetNode.matrixWorld)
       const dirWorld = localPoint
         .clone()

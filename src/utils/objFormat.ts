@@ -49,18 +49,11 @@ export function exportObj(
     if (triCount === 0) continue
 
     const partBaseColor = new THREE.Color(part.color || DEFAULT_OBJ_COLOR)
+    partBaseColor.getRGB(srgbObj, THREE.SRGBColorSpace)
+    const fixedColorSuffix = `${formatObjColorComponent(srgbObj.r)} ${formatObjColorComponent(srgbObj.g)} ${formatObjColorComponent(srgbObj.b)}`
     const weldedByKey = new Map<string, number>()
     const rawToWelded = new Int32Array(pos.count)
     const vertexLines: string[] = []
-
-    const getHexForRaw = (rawIdx: number): string => {
-      if (hasVertexColor && vColor) {
-        tmpColor.setRGB(vColor.getX(rawIdx), vColor.getY(rawIdx), vColor.getZ(rawIdx))
-      } else {
-        tmpColor.copy(partBaseColor)
-      }
-      return tmpColor.getHexString(THREE.SRGBColorSpace).toUpperCase()
-    }
 
     for (let i = 0; i < pos.count; i++) {
       const vx = Number.isFinite(pos.getX(i)) ? pos.getX(i) : 0
@@ -68,20 +61,22 @@ export function exportObj(
       const vz = Number.isFinite(pos.getZ(i)) ? pos.getZ(i) : 0
 
       let key = `${Math.round(vx * 1e4)},${Math.round(vy * 1e4)},${Math.round(vz * 1e4)}`
+      let colorSuffix = fixedColorSuffix
       if (hasVertexColor && vColor) {
         tmpColor.setRGB(vColor.getX(i), vColor.getY(i), vColor.getZ(i))
-        key = `${key}|${getHexForRaw(i)}`
-      } else {
-        tmpColor.copy(partBaseColor)
+        key = `${key}|${tmpColor.getHexString(THREE.SRGBColorSpace).toUpperCase()}`
       }
 
       let weldedIdx = weldedByKey.get(key)
       if (weldedIdx === undefined) {
         weldedIdx = vertexLines.length
         weldedByKey.set(key, weldedIdx)
-        tmpColor.getRGB(srgbObj, THREE.SRGBColorSpace)
+        if (hasVertexColor && vColor) {
+          tmpColor.getRGB(srgbObj, THREE.SRGBColorSpace)
+          colorSuffix = `${formatObjColorComponent(srgbObj.r)} ${formatObjColorComponent(srgbObj.g)} ${formatObjColorComponent(srgbObj.b)}`
+        }
         vertexLines.push(
-          `v ${formatObjCoord(vx)} ${formatObjCoord(vy)} ${formatObjCoord(vz)} ${formatObjColorComponent(srgbObj.r)} ${formatObjColorComponent(srgbObj.g)} ${formatObjColorComponent(srgbObj.b)}`
+          `v ${formatObjCoord(vx)} ${formatObjCoord(vy)} ${formatObjCoord(vz)} ${colorSuffix}`
         )
       }
       rawToWelded[i] = weldedIdx
@@ -226,9 +221,23 @@ export function parseObjToParts(
           current.positions.push(v[0], v[1], v[2])
 
           const vc = vertexColors[vi]
+          if (!vc && !current.hasAnyColor) {
+            continue
+          }
+
+          if (vc && !current.hasAnyColor) {
+            current.hasAnyColor = true
+            const priorVerts = current.positions.length / 3 - 1
+            for (let p = 0; p < priorVerts; p++) {
+              current.linearColors.push(defaultLinear.r, defaultLinear.g, defaultLinear.b)
+            }
+            if (priorVerts > 0) {
+              current.uniformHex = defaultHex
+            }
+          }
+
           let hex = defaultHex
           if (vc) {
-            current.hasAnyColor = true
             tmpColor.setRGB(vc[0], vc[1], vc[2]).convertSRGBToLinear()
             hex = `#${tmpColor.getHexString(THREE.SRGBColorSpace).toUpperCase()}`
           } else {

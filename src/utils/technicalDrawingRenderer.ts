@@ -1,5 +1,7 @@
 import * as THREE from "three"
 import { WOOD_NOISE_GLSL } from "../three/woodShader"
+import { type BoundaryEdge, filterSmoothBoundarySeams } from "./drawingSeamFilter"
+import { extractPartIntersectionSegments } from "./meshIntersectionEdges"
 import type { ExportPartItem } from "./projectFileActions"
 import {
   type DrawingBoundsMm,
@@ -107,6 +109,7 @@ interface WeldedEdgeEntry {
   n2x: number
   n2y: number
   n2z: number
+  allSmooth: boolean
   count: number
 }
 
@@ -180,14 +183,20 @@ function extractWeldedEdges(parts: ExportPartItem[]): ExtractedEdges {
           n2x: 0,
           n2y: 0,
           n2z: 0,
+          allSmooth: true,
           count: 1,
         })
-      } else if (existing.count === 1) {
-        existing.n2x = nx
-        existing.n2y = ny
-        existing.n2z = nz
-        existing.count = 2
       } else {
+        const dot =
+          existing.n1x * nx + existing.n1y * ny + existing.n1z * nz
+        if (dot < EDGE_COS_THRESHOLD) {
+          existing.allSmooth = false
+        }
+        if (existing.count === 1) {
+          existing.n2x = nx
+          existing.n2y = ny
+          existing.n2z = nz
+        }
         existing.count += 1
       }
     }
@@ -212,14 +221,29 @@ function extractWeldedEdges(parts: ExportPartItem[]): ExtractedEdges {
       recordEdge(c, a, nrm.x, nrm.y, nrm.z)
     }
 
+    const boundaryEdges: BoundaryEdge[] = []
     for (const edge of edgeMap.values()) {
-      if (edge.count !== 2) {
-        hardList.push(edge.ax, edge.ay, edge.az, edge.bx, edge.by, edge.bz)
+      if (edge.count === 1) {
+        boundaryEdges.push({
+          ax: edge.ax,
+          ay: edge.ay,
+          az: edge.az,
+          bx: edge.bx,
+          by: edge.by,
+          bz: edge.bz,
+          n1x: edge.n1x,
+          n1y: edge.n1y,
+          n1z: edge.n1z,
+          minX: Math.min(edge.ax, edge.bx),
+          maxX: Math.max(edge.ax, edge.bx),
+          minY: Math.min(edge.ay, edge.by),
+          maxY: Math.max(edge.ay, edge.by),
+          minZ: Math.min(edge.az, edge.bz),
+          maxZ: Math.max(edge.az, edge.bz),
+        })
         continue
       }
-      const dot =
-        edge.n1x * edge.n2x + edge.n1y * edge.n2y + edge.n1z * edge.n2z
-      if (dot < EDGE_COS_THRESHOLD) {
+      if (!edge.allSmooth) {
         hardList.push(edge.ax, edge.ay, edge.az, edge.bx, edge.by, edge.bz)
       } else {
         softEdges.push({
@@ -238,10 +262,52 @@ function extractWeldedEdges(parts: ExportPartItem[]): ExtractedEdges {
         })
       }
     }
+
+    if (boundaryEdges.length > 0) {
+      const { hard, smoothPairs } = filterSmoothBoundarySeams(
+        boundaryEdges,
+        EDGE_COS_THRESHOLD
+      )
+      for (const edge of hard) {
+        hardList.push(edge.ax, edge.ay, edge.az, edge.bx, edge.by, edge.bz)
+      }
+      for (const [a, b] of smoothPairs) {
+        const lenASq =
+          (a.bx - a.ax) ** 2 + (a.by - a.ay) ** 2 + (a.bz - a.az) ** 2
+        const lenBSq =
+          (b.bx - b.ax) ** 2 + (b.by - b.ay) ** 2 + (b.bz - b.az) ** 2
+        const s = lenASq <= lenBSq ? a : b
+        softEdges.push({
+          ax: s.ax,
+          ay: s.ay,
+          az: s.az,
+          bx: s.bx,
+          by: s.by,
+          bz: s.bz,
+          n1x: a.n1x,
+          n1y: a.n1y,
+          n1z: a.n1z,
+          n2x: b.n1x,
+          n2y: b.n1y,
+          n2z: b.n1z,
+        })
+      }
+    }
+  }
+
+  const intersectionSegments = extractPartIntersectionSegments(
+    parts.map((p) => p.geometry)
+  )
+  const hardSegments = new Float32Array(
+    hardList.length + intersectionSegments.length
+  )
+  hardSegments.set(hardList, 0)
+  if (intersectionSegments.length > 0) {
+    hardSegments.set(intersectionSegments, hardList.length)
   }
 
   return {
-    hardSegments: new Float32Array(hardList),
+    hardSegments,
     softEdges,
   }
 }

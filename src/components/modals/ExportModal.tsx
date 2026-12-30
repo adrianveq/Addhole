@@ -656,30 +656,59 @@ export function ExportModal({
         )}
         </div>
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexShrink: 0 }}>
-          <button
-            type="button"
-            onClick={onClose}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "1fr 1fr",
+            gap: 8,
+            paddingTop: 12,
+            borderTop: "1px solid rgba(255,255,255,0.08)",
+            flexShrink: 0,
+          }}
+        >
+          <a
+            href="https://www.adivi.pl/#kontakt"
+            target="_blank"
+            rel="noopener noreferrer"
             style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
               height: 34,
-              padding: "0 14px",
+              padding: "0 10px",
               borderRadius: rSm,
-              border: "1px solid rgba(255,255,255,0.2)",
-              background: "transparent",
-              color: "#CBD5E1",
-              fontSize: 12.5,
-              cursor: "pointer",
+              border: "1px solid rgba(255,255,255,0.14)",
+              background: "rgba(255,255,255,0.03)",
+              color: "#94A3B8",
+              fontSize: 11.5,
+              lineHeight: 1.2,
+              textDecoration: "none",
+              minWidth: 0,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              transition: "color 120ms ease, border-color 120ms ease, background 120ms ease",
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.color = "#E2E8F0"
+              e.currentTarget.style.borderColor = "rgba(255,255,255,0.26)"
+              e.currentTarget.style.background = "rgba(255,255,255,0.07)"
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.color = "#94A3B8"
+              e.currentTarget.style.borderColor = "rgba(255,255,255,0.14)"
+              e.currentTarget.style.background = "rgba(255,255,255,0.03)"
             }}
           >
-            {t("modal.cancel")}
-          </button>
+            {t("modal.export.trainingLink")}
+          </a>
           <button
             type="button"
             disabled={activeRoots.length === 0}
             onClick={() => onConfirmExport(effectiveFormat, activeScope)}
             style={{
               height: 34,
-              minWidth: 132,
+              width: "100%",
               padding: "0 16px",
               borderRadius: rSm,
               border: `1px solid ${accentBorder}`,

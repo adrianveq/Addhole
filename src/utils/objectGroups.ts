@@ -11,7 +11,7 @@ import { mirrorBufferGeometry } from "../three/geometryUtils"
 import { preserveWatertight } from "../three/meshWatertight"
 import { symmetrizeBufferGeometry } from "../three/geometryOps"
 import { cloneSceneObject } from "./geometryLifecycle"
-import { SceneObject } from "../types/editor"
+import { SceneObject, ToolMode } from "../types/editor"
 
 const GROUP_NUMBERED = /^Group (\d+)$/
 const GROUP_PLAIN = /^Group$/
@@ -1010,6 +1010,26 @@ export function computeViewportGhostIds(
     }
   }
   return ghostIds
+}
+
+export function computeToolFocusDimmedIds(
+  objects: SceneObject[],
+  selectedIds: string[],
+  toolMode: ToolMode,
+  ghostIds?: ReadonlySet<string>
+): Set<string> {
+  const dimmed = new Set<string>()
+  if ((toolMode !== "cut" && toolMode !== "bevel") || selectedIds.length !== 1) {
+    return dimmed
+  }
+  const sel = objects.find((o) => o.id === selectedIds[0])
+  if (!sel || sel.isAssembly || sel.isGhostContext || ghostIds?.has(sel.id)) {
+    return dimmed
+  }
+  for (const o of objects) {
+    if (o.id !== sel.id) dimmed.add(o.id)
+  }
+  return dimmed
 }
 
 export function resolveEnterGroupForSingleMesh(

@@ -5,7 +5,6 @@ import { compactIndexedGeometry } from "../three/meshTopology"
 import { SvgAnalysis, SvgLayerInfo } from "../types/editor"
 
 export {
-  decodeTrianglePaintExtruder,
   export3mf,
   parse3mfToGeometry,
   parse3mfToParts,

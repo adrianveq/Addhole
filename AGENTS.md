@@ -1,4 +1,4 @@
-# AddHole — Project Map & Guidelines
+# Addhole — Project Map & Guidelines
 
 Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vite 6, Three.js `0.160.0`, `manifold-3d` WASM, `three-bvh-csg`, `opentype.js`, `fflate`, IndexedDB, PWA).
 
@@ -18,8 +18,11 @@ Lightweight browser CAD & 3D print preparation studio (React 18, TypeScript, Vit
 - `src/utils/geometryLifecycle.ts` — Refcounted `BufferGeometry` disposal for Undo/Redo.
 
 ## Rules & Notes for Future Edits
+- **Simple, concise, efficient code**: Always write the simplest, shortest, correct, and performant code possible — avoid unnecessary complexity, boilerplate, or over-engineering.
+- **Small, modular files (prefer splitting over appending)**: Actively plan changes to avoid creating or growing very large files. Always decompose logic into smaller, cohesive, easily editable modules — extract hooks (`src/hooks/`), helpers (`src/utils/`, `src/components/viewport/`), or sub-components instead of appending to monoliths (`src/App.tsx`, `src/components/ViewportCanvas.tsx`, `src/components/toolbar/ObjectsTreePanel.tsx`, `src/components/InspectorPanel.tsx`).
+- **Token efficiency**: Use as few tokens as possible (concise replies, targeted reads/searches, avoid unnecessary context), but don't hesitate to expand context/limits when a task genuinely requires it.
+- **Brand name**: Always write the app name as `Addhole` (never `AddHole`).
 - **Do not alter** core grouping, boolean CSG, or existing tool behaviors unless explicitly asked.
-- **Prefer splitting over appending**: When adding features or fixing bugs in large files (`src/App.tsx`, `src/components/ViewportCanvas.tsx`, `src/components/toolbar/ObjectsTreePanel.tsx`, `src/components/InspectorPanel.tsx`), extract cohesive hooks (`src/hooks/`), helpers (`src/utils/`, `src/components/viewport/`), or sub-components instead of appending more code to the monolith.
 - **Vector Pen** is scheduled for a full future rewrite — avoid small patches to it.
 - Use `StepperNumberInput` for numeric inputs in modals/panels (always with `decimals={2}` and `fmt()` for length `mm`/`cm` inputs and readouts so values always display 2 decimal places without jitter).
 - **Viewport overlay layering**: All in-viewport callouts, pills, and drag overlays (like `TransformAxisValueLabel`, `BevelValueLabel`, `arrayHandlePills`, `arrayDragOverlay`) MUST use `position: "absolute"` inside the viewport container with `zIndex <= 6` (never `position: "fixed"` with high `zIndex`) so they always stay strictly behind floating panels (`Objects`, `Inspector`, `TopToolbar`, `TransformBar`, `BottomBar`).
