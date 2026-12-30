@@ -101,6 +101,7 @@ export function sliceMeshLoopClosestToPoint(
   const p2 = new THREE.Vector3()
   const hitA = new THREE.Vector3()
   const hitB = new THREE.Vector3()
+  const hitC = new THREE.Vector3()
 
   const processTriangle = (a: number, b: number, c: number) => {
     p0.fromBufferAttribute(pos, a)
@@ -180,14 +181,15 @@ export function sliceMeshLoopClosestToPoint(
         ) {
           return false
         }
-        const hits: THREE.Vector3[] = []
+        let hitCount = 0
         const addHit = (pa: THREE.Vector3, pb: THREE.Vector3, da: number, db: number) => {
+          const target = hitCount === 0 ? hitA : hitCount === 1 ? hitB : hitC
           if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
-            const v = new THREE.Vector3()
-            intersectEdgeWithPlane(pa, pb, da, db, v)
-            hits.push(v)
+            intersectEdgeWithPlane(pa, pb, da, db, target)
+            hitCount++
           } else if (Math.abs(da) <= eps) {
-            hits.push(pa.clone())
+            target.copy(pa)
+            hitCount++
           }
         }
         addHit(p0, p1, d0, d1)
@@ -195,11 +197,11 @@ export function sliceMeshLoopClosestToPoint(
         addHit(p2, p0, d2, d0)
 
         // Dedupe co-located edge hits within same triangle
-        if (hits.length >= 2) {
-          const ia = addVert(hits[0])
+        if (hitCount >= 2) {
+          const ia = addVert(hitA)
           let ib = -1
-          for (let h = 1; h < hits.length; h++) {
-            const cand = addVert(hits[h])
+          for (let h = 1; h < hitCount; h++) {
+            const cand = addVert(h === 1 ? hitB : hitC)
             if (cand !== ia) {
               ib = cand
               break
@@ -443,11 +445,63 @@ function resampleClosedPolyline(
 }
 
 /**
+ * Estimates a smooth macroscopic surface normal around `hitPointLocal` using
+ * BVH radius query so sculpting details (eyes, wrinkles, cloth folds) don't
+ * tilt the tangent plane away from the true arm/leg/neck axis.
+ */
+function computeSmoothedLocalNormal(
+  geometry: THREE.BufferGeometry,
+  hitPointLocal: THREE.Vector3,
+  fallbackNormal: THREE.Vector3,
+  radius: number
+): THREE.Vector3 {
+  const bvh = ensureMeshBvh(geometry, 64)
+  if (!bvh) return fallbackNormal.clone().normalize()
+
+  const rSq = radius * radius
+  const sum = new THREE.Vector3()
+  const triN = new THREE.Vector3()
+  const e1 = new THREE.Vector3()
+  const e2 = new THREE.Vector3()
+  const c = new THREE.Vector3()
+  const searchBox = new THREE.Box3(
+    new THREE.Vector3(hitPointLocal.x - radius, hitPointLocal.y - radius, hitPointLocal.z - radius),
+    new THREE.Vector3(hitPointLocal.x + radius, hitPointLocal.y + radius, hitPointLocal.z + radius)
+  )
+
+  bvh.shapecast({
+    intersectsBounds: (box) => box.intersectsBox(searchBox),
+    intersectsTriangle: (tri) => {
+      c.copy(tri.a).add(tri.b).add(tri.c).multiplyScalar(1 / 3)
+      const distSq = c.distanceToSquared(hitPointLocal)
+      if (distSq > rSq) return false
+      e1.subVectors(tri.b, tri.a)
+      e2.subVectors(tri.c, tri.a)
+      triN.crossVectors(e1, e2)
+      const area = triN.length()
+      if (area < 1e-8) return false
+      // Weight by area and closeness; ignore opposite-facing inner/back triangles
+      const w = area * (1 - Math.sqrt(distSq) / (radius * 1.05))
+      triN.multiplyScalar(1 / area)
+      if (triN.dot(fallbackNormal) > 0.1) {
+        sum.addScaledVector(triN, w)
+      }
+      return false
+    },
+  })
+
+  if (sum.lengthSq() > 1e-8) return sum.normalize()
+  return fallbackNormal.clone().normalize()
+}
+
+/**
  * Automatically finds the tightest closed cross-section loop around a cylinder/limb
- * passing through `hitPointLocal`.
+ * passing through `hitPointLocal` — including diagonal arms, legs, and necks.
  *
- * Scans cutting planes whose normals lie in the tangent plane at `hitPointLocal`
- * and selects the closed loop containing `hitPointLocal` with minimum perimeter.
+ * Uses a BVH-smoothed local surface normal so the candidate tangent plane follows
+ * the macroscopic body/limb surface rather than micro-relief, rejects grazing
+ * slivers whose centroid lies outside the surface, and falls back to the best
+ * closed loop when sculpted creases trigger strict compactness/self-intersection.
  */
 export function detectAutoLoopOnMesh(
   geometry: THREE.BufferGeometry,
@@ -462,37 +516,62 @@ export function detectAutoLoopOnMesh(
       ? Math.floor(posAttr.count / 3)
       : 0
   const isDense = triCount > 40_000
+  const isUltraDense = triCount > 100_000
   const targetPoints = options.targetPoints ?? 12
   const tiltAngleRad = options.tiltAngleRad ?? 0
-  const coarseSteps = isDense
-    ? Math.min(10, Math.max(8, options.coarseSteps ?? 10))
-    : Math.max(8, Math.min(24, options.coarseSteps ?? 16))
+  const coarseSteps = isUltraDense
+    ? 12
+    : isDense
+      ? Math.min(14, Math.max(10, options.coarseSteps ?? 12))
+      : Math.max(10, Math.min(24, options.coarseSteps ?? 16))
 
   // Ensure BVH once upfront instead of inside every candidate angle slice
   ensureMeshBvh(geometry, 64)
 
-  const hitN = hitNormalLocal.clone().normalize()
-  if (hitN.lengthSq() < 1e-6) return null
-
-  // Orthonormal tangent basis (t1, t2) at hitPointLocal
-  const ref = Math.abs(hitN.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0)
-  const t1 = new THREE.Vector3().crossVectors(ref, hitN).normalize()
-  const t2 = new THREE.Vector3().crossVectors(hitN, t1).normalize()
+  const rawHitN = hitNormalLocal.clone().normalize()
+  if (rawHitN.lengthSq() < 1e-6) return null
 
   geometry.computeBoundingBox()
   const maxDim = geometry.boundingBox
     ? geometry.boundingBox.getSize(new THREE.Vector3()).length()
     : 100
   const maxHitDist = Math.max(1.5, maxDim * 0.03)
+  const minLoopPerimeter = Math.max(3.0, maxDim * 0.035)
+
+  // Smooth the local normal over a small patch so sculpting details don't skew the loop plane
+  const hitN = computeSmoothedLocalNormal(
+    geometry,
+    hitPointLocal,
+    rawHitN,
+    Math.max(1.2, maxDim * 0.025)
+  )
+
+  // Orthonormal tangent basis (t1, t2) perpendicular to smoothed surface normal
+  const ref = Math.abs(hitN.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0)
+  const t1 = new THREE.Vector3().crossVectors(ref, hitN).normalize()
+  const t2 = new THREE.Vector3().crossVectors(hitN, t1).normalize()
 
   const planeNormalAt = (angle: number) =>
     t1.clone().multiplyScalar(Math.cos(angle)).addScaledVector(t2, Math.sin(angle)).normalize()
 
-  const evaluateNormal = (normal: THREE.Vector3, angle: number) => {
+  const computeCentroid = (pts: THREE.Vector3[]) => {
+    const c = new THREE.Vector3()
+    for (let i = 0; i < pts.length; i++) c.add(pts[i])
+    return c.multiplyScalar(1 / pts.length)
+  }
+
+  const evaluateNormal = (normal: THREE.Vector3, angle: number, strict = true) => {
     const n = normal.clone().normalize()
     const slice = sliceMeshLoopClosestToPoint(geometry, hitPointLocal, n)
     if (!slice || !slice.isClosed || slice.distToOrigin > maxHitDist) return null
-    if (!isSimpleCompactLoop(slice.points, n, slice.perimeter)) return null
+    if (slice.perimeter < minLoopPerimeter) return null
+    // Reject grazing/vertical skin slices whose loop centroid sits outside or flush with the surface
+    const centroid = computeCentroid(slice.points)
+    const inwardDepth = -centroid.sub(hitPointLocal).dot(hitN)
+    if (inwardDepth <= Math.max(0.2, maxDim * 0.004)) return null
+    // Mildly reject planes nearly parallel to the surface normal (skimming instead of wrapping)
+    if (Math.abs(n.dot(hitN)) > 0.55) return null
+    if (strict && !isSimpleCompactLoop(slice.points, n, slice.perimeter)) return null
     return { angle, normal: n, slice }
   }
 
@@ -512,62 +591,67 @@ export function detectAutoLoopOnMesh(
     }
   }
 
-  const evaluateAngle = (angle: number) => evaluateNormal(planeNormalAt(angle), angle)
+  const runSearch = (strict: boolean) => {
+    let best: ReturnType<typeof evaluateNormal> = null
 
-  let best: ReturnType<typeof evaluateNormal> = null
-
-  // Stage 1a: always test cardinal axes (X, Y, Z) so faceted low-poly necks/limbs catch cleanly
-  const cardinalNormals = [
-    new THREE.Vector3(0, 0, 1),
-    new THREE.Vector3(0, 1, 0),
-    new THREE.Vector3(1, 0, 0),
-  ]
-  for (const cn of cardinalNormals) {
-    const cand = evaluateNormal(cn, 0)
-    if (!cand) continue
-    if (!best || cand.slice.perimeter < best.slice.perimeter) {
-      best = cand
+    // Stage 1: uniform angular sweep in the smoothed tangent plane [0, π)
+    // (no cardinal X/Y/Z bias so diagonal arms/legs/necks wrap perpendicular to their true axis)
+    const step = Math.PI / coarseSteps
+    for (let i = 0; i < coarseSteps; i++) {
+      const ang = i * step
+      const cand = evaluateNormal(planeNormalAt(ang), ang, strict)
+      if (!cand) continue
+      if (!best || cand.slice.perimeter < best.slice.perimeter) {
+        best = cand
+      }
     }
-  }
 
-  // Stage 1b: coarse angular sweep in tangent plane [0, π)
-  const step = Math.PI / coarseSteps
-  for (let i = 0; i < coarseSteps; i++) {
-    const cand = evaluateAngle(i * step)
-    if (!cand) continue
-    if (!best || cand.slice.perimeter < best.slice.perimeter) {
-      best = cand
-    }
-  }
-
-  // Stage 1c: add tilted hemisphere candidates around cardinal axes (±22°, ±40°)
-  // so diagonal necks/arms/collars never get trapped in a horizontal chin/torso slice
-  // (skipped on very dense sculpts >40k tris to keep hover responsive)
-  if (!isDense) {
-    const tiltDegs = [-40, -22, 22, 40]
-    const hemiAxes = [
-      new THREE.Vector3(1, 0, 0),
-      new THREE.Vector3(0, 1, 0),
-    ]
-    for (const ax of hemiAxes) {
-      for (const deg of tiltDegs) {
-        const n = new THREE.Vector3(0, 0, 1).applyAxisAngle(
-          ax,
-          (deg * Math.PI) / 180
-        )
-        const cand = evaluateNormal(n, 0)
+    // Stage 1b: cardinal fallback only if the tangent-plane sweep found nothing
+    if (!best) {
+      const cardinalNormals = [
+        new THREE.Vector3(0, 0, 1),
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(1, 0, 0),
+      ]
+      for (const cn of cardinalNormals) {
+        const cand = evaluateNormal(cn, 0, strict)
         if (!cand) continue
         if (!best || cand.slice.perimeter < best.slice.perimeter) {
           best = cand
         }
       }
     }
+
+    // Stage 1c: tilted hemisphere candidates on lighter meshes (<40k tris)
+    if (!isDense) {
+      const tiltDegs = [-40, -22, 22, 40]
+      const hemiAxes = [
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(0, 1, 0),
+      ]
+      for (const ax of hemiAxes) {
+        for (const deg of tiltDegs) {
+          const n = new THREE.Vector3(0, 0, 1).applyAxisAngle(
+            ax,
+            (deg * Math.PI) / 180
+          )
+          const cand = evaluateNormal(n, 0, strict)
+          if (!cand) continue
+          if (!best || cand.slice.perimeter < best.slice.perimeter) {
+            best = cand
+          }
+        }
+      }
+    }
+
+    return best
   }
 
+  let best = runSearch(true) ?? runSearch(false)
   if (!best) return null
 
   // Stage 2: 2-axis fine refinement around minimum perimeter plane
-  for (const fineRad of [(12 * Math.PI) / 180, (5 * Math.PI) / 180, (2 * Math.PI) / 180]) {
+  for (const fineRad of [(10 * Math.PI) / 180, (4 * Math.PI) / 180, (1.5 * Math.PI) / 180]) {
     const bestBasisRef =
       Math.abs(best.normal.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0)
     const b1 = new THREE.Vector3().crossVectors(bestBasisRef, best.normal).normalize()
@@ -581,7 +665,7 @@ export function detectAutoLoopOnMesh(
       for (const axis of axes) {
         for (const sign of [-1, 1]) {
           const tilted = best.normal.clone().applyAxisAngle(axis, sign * fineRad)
-          const cand = evaluateNormal(tilted, best.angle + sign * fineRad)
+          const cand = evaluateNormal(tilted, best.angle + sign * fineRad, false)
           if (cand && cand.slice.perimeter < best.slice.perimeter - 1e-3) {
             best = cand
             improved = true
@@ -594,7 +678,7 @@ export function detectAutoLoopOnMesh(
   let chosen = best
   if (Math.abs(tiltAngleRad) > 1e-4) {
     const tilted = best.normal.clone().applyAxisAngle(hitN, tiltAngleRad)
-    const cand = evaluateNormal(tilted, best.angle + tiltAngleRad)
+    const cand = evaluateNormal(tilted, best.angle + tiltAngleRad, false)
     if (cand) chosen = cand
   }
 

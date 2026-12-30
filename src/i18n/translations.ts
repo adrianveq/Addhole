@@ -563,6 +563,11 @@ export const translations = {
     "app.ref.custom": "Scale Reference: {name} (Right-click to replace)",
     "app.ref.banana": "Banana for scale ({len} {unit}). Right-click to import a custom model.",
     "app.layOnFace.hint": "Tap or click any highlighted surface to lay it flat on the plate",
+    "mode.solo.ghost": "Solo · Ghost ({count})",
+    "mode.solo.hidden": "Solo · Hidden ({count})",
+    "mode.solo.exit": "Exit Solo (Esc)",
+    "ctx.solo": "Solo Mode",
+    "ctx.exitSolo": "Exit Solo Mode",
 
     // App: Errors & Loading
     "app.err.booleanFailed": "Boolean update failed. Ensure solid and hole parts overlap properly.",
@@ -1238,6 +1243,11 @@ export const translations = {
     "app.ref.custom": "Wzorzec skali: {name} (PPM, aby zmienić)",
     "app.ref.banana": "Banan do skali ({len} {unit}). PPM, aby wczytać własny model.",
     "app.layOnFace.hint": "Kliknij podświetloną ściankę, aby położyć obiekt na stole",
+    "mode.solo.ghost": "Tryb Solo · Tło ({count})",
+    "mode.solo.hidden": "Tryb Solo · Ukryte ({count})",
+    "mode.solo.exit": "Wyjdź z Solo (Esc)",
+    "ctx.solo": "Tryb Solo",
+    "ctx.exitSolo": "Wyjdź z trybu Solo",
 
     // Aplikacja: Błędy i ładowanie
     "app.err.booleanFailed": "Operacja logiczna nie powiodła się. Sprawdź, czy bryły i otwory nachodzą na siebie.",

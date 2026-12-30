@@ -1,6 +1,11 @@
 import * as THREE from "three"
 import { WOOD_NOISE_GLSL } from "../three/woodShader"
+import { despeckleRgba } from "./drawingDespeckle"
 import { type BoundaryEdge, filterSmoothBoundarySeams } from "./drawingSeamFilter"
+import {
+  computeSilhouetteConfig,
+  createSilhouettePass,
+} from "./drawingSilhouettePass"
 import { extractPartIntersectionSegments } from "./meshIntersectionEdges"
 import type { ExportPartItem } from "./projectFileActions"
 import {
@@ -356,7 +361,6 @@ function computeIsoProjection(
   paperRect: DrawingRectMm
 } {
   const isoBox = layout.iso
-  const titleBlock = layout.titleBlock
   const isoRight = new THREE.Vector3().crossVectors(up, viewDir).normalize()
   const isoUp = new THREE.Vector3().crossVectors(viewDir, isoRight).normalize()
   const center = new THREE.Vector3(bounds.cx, bounds.cy, bounds.cz)
@@ -409,13 +413,7 @@ function computeIsoProjection(
   const drawW = projW * chosenIso.scale
   const drawH = projH * chosenIso.scale
 
-  const isoBoxCenterX = isoBox.x + isoBox.width / 2
-  const tbCenterX = titleBlock.x + titleBlock.width / 2
-  const desiredCenterX = (isoBoxCenterX + tbCenterX) / 2
-  const drawX = Math.max(
-    isoBox.x,
-    Math.min(isoBox.x + isoBox.width - drawW, desiredCenterX - drawW / 2)
-  )
+  const drawX = isoBox.x + (isoBox.width - drawW) / 2
   const drawY = isoBox.y + (isoBox.height - drawH) / 2
 
   return {
@@ -525,6 +523,14 @@ export function renderTechnicalDrawingViews(
     }
   }
   const hasTexturedParts = texturedScene.children.length > 0
+  const silhouettePass = createSilhouettePass()
+  const maxModelDimMm = Math.max(bounds.sizeX, bounds.sizeY, bounds.sizeZ, 1)
+  const despeckleCanvas = !options.showHiddenLines
+    ? document.createElement("canvas")
+    : null
+  const despeckleCtx = despeckleCanvas?.getContext("2d", {
+    willReadFrequently: true,
+  })
 
   try {
     const renderSingleView = (cfg: {
@@ -640,8 +646,37 @@ export function renderTechnicalDrawingViews(
 
       edgeGeo.dispose()
 
+      // Pass 4: screen-space silhouette & occlusion contours (handles high-poly
+      // organic figurines, smooth curved surfaces, and non-manifold seams)
+      const silhouetteCfg = computeSilhouetteConfig({
+        maxModelDimMm,
+        worldPerPx: (halfW * 2) / pxW,
+        pxPerMm: pxW / imgW,
+      })
+      silhouettePass.render(renderer, occluderScene, cam, pxW, pxH, silhouetteCfg)
+
+      let dataUrl: string
+      if (despeckleCanvas && despeckleCtx) {
+        if (despeckleCanvas.width !== pxW || despeckleCanvas.height !== pxH) {
+          despeckleCanvas.width = pxW
+          despeckleCanvas.height = pxH
+        } else {
+          despeckleCtx.clearRect(0, 0, pxW, pxH)
+        }
+        despeckleCtx.drawImage(renderer.domElement, 0, 0)
+        const imageData = despeckleCtx.getImageData(0, 0, pxW, pxH)
+        const pxPerMm = pxW / imgW
+        const maxSpanPx = Math.round(Math.min(14, Math.max(5, pxPerMm * 1.05)))
+        const maxPixels = Math.round(Math.min(72, Math.max(18, maxSpanPx * 4.5)))
+        despeckleRgba(imageData.data, pxW, pxH, { maxPixels, maxSpanPx })
+        despeckleCtx.putImageData(imageData, 0, 0)
+        dataUrl = despeckleCanvas.toDataURL("image/png")
+      } else {
+        dataUrl = renderer.domElement.toDataURL("image/png")
+      }
+
       return {
-        dataUrl: renderer.domElement.toDataURL("image/png"),
+        dataUrl,
         imgX: cfg.paperRect.x - padPaperMm,
         imgY: cfg.paperRect.y - padPaperMm,
         imgW,
@@ -703,6 +738,7 @@ export function renderTechnicalDrawingViews(
       isoScaleLabel: isoProj.scaleLabel,
     }
   } finally {
+    silhouettePass.dispose()
     woodFillMat?.dispose()
     metalFillMat?.dispose()
     occluderMat.dispose()

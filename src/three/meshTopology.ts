@@ -232,7 +232,7 @@ export function compactIndexedGeometry(
   return out
 }
 
-type QuantizedTriTopology = {
+export type QuantizedTriTopology = {
   triCount: number
   weldedVertCount: number
   triVerts: Int32Array
@@ -245,7 +245,7 @@ type QuantizedTriTopology = {
  * AddHole's `Math.round(coord * 1000)` welding tolerance) without calling
  * `.toNonIndexed()` or allocating per-vertex strings / JS arrays.
  */
-function buildQuantizedTriTopology(
+export function buildQuantizedTriTopology(
   geometry: THREE.BufferGeometry
 ): QuantizedTriTopology | null {
   const pos = geometry.getAttribute("position")

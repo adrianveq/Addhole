@@ -20,6 +20,7 @@ import {
   mirrorBufferGeometry,
   remeshObject,
   simplifyBufferGeometry,
+  splitGeometryIntoParts,
   subtractKeepingVoids,
   symmetrizeBufferGeometry,
 } from "./geometryOps"
@@ -43,6 +44,7 @@ type GroupCsgResponse =
         groupName?: string
       }>
     }
+  | { id: number; splitParts: GeometryData[] }
   | { id: number; error: string }
   | { id: number; progress: number; stage?: string; exact?: boolean }
 
@@ -277,6 +279,40 @@ workerScope.onmessage = async (event) => {
         if (result.geometry !== unpacked) result.geometry.dispose()
       } finally {
         unpacked.dispose()
+      }
+      return
+    }
+    if (request.type === "subtractSplit") {
+      postProgress(id, 0.25)
+      const solid = unpackGeometry(request.solid)
+      const hole = unpackGeometry(request.hole)
+      try {
+        const result = subtractKeepingVoids(solid, [{ geometry: hole }])
+        const parts = splitGeometryIntoParts(result)
+        postProgress(id, 0.9)
+        if (parts.length < 2) {
+          for (const p of parts) {
+            if (p !== result) p.dispose()
+          }
+          result.dispose()
+          workerScope.postMessage({ id, splitParts: [] }, [])
+        } else {
+          const packed = parts.map((p) => packGeometry(p))
+          const transfer = packed.flatMap((data) => [
+            data.position.buffer,
+            ...(data.index ? [data.index.buffer] : []),
+            ...(data.normal ? [data.normal.buffer] : []),
+            ...(data.color ? [data.color.buffer] : []),
+          ])
+          for (const p of parts) {
+            if (p !== result) p.dispose()
+          }
+          result.dispose()
+          workerScope.postMessage({ id, splitParts: packed }, transfer)
+        }
+      } finally {
+        solid.dispose()
+        hole.dispose()
       }
       return
     }

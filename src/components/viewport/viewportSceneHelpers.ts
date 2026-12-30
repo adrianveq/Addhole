@@ -1,6 +1,7 @@
 import * as React from "react"
 import * as THREE from "three"
 import { LengthUnit, SceneObject, ToolMode } from "../../types/editor"
+import { resolveSoloVisibility, type SoloMode } from "../../hooks/useSoloMode"
 import {
   createPrimitiveGeometry,
   normalizeBottomCenter,
@@ -222,6 +223,8 @@ export type SceneTransformSyncCtx = {
   selectedIds: string[]
   currentFolderId: string | null
   editingVectorId?: string | null
+  soloIds?: string[] | null
+  soloMode?: SoloMode
   assemblyCsgCacheRef: AssemblyCsgCacheRef
   bracketGeometryCache?: Map<string, THREE.BufferGeometry>
   onRequestAssemblyCsg: (
@@ -463,6 +466,8 @@ export function applySceneTransformSync({
   selectedIds,
   currentFolderId,
   editingVectorId,
+  soloIds,
+  soloMode = "off",
   assemblyCsgCacheRef,
   bracketGeometryCache,
   onRequestAssemblyCsg,
@@ -471,6 +476,11 @@ export function applySceneTransformSync({
   st.latestObjects = objects
   const selSet = new Set(selectedIds)
   const ghostIds = computeViewportGhostIds(objects, currentFolderId, editingVectorId)
+  const { ghostIds: soloGhostIds, hiddenIds: soloHiddenIds } =
+    resolveSoloVisibility(objects, soloIds, soloMode)
+  if (soloGhostIds) {
+    for (const id of soloGhostIds) ghostIds.add(id)
+  }
   const focusDimmedIds = computeToolFocusDimmedIds(
     objects,
     selectedIds,
@@ -486,7 +496,7 @@ export function applySceneTransformSync({
     if (obj.isAssembly) {
       const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
       if (!groupNode) continue
-      groupNode.visible = obj.visible
+      groupNode.visible = obj.visible && !soloHiddenIds?.has(obj.id)
       groupNode.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
       groupNode.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
       groupNode.rotation.set(
@@ -499,7 +509,9 @@ export function applySceneTransformSync({
     }
     const mesh = st.meshMap.get(obj.id)
     if (!mesh) continue
-    mesh.visible = obj.visible
+    mesh.visible = mesh.userData.__hiddenByOrganicCut
+      ? false
+      : obj.visible && !soloHiddenIds?.has(obj.id)
     mesh.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
     mesh.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
     mesh.rotation.set(
@@ -532,9 +544,10 @@ export function applySceneTransformSync({
       (child) =>
         child.parentId === obj.id &&
         !child.isGhostContext &&
-        child.visible
+        child.visible &&
+        !soloHiddenIds?.has(child.id)
     )
-    if (obj.visible && !isAncestorOfCurrent && hasVisibleChild) {
+    if (!soloHiddenIds?.has(obj.id) && obj.visible && !isAncestorOfCurrent && hasVisibleChild) {
       refreshAssemblyAppearanceInScene(obj.id, objects, {
         meshMap: st.meshMap,
         objectMap: st.objectMap,
@@ -542,6 +555,7 @@ export function applySceneTransformSync({
         assemblyCsgCacheRef,
         selectedIds,
         ghostIds: visualDimmedIds,
+        hiddenIds: soloHiddenIds ?? undefined,
         onRequestAssemblyCsg,
       })
     } else {
@@ -566,7 +580,12 @@ export function applySceneTransformSync({
   })
 
   const activeSelected = objects.filter(
-    (o) => selSet.has(o.id) && o.visible && !o.isGhostContext && !ghostIds.has(o.id)
+    (o) =>
+      selSet.has(o.id) &&
+      o.visible &&
+      !o.isGhostContext &&
+      !ghostIds.has(o.id) &&
+      !soloHiddenIds?.has(o.id)
   )
   if (activeSelected.length > 0) {
     const combinedBox = new THREE.Box3()
@@ -682,6 +701,7 @@ export type AssemblySceneCtx = {
   assemblyCsgCacheRef: AssemblyCsgCacheRef
   selectedIds: string[]
   ghostIds?: ReadonlySet<string>
+  hiddenIds?: ReadonlySet<string>
   onRequestAssemblyCsg: (
     groupId: string,
     options?: { quiet?: boolean }
@@ -748,7 +768,8 @@ export function refreshAssemblyAppearanceInScene(
       if (!mesh) continue
       const isChildGhosted =
         Boolean(child.isGhostContext) || Boolean(ctx.ghostIds?.has(child.id))
-      mesh.visible = child.visible && !child.isGhostContext
+      mesh.visible =
+        child.visible && !child.isGhostContext && !ctx.hiddenIds?.has(child.id)
       const material = mesh.material
       if (material instanceof THREE.MeshStandardMaterial) {
         applySceneObjectMeshAppearance(

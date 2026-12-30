@@ -1,14 +1,4 @@
 import * as React from "react"
-import {
-  applyCutPiecesToInstances,
-  splitObjectByPlaneAsync,
-  splitObjectByPlanePiecesAsync,
-} from "./three/cutPlaneOps"
-import { splitObjectByOrganicCurveAsync } from "./three/organicCutOps"
-import { splitObjectByLineAsync, hasLineBlade } from "./three/lineCutOps"
-import { resampleAndSnapClosedLoop } from "./three/curveSurfaceSnap"
-import type { BevelClampingWarning } from "./three/bevelGeometry"
-import type { BevelTopologyStatus } from "./components/viewport/useViewportBevel"
 import * as THREE from "three"
 import { getTransformHome } from "./utils/transformHome"
 import {
@@ -17,7 +7,6 @@ import {
 } from "./utils/diagnostics"
 import {
   trackAppError,
-  trackExport,
   trackImport,
   trackProjectSave,
   trackToolUsed,
@@ -25,10 +14,21 @@ import {
 import { clearStoredSettings, safeGetItem, safeGetItemWithLegacy, safeRemoveItem, safeSetItem } from "./utils/safeStorage"
 import { useUndoRedo } from "./hooks/useUndoRedo"
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts"
+import { computeSoloOtherIds, useSoloMode } from "./hooks/useSoloMode"
+import {
+  applyTransformDelta,
+  computeTransformDelta,
+  selectionMatchesIds,
+  type PowerDuplicateSession,
+  type TransformDelta,
+} from "./utils/powerDuplicate"
 import { usePanelLayout } from "./hooks/usePanelLayout"
 import { isSinglePanelOnlyViewport } from "./hooks/useViewportLayout"
 import { useWatertightCheck } from "./hooks/useWatertightCheck"
 import { useMeasurements } from "./hooks/useMeasurements"
+import { useCutActions } from "./hooks/useCutActions"
+import { useBevelActions } from "./hooks/useBevelActions"
+import { useExportActions } from "./hooks/useExportActions"
 import { ModeBanners } from "./components/app/ModeBanners"
 import { HighPolyBanner } from "./components/app/HighPolyBanner"
 import { AutosaveQuotaBanner } from "./components/app/AutosaveQuotaBanner"
@@ -43,10 +43,6 @@ import {
   DEFAULT_ARRAY_PARAMS,
   BevelEdgeDescriptor,
   BevelMode,
-  BevelModifierEntry,
-  BevelProfile,
-  BevelSelectionScope,
-  nextBevelColorIndex,
   ConfirmDialogState,
   DEFAULT_EDGE_SIZE_MM,
   DEFAULT_PIPE_DIMENSIONS,
@@ -74,13 +70,6 @@ import {
   VectorPoint,
   ClippingPreviewState,
   DEFAULT_CLIPPING_PREVIEW,
-  DEFAULT_CUT_PLANE_STATE,
-  CutPlaneState,
-  CutToolMode,
-  DEFAULT_ORGANIC_CUT_STATE,
-  DEFAULT_LINE_CUT_STATE,
-  type LineCutState,
-  OrganicCutState,
 } from "./types/editor"
 import { hasActiveClipSection } from "./three/clippingPreview"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
@@ -187,14 +176,9 @@ import {
   splitGeometryIntoParts,
 } from "./three/geometryOps"
 import { compactIndexedGeometry } from "./three/meshTopology"
-import {
-  applyBevelResultWithStack,
-  getStageInputGeometry,
-} from "./three/modifierStack"
 import { createTextShapeGeometry } from "./three/textShape"
 import { computeMinWorldZForGeometry } from "./three/meshBvh"
 import {
-  createGroupCsgExportTask,
   createGroupCsgTask,
   packGeometry,
   packSceneObject,
@@ -227,15 +211,8 @@ import {
   shouldAutoSyncTextObjectName,
 } from "./utils/appHelpers"
 import {
-  buildExportFilename,
-  exportPartsTo3mfBlob,
-  exportPartsToGlbBlob,
-  exportPartsToObjBlob,
-  exportPartsToStlBlob,
-  exportPartsToStlZipBlob,
   saveProjectToFile,
 } from "./utils/projectFileActions"
-import type { ExportFormat } from "./utils/exportVolume"
 import { computeAlignDeltas, computeDistributeDeltas } from "./utils/alignHelpers"
 
 type HistoryStacks = { past: EditorSnapshot[]; future: EditorSnapshot[] }
@@ -482,6 +459,14 @@ export function AddHoleModelViewer() {
   const hydratedRef = React.useRef(false)
 
   const [objects, setObjects] = React.useState<SceneObject[]>([])
+  const {
+    soloIds,
+    soloMode,
+    soloActive,
+    soloCount,
+    cycleSolo,
+    exitSolo,
+  } = useSoloMode(objects)
 
   React.useEffect(() => {
     commitObjectsRef.current = commitObjects
@@ -506,39 +491,7 @@ export function AddHoleModelViewer() {
   const [clippingPreview, setClippingPreview] = React.useState(
     DEFAULT_CLIPPING_PREVIEW
   )
-  const [cutToolMode, setCutToolMode] = React.useState<CutToolMode>("plane")
-  const [cutPlaneState, setCutPlaneState] = React.useState<CutPlaneState>(
-    DEFAULT_CUT_PLANE_STATE
-  )
-  const [organicCutState, setOrganicCutState] = React.useState<OrganicCutState>(
-    DEFAULT_ORGANIC_CUT_STATE
-  )
-  const [lineCutState, setLineCutState] = React.useState<LineCutState>(
-    DEFAULT_LINE_CUT_STATE
-  )
-  const [organicCutSelfIntersection, setOrganicCutSelfIntersection] =
-    React.useState(false)
-  const [cutError, setCutError] = React.useState<string | null>(null)
-  const [bevelEntries, setBevelEntries] = React.useState<BevelModifierEntry[]>([])
-  const [activeBevelEntryId, setActiveBevelEntryId] = React.useState<string | null>(null)
-  const [bevelSelectionScope, setBevelSelectionScope] =
-    React.useState<BevelSelectionScope>("chain")
-  const [bevelStatus, setBevelStatus] = React.useState<BevelTopologyStatus | null>(null)
-  const [bevelWarnings, setBevelWarnings] = React.useState<BevelClampingWarning[]>([])
-  const [bevelPreviewWarnings, setBevelPreviewWarnings] = React.useState<BevelClampingWarning[]>([])
   const [repairingMesh, setRepairingMesh] = React.useState(false)
-  const [bevelError, setBevelError] = React.useState<string | null>(null)
-  const [bevelBusy, setBevelBusy] = React.useState(false)
-  const [bevelDragLive, setBevelDragLive] = React.useState(false)
-  const [bevelDebouncing, setBevelDebouncing] = React.useState(false)
-  const [bevelPreviewOnlyEdges, setBevelPreviewOnlyEdges] = React.useState<
-    BevelEdgeDescriptor[] | null
-  >(null)
-  const bevelDebounceRef = React.useRef<number | null>(null)
-  const bevelTaskRef = React.useRef<ReturnType<typeof createGroupCsgTask> | null>(null)
-  const bevelLastCommittedSigRef = React.useRef<string>("")
-  const bevelEntriesRef = React.useRef<BevelModifierEntry[]>([])
-  bevelEntriesRef.current = bevelEntries
   const [isOrtho, setIsOrtho] = React.useState(false)
   const [colorPopoverId, setColorPopoverId] = React.useState<string | null>(null)
   const [confirmDialog, setConfirmDialog] =
@@ -2670,7 +2623,8 @@ export function AddHoleModelViewer() {
       sourceIdByCloneId: Map<string, string>,
       getCachedCsg: (
         srcId: string
-      ) => { geometry: THREE.BufferGeometry; partCount: number } | undefined
+      ) => { geometry: THREE.BufferGeometry; partCount: number } | undefined,
+      onCommitted?: () => void
     ) => {
       const missing: Array<{ asm: SceneObject; sig: string }> = []
       for (const asm of clones) {
@@ -2696,6 +2650,7 @@ export function AddHoleModelViewer() {
         commitObjects((prev) => [...prev, ...clones])
         setSelectedIds(rootCloneIds)
         revealClonedRoots(rootCloneIds)
+        onCommitted?.()
       }
 
       if (!missing.length) {
@@ -2738,65 +2693,162 @@ export function AddHoleModelViewer() {
     [commitObjects, revealClonedRoots]
   )
 
-  const duplicateSelected = React.useCallback(() => {
-    if (!selectedIds.length) return
-    const inGroup = Boolean(editingGroupState)
-    if (!inGroup) {
-      const { clones, rootCloneIds, sourceIdByCloneId } =
-        duplicateSelectionTree(
-          objects,
-          selectedIds,
-          currentFolderId,
-          uid,
-          { x: 0, y: 0 }
-        )
-      if (!clones.length) return
-      commitClonedTree(clones, rootCloneIds, sourceIdByCloneId, (srcId) => {
-        const srcAsm = objects.find((o) => o.id === srcId && o.isAssembly)
-        if (!srcAsm) return undefined
-        const cached = assemblyCsgCacheRef.current.get(srcId)
-        if (!cached) return undefined
-        return cached.sig === assemblyCsgSignature(objects, srcAsm)
-          ? cached
-          : undefined
-      })
-      return
+  const powerDupSessionRef = React.useRef<PowerDuplicateSession | null>(null)
+  React.useEffect(() => {
+    const sess = powerDupSessionRef.current
+    if (sess && !selectionMatchesIds(selectedIds, sess.cloneIds)) {
+      powerDupSessionRef.current = null
     }
-    const sources = objects.filter(
-      (o) => selectedIds.includes(o.id) && !o.isGhostContext
-    )
-    if (!sources.length) return
-    const namePool = [...objects]
-    const clones = sources.map((o, i) => {
-      const nextName = nextCopyName(o.name, namePool)
-      const cloned: SceneObject = {
-        ...o,
-        id: uid(`dup_${i}`),
-        name: nextName,
-        geometry: o.geometry.clone(),
-        scale: { ...o.scale },
-        pos: { ...o.pos },
-        rot: { ...o.rot },
-        isGroupMember: inGroup ? true : o.isGroupMember,
-        isGhostContext: false,
-        groupChildren: inGroup ? undefined : o.groupChildren,
+  }, [selectedIds])
+
+  // Exit Solo if user picks an object outside Solo from the Objects tree.
+  React.useEffect(() => {
+    if (!soloActive || !soloIds?.length || selectedIds.length === 0) return
+    const others = computeSoloOtherIds(objects, soloIds)
+    if (selectedIds.some((id) => others.has(id))) {
+      exitSolo()
+    }
+  }, [selectedIds, soloActive, soloIds, objects, exitSolo])
+
+  const cloneSelectionWithDelta = React.useCallback(
+    (delta?: TransformDelta) => {
+      if (!selectedIds.length) return
+      const inGroup = Boolean(editingGroupState)
+      if (!inGroup) {
+        const { clones, rootCloneIds, sourceIdByCloneId } =
+          duplicateSelectionTree(
+            objects,
+            selectedIds,
+            currentFolderId,
+            uid,
+            { x: 0, y: 0 }
+          )
+        if (!clones.length) return
+        const rootSet = new Set(rootCloneIds)
+        const transformedClones = delta
+          ? clones.map((c) => {
+              if (!rootSet.has(c.id)) return c
+              const next = applyTransformDelta(
+                { pos: c.pos, rot: c.rot, scale: c.scale },
+                delta
+              )
+              return { ...c, ...next }
+            })
+          : clones
+        const anchorId = rootCloneIds[rootCloneIds.length - 1]
+        const anchorObj = transformedClones.find((c) => c.id === anchorId)
+        const seedSession = () => {
+          if (!anchorObj) return
+          powerDupSessionRef.current = {
+            cloneIds: rootCloneIds,
+            anchorId: anchorObj.id,
+            base: {
+              pos: { ...anchorObj.pos },
+              rot: { ...anchorObj.rot },
+              scale: { ...anchorObj.scale },
+            },
+            stepDelta: delta,
+          }
+        }
+        commitClonedTree(
+          transformedClones,
+          rootCloneIds,
+          sourceIdByCloneId,
+          (srcId) => {
+            const srcAsm = objects.find((o) => o.id === srcId && o.isAssembly)
+            if (!srcAsm) return undefined
+            const cached = assemblyCsgCacheRef.current.get(srcId)
+            if (!cached) return undefined
+            return cached.sig === assemblyCsgSignature(objects, srcAsm)
+              ? cached
+              : undefined
+          },
+          seedSession
+        )
+        return
       }
-      namePool.push(cloned)
-      return cloned
-    })
-    commitObjects((prev) => [...prev, ...clones])
-    const cloneIds = clones.map((c) => c.id)
-    setSelectedIds(cloneIds)
-    revealClonedRoots(cloneIds)
-  }, [
-    selectedIds,
-    editingGroupState,
-    currentFolderId,
-    objects,
-    commitObjects,
-    commitClonedTree,
-    revealClonedRoots,
-  ])
+      const sources = objects.filter(
+        (o) => selectedIds.includes(o.id) && !o.isGhostContext
+      )
+      if (!sources.length) return
+      const namePool = [...objects]
+      const clones = sources.map((o, i) => {
+        const nextName = nextCopyName(o.name, namePool)
+        const baseTransform = {
+          pos: { ...o.pos },
+          rot: { ...o.rot },
+          scale: { ...o.scale },
+        }
+        const nextTransform = delta
+          ? applyTransformDelta(baseTransform, delta)
+          : baseTransform
+        const cloned: SceneObject = {
+          ...o,
+          id: uid(`dup_${i}`),
+          name: nextName,
+          geometry: o.geometry.clone(),
+          scale: nextTransform.scale,
+          pos: nextTransform.pos,
+          rot: nextTransform.rot,
+          isGroupMember: inGroup ? true : o.isGroupMember,
+          isGhostContext: false,
+          groupChildren: inGroup ? undefined : o.groupChildren,
+        }
+        namePool.push(cloned)
+        return cloned
+      })
+      const cloneIds = clones.map((c) => c.id)
+      const anchorObj = clones[clones.length - 1]
+      if (anchorObj) {
+        powerDupSessionRef.current = {
+          cloneIds,
+          anchorId: anchorObj.id,
+          base: {
+            pos: { ...anchorObj.pos },
+            rot: { ...anchorObj.rot },
+            scale: { ...anchorObj.scale },
+          },
+          stepDelta: delta,
+        }
+      }
+      commitObjects((prev) => [...prev, ...clones])
+      setSelectedIds(cloneIds)
+      revealClonedRoots(cloneIds)
+    },
+    [
+      selectedIds,
+      editingGroupState,
+      currentFolderId,
+      objects,
+      commitObjects,
+      commitClonedTree,
+      revealClonedRoots,
+    ]
+  )
+
+  const duplicateSelected = React.useCallback(() => {
+    cloneSelectionWithDelta()
+  }, [cloneSelectionWithDelta])
+
+  const powerDuplicateSelected = React.useCallback(() => {
+    const sess = powerDupSessionRef.current
+    if (sess && selectionMatchesIds(selectedIds, sess.cloneIds)) {
+      const anchor = objects.find((o) => o.id === sess.anchorId)
+      if (anchor) {
+        const liveDelta = computeTransformDelta(sess.base, {
+          pos: anchor.pos,
+          rot: anchor.rot,
+          scale: anchor.scale,
+        })
+        const effectiveDelta = liveDelta ?? sess.stepDelta
+        if (effectiveDelta) {
+          cloneSelectionWithDelta(effectiveDelta)
+          return
+        }
+      }
+    }
+    cloneSelectionWithDelta()
+  }, [cloneSelectionWithDelta, objects, selectedIds])
 
   const handleApplyArray = React.useCallback(() => {
     if (arrayParams.mode === "off" || !selectedIds.length) return
@@ -3460,6 +3512,56 @@ export function AddHoleModelViewer() {
     snapStepMm,
     snapPositionValue,
     sceneRef,
+    toolMode,
+    soloActive,
+    exitSolo,
+    toggleSolo: () => cycleSolo(selectedIds),
+    powerDuplicateSelected,
+    canGroupSelected,
+    handleGroupSelected: () => void handleGroupSelected(),
+    canUngroupSelected,
+    handleUngroupSelected: () => handleUngroupSelected(),
+    openAddMenu: () => setAddMenuOpen(true),
+    unhideAllObjects: () => {
+      commitObjects((prev) =>
+        prev.some((o) => !o.visible)
+          ? prev.map((o) => (o.visible ? o : { ...o, visible: true }))
+          : prev
+      )
+    },
+    toggleGroupIsolation: () => {
+      if (editingGroupState) {
+        exitGroupIsolation()
+      } else if (primarySelectedId) {
+        const target = objects.find((o) => o.id === primarySelectedId)
+        if (target?.isAssembly) {
+          exitSolo()
+          enterGroupIsolation(target.id)
+        }
+      }
+    },
+    toggleSelectedHole: () => {
+      if (!selectedIds.length) return
+      patchSelected((o) => ({ ...o, isHole: !o.isHole }))
+    },
+    toggleLayOnFace: () => {
+      setLayOnFaceMode((v) => !v)
+    },
+    canLayOnFace: Boolean(selectedObj && !selectedObj.isAssembly && selectedIds.length === 1),
+    toggleOrthoMode: () => {
+      const next = !isOrtho
+      setIsOrtho(next)
+      sceneRef.current?.setOrthoMode(next)
+    },
+    selectAllInView: () => {
+      const children = directChildrenInFolder(objects, currentFolderId)
+      if (!soloActive || !soloIds?.length) {
+        setSelectedIds(children.map((o) => o.id))
+        return
+      }
+      const others = computeSoloOtherIds(objects, soloIds)
+      setSelectedIds(children.filter((o) => !others.has(o.id)).map((o) => o.id))
+    },
   })
 
   const handleImportRefModel = async (file: File) => {
@@ -3740,1238 +3842,86 @@ export function AddHoleModelViewer() {
     setSelectedIds(restored.map((r) => r.id))
   }
 
-  const cutBoundsCm = React.useMemo(() => {
-    if (!selectedObj || selectedObj.isAssembly || !selectedObj.geometry) {
-      return { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }
-    }
-    const m = worldMatrixOf(objects, selectedObj)
-    selectedObj.geometry.computeBoundingBox()
-    const bb = selectedObj.geometry.boundingBox
-    if (!bb || bb.isEmpty()) {
-      return { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }
-    }
-    const worldBb = bb.clone().applyMatrix4(m)
-    return {
-      min: { x: worldBb.min.x / 10, y: worldBb.min.y / 10, z: worldBb.min.z / 10 },
-      max: { x: worldBb.max.x / 10, y: worldBb.max.y / 10, z: worldBb.max.z / 10 },
-    }
-  }, [objects, selectedObj])
+  const {
+    cutToolMode,
+    setCutToolMode,
+    cutPlaneState,
+    setCutPlaneState,
+    organicCutState,
+    setOrganicCutState,
+    lineCutState,
+    setLineCutState,
+    organicCutSelfIntersection,
+    setOrganicCutSelfIntersection,
+    cutError,
+    setCutError,
+    cutDeleteHover,
+    setCutDeleteHover,
+    cutBoundsCm,
+    resetCutPlaneToSelected,
+    handleApplyCut,
+    handleDeleteCut,
+    handleApplyCurveCut,
+    handleResampleCurvePoints,
+    handleApplyLineCut,
+    handleInvertCut,
+  } = useCutActions({
+    objects,
+    selectedIds,
+    selectedObj,
+    toolMode,
+    setToolMode,
+    setSelectedIds,
+    commitObjects,
+    confirmBakeModifiersIfNeeded,
+    runCsgTask,
+    setLoadingText,
+    setShowLoadingOverlay,
+    sceneRef,
+    t,
+  })
 
-  const resetCutPlaneToSelected = React.useCallback(() => {
-    setCutError(null)
-    if (!selectedObj || selectedObj.isAssembly || !selectedObj.geometry) {
-      setCutPlaneState(DEFAULT_CUT_PLANE_STATE)
-      return
-    }
-    const m = worldMatrixOf(objects, selectedObj)
-    selectedObj.geometry.computeBoundingBox()
-    const bb = selectedObj.geometry.boundingBox
-    if (!bb || bb.isEmpty()) {
-      setCutPlaneState(DEFAULT_CUT_PLANE_STATE)
-      return
-    }
-    const center = bb.getCenter(new THREE.Vector3()).applyMatrix4(m)
-    setCutPlaneState({
-      pos: {
-        x: Number((center.x / 10).toFixed(2)),
-        y: Number((center.y / 10).toFixed(2)),
-        z: Number((center.z / 10).toFixed(2)),
-      },
-      rot: { x: 0, y: 0, z: 0 },
-    })
-  }, [objects, selectedObj])
-
-  const lastCutObjectIdRef = React.useRef<string | null>(null)
-  const lastCutBoundsCenterRef = React.useRef<{ x: number; y: number; z: number } | null>(null)
-  React.useEffect(() => {
-    if (toolMode !== "cut") {
-      lastCutObjectIdRef.current = null
-      lastCutBoundsCenterRef.current = null
-      setCutError(null)
-      return
-    }
-    const curId = selectedObj?.id ?? null
-    if (!curId || selectedObj?.isAssembly || !selectedObj?.geometry) {
-      lastCutObjectIdRef.current = null
-      lastCutBoundsCenterRef.current = null
-      return
-    }
-    const curCenter = {
-      x: (cutBoundsCm.min.x + cutBoundsCm.max.x) / 2,
-      y: (cutBoundsCm.min.y + cutBoundsCm.max.y) / 2,
-      z: (cutBoundsCm.min.z + cutBoundsCm.max.z) / 2,
-    }
-    if (curId !== lastCutObjectIdRef.current) {
-      lastCutObjectIdRef.current = curId
-      lastCutBoundsCenterRef.current = curCenter
-      resetCutPlaneToSelected()
-    } else if (lastCutBoundsCenterRef.current) {
-      const dx = curCenter.x - lastCutBoundsCenterRef.current.x
-      const dy = curCenter.y - lastCutBoundsCenterRef.current.y
-      const dz = curCenter.z - lastCutBoundsCenterRef.current.z
-      if (Math.abs(dx) > 1e-4 || Math.abs(dy) > 1e-4 || Math.abs(dz) > 1e-4) {
-        lastCutBoundsCenterRef.current = curCenter
-        setCutPlaneState((prev) => ({
-          ...prev,
-          pos: {
-            x: Number((prev.pos.x + dx).toFixed(2)),
-            y: Number((prev.pos.y + dy).toFixed(2)),
-            z: Number((prev.pos.z + dz).toFixed(2)),
-          },
-        }))
-      }
-    } else {
-      lastCutBoundsCenterRef.current = curCenter
-    }
-  }, [toolMode, selectedObj?.id, selectedObj?.isAssembly, selectedObj?.geometry, cutBoundsCm, resetCutPlaneToSelected])
-
-  const [cutDeleteHover, setCutDeleteHover] = React.useState(false)
-
-  const performCut = React.useCallback(
-    async (keepSide: "both" | "B"): Promise<string[] | null> => {
-      if (!selectedObj || selectedObj.isAssembly) return null
-      if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return null
-      setCutError(null)
-      setLoadingText("Cutting...")
-      // Show overlay at once only for big meshes (blocking work); otherwise the delayed overlay avoids flicker on fast cuts.
-      const bigMesh = selectedObj ? getTriangleCount(selectedObj.geometry) > 100000 : false
-      if (bigMesh) setShowLoadingOverlay(true)
-      await new Promise((r) => setTimeout(r, bigMesh ? 30 : 0))
-      const subtractFn = async (
-        solid: THREE.BufferGeometry,
-        hole: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "subtract",
-          solid: packGeometry(solid),
-          hole: packGeometry(hole),
-        })
-        return res.geometry
-      }
-      const parentMat = parentWorldMatrix(objects, selectedObj.parentId ?? null)
-
-      try {
-        if (selectedObj.instanceGroupId) {
-          const pieces = await splitObjectByPlanePiecesAsync(
-            selectedObj,
-            cutPlaneState,
-            subtractFn,
-            keepSide,
-            parentMat
-          )
-          if (!pieces || pieces.length === 0) {
-            setCutError(t("inspector.cut.errEmpty"))
-            return null
-          }
-          let nextSelectedIds: string[] = []
-          commitObjects((prev) => {
-            const { nextObjects, selectedResultIds } = applyCutPiecesToInstances(
-              prev,
-              selectedObj,
-              pieces,
-              uid
-            )
-            nextSelectedIds = selectedResultIds
-            return nextObjects
-          })
-          return nextSelectedIds
-        }
-
-        const results = await splitObjectByPlaneAsync(
-          selectedObj,
-          cutPlaneState,
-          uid,
-          subtractFn,
-          keepSide,
-          parentMat
-        )
-        if (!results || results.length === 0) {
-          setCutError(t("inspector.cut.errEmpty"))
-          return null
-        }
-        commitObjects((prev) =>
-          prev.flatMap((o) => (o.id === selectedObj.id ? results : [o]))
-        )
-        return results.map((r) => r.id)
-      } catch (err) {
-        if (err instanceof Error && /cancel/i.test(err.message)) return null
-        setCutError(t("inspector.cut.errEmpty"))
-        return null
-      } finally {
-        setLoadingText("")
-      }
-    },
-    [commitObjects, confirmBakeModifiersIfNeeded, cutPlaneState, objects, runCsgTask, selectedObj, t]
-  )
-
-  const handleApplyCut = React.useCallback(async () => {
-    const nextIds = await performCut("both")
-    if (!nextIds?.length) return
-    setSelectedIds(nextIds)
-    setToolMode("transform")
-  }, [performCut])
-
-  const handleDeleteCut = React.useCallback(async () => {
-    const nextIds = await performCut("B")
-    if (!nextIds?.length) return
-    setCutDeleteHover(false)
-    lastCutObjectIdRef.current = nextIds[0]
-    lastCutBoundsCenterRef.current = null
-    setSelectedIds(nextIds)
-  }, [performCut])
-
-  const lastOrganicTargetRef = React.useRef<string | null>(null)
-  const lastCurveCutRef = React.useRef<{
-    objectId: string
-    beforeGeometry: THREE.BufferGeometry
-    state: OrganicCutState
-  } | null>(null)
-  React.useEffect(() => {
-    const nextTarget =
-      toolMode === "cut" && selectedIds.length === 1 ? selectedIds[0] : null
-    const saved = lastCurveCutRef.current
-    if (
-      saved &&
-      nextTarget === saved.objectId &&
-      selectedObj?.geometry === saved.beforeGeometry
-    ) {
-      setCutToolMode("curve")
-      setOrganicCutState(saved.state)
-      setCutError(null)
-      lastOrganicTargetRef.current = nextTarget
-      lastCurveCutRef.current = null
-      return
-    }
-    if (nextTarget !== lastOrganicTargetRef.current) {
-      lastOrganicTargetRef.current = nextTarget
-      setOrganicCutState((prev) =>
-        prev.points.length === 0 && !prev.closed
-          ? prev
-          : { ...prev, points: [], closed: false }
-      )
-      setOrganicCutSelfIntersection(false)
-      setCutError(null)
-    }
-  }, [toolMode, selectedIds, selectedObj])
-
-  const handleApplyCurveCut = React.useCallback(
-    async (mode: "both" | "deleteSmallest") => {
-      if (!selectedObj || selectedObj.isAssembly) return
-      if (organicCutState.points.length < 3) {
-        setCutError(t("inspector.cut.curveNeedClosed"))
-        return
-      }
-      const effectiveState: OrganicCutState = organicCutState.closed
-        ? organicCutState
-        : { ...organicCutState, closed: true }
-      if (!organicCutState.closed) {
-        setOrganicCutState(effectiveState)
-      }
-      if (!(await confirmBakeModifiersIfNeeded([selectedObj]))) return
-      trackToolUsed("curve_cut")
-      setCutError(null)
-      setLoadingText("Cutting...")
-      // Show overlay at once only for big meshes (blocking work); otherwise the delayed overlay avoids flicker on fast cuts.
-      const bigMesh = selectedObj ? getTriangleCount(selectedObj.geometry) > 100000 : false
-      if (bigMesh) setShowLoadingOverlay(true)
-      await new Promise((r) => setTimeout(r, bigMesh ? 30 : 0))
-
-      const subtractFn = async (
-        solid: THREE.BufferGeometry,
-        hole: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "subtract",
-          solid: packGeometry(solid),
-          hole: packGeometry(hole),
-        })
-        return res.geometry
-      }
-      const intersectFn = async (
-        solid: THREE.BufferGeometry,
-        mask: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "intersect",
-          solid: packGeometry(solid),
-          hole: packGeometry(mask),
-        })
-        return res.geometry
-      }
-
-      try {
-        const effectiveMode =
-          mode === "deleteSmallest" && effectiveState.invertDeleteSide
-            ? "deleteLargest"
-            : mode
-        const result = await splitObjectByOrganicCurveAsync(
-          selectedObj,
-          effectiveState,
-          subtractFn,
-          effectiveMode,
-          intersectFn
-        )
-        if ("status" in result) {
-          setCutError(
-            result.status === "invalid"
-              ? t("inspector.cut.curveNeedClosed")
-              : t("inspector.cut.curveNotSplit")
-          )
-          return
-        }
-        lastCurveCutRef.current = {
-          objectId: selectedObj.id,
-          beforeGeometry: selectedObj.geometry,
-          state: effectiveState,
-        }
-        let nextSelectedIds: string[] = []
-        commitObjects((prev) => {
-          const { nextObjects, selectedResultIds } = applyCutPiecesToInstances(
-            prev,
-            selectedObj,
-            result.pieces,
-            uid
-          )
-          nextSelectedIds = selectedResultIds
-          return nextObjects
-        })
-        setOrganicCutState((prev) => ({ ...prev, points: [], closed: false }))
-        setOrganicCutSelfIntersection(false)
-        if (nextSelectedIds.length > 0) setSelectedIds([nextSelectedIds[0]])
-      } catch (err) {
-        if (err instanceof Error && /cancel/i.test(err.message)) return
-        setCutError(t("inspector.cut.errEmpty"))
-      } finally {
-        setLoadingText("")
-      }
-    },
-    [
-      commitObjects,
-      confirmBakeModifiersIfNeeded,
-      organicCutState,
-      runCsgTask,
-      selectedObj,
-      t,
-    ]
-  )
-
-  const handleResampleCurvePoints = React.useCallback(
-    (targetCount: number) => {
-      const clamped = Math.max(4, Math.min(32, Math.round(targetCount)))
-      const mesh = selectedObj
-        ? sceneRef.current?.meshMap.get(selectedObj.id)
-        : undefined
-      setOrganicCutState((prev) => {
-        if (prev.points.length < 3) {
-          return { ...prev, autoLoopPoints: clamped }
-        }
-        return {
-          ...prev,
-          autoLoopPoints: clamped,
-          points: resampleAndSnapClosedLoop(
-            prev.points,
-            clamped,
-            mesh?.geometry
-          ),
-        }
-      })
-    },
-    [selectedObj]
-  )
-
-  const handleApplyLineCut = React.useCallback(
-    async (mode: "both" | "deleteSmallest") => {
-      if (!selectedObj || selectedObj.isAssembly) return
-      if (!hasLineBlade(lineCutState)) {
-        setCutError(t("inspector.cut.lineNeedPoints"))
-        return
-      }
-      setCutError(null)
-      setCutDeleteHover(false)
-      const ok = await confirmBakeModifiersIfNeeded([selectedObj])
-      if (!ok) return
-      setLoadingText("Cutting...")
-      // Show overlay at once only for big meshes (blocking work); otherwise the delayed overlay avoids flicker on fast cuts.
-      const bigMesh = selectedObj ? getTriangleCount(selectedObj.geometry) > 100000 : false
-      if (bigMesh) setShowLoadingOverlay(true)
-      await new Promise((r) => setTimeout(r, bigMesh ? 30 : 0))
-      const effectiveMode: "both" | "deleteSmallest" | "deleteLargest" =
-        mode === "deleteSmallest" && lineCutState.invertDeleteSide
-          ? "deleteLargest"
-          : mode
-      const subtractFn = async (
-        solid: THREE.BufferGeometry,
-        hole: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "subtract",
-          solid: packGeometry(solid),
-          hole: packGeometry(hole),
-        })
-        return res.geometry
-      }
-      const intersectFn = async (
-        solid: THREE.BufferGeometry,
-        mask: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "intersect",
-          solid: packGeometry(solid),
-          hole: packGeometry(mask),
-        })
-        return res.geometry
-      }
-
-      try {
-        const result = await splitObjectByLineAsync(
-          selectedObj,
-          lineCutState,
-          subtractFn,
-          effectiveMode,
-          intersectFn
-        )
-        if ("status" in result) {
-          setCutError(
-            result.status === "invalid"
-              ? t("inspector.cut.lineNeedPoints")
-              : t("inspector.cut.lineNotSplit")
-          )
-          return
-        }
-        let nextSelectedIds: string[] = []
-        commitObjects((prev) => {
-          const { nextObjects, selectedResultIds } = applyCutPiecesToInstances(
-            prev,
-            selectedObj,
-            result.pieces,
-            uid
-          )
-          nextSelectedIds = selectedResultIds
-          return nextObjects
-        })
-        if (nextSelectedIds.length > 0) setSelectedIds([nextSelectedIds[0]])
-        setLineCutState((prev) => ({
-          ...prev,
-          frontA: null,
-          frontB: null,
-          backA: null,
-          backB: null,
-        }))
-      } catch (err) {
-        if (err instanceof Error && /cancel/i.test(err.message)) return
-        setCutError(t("inspector.cut.errEmpty"))
-      } finally {
-        setLoadingText("")
-      }
-    },
-    [
-      commitObjects,
-      confirmBakeModifiersIfNeeded,
-      lineCutState,
-      runCsgTask,
-      selectedObj,
-      t,
-    ]
-  )
-
-  const handleInvertCut = React.useCallback(() => {
-    if (cutToolMode === "line") {
-      setLineCutState((prev) => ({
-        ...prev,
-        invertDeleteSide: !prev.invertDeleteSide,
-      }))
-      return
-    }
-    if (cutToolMode === "curve") {
-      setOrganicCutState((prev) => ({
-        ...prev,
-        invertDeleteSide: !prev.invertDeleteSide,
-      }))
-      return
-    }
-    setCutPlaneState((prev) => {
-      const deg2rad = Math.PI / 180
-      const q = new THREE.Quaternion().setFromEuler(
-        new THREE.Euler(
-          prev.rot.x * deg2rad,
-          prev.rot.y * deg2rad,
-          prev.rot.z * deg2rad,
-          "ZYX"
-        )
-      )
-      q.multiply(
-        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI)
-      )
-      const e = new THREE.Euler().setFromQuaternion(q, "ZYX")
-      const rad2deg = 180 / Math.PI
-      return {
-        ...prev,
-        rot: {
-          x: Math.round(e.x * rad2deg * 100) / 100,
-          y: Math.round(e.y * rad2deg * 100) / 100,
-          z: Math.round(e.z * rad2deg * 100) / 100,
-        },
-      }
-    })
-  }, [cutToolMode])
-
-  // ========================================================================
-  // BEVEL TOOL (LIVE NON-DESTRUCTIVE EDITABLE LIST + SILENT WORKER CSG)
-  // ========================================================================
-  const bevelObjectId =
-    toolMode === "bevel" && selectedIds.length === 1 && selectedObj && !selectedObj.isAssembly
-      ? selectedObj.id
-      : null
-  const bevelSavedSig = React.useMemo(() => {
-    const mods = selectedObj?.bevelModifiers
-    if (!mods || mods.length === 0) return ""
-    return JSON.stringify(mods)
-  }, [selectedObj?.bevelModifiers])
-
-  React.useEffect(() => {
-    setBevelError(null)
-    setBevelDragLive(false)
-    setBevelDebouncing(false)
-    setBevelPreviewOnlyEdges(null)
-    if (bevelDebounceRef.current !== null) {
-      window.clearTimeout(bevelDebounceRef.current)
-      bevelDebounceRef.current = null
-    }
-    if (!bevelObjectId || !selectedObj) {
-      if (bevelTaskRef.current) {
-        bevelTaskRef.current.cancel()
-        bevelTaskRef.current = null
-      }
-      setBevelBusy(false)
-      setBevelWarnings([])
-      setBevelPreviewWarnings([])
-      setBevelEntries([])
-      setActiveBevelEntryId(null)
-      bevelLastCommittedSigRef.current = ""
-      return
-    }
-    // Skip resetting local entries if this sig came from our own live auto-commit
-    if (
-      bevelSavedSig === bevelLastCommittedSigRef.current &&
-      bevelEntriesRef.current.length > 0
-    ) {
-      return
-    }
-    bevelLastCommittedSigRef.current = bevelSavedSig
-    if (selectedObj.bevelModifiers && selectedObj.bevelModifiers.length > 0) {
-      const cloned = selectedObj.bevelModifiers.map((m, idx) => ({
-        ...m,
-        colorIndex: m.colorIndex ?? idx,
-        edges: m.edges.map((e) => ({ ...e })),
-      }))
-      setBevelEntries(cloned)
-      setActiveBevelEntryId(cloned[0].id)
-    } else {
-      const initial: BevelModifierEntry = {
-        id: uid("bvl"),
-        colorIndex: 0,
-        enabled: true,
-        profile: "chamfer",
-        sizeMm: 1,
-        edges: [],
-      }
-      setBevelEntries([initial])
-      setActiveBevelEntryId(initial.id)
-    }
-  }, [bevelObjectId, bevelSavedSig])
-
-  const runLiveBevelCompute = React.useCallback(
-    async (nextEntries: BevelModifierEntry[]) => {
-      if (bevelDebounceRef.current !== null) {
-        window.clearTimeout(bevelDebounceRef.current)
-        bevelDebounceRef.current = null
-      }
-      setBevelDebouncing(false)
-      const currentObj = objectsRef.current.find((o) => o.id === bevelObjectId)
-      if (!currentObj || currentObj.isAssembly) return
-      const targetId = currentObj.id
-
-      if (bevelTaskRef.current) {
-        bevelTaskRef.current.cancel()
-        bevelTaskRef.current = null
-      }
-
-      const nonEmpty = nextEntries.filter((e) => e.edges.length > 0)
-      const enabledEntries = nonEmpty.filter((e) => e.enabled && e.sizeMm >= 0.05)
-      setBevelError(null)
-
-      if (enabledEntries.length === 0) {
-        setBevelBusy(false)
-        setBevelWarnings([])
-        setBevelPreviewWarnings([])
-        const nextMods = nonEmpty.length > 0 ? nonEmpty : undefined
-        bevelLastCommittedSigRef.current = nextMods ? JSON.stringify(nextMods) : ""
-        if (currentObj.bevelBaseGeometry) {
-          const restored = currentObj.bevelBaseGeometry.clone()
-          restored.computeBoundingBox()
-          restored.computeBoundingSphere()
-          const stacked = applyBevelResultWithStack(
-            currentObj,
-            restored,
-            nextMods ? currentObj.bevelBaseGeometry : undefined,
-            nextMods,
-            { skipHollow: true }
-          )
-          if (stacked.pendingHollowBase) {
-            const hollowBase = stacked.pendingHollowBase
-            const hollowTask = createGroupCsgTask({
-              type: "hollow",
-              geometry: packGeometry(hollowBase),
-              scale: { ...currentObj.scale },
-              rot: { ...currentObj.rot },
-              thicknessMm: currentObj.hollowMm!,
-              openTop: Boolean(currentObj.hollowOpenTop),
-              openBottom: Boolean(currentObj.hollowOpenBottom),
-              openTopMm: currentObj.hollowOpenTopMm ?? 1,
-              openBottomMm: currentObj.hollowOpenBottomMm ?? 1,
-              tryFastCore: !hasCurvedDeform(currentObj.deform),
-            })
-            bevelTaskRef.current = hollowTask
-            setBevelBusy(true)
-            try {
-              const { geometry: hollowed, partCount } = await hollowTask.promise
-              if (bevelTaskRef.current !== hollowTask) {
-                hollowed.dispose()
-                return
-              }
-              bevelTaskRef.current = null
-              patchObject(
-                targetId,
-                () => ({
-                  ...stacked.object,
-                  geometry: hollowed,
-                  hollowBaseGeometry: hollowBase,
-                  partCount: Math.max(1, partCount),
-                  baseDim: baseDimCmFromGeometry(hollowed),
-                }),
-                true
-              )
-            } catch (err) {
-              if (err instanceof Error && (err.name === "AbortError" || /cancel/i.test(err.message))) {
-                return
-              }
-              patchObject(
-                targetId,
-                () => ({
-                  ...stacked.object,
-                  partCount: Math.max(1, connectedComponentCount(stacked.object.geometry)),
-                  baseDim: baseDimCmFromGeometry(stacked.object.geometry),
-                }),
-                true
-              )
-            } finally {
-              setBevelBusy(false)
-              setBevelPreviewOnlyEdges(null)
-            }
-          } else {
-            patchObject(
-              targetId,
-              () => ({
-                ...stacked.object,
-                partCount: Math.max(1, connectedComponentCount(stacked.object.geometry)),
-                baseDim: baseDimCmFromGeometry(stacked.object.geometry),
-              }),
-              true
-            )
-          }
-        } else if (nextMods || currentObj.bevelModifiers?.length) {
-          patchObject(
-            targetId,
-            (o) => ({
-              ...o,
-              bevelModifiers: nextMods,
-            }),
-            true
-          )
-        }
-        return
-      }
-
-      if (!(await confirmBakeModifiersIfNeeded([currentObj], ["Bevel", "Deform", "Hollow"]))) {
-        if (currentObj.bevelModifiers && currentObj.bevelModifiers.length > 0) {
-          const restored = currentObj.bevelModifiers.map((m, idx) => ({
-            ...m,
-            colorIndex: m.colorIndex ?? idx,
-            edges: m.edges.map((e) => ({ ...e })),
-          }))
-          setBevelEntries(restored)
-          setActiveBevelEntryId(restored[0].id)
-        } else {
-          const fresh: BevelModifierEntry = {
-            id: uid("bvl"),
-            colorIndex: 0,
-            enabled: true,
-            profile: "chamfer",
-            sizeMm: 1,
-            edges: [],
-          }
-          setBevelEntries([fresh])
-          setActiveBevelEntryId(fresh.id)
-        }
-        return
-      }
-
-      const baseGeomSource = getStageInputGeometry(currentObj, "bevel")
-      const task = createGroupCsgTask({
-        type: "bevel",
-        geometry: packGeometry(baseGeomSource),
-        scale: { ...currentObj.scale },
-        entries: enabledEntries,
-      })
-      bevelTaskRef.current = task
-      setBevelBusy(true)
-
-      try {
-        const { geometry, partCount, bevelWarnings: workerWarnings } = await task.promise
-        if (bevelTaskRef.current !== task) {
-          geometry.dispose()
-          return
-        }
-        bevelTaskRef.current = null
-        if (workerWarnings) {
-          setBevelWarnings(workerWarnings)
-        }
-        const storedBase = currentObj.bevelBaseGeometry
-          ? currentObj.bevelBaseGeometry
-          : compactIndexedGeometry(baseGeomSource.clone(), true)
-        const nextMods = nonEmpty.map((m) => ({
-          ...m,
-          edges: m.edges.map((e) => ({ ...e })),
-        }))
-        bevelLastCommittedSigRef.current = JSON.stringify(nextMods)
-        const latestObj = objectsRef.current.find((o) => o.id === targetId) ?? currentObj
-        const stacked = applyBevelResultWithStack(
-          latestObj,
-          geometry,
-          storedBase,
-          nextMods,
-          { skipHollow: true }
-        )
-        if (stacked.pendingHollowBase) {
-          const hollowBase = stacked.pendingHollowBase
-          const hollowTask = createGroupCsgTask({
-            type: "hollow",
-            geometry: packGeometry(hollowBase),
-            scale: { ...latestObj.scale },
-            rot: { ...latestObj.rot },
-            thicknessMm: latestObj.hollowMm!,
-            openTop: Boolean(latestObj.hollowOpenTop),
-            openBottom: Boolean(latestObj.hollowOpenBottom),
-            openTopMm: latestObj.hollowOpenTopMm ?? 1,
-            openBottomMm: latestObj.hollowOpenBottomMm ?? 1,
-            tryFastCore: !hasCurvedDeform(latestObj.deform),
-          })
-          bevelTaskRef.current = hollowTask
-          const { geometry: hollowed, partCount: hollowPartCount } = await hollowTask.promise
-          if (bevelTaskRef.current !== hollowTask) {
-            hollowed.dispose()
-            return
-          }
-          bevelTaskRef.current = null
-          patchObject(
-            targetId,
-            (o) => ({
-              ...o,
-              geometry: hollowed,
-              bevelBaseGeometry: stacked.object.bevelBaseGeometry,
-              bevelModifiers: stacked.object.bevelModifiers,
-              deformBaseGeometry: stacked.object.deformBaseGeometry,
-              hollowBaseGeometry: hollowBase,
-              partCount: Math.max(1, hollowPartCount),
-              baseDim: baseDimCmFromGeometry(hollowed),
-              inflateBaseGeometry: undefined,
-              inflateMm: undefined,
-              primitiveKind: undefined,
-              ...clearedPrimitiveEdgeFields(),
-            }),
-            true
-          )
-        } else {
-          patchObject(
-            targetId,
-            (o) => ({
-              ...o,
-              geometry: stacked.object.geometry,
-              bevelBaseGeometry: stacked.object.bevelBaseGeometry,
-              bevelModifiers: stacked.object.bevelModifiers,
-              deformBaseGeometry: stacked.object.deformBaseGeometry,
-              hollowBaseGeometry: stacked.object.hollowBaseGeometry,
-              partCount: Math.max(1, partCount),
-              baseDim: baseDimCmFromGeometry(stacked.object.geometry),
-              inflateBaseGeometry: undefined,
-              inflateMm: undefined,
-              primitiveKind: undefined,
-              ...clearedPrimitiveEdgeFields(),
-            }),
-            true
-          )
-        }
-      } catch (err) {
-        if (err instanceof Error && (err.name === "AbortError" || /cancel/i.test(err.message))) {
-          return
-        }
-        const msg = err instanceof Error ? err.message : ""
-        if (msg.includes("BEVEL_NON_MANIFOLD")) {
-          setBevelError(t("inspector.bevel.errNonManifold"))
-        } else if (msg.includes("BEVEL_TOO_DENSE")) {
-          setBevelError(t("inspector.bevel.errTooDense"))
-        } else if (msg.includes("BEVEL_EMPTY_RESULT")) {
-          setBevelError(t("inspector.bevel.errEmpty"))
-        } else {
-          setBevelError(t("inspector.bevel.errFailed"))
-        }
-      } finally {
-        if (bevelTaskRef.current === task || bevelTaskRef.current === null) {
-          setBevelBusy(false)
-          setBevelPreviewOnlyEdges(null)
-        }
-      }
-    },
-    [bevelObjectId, confirmBakeModifiersIfNeeded, patchObject, t]
-  )
-
-  const handleBevelAddEntry = React.useCallback(() => {
-    setBevelError(null)
-    const emptyExisting = bevelEntriesRef.current.find((e) => e.edges.length === 0)
-    if (emptyExisting) {
-      setActiveBevelEntryId(emptyExisting.id)
-      return
-    }
-    setBevelEntries((prev) => {
-      const existingInPrev = prev.find((e) => e.edges.length === 0)
-      if (existingInPrev) {
-        setActiveBevelEntryId(existingInPrev.id)
-        return prev
-      }
-      const next: BevelModifierEntry = {
-        id: uid("bvl"),
-        colorIndex: nextBevelColorIndex(prev),
-        enabled: true,
-        profile: "chamfer",
-        sizeMm: 1,
-        edges: [],
-      }
-      setActiveBevelEntryId(next.id)
-      return [...prev, next]
-    })
-  }, [])
-
-  const handleBevelUpdateEntry = React.useCallback(
-    (
-      id: string,
-      patch: Partial<
-        Pick<
-          BevelModifierEntry,
-          "name" | "enabled" | "profile" | "sizeMm" | "edges"
-        >
-      >,
-      commitImmediate = true
-    ) => {
-      setBevelError(null)
-      setBevelPreviewOnlyEdges(null)
-      const next = bevelEntriesRef.current.map((entry) =>
-        entry.id === id ? { ...entry, ...patch } : entry
-      )
-      setBevelEntries(next)
-      if ("name" in patch) {
-        if (bevelObjectId) {
-          patchObject(bevelObjectId, (obj) =>
-            obj.bevelModifiers
-              ? {
-                  ...obj,
-                  bevelModifiers: obj.bevelModifiers.map((entry) =>
-                    entry.id === id ? { ...entry, name: patch.name } : entry
-                  ),
-                }
-              : obj
-          )
-        }
-        return
-      }
-      if (!commitImmediate) return
-      if (patch.sizeMm !== undefined && patch.edges === undefined) {
-        setBevelDebouncing(true)
-        if (bevelDebounceRef.current !== null) {
-          window.clearTimeout(bevelDebounceRef.current)
-        }
-        bevelDebounceRef.current = window.setTimeout(() => {
-          bevelDebounceRef.current = null
-          setBevelDebouncing(false)
-          void runLiveBevelCompute(bevelEntriesRef.current)
-        }, 220)
-      } else {
-        if (bevelDebounceRef.current !== null) {
-          window.clearTimeout(bevelDebounceRef.current)
-          bevelDebounceRef.current = null
-          setBevelDebouncing(false)
-        }
-        void runLiveBevelCompute(next)
-      }
-    },
-    [bevelObjectId, patchObject, runLiveBevelCompute]
-  )
-
-  const handleBevelDragSizeLive = React.useCallback(
-    (entryId: string, sizeMm: number, profile?: BevelProfile) => {
-      setBevelDragLive(true)
-      setBevelPreviewOnlyEdges(null)
-      setBevelError(null)
-      setBevelEntries((prev) =>
-        prev.map((entry) =>
-          entry.id === entryId
-            ? { ...entry, sizeMm, ...(profile ? { profile } : {}) }
-            : entry
-        )
-      )
-    },
-    []
-  )
-
-  const handleBevelSizeDragStart = React.useCallback(() => {
-    setBevelPreviewOnlyEdges(null)
-    setBevelDragLive(true)
-  }, [])
-
-  const handleBevelSizeDragEnd = React.useCallback(() => {
-    setBevelDragLive(false)
-    void runLiveBevelCompute(bevelEntriesRef.current)
-  }, [runLiveBevelCompute])
-
-  const handleBevelDeleteEntry = React.useCallback(
-    (id: string) => {
-      setBevelError(null)
-      setBevelPreviewOnlyEdges(null)
-      const prev = bevelEntriesRef.current
-      const remaining = prev.filter((e) => e.id !== id)
-      let next: BevelModifierEntry[]
-      if (remaining.length === 0) {
-        const fresh: BevelModifierEntry = {
-          id: uid("bvl"),
-          enabled: true,
-          profile: "chamfer",
-          sizeMm: 1,
-          edges: [],
-        }
-        setActiveBevelEntryId(fresh.id)
-        next = [fresh]
-      } else {
-        if (activeBevelEntryId === id) {
-          setActiveBevelEntryId(remaining[0].id)
-        }
-        next = remaining
-      }
-      setBevelEntries(next)
-      void runLiveBevelCompute(next)
-    },
-    [activeBevelEntryId, runLiveBevelCompute]
-  )
-
-  const handleBevelToggleAllEnabled = React.useCallback(
-    (enabled: boolean) => {
-      const prev = bevelEntriesRef.current
-      if (!prev.some((entry) => entry.enabled !== enabled)) return
-      setBevelError(null)
-      setBevelPreviewOnlyEdges(null)
-      if (bevelDebounceRef.current !== null) {
-        window.clearTimeout(bevelDebounceRef.current)
-        bevelDebounceRef.current = null
-        setBevelDebouncing(false)
-      }
-      const next = prev.map((entry) => ({ ...entry, enabled }))
-      setBevelEntries(next)
-      void runLiveBevelCompute(next)
-    },
-    [runLiveBevelCompute]
-  )
-
-  const handleBevelReorderEntries = React.useCallback(
-    (fromId: string, targetId: string, placement: "before" | "after") => {
-      if (fromId === targetId) return
-      const prev = bevelEntriesRef.current
-      const fromIdx = prev.findIndex((e) => e.id === fromId)
-      if (fromIdx < 0) return
-      const moved = prev[fromIdx]
-      const without = prev.filter((e) => e.id !== fromId)
-      const targetIdx = without.findIndex((e) => e.id === targetId)
-      if (targetIdx < 0) return
-      const insertIdx = placement === "before" ? targetIdx : targetIdx + 1
-      const next = [
-        ...without.slice(0, insertIdx),
-        moved,
-        ...without.slice(insertIdx),
-      ]
-      if (next.every((e, idx) => e.id === prev[idx]?.id)) return
-      setBevelError(null)
-      setBevelPreviewOnlyEdges(null)
-      setBevelEntries(next)
-      if (next.some((e) => e.enabled && e.edges.length > 0)) {
-        void runLiveBevelCompute(next)
-      } else if (bevelObjectId) {
-        patchObject(bevelObjectId, (obj) =>
-          obj.bevelModifiers ? { ...obj, bevelModifiers: next } : obj
-        )
-      }
-    },
-    [bevelObjectId, patchObject, runLiveBevelCompute]
-  )
-
-  const handleBevelToggleEdges = React.useCallback(
-    (descriptors: BevelEdgeDescriptor[], shiftKey = false) => {
-      if (!descriptors.length) return
-      setBevelError(null)
-      const sameDesc = (a: BevelEdgeDescriptor, b: BevelEdgeDescriptor) =>
-        a.closed === b.closed &&
-        a.sign === b.sign &&
-        Math.hypot(
-          a.mid[0] - b.mid[0],
-          a.mid[1] - b.mid[1],
-          a.mid[2] - b.mid[2]
-        ) < 0.12
-
-      let list = bevelEntriesRef.current
-      if (shiftKey) {
-        const owner = list.find((entry) =>
-          descriptors.some((d) => entry.edges.some((e) => sameDesc(e, d)))
-        )
-        if (owner) {
-          setActiveBevelEntryId(owner.id)
-        }
-        return
-      }
-      let targetId = activeBevelEntryId
-      if (!list.length) {
-        const fresh: BevelModifierEntry = {
-          id: uid("bvl"),
-          enabled: true,
-          profile: "chamfer",
-          sizeMm: 1,
-          edges: [],
-        }
-        list = [fresh]
-        targetId = fresh.id
-        setActiveBevelEntryId(fresh.id)
-      }
-      const activeIdx = Math.max(
-        0,
-        list.findIndex((e) => e.id === targetId)
-      )
-      const active = list[activeIdx]
-      const allPresentInActive = descriptors.every((d) =>
-        active.edges.some((e) => sameDesc(e, d))
-      )
-
-      const next = list.map((entry, idx) => {
-        if (idx === activeIdx) {
-          if (allPresentInActive) {
-            return {
-              ...entry,
-              edges: entry.edges.filter(
-                (e) => !descriptors.some((d) => sameDesc(e, d))
-              ),
-            }
-          }
-          const nextEdges = [...entry.edges]
-          for (const d of descriptors) {
-            if (!nextEdges.some((e) => sameDesc(e, d))) {
-              nextEdges.push(d)
-            }
-          }
-          return { ...entry, edges: nextEdges }
-        }
-        if (allPresentInActive) return entry
-        return {
-          ...entry,
-          edges: entry.edges.filter(
-            (e) => !descriptors.some((d) => sameDesc(e, d))
-          ),
-        }
-      })
-
-      if (allPresentInActive) {
-        setBevelPreviewOnlyEdges([])
-      } else {
-        const addedDescriptors = descriptors.filter(
-          (d) => !active.edges.some((e) => sameDesc(e, d))
-        )
-        setBevelPreviewOnlyEdges(addedDescriptors)
-      }
-      setBevelEntries(next)
-      void runLiveBevelCompute(next)
-    },
-    [activeBevelEntryId, runLiveBevelCompute]
-  )
-
-  const handleBevelSelectEdgesForDrag = React.useCallback(
-    (
-      descriptors: BevelEdgeDescriptor[]
-    ): { entryId: string; sizeMm: number } | null => {
-      if (!descriptors.length) return null
-      setBevelError(null)
-      const sameDesc = (a: BevelEdgeDescriptor, b: BevelEdgeDescriptor) =>
-        a.closed === b.closed &&
-        a.sign === b.sign &&
-        Math.hypot(
-          a.mid[0] - b.mid[0],
-          a.mid[1] - b.mid[1],
-          a.mid[2] - b.mid[2]
-        ) < 0.12
-
-      let list = bevelEntriesRef.current
-      let targetId = activeBevelEntryId
-      if (!list.length) {
-        const fresh: BevelModifierEntry = {
-          id: uid("bvl"),
-          enabled: true,
-          profile: "chamfer",
-          sizeMm: 1,
-          edges: [],
-        }
-        list = [fresh]
-        targetId = fresh.id
-        setActiveBevelEntryId(fresh.id)
-      }
-      const activeIdx = Math.max(
-        0,
-        list.findIndex((e) => e.id === targetId)
-      )
-      const active = list[activeIdx]
-      const allPresentInActive = descriptors.every((d) =>
-        active.edges.some((e) => sameDesc(e, d))
-      )
-
-      if (!allPresentInActive) {
-        const next = list.map((entry, idx) => {
-          if (idx === activeIdx) {
-            const nextEdges = [...entry.edges]
-            for (const d of descriptors) {
-              if (!nextEdges.some((e) => sameDesc(e, d))) {
-                nextEdges.push(d)
-              }
-            }
-            return { ...entry, edges: nextEdges }
-          }
-          return {
-            ...entry,
-            edges: entry.edges.filter(
-              (e) => !descriptors.some((d) => sameDesc(e, d))
-            ),
-          }
-        })
-        setBevelEntries(next)
-      }
-      setBevelPreviewOnlyEdges(null)
-      setBevelDragLive(true)
-      return { entryId: active.id, sizeMm: active.sizeMm }
-    },
-    [activeBevelEntryId]
-  )
-
-  const handleBakeBevel = React.useCallback(() => {
-    if (!selectedObj) return
-    setBevelError(null)
-    if (bevelDebounceRef.current !== null) {
-      window.clearTimeout(bevelDebounceRef.current)
-      bevelDebounceRef.current = null
-    }
-    setBevelDebouncing(false)
-    if (bevelTaskRef.current) {
-      bevelTaskRef.current.cancel()
-      bevelTaskRef.current = null
-    }
-    setBevelBusy(false)
-    setBevelPreviewOnlyEdges(null)
-    bevelLastCommittedSigRef.current = ""
-    if (selectedObj.bevelBaseGeometry || selectedObj.bevelModifiers?.length) {
-      patchObject(
-        selectedObj.id,
-        (o) => ({
-          ...o,
-          bevelBaseGeometry: undefined,
-          bevelModifiers: undefined,
-        }),
-        true
-      )
-    }
-    const fresh: BevelModifierEntry = {
-      id: uid("bvl"),
-      enabled: true,
-      profile: "chamfer",
-      sizeMm: 1,
-      edges: [],
-    }
-    setBevelEntries([fresh])
-    setActiveBevelEntryId(fresh.id)
-  }, [patchObject, selectedObj])
-
-  const executeResetBevel = React.useCallback(() => {
-    if (!selectedObj) return
-    setBevelError(null)
-    if (bevelDebounceRef.current !== null) {
-      window.clearTimeout(bevelDebounceRef.current)
-      bevelDebounceRef.current = null
-    }
-    setBevelDebouncing(false)
-    if (bevelTaskRef.current) {
-      bevelTaskRef.current.cancel()
-      bevelTaskRef.current = null
-    }
-    setBevelBusy(false)
-    setBevelPreviewOnlyEdges(null)
-    bevelLastCommittedSigRef.current = ""
-    if (selectedObj.bevelBaseGeometry) {
-      const restored = selectedObj.bevelBaseGeometry.clone()
-      restored.computeBoundingBox()
-      restored.computeBoundingSphere()
-      const stacked = applyBevelResultWithStack(
-        selectedObj,
-        restored,
-        undefined,
-        undefined,
-        { skipHollow: false }
-      )
-      patchObject(
-        selectedObj.id,
-        () => ({
-          ...stacked.object,
-          partCount: Math.max(1, connectedComponentCount(stacked.object.geometry)),
-          baseDim: baseDimCmFromGeometry(stacked.object.geometry),
-        }),
-        true
-      )
-    }
-    const fresh: BevelModifierEntry = {
-      id: uid("bvl"),
-      enabled: true,
-      profile: "chamfer",
-      sizeMm: 1,
-      edges: [],
-    }
-    setBevelEntries([fresh])
-    setActiveBevelEntryId(fresh.id)
-  }, [patchObject, selectedObj])
-
-  const handleResetBevel = React.useCallback(() => {
-    if (!selectedObj) return
-    const count = bevelEntriesRef.current.length
-    if (count > 1) {
-      setConfirmDialog({
-        title: t("app.confirm.deleteBevelsTitle"),
-        message: t("app.confirm.deleteBevelsMsg", { count }),
-        confirmLabel: t("app.confirm.deleteAll"),
-        onConfirm: () => {
-          executeResetBevel()
-          setConfirmDialog(null)
-        },
-      })
-      return
-    }
-    executeResetBevel()
-  }, [executeResetBevel, selectedObj, t])
+  const {
+    bevelObjectId,
+    bevelEntries,
+    activeBevelEntryId,
+    setActiveBevelEntryId,
+    bevelSelectionScope,
+    setBevelSelectionScope,
+    bevelStatus,
+    setBevelStatus,
+    bevelWarnings,
+    bevelPreviewWarnings,
+    setBevelPreviewWarnings,
+    bevelError,
+    setBevelError,
+    bevelBusy,
+    bevelDragLive,
+    bevelDebouncing,
+    bevelPreviewOnlyEdges,
+    bevelEntriesRef,
+    handleBevelAddEntry,
+    handleBevelUpdateEntry,
+    handleBevelDragSizeLive,
+    handleBevelSizeDragStart,
+    handleBevelSizeDragEnd,
+    handleBevelDeleteEntry,
+    handleBevelToggleAllEnabled,
+    handleBevelReorderEntries,
+    handleBevelToggleEdges,
+    handleBevelSelectEdgesForDrag,
+    handleBakeBevel,
+    handleResetBevel,
+  } = useBevelActions({
+    objectsRef,
+    selectedIds,
+    selectedObj,
+    toolMode,
+    patchObject,
+    confirmBakeModifiersIfNeeded,
+    setConfirmDialog,
+    t,
+  })
 
   const handleSplitSelected = async () => {
     if (!selectedObj || !sceneRef.current) return
@@ -6344,217 +5294,27 @@ export function AddHoleModelViewer() {
     setSvgModal(null)
   }
 
-  const getExportRoots = (hasSelection: boolean) => {
-    if (hasSelection) {
-      return selectionRoots(objects, selectedIds).filter(
-        (object) => object.visible && !object.isHole && !object.isGhostContext
-      )
-    }
-    return objects.filter((object) => {
-      if (!object.visible || object.isHole || object.isGhostContext) return false
-      const parent = object.parentId
-        ? objects.find((item) => item.id === object.parentId)
-        : undefined
-      return !parent?.isAssembly
-    })
-  }
-
-  const prepareExportParts = async (roots: SceneObject[]) => {
-    setLoadingText(t("app.loading.export"))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    return runCsgExportTask({
-      type: "export",
-      objects: objects.map(packSceneObject),
-      objectIds: roots.map((object) => object.id),
-    })
-  }
-
-  const handleExportStl = async (hasSel = selectedIds.length > 0) => {
-    const roots = getExportRoots(hasSel)
-    if (!roots.length) return
-    recordDiagnosticEvent("export_stl", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
-
-    try {
-      const parts = await prepareExportParts(roots)
-      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
-      downloadBlob(
-        await exportPartsToStlBlob(parts),
-        buildExportFilename(roots, hasSel, "stl")
-      )
-      trackExport("stl", { multi: roots.length > 1 })
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return
-      trackAppError("export_fail")
-      console.error(error)
-      alert(
-        error instanceof Error
-          ? t("app.err.exportStlMsg", { msg: error.message })
-          : t("app.err.exportStl")
-      )
-    } finally {
-      setLoadingText("")
-    }
-  }
-
-  const handleExport3mf = async (hasSel = selectedIds.length > 0) => {
-    const roots = getExportRoots(hasSel)
-    if (!roots.length) return
-    recordDiagnosticEvent("export_3mf", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
-    try {
-      const parts = await prepareExportParts(roots)
-      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
-      downloadBlob(
-        await exportPartsTo3mfBlob(parts),
-        buildExportFilename(roots, hasSel, "3mf")
-      )
-      trackExport("3mf", { multi: roots.length > 1 })
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return
-      trackAppError("export_fail")
-      console.error(error)
-      alert(
-        error instanceof Error
-          ? t("app.err.export3mfMsg", { msg: error.message })
-          : t("app.err.export3mf")
-      )
-    } finally {
-      setLoadingText("")
-    }
-  }
-
-  const handleExportZip = async (hasSel = selectedIds.length > 0) => {
-    const roots = getExportRoots(hasSel)
-    if (!roots.length) return
-    recordDiagnosticEvent("export_zip", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
-    try {
-      const parts = await prepareExportParts(roots)
-      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
-      downloadBlob(
-        await exportPartsToStlZipBlob(parts),
-        buildExportFilename(roots, hasSel, "zip")
-      )
-      trackExport("stl_zip", { multi: roots.length > 1 })
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return
-      trackAppError("export_fail")
-      console.error(error)
-      alert(
-        error instanceof Error
-          ? t("app.err.exportZipMsg", { msg: error.message })
-          : t("app.err.exportZip")
-      )
-    } finally {
-      setLoadingText("")
-    }
-  }
-
-  const handleExportObj = async (hasSel = selectedIds.length > 0) => {
-    const roots = getExportRoots(hasSel)
-    if (!roots.length) return
-    recordDiagnosticEvent("export_obj", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
-    try {
-      const parts = await prepareExportParts(roots)
-      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
-      downloadBlob(
-        await exportPartsToObjBlob(parts),
-        buildExportFilename(roots, hasSel, "obj")
-      )
-      trackExport("obj", { multi: roots.length > 1 })
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return
-      trackAppError("export_fail")
-      console.error(error)
-      alert(
-        error instanceof Error
-          ? t("app.err.exportObjMsg", { msg: error.message })
-          : t("app.err.exportObj")
-      )
-    } finally {
-      setLoadingText("")
-    }
-  }
-
-  const handleExportGlb = async (hasSel = selectedIds.length > 0) => {
-    const roots = getExportRoots(hasSel)
-    if (!roots.length) return
-    recordDiagnosticEvent("export_glb", `${roots.length} roots${hasSel ? " (selected)" : ""}`)
-    try {
-      const parts = await prepareExportParts(roots)
-      if (!parts.length) throw new Error(t("app.err.noExportGeom"))
-      downloadBlob(
-        await exportPartsToGlbBlob(parts),
-        buildExportFilename(roots, hasSel, "glb")
-      )
-      trackExport("glb", { multi: roots.length > 1 })
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return
-      trackAppError("export_fail")
-      console.error(error)
-      alert(
-        error instanceof Error
-          ? t("app.err.exportGlbMsg", { msg: error.message })
-          : t("app.err.exportGlb")
-      )
-    } finally {
-      setLoadingText("")
-    }
-  }
-
-  const buildDrawingPartsTask = React.useCallback(
-    (rootIds: string[]) => {
-      if (!rootIds.length) {
-        return {
-          promise: Promise.resolve([]),
-          cancel: () => {},
-        }
-      }
-      return createGroupCsgExportTask({
-        type: "export",
-        objects: objects.map(packSceneObject),
-        objectIds: rootIds,
-      })
-    },
-    [objects]
-  )
-
-  const handleConfirmExport = (format: ExportFormat, scope: "selected" | "all") => {
-    setExportModalOpen(false)
-    const hasSel = scope === "selected"
-    if (format === "3mf") void handleExport3mf(hasSel)
-    else if (format === "zip") void handleExportZip(hasSel)
-    else if (format === "obj") void handleExportObj(hasSel)
-    else if (format === "glb") void handleExportGlb(hasSel)
-    else void handleExportStl(hasSel)
-  }
-
-  const executeSnapshot = async () => {
-    if (!sceneRef.current?.captureCustomSnapshot) return
-    const blob = await sceneRef.current.captureCustomSnapshot({
-      includeModel: snapIncludeModel,
-      includePlate: snapIncludePlate,
-      includeBg: snapIncludeBg,
-    })
-    setSnapshotModalOpen(false)
-    if (!blob) return
-
-    if (snapAction === "file") {
-      downloadBlob(
-        blob,
-        `addhole_snapshot_${new Date()
-          .toISOString()
-          .slice(0, 19)
-          .replace(/[:T]/g, "-")}.png`
-      )
-      setCopiedShot(true)
-      setTimeout(() => setCopiedShot(false), 1600)
-    } else if (navigator.clipboard?.write) {
-      await navigator.clipboard.write([
-        new ClipboardItem({ "image/png": blob }),
-      ])
-      setCopiedShot(true)
-      setTimeout(() => setCopiedShot(false), 1600)
-    }
-  }
+  const {
+    getExportRoots,
+    handleExportStl,
+    buildDrawingPartsTask,
+    handleConfirmExport,
+    executeSnapshot,
+  } = useExportActions({
+    objects,
+    selectedIds,
+    sceneRef,
+    runCsgExportTask,
+    setLoadingText,
+    setExportModalOpen,
+    setSnapshotModalOpen,
+    setCopiedShot,
+    snapIncludeModel,
+    snapIncludePlate,
+    snapIncludeBg,
+    snapAction,
+    t,
+  })
 
   const applyPlateSettings = () => {
     const s = Math.max(
@@ -6960,6 +5720,8 @@ export function AddHoleModelViewer() {
         setCurrentFolderId={setCurrentFolderId}
         navigateFolderBack={navigateFolderBack}
         editingGroupState={editingGroupState}
+        soloIds={editingVectorId || editingGroupState ? null : soloIds}
+        soloMode={editingVectorId || editingGroupState ? "off" : soloMode}
         enterGroupIsolation={enterGroupIsolation}
         enterVectorEditor={enterVectorEditor}
         enterTextEditor={enterTextEditor}
@@ -7086,6 +5848,8 @@ export function AddHoleModelViewer() {
           setAddMenuOpen={setAddMenuOpen}
           onExportModel={handleExportStl}
           onReplaceModel={triggerReplaceModelInput}
+          soloActive={soloActive}
+          onToggleSolo={() => (soloActive ? exitSolo() : cycleSolo(selectedIds))}
         />
       )}
 
@@ -7359,6 +6123,10 @@ export function AddHoleModelViewer() {
         onRepairWatertight={(obj) => {
           void handleAutoRepairMesh(obj)
         }}
+        soloActive={soloActive}
+        soloCount={soloCount}
+        soloMode={soloMode}
+        onExitSolo={exitSolo}
       />
 
       {/* ALL MODALS */}

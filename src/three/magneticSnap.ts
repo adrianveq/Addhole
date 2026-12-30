@@ -238,6 +238,8 @@ export function captureMagneticSnapContext(
     const seen = new Set<string>()
     while (cur && !seen.has(cur.id)) {
       if (cur.visible === false) return false
+      const node = objectMap.get(cur.id) || meshMap.get(cur.id)
+      if (node && !node.visible) return false
       seen.add(cur.id)
       cur = cur.parentId ? byId.get(cur.parentId) : undefined
     }
@@ -975,14 +977,11 @@ function attachRealContactGeometry(
     guide.contactRect = undefined
     return
   }
-  if (movPatch.tris.length > 0) {
-    guide.contactTris = movPatch.tris
-    guide.contactEdges = movPatch.edges
-    return
-  }
-  if (tgtPatch.tris.length > 0) {
-    guide.contactTris = tgtPatch.tris
-    guide.contactEdges = tgtPatch.edges
+
+  // If only one object has a coplanar face on this plane (e.g. a mesh's AABB grazes a flat top/side
+  // without actually having a flush coplanar face touching it), never highlight the other object's whole face.
+  if (movPatch.tris2d.length > 0 || tgtPatch.tris2d.length > 0) {
+    guide.contactRect = undefined
     return
   }
 

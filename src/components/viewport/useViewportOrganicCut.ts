@@ -17,8 +17,7 @@ import {
   CUT_DELETE_HOVER_HEX,
   CUT_DISCARD_PREVIEW_OPACITY,
 } from "../../three/clippingPreview"
-import { createGroupCsgTask, packGeometry } from "../../three/groupCsgWorker"
-import { splitGeometryIntoParts } from "../../three/geometryOps"
+import { createGroupCsgSplitTask, packGeometry } from "../../three/groupCsgWorker"
 import {
   buildOrganicCutterGeometry,
   buildOrganicPreviewPatchGeometry,
@@ -448,15 +447,21 @@ export function useViewportOrganicCut({
         partMesh.renderOrder = isDiscardSide ? 1 : 0
         partMesh.raycast = () => {}
         group.add(partMesh)
-        const cavityOverlay = buildCutPartCavityOverlay(
-          exact.parts[i],
-          partMat,
-          partMesh.renderOrder + 1
-        )
-        cavityOverlay.matrixAutoUpdate = false
-        cavityOverlay.matrix.copy(matW)
-        cavityOverlay.updateMatrixWorld(true)
-        group.add(cavityOverlay)
+        const partGeom = exact.parts[i]
+        const partTriCount = partGeom.index
+          ? Math.floor(partGeom.index.count / 3)
+          : Math.floor((partGeom.getAttribute("position")?.count ?? 0) / 3)
+        if (!isDiscardSide && partTriCount <= 50_000) {
+          const cavityOverlay = buildCutPartCavityOverlay(
+            partGeom,
+            partMat,
+            partMesh.renderOrder + 1
+          )
+          cavityOverlay.matrixAutoUpdate = false
+          cavityOverlay.matrix.copy(matW)
+          cavityOverlay.updateMatrixWorld(true)
+          group.add(cavityOverlay)
+        }
       }
     } else {
       restoreHiddenMesh()
@@ -667,15 +672,14 @@ export function useViewportOrganicCut({
       : posAttr
         ? Math.floor(posAttr.count / 3)
         : 0
-    // Skip live background CSG copy on ultra-dense meshes (>100k tris) to avoid main-thread stalls
-    if (meshTriCount > 100_000) return
-
     const debounceMs =
-      meshTriCount > 30_000
-        ? 380
-        : lastPreviewDurationMsRef.current > 400
-          ? Math.min(480, Math.round(lastPreviewDurationMsRef.current * 0.7))
-          : PREVIEW_DEBOUNCE_MS
+      meshTriCount > 100_000
+        ? 450
+        : meshTriCount > 30_000
+          ? 320
+          : lastPreviewDurationMsRef.current > 400
+            ? Math.min(480, Math.round(lastPreviewDurationMsRef.current * 0.7))
+            : PREVIEW_DEBOUNCE_MS
 
     previewTimerRef.current = window.setTimeout(() => {
       previewTimerRef.current = null
@@ -693,8 +697,8 @@ export function useViewportOrganicCut({
       if (!built) return
 
       const startedAt = performance.now()
-      const task = createGroupCsgTask({
-        type: "subtract",
+      const task = createGroupCsgSplitTask({
+        type: "subtractSplit",
         solid: packGeometry(mesh.geometry),
         hole: packGeometry(built.geometry),
       })
@@ -702,15 +706,13 @@ export function useViewportOrganicCut({
       previewTaskRef.current = task
 
       task.promise
-        .then((res) => {
+        .then((parts) => {
           if (previewTaskRef.current !== task) {
-            res.geometry.dispose()
+            disposeGeometries(parts)
             return
           }
           lastPreviewDurationMsRef.current = performance.now() - startedAt
           previewTaskRef.current = null
-          const parts = splitGeometryIntoParts(res.geometry)
-          res.geometry.dispose()
           parts.sort((a, b) => bboxVolume(b) - bboxVolume(a))
 
           if (exactPreviewRef.current) {
@@ -936,7 +938,8 @@ export function useViewportOrganicCut({
       const triCount = targetMesh?.geometry.index
         ? Math.floor(targetMesh.geometry.index.count / 3)
         : Math.floor((targetMesh?.geometry.getAttribute("position")?.count ?? 0) / 3)
-      const minIntervalMs = triCount > 40_000 ? 80 : 30
+      const minIntervalMs =
+        triCount > 100_000 ? 140 : triCount > 40_000 ? 80 : 30
       const now = performance.now()
       if (!force && now - lastHoverMoveRef.current < minIntervalMs) return
       lastHoverMoveRef.current = now

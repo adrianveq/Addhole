@@ -15,8 +15,7 @@ import {
   CUT_DELETE_HOVER_HEX,
   CUT_DISCARD_PREVIEW_OPACITY,
 } from "../../three/clippingPreview"
-import { createGroupCsgTask, packGeometry } from "../../three/groupCsgWorker"
-import { splitGeometryIntoParts } from "../../three/geometryOps"
+import { createGroupCsgSplitTask, packGeometry } from "../../three/groupCsgWorker"
 import {
   buildLineCutterGeometry,
   buildLinePreviewQuadGeometry,
@@ -34,7 +33,7 @@ export interface UseViewportLineCutOptions {
   onLineCutChange?: (
     updater: LineCutState | ((prev: LineCutState) => LineCutState)
   ) => void
-  onSelectObject?: (id: string) => void
+  onSelectObject?: (id: string | null) => void
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   cameraRef: React.MutableRefObject<{
     getCamera: () => THREE.Camera
@@ -93,6 +92,12 @@ function bboxVolume(geom: THREE.BufferGeometry): number {
   const s = new THREE.Vector3()
   bb.getSize(s)
   return s.x * s.y * s.z
+}
+
+function avgWorldScale(matrixWorld: THREE.Matrix4): number {
+  const s = new THREE.Vector3()
+  matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), s)
+  return Math.max(1e-4, (Math.abs(s.x) + Math.abs(s.y) + Math.abs(s.z)) / 3)
 }
 
 function bladeSignature(state: LineCutState, meshUuid: string | null): string {
@@ -267,22 +272,28 @@ export function useViewportLineCut({
         partMesh.renderOrder = isDiscardSide ? 1 : 0
         partMesh.raycast = () => {}
         group.add(partMesh)
-        const cavityOverlay = buildCutPartCavityOverlay(
-          exact.parts[i],
-          partMat,
-          partMesh.renderOrder + 1
-        )
-        cavityOverlay.matrixAutoUpdate = false
-        cavityOverlay.matrix.copy(matW)
-        cavityOverlay.updateMatrixWorld(true)
-        group.add(cavityOverlay)
+        const partGeom = exact.parts[i]
+        const partTriCount = partGeom.index
+          ? Math.floor(partGeom.index.count / 3)
+          : Math.floor((partGeom.getAttribute("position")?.count ?? 0) / 3)
+        if (!isDiscardSide && partTriCount <= 50_000) {
+          const cavityOverlay = buildCutPartCavityOverlay(
+            partGeom,
+            partMat,
+            partMesh.renderOrder + 1
+          )
+          cavityOverlay.matrixAutoUpdate = false
+          cavityOverlay.matrix.copy(matW)
+          cavityOverlay.updateMatrixWorld(true)
+          group.add(cavityOverlay)
+        }
       }
     } else {
       restoreHiddenMesh()
     }
 
     if (hasBlade) {
-      const quad = buildLinePreviewQuadGeometry(cur)
+      const quad = buildLinePreviewQuadGeometry(cur, avgWorldScale(matW))
       if (quad) {
         quad.applyMatrix4(matW)
         const quadMat = new THREE.MeshBasicMaterial({
@@ -383,6 +394,16 @@ export function useViewportLineCut({
 
     rebuildVisuals()
 
+    const meshForDebounce = getTargetMesh()
+    const posAttr = meshForDebounce?.geometry.getAttribute("position")
+    const meshTriCount = meshForDebounce?.geometry.index
+      ? Math.floor(meshForDebounce.geometry.index.count / 3)
+      : posAttr
+        ? Math.floor(posAttr.count / 3)
+        : 0
+    const debounceMs =
+      meshTriCount > 100_000 ? 450 : meshTriCount > 30_000 ? 320 : PREVIEW_DEBOUNCE_MS
+
     previewTimerRef.current = window.setTimeout(() => {
       previewTimerRef.current = null
       if (drawingRef.current) return
@@ -390,11 +411,11 @@ export function useViewportLineCut({
       const cur = stateRef.current
       if (!mesh || !hasLineBlade(cur)) return
 
-      const blade = buildLineCutterGeometry(cur)
+      const blade = buildLineCutterGeometry(cur, avgWorldScale(mesh.matrixWorld))
       if (!blade) return
 
-      const task = createGroupCsgTask({
-        type: "subtract",
+      const task = createGroupCsgSplitTask({
+        type: "subtractSplit",
         solid: packGeometry(mesh.geometry),
         hole: packGeometry(blade),
       })
@@ -402,14 +423,12 @@ export function useViewportLineCut({
       previewTaskRef.current = task
 
       task.promise
-        .then((res) => {
+        .then((parts) => {
           if (previewTaskRef.current !== task) {
-            res.geometry.dispose()
+            disposeGeometries(parts)
             return
           }
           previewTaskRef.current = null
-          const parts = splitGeometryIntoParts(res.geometry)
-          res.geometry.dispose()
           parts.sort((a, b) => bboxVolume(b) - bboxVolume(a))
 
           if (exactPreviewRef.current) {
@@ -423,7 +442,7 @@ export function useViewportLineCut({
             previewTaskRef.current = null
           }
         })
-    }, PREVIEW_DEBOUNCE_MS)
+    }, debounceMs)
 
     return () => {
       if (previewTimerRef.current !== null) {
@@ -603,9 +622,16 @@ export function useViewportLineCut({
           mesh
         )
         if (blade) {
+          mesh.geometry.computeBoundingBox()
+          const bb = mesh.geometry.boundingBox
+          const worldDiag = bb && !bb.isEmpty()
+            ? bb.getSize(new THREE.Vector3()).length() * avgWorldScale(mesh.matrixWorld)
+            : 0
+          const autoMargin = Math.min(15, Math.max(3, Math.ceil(worldDiag * 0.03)))
           onChangeRef.current?.((prev) => ({
             ...prev,
             ...blade,
+            marginMm: Math.max(prev.marginMm, autoMargin),
           }))
         }
       } else if (cam && dist < minDragPx) {
@@ -621,6 +647,9 @@ export function useViewportLineCut({
           rc.setFromCamera(ndc, cam)
           const candidates: THREE.Object3D[] = []
           const meshToId = new Map<THREE.Object3D, string>()
+          const targetMesh = selectedId ? st.meshMap.get(selectedId) : undefined
+          const targetWasVis = targetMesh ? targetMesh.visible : false
+          if (targetMesh) targetMesh.visible = true
           for (const [id, m] of st.meshMap) {
             if (m.visible) {
               candidates.push(m)
@@ -628,9 +657,12 @@ export function useViewportLineCut({
             }
           }
           const hits = rc.intersectObjects(candidates, false)
+          if (targetMesh) targetMesh.visible = targetWasVis
           const hitId = hits[0] ? meshToId.get(hits[0].object) : undefined
           if (hitId && hitId !== selectedId) {
             onSelectObjectRef.current(hitId)
+          } else if (!hitId) {
+            onSelectObjectRef.current(null)
           }
         }
       }

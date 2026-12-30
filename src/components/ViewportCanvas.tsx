@@ -1,6 +1,8 @@
 import * as React from "react"
 import * as THREE from "three"
 import { disposeRefGroupChildren } from "./viewport/scaleRefHelpers"
+import { resolveKeyboardAxisConfig } from "./viewport/keyboardAxisDrag"
+import { resolveSoloVisibility, type SoloMode } from "../hooks/useSoloMode"
 import {
   setGlobalOverhangOverlay,
   setMaterialOverhangEligible,
@@ -284,6 +286,8 @@ export interface ViewportCanvasProps {
   setCurrentFolderId: (id: string | null) => void
   navigateFolderBack: () => void
   editingGroupState: EditingGroupState | null
+  soloIds?: string[] | null
+  soloMode?: SoloMode
   enterGroupIsolation: (groupId: string, initialChildIndex?: number) => void
   enterVectorEditor: (objectId: string) => void
   enterTextEditor: (objectId: string) => void
@@ -446,6 +450,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     setCurrentFolderId,
     navigateFolderBack,
     editingGroupState,
+    soloIds,
+    soloMode = "off",
     editingVectorId,
     vectorDraftPoints,
     vectorDraftClosed,
@@ -719,6 +725,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   const activeDragRef = React.useRef<{
     scaleDrag?: { handleId: string; sign: THREE.Vector3; kind: string } | null
   } | null>(null)
+  const finishKeyboardAxisDragRef = React.useRef<
+    ((recordHistory?: boolean) => void) | null
+  >(null)
+  const cancelKeyboardAxisDragRef = React.useRef<(() => void) | null>(null)
+  React.useEffect(() => {
+    cancelKeyboardAxisDragRef.current?.()
+  }, [toolMode, selectedIds])
   const clearAxisDraft = (axis: DimAxis) => {
     setDimDraft((draft) => {
       if (draft[axis] === undefined) return draft
@@ -747,6 +760,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         selectedIds: st.selectedIds?.length ? st.selectedIds : selectedIds,
         currentFolderId: st.currentFolderId ?? currentFolderId,
         editingVectorId: st.editingVectorId ?? editingVectorId,
+        soloIds: soloIdsRef.current,
+        soloMode: soloModeRef.current,
         assemblyCsgCacheRef,
         bracketGeometryCache: bracketGeometryCache.current,
         onRequestAssemblyCsg,
@@ -759,6 +774,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     selectedIds,
     currentFolderId,
     editingVectorId,
+    soloIds,
+    soloMode,
     assemblyCsgCacheRef,
     onRequestAssemblyCsg,
     requestViewportRender,
@@ -814,6 +831,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     objects,
     currentFolderId,
     editingVectorId,
+    soloIds,
+    soloMode,
     clippingPreview.enabled,
     clippingPreview.x,
     clippingPreview.y,
@@ -886,7 +905,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     },
     cutDeleteHover,
     onLineCutChange,
-    onSelectObject: (id) => setSelectedIds([id]),
+    onSelectObject: (id) => setSelectedIds(id ? [id] : []),
     sceneRef,
     cameraRef: measureCameraRef,
     requestViewportRender,
@@ -1068,6 +1087,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   React.useEffect(() => {
     onRequestAssemblyCsgRef.current = onRequestAssemblyCsg
   }, [onRequestAssemblyCsg])
+  const soloIdsRef = React.useRef(soloIds ?? null)
+  soloIdsRef.current = soloIds ?? null
+  const soloModeRef = React.useRef<SoloMode>(soloMode)
+  soloModeRef.current = soloMode
   const exitGroupIsolationRef = React.useRef(exitGroupIsolation)
   exitGroupIsolationRef.current = exitGroupIsolation
   const onTransformPreviewRef = React.useRef(onTransformPreview)
@@ -1503,6 +1526,25 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     textSnapCubeMesh.renderOrder = 35
     scene.add(textSnapCubeMesh)
 
+    const keyboardAxisGuideGeom = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(),
+      new THREE.Vector3(),
+    ])
+    const keyboardAxisGuideMat = new THREE.LineBasicMaterial({
+      color: 0xef4444,
+      transparent: true,
+      opacity: 0.78,
+      depthTest: false,
+    })
+    const keyboardAxisGuideLine = new THREE.Line(
+      keyboardAxisGuideGeom,
+      keyboardAxisGuideMat
+    )
+    keyboardAxisGuideLine.visible = false
+    keyboardAxisGuideLine.renderOrder = 999
+    keyboardAxisGuideLine.frustumCulled = false
+    scene.add(keyboardAxisGuideLine)
+
     let lastHighlightedSig = ""
     let lastRigHoveredId: string | null = null
     let lastGizmoHoveredId: string | null = null
@@ -1581,7 +1623,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       rotBasis: null | { axis: THREE.Vector3; xDir: THREE.Vector3; yDir: THREE.Vector3 }
       startCutPlane?: CutPlaneState | null
       magneticSnap?: MagneticSnapContext | null
+      keyboardInitiated?: boolean
     } = null
+    const lastPointerClient = { x: 0, y: 0, valid: false }
     const applySceneObjectTransformToNode = (
       obj: SceneObject,
       node: THREE.Object3D
@@ -1912,11 +1956,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const getGhostIdSet = () => {
       const st = sceneRef.current as InternalSceneHandle | null
-      return computeViewportGhostIds(
-        st?.latestObjects || [],
+      const objs = st?.latestObjects || []
+      const ghosts = computeViewportGhostIds(
+        objs,
         st?.currentFolderId ?? null,
         st?.editingVectorId ?? null
       )
+      const { ghostIds: soloGhostIds } = resolveSoloVisibility(
+        objs,
+        soloIdsRef.current,
+        soloModeRef.current
+      )
+      if (soloGhostIds) {
+        for (const id of soloGhostIds) ghosts.add(id)
+      }
+      return ghosts
     }
 
     const getInteractiveMeshes = () => {
@@ -2196,6 +2250,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerDown = (e: PointerEvent) => {
+      lastPointerClient.x = e.clientX
+      lastPointerClient.y = e.clientY
+      lastPointerClient.valid = true
+      if (activeDrag?.keyboardInitiated) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (e.button === 0) commitKeyboardAxisDrag()
+        else cancelKeyboardAxisDrag()
+        return
+      }
       setContextMenu(null)
       if (e.pointerType === "touch" && (touchPinchActive || activeTouchPointers.size >= 2)) {
         return
@@ -2229,6 +2293,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             alignMode: "min" | "center" | "max"
           }
           hoveredAlignDot = null
+          controls.enabled = false
           onAlignSelectRef.current?.(alignAxis, md)
           return
         }
@@ -2921,6 +2986,35 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       if (
         sceneRef.current?.toolMode === "cut" &&
+        cutToolModeRef.current === "line" &&
+        curSelIds.length === 1
+      ) {
+        return
+      }
+      if (
+        sceneRef.current?.toolMode === "cut" &&
+        cutToolModeRef.current === "curve" &&
+        curSelIds.length === 1
+      ) {
+        const targetMesh = meshMap.get(curSelIds[0])
+        if (targetMesh) {
+          const wasVis = targetMesh.visible
+          targetMesh.visible = true
+          const selfHits = withFirstHitOnly(raycaster, () =>
+            raycaster.intersectObject(targetMesh, false)
+          )
+          targetMesh.visible = wasVis
+          if (selfHits.length > 0) return
+        }
+        const overlay = scene.getObjectByName("__organicCutOverlay")
+        if (overlay && overlay.visible) {
+          const ovHits = raycaster.intersectObjects(overlay.children, false)
+          if (ovHits.length > 0) return
+        }
+      }
+
+      if (
+        sceneRef.current?.toolMode === "cut" &&
         cutToolModeRef.current === "plane" &&
         primaryId
       ) {
@@ -3043,7 +3137,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       if (mHits.length > 0) {
         const rawHitId = mHits[0].object.userData?.objId as string
-        if (!rawHitId) return
+        if (!rawHitId) {
+          controls.enabled = false
+          return
+        }
         const objs = sceneRef.current?.latestObjects || []
         const folderId = sceneRef.current?.currentFolderId ?? null
         const clickedId = selectTargetInFolder(objs, rawHitId, folderId)
@@ -3064,6 +3161,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           if (isVectorDoubleClick) {
             e.preventDefault()
             e.stopPropagation()
+            controls.enabled = false
             if (clickedObject.vectorData) {
               sceneRef.current?.enterVectorEditor?.(clickedId)
             } else {
@@ -3088,6 +3186,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         pendingAdditiveToggle = null
 
         controls.enabled = false
+        e.stopPropagation()
         setIsTurntable(false)
         dragPlane.setFromNormalAndCoplanarPoint(
           new THREE.Vector3(0, 0, 1),
@@ -3156,6 +3255,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       )
       if (useMarquee) {
         controls.enabled = false
+        e.stopPropagation()
         const rect = renderer.domElement.getBoundingClientRect()
         const sx = e.clientX - rect.left
         const sy = e.clientY - rect.top
@@ -3172,6 +3272,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      lastPointerClient.x = e.clientX
+      lastPointerClient.y = e.clientY
+      lastPointerClient.valid = true
       if (
         pendingGearTabClick &&
         e.pointerId === pendingGearTabClick.pointerId &&
@@ -3226,6 +3329,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         controls.enabled = true
       }
       updateRay(e)
+      if (activeDrag || surfaceSnapDrag || marqueeState || bevelHandleDragging) {
+        controls.enabled = false
+      }
 
       if (surfaceSnapDrag) {
         const dragState = surfaceSnapDrag
@@ -4140,6 +4246,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerUp = (e: PointerEvent) => {
+      if (activeDrag?.keyboardInitiated) {
+        return
+      }
+      if (
+        e.pointerType === "mouse" &&
+        e.button !== 0 &&
+        (activeDrag || surfaceSnapDrag || marqueeState || bevelHandleDragging)
+      ) {
+        return
+      }
       if (surfaceSnapDrag) {
         clearTouchLongPressTracking()
         touchLongPressFired = false
@@ -4577,17 +4693,149 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
     }
 
+    const restoreActiveDragTransforms = (
+      drag: NonNullable<typeof activeDrag>
+    ) => {
+      commitRef.current(
+        (objs) =>
+          objs.map((o) => {
+            const st = drag.startTransforms[o.id]
+            return st
+              ? {
+                  ...o,
+                  pos: { ...st.pos },
+                  rot: { ...st.rot },
+                  scale: { ...st.scale },
+                }
+              : o
+          }),
+        false
+      )
+      onTransformPreviewRef.current?.(null)
+    }
+
+    const resetAxisDragUiFlags = () => {
+      cornerUiRef.current.draggingMoveAxis = false
+      cornerUiRef.current.draggingScaleGizmo = false
+      cornerUiRef.current.draggingRigScale = false
+      cornerUiRef.current.draggingRotateAxis = false
+      cornerUiRef.current.pinnedId = null
+      cornerUiRef.current.editing = null
+      cornerUiRef.current.moveAxisSession = null
+      cornerUiRef.current.rotateAxisSession = null
+      cornerUiRef.current.scaleGizmoSession = null
+    }
+
+    const cancelKeyboardAxisDrag = () => {
+      if (!activeDrag?.keyboardInitiated) return
+      const drag = activeDrag
+      activeDrag = null
+      activeDragRef.current = null
+      flushDragCommit()
+      restoreScaleBevelSwaps()
+      dragPreviewActiveRef.current = false
+      restoreActiveDragTransforms(drag)
+      disposeEditorSnapshot(drag.snapshot)
+      resetAxisDragUiFlags()
+      keyboardAxisGuideLine.visible = false
+      magneticSnapVisual.clear()
+      controls.enabled = true
+      renderer.domElement.style.cursor = ""
+      requestSceneRender()
+    }
+
+    const commitKeyboardAxisDrag = (recordHistory = true) => {
+      if (!activeDrag?.keyboardInitiated) return
+      const drag = activeDrag
+      const hasPending = flushDragCommit()
+      if (recordHistory) {
+        const latestPrimary = sceneRef.current?.latestObjects.find(
+          (o) => o.id === drag.ids[0]
+        )
+        const startPrimary = drag.startTransforms[drag.ids[0]]
+        const moved =
+          hasPending ||
+          Boolean(
+            latestPrimary &&
+              startPrimary &&
+              (Math.abs(latestPrimary.pos.x - startPrimary.pos.x) > 1e-4 ||
+                Math.abs(latestPrimary.pos.y - startPrimary.pos.y) > 1e-4 ||
+                Math.abs(latestPrimary.pos.z - startPrimary.pos.z) > 1e-4 ||
+                Math.abs(latestPrimary.rot.x - startPrimary.rot.x) > 1e-4 ||
+                Math.abs(latestPrimary.rot.y - startPrimary.rot.y) > 1e-4 ||
+                Math.abs(latestPrimary.rot.z - startPrimary.rot.z) > 1e-4 ||
+                Math.abs(latestPrimary.scale.sx - startPrimary.scale.sx) > 1e-4 ||
+                Math.abs(latestPrimary.scale.sy - startPrimary.scale.sy) > 1e-4 ||
+                Math.abs(latestPrimary.scale.sz - startPrimary.scale.sz) > 1e-4)
+          )
+        if (moved) {
+          historyRef.current.past.push(drag.snapshot)
+          evictPastOverCap(historyRef.current.past, 40)
+          disposeFutureStack(historyRef.current.future)
+          historyRef.current.future = []
+          syncHistFlags()
+        } else {
+          disposeEditorSnapshot(drag.snapshot)
+        }
+      } else {
+        disposeEditorSnapshot(drag.snapshot)
+      }
+      resetAxisDragUiFlags()
+      restoreScaleBevelSwaps()
+      if (dragPreviewActiveRef.current) {
+        const latestObjects = sceneRef.current?.latestObjects
+        if (latestObjects) commitRef.current(() => latestObjects, false)
+        dragPreviewActiveRef.current = false
+        onTransformPreviewRef.current?.(null)
+      }
+      activeDrag = null
+      activeDragRef.current = null
+      keyboardAxisGuideLine.visible = false
+      magneticSnapVisual.clear()
+      controls.enabled = true
+      renderer.domElement.style.cursor = ""
+      requestSceneRender()
+    }
+
+    cancelKeyboardAxisDragRef.current = cancelKeyboardAxisDrag
+    finishKeyboardAxisDragRef.current = (recordHistory = false) => {
+      if (activeDrag?.keyboardInitiated) {
+        commitKeyboardAxisDrag(recordHistory)
+      }
+    }
+
+    const onKeyboardAxisKeyDown = (e: KeyboardEvent) => {
+      if (!activeDrag?.keyboardInitiated) return
+      if (e.key === "Escape") {
+        e.preventDefault()
+        e.stopPropagation()
+        cancelKeyboardAxisDrag()
+        return
+      }
+      if (e.key === "Enter") {
+        const hasDraft = Object.values(dimDraftRef.current).some(
+          (v) => v !== undefined && v !== ""
+        )
+        if (!hasDraft) {
+          e.preventDefault()
+          e.stopPropagation()
+          commitKeyboardAxisDrag(true)
+        }
+      }
+    }
+
     const dom = renderer.domElement
     dom.addEventListener("contextmenu", onContextMenu)
     dom.addEventListener("dblclick", onDoubleClick)
     dom.addEventListener("pointerdown", onTouchPinchGuardDown, { capture: true })
     dom.addEventListener("pointerdown", onMiddleShiftPanDown, { capture: true })
-    dom.addEventListener("pointerdown", onPointerDown)
+    dom.addEventListener("pointerdown", onPointerDown, { capture: true })
     dom.addEventListener("pointercancel", onPointerCancel)
     window.addEventListener("pointermove", onPointerMove)
     window.addEventListener("pointerup", onPointerUp)
     window.addEventListener("pointerup", onTouchPinchGuardEnd, { capture: true })
     window.addEventListener("pointercancel", onTouchPinchGuardEnd, { capture: true })
+    window.addEventListener("keydown", onKeyboardAxisKeyDown, true)
 
     const ro = new ResizeObserver(() => {
       if (!container) return
@@ -6321,6 +6569,166 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           requestSceneRender()
         }
       },
+      isKeyboardAxisTransformActive: () => Boolean(activeDrag?.keyboardInitiated),
+      startKeyboardAxisTransform: (
+        axisKey: "x" | "y" | "z",
+        planeExclude = false
+      ) => {
+        const curSelIds = selectedIdsLiveRef.current
+        const primaryId = curSelIds[curSelIds.length - 1] || null
+        if (!primaryId || !(objectMap.get(primaryId) || meshMap.get(primaryId))) {
+          return false
+        }
+        const frame = transformRig.getFrame()
+        const pivot = frame.center.clone()
+        const cfg = resolveKeyboardAxisConfig(
+          sceneRef.current?.toolMode,
+          axisKey,
+          planeExclude,
+          pivot,
+          activeCam.position,
+          frame.quaternion
+        )
+        if (!cfg) return false
+        if (activeDrag?.keyboardInitiated) {
+          const same = activeDrag.axis === cfg.dragAxis
+          cancelKeyboardAxisDrag()
+          if (same) return true
+        }
+        const rect = renderer.domElement.getBoundingClientRect()
+        const clientX = lastPointerClient.valid ? lastPointerClient.x : rect.left + rect.width / 2
+        const clientY = lastPointerClient.valid ? lastPointerClient.y : rect.top + rect.height / 2
+        pointer.set(
+          ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+          -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
+        )
+        raycaster.setFromCamera(pointer, activeCam)
+        dragPlane.setFromNormalAndCoplanarPoint(cfg.normal, pivot)
+        if (!raycaster.ray.intersectPlane(dragPlane, hitPt)) hitPt.copy(pivot)
+
+        const { dragAxis, moveAxis: moveAxisVec, movePlane: movePlaneObj, rotBasis: rotBasisObj, scaleSign } = cfg
+        const startAngle = rotBasisObj
+          ? Math.atan2(
+              hitPt.clone().sub(pivot).dot(rotBasisObj.yDir),
+              hitPt.clone().sub(pivot).dot(rotBasisObj.xDir)
+            )
+          : 0
+        const startTransforms = captureStartTransforms(curSelIds)
+        const magneticSnap =
+          moveAxisVec || movePlaneObj
+            ? captureMagneticSnapContext(curSelIds, sceneRef.current?.latestObjects || [], objectMap, meshMap)
+            : null
+        controls.enabled = false
+        setIsTurntable(false)
+        cornerUiRef.current.labelScreenAnchor = null
+
+        const scaleDragObj = scaleSign
+          ? {
+              kind: "face" as const,
+              handleId: dragAxis,
+              sign: scaleSign,
+              center: frame.center.clone(),
+              quat: frame.quaternion.clone(),
+              hx: frame.hx,
+              hy: frame.hy,
+              hz: frame.hz,
+              baseLengths: { x: (frame.hx * 2) / 10, y: (frame.hy * 2) / 10, z: (frame.hz * 2) / 10 },
+            }
+          : null
+
+        activeDrag = {
+          axis: dragAxis,
+          ids: [...curSelIds],
+          snapshot: captureDragSnapshot(),
+          pivotWorld: pivot.clone(),
+          startHit: hitPt.clone(),
+          startScreenX: clientX,
+          startScreenY: clientY,
+          startTransforms,
+          startAngle,
+          lastRotateAngle: startAngle,
+          accumulatedRotateAngle: 0,
+          scaleDrag: scaleDragObj,
+          moveAxis: moveAxisVec,
+          movePlane: movePlaneObj ? { axisA: movePlaneObj.axisA, axisB: movePlaneObj.axisB } : null,
+          rotBasis: rotBasisObj,
+          startCutPlane: null,
+          magneticSnap,
+          keyboardInitiated: true,
+        }
+        dragPreviewActiveRef.current = false
+        activeDragRef.current = activeDrag
+
+        if (moveAxisVec && (dragAxis === "mx" || dragAxis === "my" || dragAxis === "mz")) {
+          const pin = MOVE_GIZMO_TO_PIN[dragAxis]
+          cornerUiRef.current.pinnedId = pin
+          cornerUiRef.current.editing = null
+          cornerUiRef.current.draggingMoveAxis = true
+          clearAxisDraft(MOVE_PIN_TO_AXIS[pin])
+          cornerUiRef.current.moveAxisSession = {
+            ids: [...curSelIds],
+            startTransforms,
+            moveAxis: moveAxisVec.clone(),
+          }
+        } else if (rotBasisObj && (dragAxis === "rx" || dragAxis === "ry" || dragAxis === "rz")) {
+          const pin = ROTATE_GIZMO_TO_PIN[dragAxis]
+          cornerUiRef.current.pinnedId = pin
+          cornerUiRef.current.editing = null
+          cornerUiRef.current.draggingRotateAxis = true
+          clearAxisDraft(ROTATE_PIN_TO_AXIS[pin])
+          cornerUiRef.current.rotateAxisSession = {
+            ids: [...curSelIds],
+            startTransforms,
+            startAngle,
+            rotBasis: {
+              axis: rotBasisObj.axis.clone(),
+              xDir: rotBasisObj.xDir.clone(),
+              yDir: rotBasisObj.yDir.clone(),
+            },
+            gizmoAxis: dragAxis,
+            pivotWorld: pivot.clone(),
+          }
+        } else if (scaleDragObj) {
+          const pin = SCALE_GIZMO_TO_PIN[dragAxis]
+          if (pin) {
+            cornerUiRef.current.pinnedId = pin
+            clearAxisDraft(SCALE_PIN_TO_AXIS[pin])
+          }
+          cornerUiRef.current.draggingScaleGizmo = true
+          cornerUiRef.current.scaleGizmoSession = {
+            ids: [...curSelIds],
+            handleId: dragAxis,
+            sign: scaleDragObj.sign.clone(),
+            symmetric: false,
+          }
+        }
+        if (cfg.guideDir) {
+          const posAttr = keyboardAxisGuideGeom.getAttribute(
+            "position"
+          ) as THREE.BufferAttribute
+          const extent = 5000
+          posAttr.setXYZ(
+            0,
+            pivot.x - cfg.guideDir.x * extent,
+            pivot.y - cfg.guideDir.y * extent,
+            pivot.z - cfg.guideDir.z * extent
+          )
+          posAttr.setXYZ(
+            1,
+            pivot.x + cfg.guideDir.x * extent,
+            pivot.y + cfg.guideDir.y * extent,
+            pivot.z + cfg.guideDir.z * extent
+          )
+          posAttr.needsUpdate = true
+          keyboardAxisGuideMat.color.set(cfg.guideColor)
+          keyboardAxisGuideLine.visible = true
+        } else {
+          keyboardAxisGuideLine.visible = false
+        }
+        renderer.domElement.style.cursor = "grabbing"
+        requestSceneRender()
+        return true
+      },
       syncSceneTransforms: (objectsList: SceneObject[]) =>
         syncSceneTransformsRef.current(objectsList),
     }
@@ -6426,10 +6834,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       dom.removeEventListener("dblclick", onDoubleClick)
       dom.removeEventListener("pointerdown", onTouchPinchGuardDown, { capture: true })
       dom.removeEventListener("pointerdown", onMiddleShiftPanDown, { capture: true })
-      dom.removeEventListener("pointerdown", onPointerDown)
+      dom.removeEventListener("pointerdown", onPointerDown, { capture: true })
       dom.removeEventListener("pointercancel", onPointerCancel)
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", onPointerUp)
+      window.removeEventListener("keydown", onKeyboardAxisKeyDown, true)
+      cancelKeyboardAxisDragRef.current = null
+      finishKeyboardAxisDragRef.current = null
+      scene.remove(keyboardAxisGuideLine)
+      keyboardAxisGuideGeom.dispose()
+      keyboardAxisGuideMat.dispose()
       window.removeEventListener("pointerup", onTouchPinchGuardEnd, { capture: true })
       window.removeEventListener("pointercancel", onTouchPinchGuardEnd, { capture: true })
       dom.removeEventListener("wheel", onDomWheel, { capture: true })
@@ -6586,6 +7000,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     setCurrentFolderId,
     navigateFolderBack,
     editingGroupState,
+    soloIds,
+    soloMode,
     enterGroupIsolation,
     exitGroupIsolation,
     showGrid,
@@ -6627,6 +7043,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       currentFolderId,
       editingVectorId
     )
+    const { ghostIds: soloGhostIds, hiddenIds: soloHiddenIds } =
+      resolveSoloVisibility(objectsToSync, soloIds, soloMode)
+    if (soloGhostIds) {
+      for (const id of soloGhostIds) ghostIds.add(id)
+    }
     const focusDimmedIds = computeToolFocusDimmedIds(
       objectsToSync,
       selectedIds,
@@ -6724,7 +7145,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           groupNode.userData = { objId: obj.id, isAssembly: true }
           st.objectMap.set(obj.id, groupNode)
         }
-        groupNode.visible = obj.visible
+        groupNode.visible = obj.visible && !soloHiddenIds?.has(obj.id)
         groupNode.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
         groupNode.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
         groupNode.rotation.set(
@@ -6793,7 +7214,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       }
 
-      mesh.visible = mesh.userData.__hiddenByOrganicCut ? false : obj.visible
+      mesh.visible = mesh.userData.__hiddenByOrganicCut
+        ? false
+        : obj.visible && !soloHiddenIds?.has(obj.id)
       mesh.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
       mesh.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
       mesh.rotation.set(
@@ -6945,7 +7368,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         !isDimmed &&
         !mesh.userData.isTouchingBed
 
-      const isTouchingBed = Boolean(obj.visible && mesh.userData.isTouchingBed)
+      const isTouchingBed = Boolean(mesh.visible && mesh.userData.isTouchingBed)
       let bedContact = mesh.getObjectByName("bed_contact") as THREE.Mesh | undefined
       if (isTouchingBed) {
         const e = mesh.matrixWorld.elements
@@ -7010,10 +7433,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         (child) =>
           child.parentId === obj.id &&
           !child.isGhostContext &&
-          child.visible
+          child.visible &&
+          !soloHiddenIds?.has(child.id)
       )
 
-      if (obj.visible && !isAncestorOfCurrent && hasVisibleChild) {
+      if (!soloHiddenIds?.has(obj.id) && obj.visible && !isAncestorOfCurrent && hasVisibleChild) {
         refreshAssemblyAppearanceInScene(obj.id, objectsToSync, {
           meshMap: st.meshMap,
           objectMap: st.objectMap,
@@ -7021,6 +7445,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           assemblyCsgCacheRef,
           selectedIds,
           ghostIds: visualDimmedIds,
+          hiddenIds: soloHiddenIds ?? undefined,
           onRequestAssemblyCsg: (groupId, options) =>
             onRequestAssemblyCsg(groupId, options),
         })
@@ -7106,7 +7531,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     })
 
     const activeSelected = objectsToSync.filter(
-      (o) => selSet.has(o.id) && o.visible && !o.isGhostContext && !ghostIds.has(o.id)
+      (o) =>
+        selSet.has(o.id) &&
+        o.visible &&
+        !o.isGhostContext &&
+        !ghostIds.has(o.id) &&
+        !soloHiddenIds?.has(o.id)
     )
     if (activeSelected.length > 0) {
       const combinedBox = new THREE.Box3()
@@ -7171,6 +7601,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     selectedIds,
     currentFolderId,
     editingVectorId,
+    soloIds,
+    soloMode,
     showWireframe,
     showQuads,
     toolMode,
@@ -7301,6 +7733,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       selectedIds.length !== 1
     ) {
       const isOtherCutMode = toolMode === "cut" && cutToolMode !== "section"
+      const { ghostIds: soloGhostIds, hiddenIds: soloHiddenIds } =
+        resolveSoloVisibility(objects, soloIds, soloMode)
       const focusDimmedIds = computeToolFocusDimmedIds(
         objects,
         selectedIds,
@@ -7309,14 +7743,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       for (const obj of objects) {
         const m = st.meshMap.get(obj.id)
         if (!m) continue
-        m.visible = m.userData.__hiddenByOrganicCut ? false : obj.visible !== false
+        const isSoloHidden = Boolean(soloHiddenIds?.has(obj.id))
+        const isSoloGhosted = Boolean(soloGhostIds?.has(obj.id))
+        m.visible = m.userData.__hiddenByOrganicCut
+          ? false
+          : obj.visible !== false && !isSoloHidden
         const hideClipForCut = isOtherCutMode && selectedIds.includes(obj.id)
         if (hideClipForCut || !hasActiveClipSection(obj.clipSection)) {
           applyLiveClipPreview(m, null)
         }
         const mat = m.material
         const isFocusDimmed = focusDimmedIds.has(obj.id)
-        const isDimmed = Boolean(obj.isGhostContext) || isFocusDimmed
+        const isDimmed = Boolean(obj.isGhostContext) || isFocusDimmed || isSoloGhosted
         if (mat instanceof THREE.MeshStandardMaterial) {
           if (isDimmed) {
             mat.color.set("#64748B")
@@ -7342,6 +7780,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 : 0.12
               : 0
           mat.needsUpdate = true
+        }
+        const cavityOverlay = m.getObjectByName("cavity_edges_overlay")
+        if (cavityOverlay) {
+          cavityOverlay.visible =
+            obj.visible !== false &&
+            !isSoloHidden &&
+            !isDimmed &&
+            !obj.isHole &&
+            !isTextSceneObject(obj)
         }
       }
       if (toolMode === "cut" && (cutToolMode === "section" || cutToolMode === "curve" || cutToolMode === "line")) {
@@ -7384,7 +7831,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
         if (!underAncestor) continue
         const siblingMesh = st.meshMap.get(o.id)
-        if (siblingMesh) siblingMesh.visible = true
+        if (siblingMesh) {
+          const siblingHidden = Boolean(
+            resolveSoloVisibility(objects, soloIds, soloMode).hiddenIds?.has(o.id)
+          )
+          siblingMesh.visible = !siblingHidden
+        }
       }
     }
 
@@ -7468,6 +7920,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     // Part A: live clip on the primary mesh (hide completely if nothing lies above planeA)
     const matA = mesh.material as THREE.MeshStandardMaterial
     const obj = objects.find((o) => o.id === targetId)
+    const cavityOverlay = mesh.getObjectByName("cavity_edges_overlay")
+    if (cavityOverlay) cavityOverlay.visible = false
     const baseOpacity = obj?.opacity ?? 1
     if (hasPartA) {
       mesh.visible = obj ? obj.visible : true
@@ -7574,6 +8028,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     cutDeleteHover,
     selectedIds,
     objects,
+    soloIds,
+    soloMode,
     sceneRef,
     requestViewportRender,
   ])
@@ -7998,6 +8454,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
         cornerUiRef.current.editing = null
         clearAxisDraft(axis)
+        finishKeyboardAxisDragRef.current?.(false)
       }
       if (e.key === "Enter") {
         e.preventDefault()

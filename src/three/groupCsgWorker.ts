@@ -58,6 +58,11 @@ export type GroupCsgRequest =
       hole: GeometryData
     }
   | {
+      type: "subtractSplit"
+      solid: GeometryData
+      hole: GeometryData
+    }
+  | {
       type: "intersect"
       solid: GeometryData
       hole: GeometryData
@@ -121,6 +126,11 @@ type GroupCsgExportResponse = {
   }>
 }
 
+type GroupCsgSplitResponse = {
+  id: number
+  splitParts: GeometryData[]
+}
+
 type GroupCsgErrorResponse = {
   id: number
   error: string
@@ -136,6 +146,7 @@ type GroupCsgProgressResponse = {
 type GroupCsgWorkerResponse =
   | GroupCsgGeometryResponse
   | GroupCsgExportResponse
+  | GroupCsgSplitResponse
   | GroupCsgErrorResponse
   | GroupCsgProgressResponse
 
@@ -163,6 +174,12 @@ type PendingTask =
   | {
       kind: "export"
       resolve: (value: ExportTaskResult) => void
+      reject: (error: Error) => void
+      onProgress?: (progress: number, stage?: string, exact?: boolean) => void
+    }
+  | {
+      kind: "split"
+      resolve: (value: THREE.BufferGeometry[]) => void
       reject: (error: Error) => void
       onProgress?: (progress: number, stage?: string, exact?: boolean) => void
     }
@@ -221,6 +238,12 @@ function ensureGroupCsgWorker(): Worker {
               geometry: unpackGeometry(part.geometry),
             }))
           )
+        }
+      } else if ("splitParts" in event.data) {
+        if (task.kind !== "split") {
+          task.reject(new Error("Unexpected split worker response."))
+        } else {
+          task.resolve(event.data.splitParts.map((part) => unpackGeometry(part)))
         }
       } else {
         task.reject(new Error("Unexpected geometry worker response."))
@@ -309,26 +332,30 @@ function cancelGroupCsgTask(id: number): void {
   }
 }
 
+type TaskResultFor<T extends PendingTask["kind"]> = T extends "export"
+  ? ExportTaskResult
+  : T extends "split"
+    ? THREE.BufferGeometry[]
+    : GeometryTaskResult
+
 function scheduleTask<T extends PendingTask["kind"]>(
   request: GroupCsgRequest,
   kind: T,
   onProgress?: (progress: number, stage?: string, exact?: boolean) => void
 ): {
-  promise: Promise<T extends "export" ? ExportTaskResult : GeometryTaskResult>
+  promise: Promise<TaskResultFor<T>>
   cancel: () => void
 } {
   const id = nextRequestId++
   let settled = false
-  const promise = new Promise<
-    T extends "export" ? ExportTaskResult : GeometryTaskResult
-  >((resolve, reject) => {
+  const promise = new Promise<TaskResultFor<T>>((resolve, reject) => {
     pendingTasks.set(id, {
       kind,
       onProgress,
-      resolve: (value: GeometryTaskResult | ExportTaskResult) => {
+      resolve: (value: GeometryTaskResult | ExportTaskResult | THREE.BufferGeometry[]) => {
         if (settled) return
         settled = true
-        resolve(value as T extends "export" ? ExportTaskResult : GeometryTaskResult)
+        resolve(value as TaskResultFor<T>)
       },
       reject: (error) => {
         if (settled) return
@@ -366,7 +393,9 @@ function transferables(request: GroupCsgRequest): Transferable[] {
           request.type === "bevel" ||
           request.type === "repairMesh"
         ? [request.geometry]
-        : request.type === "subtract" || request.type === "intersect"
+        : request.type === "subtract" ||
+            request.type === "subtractSplit" ||
+            request.type === "intersect"
           ? [request.solid, request.hole]
           : "objects" in request && Array.isArray(request.objects)
             ? request.objects.flatMap((object) => [
@@ -383,13 +412,23 @@ function transferables(request: GroupCsgRequest): Transferable[] {
 }
 
 export function createGroupCsgTask(
-  request: Exclude<GroupCsgRequest, { type: "export" }>,
+  request: Exclude<GroupCsgRequest, { type: "export" | "subtractSplit" }>,
   onProgress?: (progress: number, stage?: string, exact?: boolean) => void
 ): {
   promise: Promise<GeometryTaskResult>
   cancel: () => void
 } {
   return scheduleTask(request, "geometry", onProgress)
+}
+
+export function createGroupCsgSplitTask(
+  request: Extract<GroupCsgRequest, { type: "subtractSplit" }>,
+  onProgress?: (progress: number, stage?: string, exact?: boolean) => void
+): {
+  promise: Promise<THREE.BufferGeometry[]>
+  cancel: () => void
+} {
+  return scheduleTask(request, "split", onProgress)
 }
 
 export function createGroupCsgExportTask(

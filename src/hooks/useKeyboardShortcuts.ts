@@ -48,6 +48,23 @@ export interface UseKeyboardShortcutsOptions {
   snapPositionValue: (val: number) => number
   sceneRef: React.RefObject<SceneControllerHandle | null>
   setVectorDraftPoints?: React.Dispatch<React.SetStateAction<VectorPoint[]>>
+  toolMode?: ToolMode
+  soloActive?: boolean
+  exitSolo?: () => void
+  toggleSolo?: () => void
+  powerDuplicateSelected?: () => void
+  canGroupSelected?: boolean
+  handleGroupSelected?: () => void | Promise<void>
+  canUngroupSelected?: boolean
+  handleUngroupSelected?: () => void
+  openAddMenu?: () => void
+  unhideAllObjects?: () => void
+  toggleGroupIsolation?: () => void
+  toggleSelectedHole?: () => void
+  toggleLayOnFace?: () => void
+  canLayOnFace?: boolean
+  toggleOrthoMode?: () => void
+  selectAllInView?: () => void
 }
 
 /**
@@ -128,6 +145,23 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         snapStepMm,
         snapPositionValue,
         sceneRef,
+        toolMode,
+        soloActive,
+        exitSolo,
+        toggleSolo,
+        powerDuplicateSelected,
+        canGroupSelected,
+        handleGroupSelected,
+        canUngroupSelected,
+        handleUngroupSelected,
+        openAddMenu,
+        unhideAllObjects,
+        toggleGroupIsolation,
+        toggleSelectedHole,
+        toggleLayOnFace,
+        canLayOnFace,
+        toggleOrthoMode,
+        selectAllInView,
       } = optsRef.current
       const target = e.target as HTMLElement | null
       const tag = target?.tagName
@@ -157,21 +191,80 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
       }
 
       if (key === "escape") {
+        if (sceneRef.current?.isKeyboardAxisTransformActive?.()) return
         if (contextMenuOpen) closeContextMenu()
         else if (layOnFaceMode) closeLayOnFaceMode()
         else if (addMenuOpen) closeAddMenu()
         else if (marqueeSelectMode) closeMarqueeSelectMode()
         else if (editingVectorId) cancelVectorShortcut()
+        else if (soloActive && exitSolo) exitSolo()
         else if (currentFolderId) navigateFolderBack()
         else if (editingGroupState) exitGroupIsolation()
         else if (editingTextId) exitTextEditor()
         return
       }
+      if (ctrl && !e.altKey && !e.shiftKey && key === "g") {
+        e.preventDefault()
+        if (canGroupSelected && handleGroupSelected) void handleGroupSelected()
+        return
+      }
+      if (ctrl && !e.altKey && e.shiftKey && key === "g") {
+        e.preventDefault()
+        if (canUngroupSelected && handleUngroupSelected) handleUngroupSelected()
+        return
+      }
+      if (!ctrl && !e.altKey && e.shiftKey && key === "a") {
+        e.preventDefault()
+        openAddMenu?.()
+        return
+      }
+      if (!ctrl && !e.altKey && e.shiftKey && key === "d" && selectedIds.length > 0) {
+        e.preventDefault()
+        powerDuplicateSelected?.()
+        return
+      }
+      if (!ctrl && e.altKey && !e.shiftKey && (key === "h" || e.code === "KeyH")) {
+        e.preventDefault()
+        unhideAllObjects?.()
+        return
+      }
+      if (!ctrl && !e.altKey && (e.key === "/" || e.code === "NumpadDivide")) {
+        e.preventDefault()
+        toggleSolo?.()
+        return
+      }
+      if (!ctrl && !e.altKey && key === "tab") {
+        e.preventDefault()
+        toggleGroupIsolation?.()
+        return
+      }
+      if (
+        !ctrl &&
+        !e.altKey &&
+        (key === "x" || key === "y" || key === "z") &&
+        selectedIds.length > 0 &&
+        toolMode &&
+        ["move", "rotate", "scale", "transform"].includes(toolMode)
+      ) {
+        if (
+          sceneRef.current?.startKeyboardAxisTransform?.(
+            key as "x" | "y" | "z",
+            e.shiftKey
+          )
+        ) {
+          e.preventDefault()
+          return
+        }
+      }
       if (ctrl && key === "a") {
         e.preventDefault()
-        setSelectedIds(
-          directChildrenInFolder(objects, currentFolderId).map((o) => o.id)
-        )
+        if (selectAllInView) {
+          selectAllInView()
+        } else {
+          setSelectedIds(
+            directChildrenInFolder(objects, currentFolderId).map((o) => o.id)
+          )
+        }
         return
       }
       if (ctrl && key === "c" && selectedIds.length > 0) {
@@ -189,8 +282,35 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         pasteSelected()
         return
       }
-      if (!ctrl && !e.altKey && key === "a" && selectedIds.length > 0) {
+      if (!ctrl && !e.altKey && !e.shiftKey && key === "a" && selectedIds.length > 0) {
         selectToolMode("transform")
+        return
+      }
+      if (!ctrl && !e.altKey && !e.shiftKey && key === "g" && selectedIds.length > 0) {
+        selectToolMode("move")
+        return
+      }
+      if (!ctrl && !e.altKey && !e.shiftKey && key === "o" && selectedIds.length > 0) {
+        selectToolMode("hollow")
+        return
+      }
+      if (!ctrl && !e.altKey && !e.shiftKey && key === "e" && selectedIds.length > 0) {
+        selectToolMode("deform")
+        return
+      }
+      if (!ctrl && !e.altKey && !e.shiftKey && key === "l" && canLayOnFace) {
+        e.preventDefault()
+        toggleLayOnFace?.()
+        return
+      }
+      if (!ctrl && !e.altKey && !e.shiftKey && key === "q" && selectedIds.length > 0) {
+        e.preventDefault()
+        toggleSelectedHole?.()
+        return
+      }
+      if (!ctrl && !e.altKey && !e.shiftKey && key === "p") {
+        e.preventDefault()
+        toggleOrthoMode?.()
         return
       }
       if (!ctrl && !e.altKey && key === "m" && selectedIds.length > 0) {
@@ -238,7 +358,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         requestDeleteObjects(selectedIds)
         return
       }
-      if (key === "d" && !ctrl && !e.altKey && selectedIds.length > 0) {
+      if (key === "d" && !ctrl && !e.altKey && !e.shiftKey && selectedIds.length > 0) {
         e.preventDefault()
         handleDropToPlate()
         return
@@ -248,7 +368,7 @@ export function useKeyboardShortcuts(opts: UseKeyboardShortcutsOptions): void {
         sceneRef.current?.focusObject(primarySelectedId)
         return
       }
-      if (key === "h" && !ctrl && !e.altKey && selectedIds.length > 0) {
+      if (key === "h" && !ctrl && !e.altKey && !e.shiftKey && selectedIds.length > 0) {
         e.preventDefault()
         patchSelected((o) => ({ ...o, visible: !o.visible }))
         return

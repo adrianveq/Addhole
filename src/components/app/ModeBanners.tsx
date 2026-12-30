@@ -30,6 +30,10 @@ export interface ModeBannersProps {
   watertightIssue: { object: SceneObject; report: WatertightReport } | null
   repairingMesh: boolean
   onRepairWatertight: (obj: SceneObject) => void
+  soloActive: boolean
+  soloCount: number
+  soloMode: "off" | "ghost" | "hide"
+  onExitSolo: () => void
 }
 
 export const ModeBanners = React.memo(function ModeBanners({
@@ -57,25 +61,39 @@ export const ModeBanners = React.memo(function ModeBanners({
   watertightIssue,
   repairingMesh,
   onRepairWatertight,
+  soloActive,
+  soloCount,
+  soloMode,
+  onExitSolo,
 }: ModeBannersProps) {
   const t = useT()
 
   const baseBannerStyle: React.CSSProperties = {
     ...glass,
-    position: "absolute",
-    bottom: 58,
-    left: "50%",
-    transform: "translateX(-50%)",
     borderColor: accentBorder,
     borderRadius: rSm,
     padding: "6px 14px",
     display: "flex",
     alignItems: "center",
-    zIndex: 18,
+    pointerEvents: "auto",
   }
 
   return (
     <>
+      <div
+        style={{
+          position: "absolute",
+          bottom: 58,
+          left: "50%",
+          transform: "translateX(-50%)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 6,
+          zIndex: 18,
+          pointerEvents: "none",
+        }}
+      >
       {editingVectorId && (
         <div
           className="addhole-mode-banner"
@@ -352,6 +370,51 @@ export const ModeBanners = React.memo(function ModeBanners({
           </div>
         )}
 
+      {/* SOLO MODE BANNER */}
+      {soloActive && !editingVectorId && !editingGroupState && (
+        <div
+          className="addhole-mode-banner"
+          style={{
+            ...baseBannerStyle,
+            gap: 10,
+            fontSize: 13,
+            fontWeight: 600,
+          }}
+        >
+          <span
+            style={{
+              color: accentBorder,
+              fontSize: 12,
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+            }}
+          >
+            {soloMode === "ghost"
+              ? t("mode.solo.ghost", { count: soloCount })
+              : t("mode.solo.hidden", { count: soloCount })}
+          </span>
+          <button
+            type="button"
+            onClick={onExitSolo}
+            style={{
+              height: 24,
+              padding: "0 10px",
+              borderRadius: 4,
+              border: "none",
+              backgroundColor: accent,
+              backgroundImage: ACCENT_GRADIENT,
+              color: "#FFF",
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {t("mode.solo.exit")}
+          </button>
+        </div>
+      )}
+
       {/* LAY ON FACE PROMPT BANNER */}
       {layOnFaceMode && (
         <div
@@ -385,6 +448,7 @@ export const ModeBanners = React.memo(function ModeBanners({
           </button>
         </div>
       )}
+      </div>
 
       {/* WATERTIGHT / NON-MANIFOLD WARNING BANNER */}
       {watertightIssue && (
@@ -395,7 +459,8 @@ export const ModeBanners = React.memo(function ModeBanners({
           glass={glass}
           rSm={rSm}
           hasOtherBottomBanner={Boolean(
-            layOnFaceMode ||
+            soloActive ||
+              layOnFaceMode ||
               editingGroupState ||
               currentFolderId ||
               (canGroupSelected && selectedCount >= 2)

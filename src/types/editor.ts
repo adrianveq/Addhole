@@ -1109,6 +1109,11 @@ export interface SceneControllerHandle {
   vectorPointToScreen: (point: VectorPoint) => { x: number; y: number } | null
   focusObject: (id: string | null) => void
   setViewPreset: (x: number, y: number, z: number) => void
+  startKeyboardAxisTransform?: (
+    axis: "x" | "y" | "z",
+    planeExclude?: boolean
+  ) => boolean
+  isKeyboardAxisTransformActive?: () => boolean
   previewObjectAppearance?: (
     objectId: string,
     partial: Partial<

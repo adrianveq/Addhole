@@ -77,11 +77,12 @@ export function computeCameraBladeEndpoints(
   mesh.visible = true
   for (const m of mats) m.side = THREE.DoubleSide
   const rc = new THREE.Raycaster()
-  const samples = 25
+  const samples = 49
+  const step = 1 / (samples - 1)
   const tmpPt = new THREE.Vector3()
   let hitCount = 0
   for (let i = 0; i < samples; i++) {
-    const t = i / (samples - 1)
+    const t = i * step
     const sx = clientA.x + (clientB.x - clientA.x) * t
     const sy = clientA.y + (clientB.y - clientA.y) * t
     const ndcX = ((sx - rect.left) / rect.width) * 2 - 1
@@ -109,14 +110,18 @@ export function computeCameraBladeEndpoints(
   }
 
   // Trim endpoints tightly to the actual geometry crossed along A→B
-  // (actual visual margin is applied dynamically from state.marginMm)
+  // (actual visual margin is applied dynamically from state.marginMm).
+  // When A or B lies outside the silhouette (minT > 0 / maxT < 1), pad by one
+  // sample step so the blade never stops slightly inside the curved boundary.
+  const paddedMinT = minT > 0 ? Math.max(0, minT - step) : 0
+  const paddedMaxT = maxT < 1 ? Math.min(1, maxT + step) : 1
   const trimA = {
-    x: clientA.x + (clientB.x - clientA.x) * minT,
-    y: clientA.y + (clientB.y - clientA.y) * minT,
+    x: clientA.x + (clientB.x - clientA.x) * paddedMinT,
+    y: clientA.y + (clientB.y - clientA.y) * paddedMinT,
   }
   const trimB = {
-    x: clientA.x + (clientB.x - clientA.x) * maxT,
-    y: clientA.y + (clientB.y - clientA.y) * maxT,
+    x: clientA.x + (clientB.x - clientA.x) * paddedMaxT,
+    y: clientA.y + (clientB.y - clientA.y) * paddedMaxT,
   }
 
   const nearFloor = camera instanceof THREE.PerspectiveCamera ? Math.max(0.5, camera.near + 0.5) : -Infinity
@@ -146,7 +151,10 @@ export function hasLineBlade(state: LineCutState): boolean {
   return Boolean(state.frontA && state.frontB && state.backA && state.backB)
 }
 
-function getExtendedCorners(state: LineCutState): {
+function getExtendedCorners(
+  state: LineCutState,
+  worldScale = 1
+): {
   fA: THREE.Vector3
   fB: THREE.Vector3
   bA: THREE.Vector3
@@ -168,7 +176,7 @@ function getExtendedCorners(state: LineCutState): {
   if (normal.lengthSq() < 1e-8) return null
   normal.normalize()
 
-  const margin = Math.max(0, state.marginMm)
+  const margin = Math.max(0, state.marginMm) / Math.max(1e-4, worldScale)
   if (margin > 1e-5) {
     dirF.normalize()
     dirB.normalize()
@@ -192,9 +200,10 @@ function getExtendedCorners(state: LineCutState): {
  * Builds the 2-triangle preview blade quad (in local object space, mm).
  */
 export function buildLinePreviewQuadGeometry(
-  state: LineCutState
+  state: LineCutState,
+  worldScale = 1
 ): THREE.BufferGeometry | null {
-  const c = getExtendedCorners(state)
+  const c = getExtendedCorners(state, worldScale)
   if (!c) return null
   const positions = new Float32Array([
     c.fA.x, c.fA.y, c.fA.z,
@@ -215,9 +224,10 @@ export function buildLinePreviewQuadGeometry(
  * with guaranteed positive signed volume for Manifold CSG.
  */
 export function buildLineCutterGeometry(
-  state: LineCutState
+  state: LineCutState,
+  worldScale = 1
 ): THREE.BufferGeometry | null {
-  const c = getExtendedCorners(state)
+  const c = getExtendedCorners(state, worldScale)
   if (!c) return null
   const hk = Math.max(0.01, (state.kerfMm || 0.04) * 0.5)
 
@@ -468,7 +478,8 @@ export async function splitObjectByLineAsync(
   intersectFn?: (
     solid: THREE.BufferGeometry,
     mask: THREE.BufferGeometry
-  ) => Promise<THREE.BufferGeometry>
+  ) => Promise<THREE.BufferGeometry>,
+  worldScale = 1
 ): Promise<{ pieces: LocalCutPiece[] } | { status: "not_split" | "invalid" }> {
   if (obj.isAssembly || !obj.geometry || !hasLineBlade(state)) {
     return { status: "invalid" }
@@ -478,7 +489,7 @@ export async function splitObjectByLineAsync(
   // whole object bbox, which would accidentally cut the opposite side of rings/arches).
   void intersectFn
 
-  const blade = buildLineCutterGeometry(state)
+  const blade = buildLineCutterGeometry(state, worldScale)
   if (!blade) return { status: "invalid" }
 
   const beforeParts = Math.max(1, obj.partCount || 1)

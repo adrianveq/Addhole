@@ -37,6 +37,8 @@ export function ContextMenu({
   setAddMenuOpen,
   onExportModel,
   onReplaceModel,
+  soloActive,
+  onToggleSolo,
 }: {
   contextMenu: { x: number; y: number }
   setContextMenu: React.Dispatch<React.SetStateAction<null | { x: number; y: number }>>
@@ -71,6 +73,8 @@ export function ContextMenu({
   setAddMenuOpen: React.Dispatch<React.SetStateAction<boolean>>
   onExportModel: () => void
   onReplaceModel: (targetId: string) => void
+  soloActive?: boolean
+  onToggleSolo?: () => void
 }) {
   const t = useT()
   const menuRef = React.useRef<HTMLDivElement>(null)
@@ -413,6 +417,26 @@ export function ContextMenu({
               </span>
             </span>
           </button>
+          {onToggleSolo && (soloActive || selectedIds.length > 0) && (
+            <button
+              type="button"
+              className="addhole-ctx-btn"
+              onClick={() => {
+                setContextMenu(null)
+                onToggleSolo()
+              }}
+              style={{
+                ...ctxMenuItemStyle,
+                color: soloActive ? accentBorder : undefined,
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+                <Icon name={soloActive ? "eyeOff" : "eye"} size={13} />
+                <span>{soloActive ? t("ctx.exitSolo") : t("ctx.solo")}</span>
+              </span>
+              <span style={{ fontSize: 11, color: "#94A3B8" }}>/</span>
+            </button>
+          )}
           <div
             style={{
               height: 1,
