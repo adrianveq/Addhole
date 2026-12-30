@@ -65,21 +65,36 @@ const LanguageContext = createContext<LanguageContextValue>({
   t: (key, vars) => translate("en", key, vars),
 });
 
+function stripLanguageFromUrl(): void {
+  try {
+    const url = new URL(window.location.href);
+    const segments = url.pathname.split("/").filter(Boolean);
+    const isLangRoot = segments.length === 1 && isLanguage(segments[0].toLowerCase());
+    const hasLangParam = url.searchParams.has("lang");
+    if (isLangRoot || hasLangParam) {
+      url.searchParams.delete("lang");
+      const nextPath = isLangRoot ? "/" : url.pathname;
+      window.history.replaceState(null, "", `${nextPath}${url.search}${url.hash}`);
+    }
+  } catch {
+    // ignore history errors
+  }
+}
+
 export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [lang, setLangState] = useState<Language>(getSavedLanguage);
 
   const setLang = useCallback((next: Language) => {
     setLangState(next);
     safeSetItem(STORAGE_KEY, next);
-    try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("lang");
-      const targetPath = next === "pl" ? "/pl" : "/";
-      if (url.pathname !== targetPath || window.location.search !== url.search) {
-        window.history.replaceState(null, "", `${targetPath}${url.search}${url.hash}`);
-      }
-    } catch {
-      // ignore history errors
+    stripLanguageFromUrl();
+  }, []);
+
+  useEffect(() => {
+    const fromUrl = getLanguageFromUrl();
+    if (fromUrl) {
+      safeSetItem(STORAGE_KEY, fromUrl);
+      stripLanguageFromUrl();
     }
   }, []);
 
