@@ -84,15 +84,15 @@ export function WatertightWarningBanner({
             opacity: 0.9,
           }}
         >
-          ({report.openEdgeCount > 0 ? `open:${report.openEdgeCount}` : ""}
+          ({report.openEdgeCount > 0 ? `${t("watertight.shortOpen")}:${report.openEdgeCount}` : ""}
           {report.nonManifoldEdgeCount > 0
-            ? `${report.openEdgeCount > 0 ? " " : ""}nm:${report.nonManifoldEdgeCount}`
+            ? `${report.openEdgeCount > 0 ? " " : ""}${t("watertight.shortNonManifold")}:${report.nonManifoldEdgeCount}`
             : ""}
           {report.windingMismatchCount > 0
-            ? `${report.openEdgeCount > 0 || report.nonManifoldEdgeCount > 0 ? " " : ""}wind:${report.windingMismatchCount}`
+            ? `${report.openEdgeCount > 0 || report.nonManifoldEdgeCount > 0 ? " " : ""}${t("watertight.shortWinding")}:${report.windingMismatchCount}`
             : ""}
           {report.duplicateTriCount > 0
-            ? `${report.openEdgeCount > 0 || report.nonManifoldEdgeCount > 0 || report.windingMismatchCount > 0 ? " " : ""}dup:${report.duplicateTriCount}`
+            ? `${report.openEdgeCount > 0 || report.nonManifoldEdgeCount > 0 || report.windingMismatchCount > 0 ? " " : ""}${t("watertight.shortDuplicates")}:${report.duplicateTriCount}`
             : ""}
           )
         </span>

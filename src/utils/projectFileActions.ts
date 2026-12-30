@@ -15,6 +15,8 @@ export interface ExportPartItem {
   color: string
   name: string
   materialType?: MaterialType
+  groupId?: string
+  groupName?: string
 }
 
 export function buildExportFilename(
@@ -68,13 +70,15 @@ export async function exportPartsToStlBlob(parts: ExportPartItem[]): Promise<Blo
 }
 
 export async function exportPartsTo3mfBlob(parts: ExportPartItem[]): Promise<Blob> {
-  const { export3mf } = await import("./fileLoaders")
+  const { export3mf } = await import("./threemfFormat")
   const meshes = parts.map((part) => ({
     mesh: new THREE.Mesh(
       part.geometry,
       new THREE.MeshStandardMaterial({ color: part.color, flatShading: true })
     ),
     name: part.name,
+    groupId: part.groupId,
+    groupName: part.groupName,
   }))
   const blob = export3mf(meshes)
   for (const { mesh } of meshes) {
@@ -121,37 +125,21 @@ export async function exportPartsToStlZipBlob(parts: ExportPartItem[]): Promise<
 }
 
 export async function exportPartsToObjBlob(parts: ExportPartItem[]): Promise<Blob> {
-  const { OBJExporter } = await import("three/examples/jsm/exporters/OBJExporter.js")
-  const group = new THREE.Group()
+  const { exportObj } = await import("./objFormat")
   try {
-    for (const part of parts) {
-      const mesh = new THREE.Mesh(part.geometry)
-      mesh.name = sanitizeZipEntryName(part.name)
-      group.add(mesh)
-    }
-    const objText = new OBJExporter().parse(group)
-    return new Blob([objText], { type: "text/plain;charset=utf-8" })
+    return exportObj(parts)
   } finally {
     for (const part of parts) part.geometry.dispose()
   }
 }
 
 export async function exportPartsToGlbBlob(parts: ExportPartItem[]): Promise<Blob> {
-  const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js")
-  const group = new THREE.Group()
-  const materials: THREE.MeshStandardMaterial[] = []
+  const [{ GLTFExporter }, { buildGlbExportScene }] = await Promise.all([
+    import("three/examples/jsm/exporters/GLTFExporter.js"),
+    import("./glbFormat"),
+  ])
+  const { group, materials } = buildGlbExportScene(parts)
   try {
-    for (const part of parts) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: part.color,
-        roughness: 0.6,
-        metalness: 0.05,
-      })
-      materials.push(mat)
-      const mesh = new THREE.Mesh(part.geometry, mat)
-      mesh.name = sanitizeZipEntryName(part.name)
-      group.add(mesh)
-    }
     const glb = await new GLTFExporter().parseAsync(group, { binary: true })
     if (glb instanceof ArrayBuffer) {
       return new Blob([glb], { type: "model/gltf-binary" })

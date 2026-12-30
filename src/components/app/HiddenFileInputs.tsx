@@ -34,7 +34,7 @@ export function HiddenFileInputs({
       <input
         ref={replaceFileInputRef}
         type="file"
-        accept=".stl,.3mf,.step,.stp,.STL,.3MF,.STEP,.STP"
+        accept=".stl,.3mf,.obj,.glb,.gltf,.step,.stp,.STL,.3MF,.OBJ,.GLB,.GLTF,.STEP,.STP"
         onChange={(e) => {
           const file = e.target.files?.[0]
           if (file) handleReplaceModelFile(file)
@@ -55,7 +55,7 @@ export function HiddenFileInputs({
       <input
         ref={refModelInputRef}
         type="file"
-        accept=".stl,.STL,.3mf,.3MF,.step,.STEP,.stp,.STP"
+        accept=".stl,.STL,.3mf,.3MF,.obj,.OBJ,.glb,.GLB,.gltf,.GLTF,.step,.STEP,.stp,.STP"
         onChange={(e) => {
           if (e.target.files?.[0]) handleImportRefModel(e.target.files[0])
           e.target.value = ""

@@ -24,6 +24,7 @@ export function sealCoincidentVertices(
   }
   const sealed = mergeVertices(stripped, tolerance)
   if (sealed !== stripped) stripped.dispose()
+  sealed.clearGroups()
   sealed.computeVertexNormals()
   return sealed
 }

@@ -6,16 +6,24 @@ import {
   assemblyHasVisibleHole,
   assemblyShowsUnifiedPreview,
   childrenOf,
+  computeViewportGhostIds,
   descendantsOf,
   groupSelectionAtCenter,
   isHoleWithinAssembly,
   isVisibleWithinAssembly,
   mirrorSceneObjectsLocally,
+  resolveEnterGroupForSingleMesh,
+  resolveOutsideGroupClickTarget,
   symmetrizeSceneObjectsLocally,
   ungroupAssembly,
   worldMatrixOf,
 } from "./objectGroups"
-import { evaluateAssemblyCsg } from "../three/geometryOps"
+import {
+  createPrimitiveGeometry,
+  createRoundedBoxGeometry,
+  createVectorShapeGeometry,
+  evaluateAssemblyCsg,
+} from "../three/geometryOps"
 
 function makeBoxObj(
   id: string,
@@ -237,5 +245,347 @@ describe("objectGroups invariants (protective suite)", () => {
     expect(bb.max.y).toBeCloseTo(10, 3)
     expect(bb.min.z).toBeCloseTo(0, 3)
     expect(bb.max.z).toBeCloseTo(20, 3)
+  })
+
+  it("ignores built-in Three.js geometry.groups on non-assembly children in evaluateAssemblyCsg", () => {
+    const shape = new THREE.Shape()
+    shape.moveTo(-5, -5)
+    shape.lineTo(5, -5)
+    shape.lineTo(5, 5)
+    shape.lineTo(-5, 5)
+    shape.closePath()
+    const extruded = new THREE.ExtrudeGeometry(shape, { depth: 4, bevelEnabled: false })
+    expect(extruded.groups.length).toBeGreaterThan(0)
+
+    const rawBox = new THREE.BoxGeometry(10, 10, 10)
+    rawBox.clearGroups()
+    rawBox.addGroup(0, 6, 0)
+    rawBox.addGroup(6, 6, 1)
+    rawBox.addGroup(12, 6, 2)
+    rawBox.addGroup(18, 6, 3)
+    rawBox.addGroup(24, 6, 4)
+    rawBox.addGroup(30, 6, 5)
+
+    const rawCyl = new THREE.CylinderGeometry(5, 5, 10, 12)
+    rawCyl.clearGroups()
+    const cylIdxCount = rawCyl.index!.count
+    rawCyl.addGroup(0, Math.floor(cylIdxCount / 3), 0)
+    rawCyl.addGroup(Math.floor(cylIdxCount / 3), Math.floor(cylIdxCount / 3), 1)
+    rawCyl.addGroup(
+      Math.floor(cylIdxCount / 3) * 2,
+      cylIdxCount - Math.floor(cylIdxCount / 3) * 2,
+      2
+    )
+
+    const baseSolid = makeBoxObj("base", { x: 0, y: 0, z: 0 })
+    const baseHole = makeBoxObj("hole", { x: 0.5, y: 0, z: 0 }, { isHole: true })
+    const innerGrouped = groupSelectionAtCenter(
+      [baseSolid, baseHole],
+      ["base", "hole"],
+      null,
+      "grp-inner",
+      "Group",
+      new THREE.Vector3(0, 0, 0)
+    )
+
+    const textObj = makeBoxObj("text", { x: 0, y: 0, z: 0 }, { geometry: extruded })
+    const boxObj = makeBoxObj("box", { x: 3, y: 0, z: 0 }, { geometry: rawBox })
+    const cylObj = makeBoxObj("cyl", { x: 6, y: 0, z: 0 }, { geometry: rawCyl })
+
+    const outerGrouped = groupSelectionAtCenter(
+      [...innerGrouped, textObj, boxObj, cylObj],
+      ["grp-inner", "text", "box", "cyl"],
+      null,
+      "grp-outer",
+      "Group 2",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const outer = outerGrouped.find((o) => o.id === "grp-outer")!
+    const evalGeom = evaluateAssemblyCsg(outerGrouped, outer)
+    expect(evalGeom).not.toBeNull()
+    expect(evalGeom!.groups).toHaveLength(0)
+  })
+
+  it("uses explicit materialType for non-assembly ExtrudeGeometry instead of its built-in groups", () => {
+    const shape = new THREE.Shape()
+    shape.moveTo(-4, -4)
+    shape.lineTo(4, -4)
+    shape.lineTo(4, 4)
+    shape.lineTo(-4, 4)
+    shape.closePath()
+    const extruded = new THREE.ExtrudeGeometry(shape, { depth: 3, bevelEnabled: false })
+    expect(extruded.groups.length).toBeGreaterThan(0)
+
+    const metalText = makeBoxObj(
+      "metal-text",
+      { x: 0, y: 0, z: 0 },
+      { geometry: extruded, materialType: "metal" }
+    )
+    const grouped = groupSelectionAtCenter(
+      [metalText],
+      ["metal-text"],
+      null,
+      "grp-metal",
+      "Group Metal",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const grp = grouped.find((o) => o.id === "grp-metal")!
+    const evalGeom = evaluateAssemblyCsg(grouped, grp)
+    expect(evalGeom).not.toBeNull()
+    expect(evalGeom!.groups).toHaveLength(1)
+    expect(evalGeom!.groups[0].materialIndex).toBe(2)
+    expect(evalGeom!.groups[0].count).toBe(evalGeom!.getAttribute("position").count)
+  })
+
+  it("preserves intentional per-child materials across flat and nested assemblies", () => {
+    const plasticPart = makeBoxObj("p", { x: 0, y: 0, z: 0 }, { materialType: "plastic" })
+    const woodPart = makeBoxObj("w", { x: 3, y: 0, z: 0 }, { materialType: "wood" })
+
+    const innerGrouped = groupSelectionAtCenter(
+      [plasticPart, woodPart],
+      ["p", "w"],
+      null,
+      "grp-mixed",
+      "Mixed",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const inner = innerGrouped.find((o) => o.id === "grp-mixed")!
+    const innerGeom = evaluateAssemblyCsg(innerGrouped, inner)!
+    expect(innerGeom.groups.map((g) => g.materialIndex).sort()).toEqual([0, 1])
+
+    const extraPlastic = makeBoxObj("p2", { x: 6, y: 0, z: 0 }, { materialType: "plastic" })
+    const outerGrouped = groupSelectionAtCenter(
+      [...innerGrouped, extraPlastic],
+      ["grp-mixed", "p2"],
+      null,
+      "grp-outer-mixed",
+      "Outer Mixed",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const outer = outerGrouped.find((o) => o.id === "grp-outer-mixed")!
+    const outerGeom = evaluateAssemblyCsg(outerGrouped, outer)!
+    expect(outerGeom.groups.map((g) => g.materialIndex).sort()).toEqual([0, 1])
+
+    const overriddenObjects = outerGrouped.map((o) =>
+      o.id === "grp-mixed" ? { ...o, materialType: "metal" as const } : o
+    )
+    const overriddenOuter = overriddenObjects.find((o) => o.id === "grp-outer-mixed")!
+    const overriddenGeom = evaluateAssemblyCsg(overriddenObjects, overriddenOuter)!
+    expect(overriddenGeom.groups.map((g) => g.materialIndex).sort()).toEqual([0, 2])
+  })
+
+  it("preserves per-child materials inside a nested assembly cut by an outer hole", () => {
+    const plasticPart = makeBoxObj("p", { x: 0, y: 0, z: 0 }, { materialType: "plastic" })
+    const woodPart = makeBoxObj("w", { x: 3, y: 0, z: 0 }, { materialType: "wood" })
+    const innerGrouped = groupSelectionAtCenter(
+      [plasticPart, woodPart],
+      ["p", "w"],
+      null,
+      "grp-mixed-hole",
+      "Mixed",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const outerHole = makeBoxObj("oh", { x: 0.5, y: 0, z: 0 }, { isHole: true })
+    const outerGrouped = groupSelectionAtCenter(
+      [...innerGrouped, outerHole],
+      ["grp-mixed-hole", "oh"],
+      null,
+      "grp-outer-hole",
+      "Outer With Hole",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const outer = outerGrouped.find((o) => o.id === "grp-outer-hole")!
+    const evalGeom = evaluateAssemblyCsg(outerGrouped, outer)!
+    expect(evalGeom.groups.map((g) => g.materialIndex).sort()).toEqual([0, 1])
+  })
+
+  it("strips built-in groups from created primitives", () => {
+    expect(createPrimitiveGeometry("box").groups).toHaveLength(0)
+    expect(createPrimitiveGeometry("cylinder").groups).toHaveLength(0)
+    expect(
+      createRoundedBoxGeometry({ x: 20, y: 20, z: 10 }, 2, "fillet").groups
+    ).toHaveLength(0)
+    expect(
+      createVectorShapeGeometry({
+        points: [
+          { x: 0, y: 0, z: 0 },
+          { x: 10, y: 0, z: 0 },
+          { x: 10, y: 10, z: 0 },
+          { x: 0, y: 10, z: 0 },
+        ],
+        style: "fill",
+        borderWidthMm: 1,
+        borderAlignment: "center",
+        heightMm: 4,
+        widthMm: 10,
+        height2dMm: 10,
+      }).groups
+    ).toHaveLength(0)
+  })
+})
+
+describe("viewport ghost and bevel group navigation helpers", () => {
+  function makeHierarchy() {
+    const base = makeBoxObj("base", { x: 0, y: 0, z: 0 })
+    const hole = makeBoxObj("hole", { x: 1, y: 0, z: 0 }, { isHole: true })
+    const inner = groupSelectionAtCenter(
+      [base, hole],
+      ["base", "hole"],
+      null,
+      "grp-inner",
+      "Group",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const tekst = makeBoxObj("tekst", { x: 4, y: 0, z: 0 })
+    const outer = groupSelectionAtCenter(
+      [...inner, tekst],
+      ["grp-inner", "tekst"],
+      null,
+      "grp-outer",
+      "Group 2",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const otherA = makeBoxObj("otherA", { x: -5, y: 0, z: 0 })
+    const otherB = makeBoxObj("otherB", { x: -7, y: 0, z: 0 })
+    const siblingGroup = groupSelectionAtCenter(
+      [otherA, otherB],
+      ["otherA", "otherB"],
+      null,
+      "grp-sibling",
+      "Group 3",
+      new THREE.Vector3(0, 0, 0)
+    )
+    const loose = makeBoxObj("loose", { x: 10, y: 0, z: 0 })
+    return [...outer, ...siblingGroup, loose]
+  }
+
+  it("computeViewportGhostIds handles root, single folder, nested folder, vector edit, and legacy ghost flag", () => {
+    const objs = makeHierarchy().map((o) =>
+      o.id === "loose" ? { ...o, isGhostContext: true } : o
+    )
+
+    // Root keeps only legacy ghost flag
+    expect(Array.from(computeViewportGhostIds(objs, null))).toEqual(["loose"])
+
+    // Single folder ghosts everything outside grp-outer
+    const outerGhosts = computeViewportGhostIds(objs, "grp-outer")
+    expect(outerGhosts.has("grp-outer")).toBe(false)
+    expect(outerGhosts.has("grp-inner")).toBe(false)
+    expect(outerGhosts.has("base")).toBe(false)
+    expect(outerGhosts.has("hole")).toBe(false)
+    expect(outerGhosts.has("tekst")).toBe(false)
+    expect(outerGhosts.has("grp-sibling")).toBe(true)
+    expect(outerGhosts.has("otherA")).toBe(true)
+    expect(outerGhosts.has("loose")).toBe(true)
+
+    // Nested folder ghosts parent siblings and root objects
+    const innerGhosts = computeViewportGhostIds(objs, "grp-inner")
+    expect(innerGhosts.has("grp-inner")).toBe(false)
+    expect(innerGhosts.has("base")).toBe(false)
+    expect(innerGhosts.has("hole")).toBe(false)
+    expect(innerGhosts.has("tekst")).toBe(true)
+    expect(innerGhosts.has("grp-outer")).toBe(true)
+    expect(innerGhosts.has("loose")).toBe(true)
+
+    // Vector edit mode ghosts everything except edited vector
+    const vectorGhosts = computeViewportGhostIds(objs, "grp-inner", "tekst")
+    expect(vectorGhosts.has("tekst")).toBe(false)
+    expect(vectorGhosts.has("base")).toBe(true)
+    expect(vectorGhosts.has("grp-outer")).toBe(true)
+    expect(vectorGhosts.size).toBe(objs.length - 1)
+  })
+
+  it("resolveEnterGroupForSingleMesh prefers visible non-hole solid, skips nested assemblies when direct solid exists, drills down otherwise, and handles empty groups", () => {
+    // Non-assembly returns null
+    const objs = makeHierarchy()
+    expect(resolveEnterGroupForSingleMesh(objs, "base")).toBeNull()
+
+    // Hole first in child order should still prefer visible non-hole solid
+    const holeFirst = [
+      makeBoxObj("h1", { x: 0, y: 0, z: 0 }, { isHole: true }),
+      makeBoxObj("s1", { x: 1, y: 0, z: 0 }),
+    ]
+    const holeFirstGrouped = groupSelectionAtCenter(
+      holeFirst,
+      ["h1", "s1"],
+      null,
+      "grp-hf",
+      "HF",
+      new THREE.Vector3(0, 0, 0)
+    )
+    expect(resolveEnterGroupForSingleMesh(holeFirstGrouped, "grp-hf")).toEqual({
+      folderId: "grp-hf",
+      selectedId: "s1",
+    })
+
+    // Outer group has nested assembly grp-inner AND direct solid tekst -> picks direct solid tekst
+    expect(resolveEnterGroupForSingleMesh(objs, "grp-outer")).toEqual({
+      folderId: "grp-outer",
+      selectedId: "tekst",
+    })
+
+    // Hidden solid skipped in favor of visible hole if no visible non-hole exists
+    const hiddenSolidGroup = groupSelectionAtCenter(
+      [
+        makeBoxObj("hs", { x: 0, y: 0, z: 0 }, { visible: false }),
+        makeBoxObj("vh", { x: 1, y: 0, z: 0 }, { isHole: true, visible: true }),
+      ],
+      ["hs", "vh"],
+      null,
+      "grp-hs",
+      "HS",
+      new THREE.Vector3(0, 0, 0)
+    )
+    expect(resolveEnterGroupForSingleMesh(hiddenSolidGroup, "grp-hs")).toEqual({
+      folderId: "grp-hs",
+      selectedId: "vh",
+    })
+
+    // All direct children are assemblies -> drills down into child assembly
+    const onlyNested = objs.map((o) =>
+      o.id === "tekst" ? { ...o, parentId: "grp-inner" } : o
+    )
+    expect(resolveEnterGroupForSingleMesh(onlyNested, "grp-outer")).toEqual({
+      folderId: "grp-inner",
+      selectedId: "base",
+    })
+
+    // Empty assembly fallback
+    const emptyAsm: SceneObject = {
+      ...makeBoxObj("empty", { x: 0, y: 0, z: 0 }),
+      isAssembly: true,
+    }
+    expect(resolveEnterGroupForSingleMesh([emptyAsm], "empty")).toEqual({
+      folderId: "empty",
+      selectedId: null,
+    })
+  })
+
+  it("resolveOutsideGroupClickTarget exits to lowest common ancestor folder and selects appropriate target", () => {
+    const objs = makeHierarchy()
+
+    // Clicking sibling tekst in parent group (Group -> Group 2, selects tekst)
+    expect(resolveOutsideGroupClickTarget(objs, "grp-inner", "tekst")).toEqual({
+      folderId: "grp-outer",
+      selectedId: "tekst",
+    })
+
+    // Clicking root object from nested group (Group -> null, selects loose)
+    expect(resolveOutsideGroupClickTarget(objs, "grp-inner", "loose")).toEqual({
+      folderId: null,
+      selectedId: "loose",
+    })
+
+    // Clicking mesh inside sibling root group (Group 2 -> null, selects Group 3)
+    expect(resolveOutsideGroupClickTarget(objs, "grp-outer", "otherA")).toEqual({
+      folderId: null,
+      selectedId: "grp-sibling",
+    })
+
+    // Clicking sibling group's own assembly ID (Group 2 -> null, selects Group 3)
+    expect(resolveOutsideGroupClickTarget(objs, "grp-outer", "grp-sibling")).toEqual({
+      folderId: null,
+      selectedId: "grp-sibling",
+    })
   })
 })

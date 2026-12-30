@@ -170,7 +170,7 @@ export function assemblyCsgSignature(
     }
   }
   walk(assembly, false)
-  parts.push("asmcsg:6")
+  parts.push("asmcsg:7")
   return parts.join("|")
 }
 
@@ -985,6 +985,105 @@ export function objectsWithFolderGhost(
     ...o,
     isGhostContext: !isDescendantOfFolder(objects, o.id, folderId) && o.id !== folderId,
   }))
+}
+
+export function computeViewportGhostIds(
+  objects: SceneObject[],
+  currentFolderId: string | null,
+  editingVectorId?: string | null
+): Set<string> {
+  const ghostIds = new Set<string>()
+  for (const o of objects) {
+    if (o.isGhostContext) ghostIds.add(o.id)
+  }
+  if (editingVectorId) {
+    for (const o of objects) {
+      if (o.id !== editingVectorId) ghostIds.add(o.id)
+    }
+    return ghostIds
+  }
+  if (currentFolderId !== null) {
+    for (const o of objects) {
+      if (o.id !== currentFolderId && !isDescendantOfFolder(objects, o.id, currentFolderId)) {
+        ghostIds.add(o.id)
+      }
+    }
+  }
+  return ghostIds
+}
+
+export function resolveEnterGroupForSingleMesh(
+  objects: SceneObject[],
+  groupId: string
+): { folderId: string; selectedId: string | null } | null {
+  const root = objects.find((o) => o.id === groupId)
+  if (!root?.isAssembly) return null
+
+  const visited = new Set<string>()
+  const walk = (folderId: string): { folderId: string; selectedId: string } | null => {
+    if (visited.has(folderId)) return null
+    visited.add(folderId)
+    const direct = childrenOf(objects, folderId)
+    const bestLeaf =
+      direct.find((c) => !c.isAssembly && c.visible && !c.isHole) ??
+      direct.find((c) => !c.isAssembly && c.visible) ??
+      direct.find((c) => !c.isAssembly)
+    if (bestLeaf) {
+      return { folderId, selectedId: bestLeaf.id }
+    }
+    const childAssemblies = direct.filter((c) => c.isAssembly)
+    const orderedAssemblies = [
+      ...childAssemblies.filter((c) => c.visible),
+      ...childAssemblies.filter((c) => !c.visible),
+    ]
+    for (const childAsm of orderedAssemblies) {
+      const resolved = walk(childAsm.id)
+      if (resolved) return resolved
+    }
+    return null
+  }
+
+  const found = walk(groupId)
+  if (found) return found
+  const direct = childrenOf(objects, groupId)
+  return { folderId: groupId, selectedId: direct[0]?.id ?? null }
+}
+
+export function resolveOutsideGroupClickTarget(
+  objects: SceneObject[],
+  currentFolderId: string,
+  clickedObjectId: string
+): { folderId: string | null; selectedId: string | null } {
+  const ancestors = new Set<string | null>()
+  let curId: string | null = currentFolderId
+  const upGuard = new Set<string>()
+  while (curId && !upGuard.has(curId)) {
+    upGuard.add(curId)
+    ancestors.add(curId)
+    const node = objects.find((o) => o.id === curId)
+    curId = node?.parentId ?? null
+  }
+  ancestors.add(null)
+
+  const clicked = objects.find((o) => o.id === clickedObjectId)
+  if (!clicked) {
+    return { folderId: null, selectedId: null }
+  }
+
+  let candidateFolderId: string | null = clicked.parentId ?? null
+  const clickGuard = new Set<string>()
+  while (candidateFolderId !== null && !ancestors.has(candidateFolderId)) {
+    if (clickGuard.has(candidateFolderId)) {
+      candidateFolderId = null
+      break
+    }
+    clickGuard.add(candidateFolderId)
+    const node = objects.find((o) => o.id === candidateFolderId)
+    candidateFolderId = node?.parentId ?? null
+  }
+
+  const selectedId = selectTargetInFolder(objects, clickedObjectId, candidateFolderId)
+  return { folderId: candidateFolderId, selectedId }
 }
 
 export function directChildrenInFolder(

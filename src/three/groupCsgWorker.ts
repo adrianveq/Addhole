@@ -116,6 +116,8 @@ type GroupCsgExportResponse = {
     geometry: GeometryData
     name: string
     color: string
+    groupId?: string
+    groupName?: string
   }>
 }
 
@@ -147,6 +149,8 @@ type ExportTaskResult = Array<{
   geometry: THREE.BufferGeometry
   name: string
   color: string
+  groupId?: string
+  groupName?: string
 }>
 
 type PendingTask =

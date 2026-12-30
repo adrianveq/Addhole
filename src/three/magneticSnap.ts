@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { SceneObject } from "../types/editor"
+import { isTextSceneObject, SceneObject } from "../types/editor"
 
 export type SnapAxis = "x" | "y" | "z"
 export type SnapGuideKind = "face" | "edge" | "center" | "point" | "plate"
@@ -181,16 +181,18 @@ function extractRealGeometryBoundsAndPoints(
       if (!minZPt || v.z < minZPt.z) minZPt = v.clone()
       if (!maxZPt || v.z > maxZPt.z) maxZPt = v.clone()
 
-      if (outPoints.length < maxPoints && seenVerts % pointStride === 0) {
+      if (maxPoints > 0 && outPoints.length < maxPoints && seenVerts % pointStride === 0) {
         outPoints.push(v.clone())
       }
       seenVerts += boundsStride
     }
 
     // Always include true extreme surface vertices for accurate rotated/curved snapping
-    for (const ep of [minXPt, maxXPt, minYPt, maxYPt, minZPt, maxZPt]) {
-      if (ep && outPoints.length < maxPoints + 12) {
-        outPoints.push(ep)
+    if (maxPoints > 0) {
+      for (const ep of [minXPt, maxXPt, minYPt, maxYPt, minZPt, maxZPt]) {
+        if (ep && outPoints.length < maxPoints + 12) {
+          outPoints.push(ep)
+        }
       }
     }
   }
@@ -214,6 +216,7 @@ export function captureMagneticSnapContext(
 ): MagneticSnapContext | null {
   if (selectedIds.length === 0) return null
   const excludeIds = collectDraggedFamilyIds(objects, selectedIds)
+  const byId = new Map(objects.map((o) => [o.id, o]))
   const movingBox = new THREE.Box3()
   const movingPoints: THREE.Vector3[] = []
   const movingMeshes: CachedSnapMesh[] = []
@@ -221,13 +224,14 @@ export function captureMagneticSnapContext(
   for (const id of selectedIds) {
     const obj = objectMap.get(id) || meshMap.get(id)
     if (!obj) continue
-    extractRealGeometryBoundsAndPoints(obj, movingBox, movingPoints, 48, movingMeshes)
+    const sceneObj = byId.get(id)
+    const maxPts = sceneObj && isTextSceneObject(sceneObj) ? 0 : 48
+    extractRealGeometryBoundsAndPoints(obj, movingBox, movingPoints, maxPts, movingMeshes)
   }
 
   if (movingBox.isEmpty()) return null
 
   const targets: MagneticSnapTarget[] = []
-  const byId = new Map(objects.map((o) => [o.id, o]))
 
   const isVisibleInTree = (o: SceneObject): boolean => {
     let cur: SceneObject | undefined = o
@@ -249,7 +253,8 @@ export function captureMagneticSnapContext(
     const box = new THREE.Box3()
     const points: THREE.Vector3[] = []
     const meshes: CachedSnapMesh[] = []
-    extractRealGeometryBoundsAndPoints(obj, box, points, 64, meshes)
+    const maxPts = isTextSceneObject(o) ? 0 : 64
+    extractRealGeometryBoundsAndPoints(obj, box, points, maxPts, meshes)
     if (box.isEmpty()) continue
     targets.push({ id: o.id, box, points, meshes })
   }
@@ -522,16 +527,44 @@ function buildPatchFromPolygons(
     }
   }
 
+  // First cancel exact opposite-direction shared edges (a->b vs b->a) in O(E)
+  // so internal triangulation diagonals never enter collinear splitting or leak out.
+  const qPtKey = (p: Pt2) => `${Math.round(p.u * 1000)},${Math.round(p.v * 1000)}`
+  const edgeBuckets = new Map<string, Seg2[]>()
+  for (let i = 0; i < rawEdges.length; i++) {
+    const e = rawEdges[i]
+    const ka = qPtKey(e.a)
+    const kb = qPtKey(e.b)
+    if (ka === kb) continue
+    const oppKey = `${kb}>${ka}`
+    const oppList = edgeBuckets.get(oppKey)
+    if (oppList && oppList.length > 0) {
+      oppList.pop()
+      if (oppList.length === 0) edgeBuckets.delete(oppKey)
+      continue
+    }
+    const dirKey = `${ka}>${kb}`
+    const list = edgeBuckets.get(dirKey)
+    if (list) list.push(e)
+    else edgeBuckets.set(dirKey, [e])
+  }
+  const unmatchedEdges: Seg2[] = []
+  for (const list of edgeBuckets.values()) {
+    for (let i = 0; i < list.length; i++) {
+      unmatchedEdges.push(list[i])
+    }
+  }
+
   // Extract ONLY the true outer boundary edges:
-  // split each edge at any collinear endpoint (resolves T-junctions & quantization drift),
+  // split each unmatched edge at any collinear endpoint (resolves T-junctions & quantization drift),
   // then keep only sub-segments whose outward (right-hand) side is not inside any polygon.
   const keptSegs: Seg2[] = []
   const edges: number[] = []
   const LINE_TOL = 2e-3
   const PROBE_EPS = 2e-3
 
-  for (let i = 0; i < rawEdges.length; i++) {
-    const e = rawEdges[i]
+  for (let i = 0; i < unmatchedEdges.length; i++) {
+    const e = unmatchedEdges[i]
     const dx = e.b.u - e.a.u
     const dy = e.b.v - e.a.v
     const ux = dx / e.len
@@ -594,6 +627,64 @@ function buildPatchFromPolygons(
   return { tris, edges, area }
 }
 
+function extractOuterSegments2d(
+  tris: readonly Tri2[]
+): Array<Seg2 & { minU: number; maxU: number; minV: number; maxV: number }> {
+  const qPtKey = (p: Pt2) => `${Math.round(p.u * 1000)},${Math.round(p.v * 1000)}`
+  const edgeBuckets = new Map<string, Seg2[]>()
+  for (let i = 0; i < tris.length; i++) {
+    const poly = ensureCCW(tris[i])
+    for (let k = 0; k < 3; k++) {
+      const a = poly[k]
+      const b = poly[(k + 1) % 3]
+      const len = Math.hypot(b.u - a.u, b.v - a.v)
+      if (len <= 1e-4) continue
+      const ka = qPtKey(a)
+      const kb = qPtKey(b)
+      if (ka === kb) continue
+      const oppKey = `${kb}>${ka}`
+      const oppList = edgeBuckets.get(oppKey)
+      if (oppList && oppList.length > 0) {
+        oppList.pop()
+        if (oppList.length === 0) edgeBuckets.delete(oppKey)
+        continue
+      }
+      const dirKey = `${ka}>${kb}`
+      const seg: Seg2 = { a, b, len }
+      const list = edgeBuckets.get(dirKey)
+      if (list) list.push(seg)
+      else edgeBuckets.set(dirKey, [seg])
+    }
+  }
+  const out: Array<Seg2 & { minU: number; maxU: number; minV: number; maxV: number }> = []
+  for (const list of edgeBuckets.values()) {
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i]
+      out.push({
+        ...s,
+        minU: Math.min(s.a.u, s.b.u),
+        maxU: Math.max(s.a.u, s.b.u),
+        minV: Math.min(s.a.v, s.b.v),
+        maxV: Math.max(s.a.v, s.b.v),
+      })
+    }
+  }
+  return out
+}
+
+function pointInSegsEvenOdd(pt: Pt2, segs: readonly Seg2[]): boolean {
+  let inside = false
+  for (let i = 0; i < segs.length; i++) {
+    const a = segs[i].a
+    const b = segs[i].b
+    const intersects =
+      a.v > pt.v !== b.v > pt.v &&
+      pt.u < ((b.u - a.u) * (pt.v - a.v)) / (b.v - a.v) + a.u
+    if (intersects) inside = !inside
+  }
+  return inside
+}
+
 function intersectCoplanarTriLists(
   movTris: readonly Tri2[],
   tgtTris: readonly Tri2[],
@@ -601,27 +692,59 @@ function intersectCoplanarTriLists(
   posMm: number
 ): Omit<ExtractedPlanePatch, "tris2d"> {
   const polys: Pt2[][] = []
-  for (const m of movTris) {
+  const tgtOuterSegs = extractOuterSegments2d(tgtTris)
+  const tgtBoxes = tgtTris.map((t) => ({
+    minU: Math.min(t[0].u, t[1].u, t[2].u),
+    maxU: Math.max(t[0].u, t[1].u, t[2].u),
+    minV: Math.min(t[0].v, t[1].v, t[2].v),
+    maxV: Math.max(t[0].v, t[1].v, t[2].v),
+  }))
+
+  for (let mi = 0; mi < movTris.length; mi++) {
+    const m = movTris[mi]
     const mMinU = Math.min(m[0].u, m[1].u, m[2].u)
     const mMaxU = Math.max(m[0].u, m[1].u, m[2].u)
     const mMinV = Math.min(m[0].v, m[1].v, m[2].v)
     const mMaxV = Math.max(m[0].v, m[1].v, m[2].v)
-    for (const t of tgtTris) {
-      const tMinU = Math.min(t[0].u, t[1].u, t[2].u)
-      const tMaxU = Math.max(t[0].u, t[1].u, t[2].u)
-      const tMinV = Math.min(t[0].v, t[1].v, t[2].v)
-      const tMaxV = Math.max(t[0].v, t[1].v, t[2].v)
-      if (mMaxU < tMinU - 1e-4 || mMinU > tMaxU + 1e-4 || mMaxV < tMinV - 1e-4 || mMinV > tMaxV + 1e-4) {
+
+    let touchesOuter = false
+    for (let si = 0; si < tgtOuterSegs.length; si++) {
+      const s = tgtOuterSegs[si]
+      if (
+        mMaxU >= s.minU - 1e-4 &&
+        mMinU <= s.maxU + 1e-4 &&
+        mMaxV >= s.minV - 1e-4 &&
+        mMinV <= s.maxV + 1e-4
+      ) {
+        touchesOuter = true
+        break
+      }
+    }
+
+    if (!touchesOuter) {
+      const centroid: Pt2 = {
+        u: (m[0].u + m[1].u + m[2].u) / 3,
+        v: (m[0].v + m[1].v + m[2].v) / 3,
+      }
+      if (pointInSegsEvenOdd(centroid, tgtOuterSegs)) {
+        polys.push([m[0], m[1], m[2]])
+      }
+      continue
+    }
+
+    for (let ti = 0; ti < tgtTris.length; ti++) {
+      const tb = tgtBoxes[ti]
+      if (mMaxU < tb.minU - 1e-4 || mMinU > tb.maxU + 1e-4 || mMaxV < tb.minV - 1e-4 || mMinV > tb.maxV + 1e-4) {
         continue
       }
-      const clipped = intersectTri2(m, t)
+      const clipped = intersectTri2(m, tgtTris[ti])
       if (clipped.length >= 3) {
         // Compute polygon area to skip degenerate slivers
         let polyArea = 0
         for (let i = 1; i < clipped.length - 1; i++) {
           polyArea += tri2Area([clipped[0], clipped[i], clipped[i + 1]])
         }
-        if (polyArea > 0.01) {
+        if (polyArea > 1e-6) {
           polys.push(clipped)
         }
       }

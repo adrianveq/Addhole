@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import type * as OpentypeNS from "opentype.js"
+import { subdivideGeometryAlongAxis } from "./deformOps"
 import { ensureManifoldReady, getManifoldApi } from "./manifoldRuntime"
 import {
   ALL_TEXT_FONTS,
@@ -263,68 +264,7 @@ function cleanShapesWithManifold(shapePath: THREE.ShapePath): THREE.Shape[] | nu
   }
 }
 
-function subdivideTrianglesAlongX(
-  g: THREE.BufferGeometry,
-  maxSegX: number
-): THREE.BufferGeometry {
-  const nonIndexed = g.index ? g.toNonIndexed() : g
-  const pos = nonIndexed.getAttribute("position") as THREE.BufferAttribute
-  if (!pos || pos.count < 3) return nonIndexed
-
-  const out: number[] = []
-  const MAX_DEPTH = 6
-
-  const pushTri = (
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    cx: number, cy: number, cz: number,
-    depth: number
-  ) => {
-    const dxAB = Math.abs(ax - bx)
-    const dxBC = Math.abs(bx - cx)
-    const dxCA = Math.abs(cx - ax)
-    const maxDx = Math.max(dxAB, dxBC, dxCA)
-    if (depth >= MAX_DEPTH || maxDx <= maxSegX) {
-      out.push(ax, ay, az, bx, by, bz, cx, cy, cz)
-      return
-    }
-    if (dxAB >= dxBC && dxAB >= dxCA) {
-      const mx = (ax + bx) * 0.5
-      const my = (ay + by) * 0.5
-      const mz = (az + bz) * 0.5
-      pushTri(ax, ay, az, mx, my, mz, cx, cy, cz, depth + 1)
-      pushTri(mx, my, mz, bx, by, bz, cx, cy, cz, depth + 1)
-    } else if (dxBC >= dxAB && dxBC >= dxCA) {
-      const mx = (bx + cx) * 0.5
-      const my = (by + cy) * 0.5
-      const mz = (bz + cz) * 0.5
-      pushTri(ax, ay, az, bx, by, bz, mx, my, mz, depth + 1)
-      pushTri(ax, ay, az, mx, my, mz, cx, cy, cz, depth + 1)
-    } else {
-      const mx = (cx + ax) * 0.5
-      const my = (cy + ay) * 0.5
-      const mz = (cz + az) * 0.5
-      pushTri(ax, ay, az, bx, by, bz, mx, my, mz, depth + 1)
-      pushTri(mx, my, mz, bx, by, bz, cx, cy, cz, depth + 1)
-    }
-  }
-
-  for (let i = 0; i + 2 < pos.count; i += 3) {
-    pushTri(
-      pos.getX(i), pos.getY(i), pos.getZ(i),
-      pos.getX(i + 1), pos.getY(i + 1), pos.getZ(i + 1),
-      pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2),
-      0
-    )
-  }
-
-  const next = new THREE.BufferGeometry()
-  next.setAttribute("position", new THREE.Float32BufferAttribute(out, 3))
-  if (nonIndexed !== g) nonIndexed.dispose()
-  return next
-}
-
-function applyTextArcAndOffset(
+export function applyTextArcAndOffset(
   g: THREE.BufferGeometry,
   bendRadiusMm: number,
   surfaceOffsetMm: number,
@@ -337,7 +277,7 @@ function applyTextArcAndOffset(
   let result = g
   if (hasBend) {
     const maxSegX = Math.max(0.75, Math.min(2.5, sizeMm * 0.06))
-    const subdivided = subdivideTrianglesAlongX(result, maxSegX)
+    const subdivided = subdivideGeometryAlongAxis(result, 0, maxSegX)
     if (subdivided !== result) {
       result.dispose()
       result = subdivided
@@ -347,12 +287,26 @@ function applyTextArcAndOffset(
   const pos = result.getAttribute("position") as THREE.BufferAttribute
   if (!pos) return result
 
+  const offset = hasOffset ? surfaceOffsetMm : 0
+  let safeRadius = bendRadiusMm
+  if (hasBend) {
+    if (!result.boundingBox) result.computeBoundingBox()
+    const bb = result.boundingBox
+    const zMin = (bb ? bb.min.z : 0) + offset
+    const zMax = (bb ? bb.max.z : 0) + offset
+    if (safeRadius > 0) {
+      safeRadius = Math.max(safeRadius, Math.max(5, -zMin + 1))
+    } else {
+      safeRadius = Math.min(safeRadius, -Math.max(5, zMax + 1))
+    }
+  }
+
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i)
     const y = pos.getY(i)
-    const z = pos.getZ(i) + (hasOffset ? surfaceOffsetMm : 0)
+    const z = pos.getZ(i) + offset
     if (hasBend) {
-      const r = bendRadiusMm
+      const r = safeRadius
       const theta = x / r
       const effR = r + z
       pos.setXYZ(
@@ -396,6 +350,7 @@ export function createTextShapeGeometry(
   if (!font) {
     void loadTextFont(data.fontId)
     const fallback = new THREE.BoxGeometry(sizeMm * 0.6, sizeMm * 0.6, heightMm)
+    fallback.clearGroups()
     return normalizeBottomCenter(fallback)
   }
 
@@ -406,6 +361,7 @@ export function createTextShapeGeometry(
   const shapes = opentypePathToShapes(path)
   if (!shapes.length) {
     const empty = new THREE.BoxGeometry(0.1, 0.1, heightMm)
+    empty.clearGroups()
     return normalizeBottomCenter(empty)
   }
 
@@ -421,6 +377,7 @@ export function createTextShapeGeometry(
     bevelSegments: 1,
     curveSegments: TEXT_CURVE_SEGMENTS,
   })
+  geometry.clearGroups()
   const centered = normalizeBottomCenter(geometry)
   return applyTextArcAndOffset(
     centered,

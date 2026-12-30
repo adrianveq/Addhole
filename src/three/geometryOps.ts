@@ -41,7 +41,6 @@ import {
 import { isGroupColorTransparent } from "../constants/editorConfig"
 import { materialTypeToIndex, type MaterialType } from "./materialTypes"
 import {
-  assemblySolidDisplayColor,
   effectivePartDisplayColor,
   isHoleWithinAssembly,
   worldMatrixOf,
@@ -254,41 +253,16 @@ export function paintGeometrySolidColor(
   return partGeom
 }
 
+type SolidMaterialPart = {
+  geometry: THREE.BufferGeometry
+  color: string
+  materialType?: MaterialType
+  preserveVertexColors?: boolean
+}
+
 type ColoredMaterialPart = {
   geometry: THREE.BufferGeometry
   materialIndex: number
-}
-
-function splitGeometryByMaterialGroups(
-  geometry: THREE.BufferGeometry,
-  fallbackMaterialIndex: number
-): ColoredMaterialPart[] {
-  const pos = geometry.getAttribute("position")
-  const col = geometry.getAttribute("color")
-  if (!pos || !col || pos.count === 0) return []
-  if (geometry.groups.length === 0) {
-    return [{ geometry, materialIndex: fallbackMaterialIndex }]
-  }
-  const out: ColoredMaterialPart[] = []
-  const posArr = pos.array as Float32Array
-  const colArr = col.array as Float32Array
-  for (const g of geometry.groups) {
-    if (g.count <= 0) continue
-    const startFloat = g.start * 3
-    const endFloat = Math.min(posArr.length, (g.start + g.count) * 3)
-    if (endFloat <= startFloat) continue
-    const sub = new THREE.BufferGeometry()
-    sub.setAttribute(
-      "position",
-      new THREE.BufferAttribute(posArr.slice(startFloat, endFloat), 3)
-    )
-    sub.setAttribute(
-      "color",
-      new THREE.BufferAttribute(colArr.slice(startFloat, endFloat), 3)
-    )
-    out.push({ geometry: sub, materialIndex: g.materialIndex ?? 0 })
-  }
-  return out.length ? out : [{ geometry, materialIndex: fallbackMaterialIndex }]
 }
 
 function mergeColoredMaterialParts(
@@ -337,13 +311,7 @@ function mergeColoredMaterialParts(
 }
 
 export function mergeColoredGeometries(
-  parts: Array<{
-    geometry: THREE.BufferGeometry
-    color: string
-    materialType?: MaterialType
-    preserveVertexColors?: boolean
-    preserveGroups?: boolean
-  }>
+  parts: SolidMaterialPart[]
 ): THREE.BufferGeometry {
   const coloredParts: ColoredMaterialPart[] = []
   const toDispose: THREE.BufferGeometry[] = []
@@ -356,16 +324,10 @@ export function mergeColoredGeometries(
         Boolean(part.preserveVertexColors)
       )
       toDispose.push(painted)
-      const fallbackMatIdx = materialTypeToIndex(part.materialType)
-      if (part.preserveGroups && painted.groups.length > 0) {
-        const splits = splitGeometryByMaterialGroups(painted, fallbackMatIdx)
-        for (const s of splits) {
-          if (s.geometry !== painted) toDispose.push(s.geometry)
-          coloredParts.push(s)
-        }
-      } else {
-        coloredParts.push({ geometry: painted, materialIndex: fallbackMatIdx })
-      }
+      coloredParts.push({
+        geometry: painted,
+        materialIndex: materialTypeToIndex(part.materialType),
+      })
     }
     return mergeColoredMaterialParts(coloredParts)
   } finally {
@@ -373,19 +335,14 @@ export function mergeColoredGeometries(
   }
 }
 
-export function evaluateCsgGroup(
-  solids: Array<{
-    geometry: THREE.BufferGeometry
-    color: string
-    materialType?: MaterialType
-    preserveVertexColors?: boolean
-    preserveGroups?: boolean
-  }>,
+/**
+ * Subtract holes from each solid independently without mutating or disposing
+ * the caller's input geometries. Empty results are disposed and omitted.
+ */
+function subtractHolesFromSolids(
+  solids: SolidMaterialPart[],
   holes: Array<{ geometry: THREE.BufferGeometry }>
-): THREE.BufferGeometry {
-  if (solids.length === 0) {
-    return new THREE.BufferGeometry()
-  }
+): SolidMaterialPart[] {
   let evaluator: Evaluator | null = null
   const holeBrushesToDispose: Brush[] = []
   let holeBrushes: Brush[] | null = null
@@ -398,15 +355,11 @@ export function evaluateCsgGroup(
     }
     return { evaluator, holeBrushes: holeBrushes! }
   }
-  const coloredParts: ColoredMaterialPart[] = []
-  const toDispose: THREE.BufferGeometry[] = []
-
+  const results: SolidMaterialPart[] = []
   try {
     for (const s of solids) {
       let partGeom: THREE.BufferGeometry
-      if (holes.length === 0) {
-        partGeom = s.geometry.index ? s.geometry.toNonIndexed() : s.geometry.clone()
-      } else if (getManifoldApi()) {
+      if (getManifoldApi()) {
         try {
           partGeom = evaluateManifoldUnion([{ geometry: s.geometry }], holes)
         } catch (error) {
@@ -430,66 +383,69 @@ export function evaluateCsgGroup(
           ? accBrush.geometry.toNonIndexed()
           : accBrush.geometry
       }
-      const posCount = partGeom.attributes.position.count
-      if (posCount === 0) {
+      if ((partGeom.getAttribute("position")?.count ?? 0) === 0) {
         partGeom.dispose()
         continue
       }
-      const existingColor = partGeom.getAttribute("color")
-      if (
-        !(s.preserveVertexColors && existingColor && existingColor.count === posCount)
-      ) {
-        const col = new THREE.Color(s.color || "#E2E8F0")
-        const colArr = new Float32Array(posCount * 3)
-        for (let i = 0; i < posCount; i++) {
-          colArr[i * 3] = col.r
-          colArr[i * 3 + 1] = col.g
-          colArr[i * 3 + 2] = col.b
-        }
-        partGeom.setAttribute("color", new THREE.BufferAttribute(colArr, 3))
-      }
-      partGeom.computeVertexNormals()
-      toDispose.push(partGeom)
-      const fallbackMatIdx = materialTypeToIndex(s.materialType)
-      if (holes.length === 0 && s.preserveGroups && partGeom.groups.length > 0) {
-        const splits = splitGeometryByMaterialGroups(partGeom, fallbackMatIdx)
-        for (const sp of splits) {
-          if (sp.geometry !== partGeom) toDispose.push(sp.geometry)
-          coloredParts.push(sp)
-        }
-      } else {
-        coloredParts.push({ geometry: partGeom, materialIndex: fallbackMatIdx })
-      }
+      results.push({
+        geometry: partGeom,
+        color: s.color,
+        materialType: s.materialType,
+        preserveVertexColors: s.preserveVertexColors,
+      })
     }
-
-    if (!coloredParts.length) {
-      if (getManifoldApi() && solids.length) {
-        try {
-          return evaluateManifoldUnion(solids, holes)
-        } catch {
-          // Fall through to three-bvh-csg fallback
-        }
-      }
-      const fb = getFallback()
-      let accBrush = buildValidCsgBrush(solids[0].geometry)
-      for (let i = 1; i < solids.length; i++) {
-        accBrush = fb.evaluator.evaluate(
-          accBrush,
-          buildValidCsgBrush(solids[i].geometry),
-          ADDITION
-        )
-      }
-      for (const hb of fb.holeBrushes) {
-        accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
-      }
-      accBrush.geometry.computeVertexNormals()
-      return accBrush.geometry
-    }
-
-    return mergeColoredMaterialParts(coloredParts)
+    return results
   } finally {
-    for (const g of toDispose) g.dispose()
     for (const hb of holeBrushesToDispose) hb.geometry.dispose()
+  }
+}
+
+export function evaluateCsgGroup(
+  solids: SolidMaterialPart[],
+  holes: Array<{ geometry: THREE.BufferGeometry }>
+): THREE.BufferGeometry {
+  if (solids.length === 0) {
+    return new THREE.BufferGeometry()
+  }
+  if (holes.length === 0) {
+    return mergeColoredGeometries(solids)
+  }
+
+  const subtracted = subtractHolesFromSolids(solids, holes)
+  if (subtracted.length > 0) {
+    try {
+      return mergeColoredGeometries(subtracted)
+    } finally {
+      for (const p of subtracted) p.geometry.dispose()
+    }
+  }
+
+  if (getManifoldApi()) {
+    try {
+      return evaluateManifoldUnion(solids, holes)
+    } catch {
+      // Fall through to three-bvh-csg fallback
+    }
+  }
+  const evaluator = new Evaluator()
+  evaluator.useGroups = false
+  const holeBrushes = holes.map((h) => buildValidCsgBrush(h.geometry))
+  try {
+    let accBrush = buildValidCsgBrush(solids[0].geometry)
+    for (let i = 1; i < solids.length; i++) {
+      accBrush = evaluator.evaluate(
+        accBrush,
+        buildValidCsgBrush(solids[i].geometry),
+        ADDITION
+      )
+    }
+    for (const hb of holeBrushes) {
+      accBrush = evaluator.evaluate(accBrush, hb, SUBTRACTION)
+    }
+    accBrush.geometry.computeVertexNormals()
+    return accBrush.geometry
+  } finally {
+    for (const hb of holeBrushes) hb.geometry.dispose()
   }
 }
 
@@ -931,69 +887,103 @@ export function intersectKeepingVoids(
   return booleanKeepingVoids(solid, [{ geometry: mask }], "intersection")
 }
 
+function collectAssemblySolidParts(
+  objects: SceneObject[],
+  assembly: SceneObject
+): SolidMaterialPart[] | null {
+  if (!assembly.visible) return null
+  const solids: SolidMaterialPart[] = []
+  const holes: Array<{ geometry: THREE.BufferGeometry }> = []
+  const assemblyWorldInverse = worldMatrixOf(objects, assembly).invert()
+  let hadSolids = false
+  let disposeSolids = true
+
+  try {
+    for (const child of objects) {
+      if (
+        child.parentId !== assembly.id ||
+        child.isGhostContext ||
+        !child.visible
+      ) {
+        continue
+      }
+
+      const relMatrix = assemblyWorldInverse
+        .clone()
+        .multiply(worldMatrixOf(objects, child))
+
+      if (isHoleWithinAssembly(objects, child, assembly.id)) {
+        const holeGeom = child.isAssembly
+          ? evaluateAssemblyCsg(objects, child)
+          : child.geometry.clone()
+        if (!holeGeom) continue
+        holeGeom.applyMatrix4(relMatrix)
+        holes.push({ geometry: holeGeom })
+      } else if (child.isAssembly) {
+        const childParts = collectAssemblySolidParts(objects, child)
+        if (childParts === null) continue
+        hadSolids = true
+        const overrideColor = !isGroupColorTransparent(child.color)
+          ? child.color
+          : undefined
+        for (const part of childParts) {
+          part.geometry.applyMatrix4(relMatrix)
+          if (overrideColor !== undefined) {
+            part.color = overrideColor
+            part.preserveVertexColors = false
+          }
+          if (child.materialType) {
+            part.materialType = child.materialType
+          }
+          solids.push(part)
+        }
+      } else {
+        hadSolids = true
+        const geometry = child.geometry.clone()
+        geometry.applyMatrix4(relMatrix)
+        solids.push({
+          geometry,
+          color: meshDisplayColor(child),
+          materialType: child.materialType,
+          preserveVertexColors: Boolean(geometry.getAttribute("color")),
+        })
+      }
+    }
+
+    if (!hadSolids) return null
+    if (holes.length === 0) {
+      disposeSolids = false
+      return solids
+    }
+    return subtractHolesFromSolids(solids, holes)
+  } finally {
+    if (disposeSolids) {
+      for (const s of solids) s.geometry.dispose()
+    }
+    for (const h of holes) h.geometry.dispose()
+  }
+}
+
 export function evaluateAssemblyCsg(
   objects: SceneObject[],
   assembly: SceneObject
 ): THREE.BufferGeometry | null {
-  if (!assembly.visible) return null
-  const solids: Array<{
-    geometry: THREE.BufferGeometry
-    color: string
-    materialType?: MaterialType
-    preserveVertexColors?: boolean
-    preserveGroups?: boolean
-  }> = []
-  const holes: Array<{ geometry: THREE.BufferGeometry }> = []
-  const assemblyWorldInverse = worldMatrixOf(objects, assembly).invert()
-
-  for (const child of objects) {
-    if (
-      child.parentId !== assembly.id ||
-      child.isGhostContext ||
-      !child.visible
-    ) {
-      continue
-    }
-
-    const geometry = child.isAssembly
-      ? evaluateAssemblyCsg(objects, child)
-      : child.geometry.clone()
-    if (!geometry) continue
-    geometry.applyMatrix4(
-      assemblyWorldInverse.clone().multiply(worldMatrixOf(objects, child))
-    )
-    const childHasBakedColors = Boolean(geometry.getAttribute("color"))
-    const preserveVertexColors = child.isAssembly
-      ? isGroupColorTransparent(child.color) && childHasBakedColors
-      : childHasBakedColors
-    const preserveGroups = child.isAssembly
-      ? !child.materialType && geometry.groups.length > 0
-      : geometry.groups.length > 0
-    const displayColor = child.isAssembly
-      ? assemblySolidDisplayColor(objects, child)
-      : meshDisplayColor(child)
-    if (isHoleWithinAssembly(objects, child, assembly.id)) {
-      holes.push({ geometry })
-    } else {
-      solids.push({
-        geometry,
-        color: displayColor,
-        materialType: child.materialType,
-        preserveVertexColors,
-        preserveGroups,
-      })
-    }
+  const parts = collectAssemblySolidParts(objects, assembly)
+  if (parts === null) return null
+  if (parts.length === 0) return new THREE.BufferGeometry()
+  try {
+    return mergeColoredGeometries(parts)
+  } finally {
+    for (const p of parts) p.geometry.dispose()
   }
-
-  if (!solids.length) return null
-  if (!holes.length) return mergeColoredGeometries(solids)
-  return evaluateCsgGroup(solids, holes)
 }
 
 export type BakedExportPart = {
   geometry: THREE.BufferGeometry
   name: string
   color: string
+  groupId?: string
+  groupName?: string
 }
 
 function isVisibleDescendant(
@@ -1100,10 +1090,30 @@ export function buildBakedExportParts(
         if (isHoleWithinAssembly(objects, child, object.id)) {
           holes.push(geometry)
         } else {
+          // Walk ancestor assemblies from child.parentId up to object.id inclusive
+          // and apply the outermost non-transparent group color override.
+          let overrideColor: string | undefined
+          let curParentId: string | null | undefined = child.parentId
+          const visited = new Set<string>()
+          while (curParentId && !visited.has(curParentId)) {
+            visited.add(curParentId)
+            const ancestor = objects.find((item) => item.id === curParentId)
+            if (!ancestor) break
+            if (ancestor.isAssembly && !isGroupColorTransparent(ancestor.color)) {
+              overrideColor = ancestor.color
+            }
+            if (ancestor.id === object.id) break
+            curParentId = ancestor.parentId
+          }
+          if (overrideColor !== undefined) {
+            geometry.deleteAttribute("color")
+          }
           solids.push({
             geometry,
             name: child.name,
-            color: child.color,
+            color: overrideColor ?? child.color,
+            groupId: object.id,
+            groupName: object.name,
           })
         }
       }
@@ -1129,6 +1139,8 @@ export function buildBakedExportParts(
           geometry: bakeMatrix(child.geometry, bake),
           name: child.name,
           color: child.color,
+          groupId: object.id,
+          groupName: object.name,
         }))
       const holes = visible
         .filter((child) => child.isHole)
@@ -1218,6 +1230,7 @@ export function buildCleanSolidGeometry(
     for (const name of Object.keys(geometry.attributes)) {
       if (name !== "position" && name !== "color") geometry.deleteAttribute(name)
     }
+    geometry.clearGroups()
     geometry.computeVertexNormals()
     geometry.computeBoundingBox()
     geometry.computeBoundingSphere()

@@ -69,6 +69,7 @@ export function createRoundedBoxGeometry(
     sy / Math.max(1e-3, bb.max.y - bb.min.y),
     sz / Math.max(1e-3, bb.max.z - bb.min.z)
   )
+  g.clearGroups()
   return g
 }
 
@@ -390,6 +391,7 @@ export function createVectorShapeGeometry(data: VectorShapeData): THREE.BufferGe
     bevelEnabled: false,
     curveSegments: 1,
   })
+  geometry.clearGroups()
   geometry.computeVertexNormals()
   return geometry
 }

@@ -1077,55 +1077,30 @@ export function applyAssemblyCsgMeshAppearance(
   const effectiveMatOverride = resolveEffectiveMaterialType(objects, assembly)
   const needsMultiMaterial =
     !effectiveMatOverride && mesh.geometry.groups.length > 0
+  const targetCount = needsMultiMaterial ? MATERIAL_TYPES.length : 1
 
-  if (needsMultiMaterial) {
-    let mats: THREE.MeshStandardMaterial[]
-    if (Array.isArray(mesh.material) && mesh.material.length === MATERIAL_TYPES.length) {
-      mats = mesh.material as THREE.MeshStandardMaterial[]
-    } else {
-      const prevSingle = Array.isArray(mesh.material)
-        ? (mesh.material[0] as THREE.MeshStandardMaterial | undefined)
-        : (mesh.material as THREE.MeshStandardMaterial | undefined)
-      if (Array.isArray(mesh.material)) {
-        for (let i = 1; i < mesh.material.length; i++) {
-          mesh.material[i]?.dispose()
-        }
-      }
-      mats = [
-        prevSingle ?? createAssemblyPreviewMaterial(),
-        createAssemblyPreviewMaterial(),
-        createAssemblyPreviewMaterial(),
-      ]
-      mesh.material = mats
-    }
-    for (let i = 0; i < mats.length; i++) {
-      const mat = mats[i]
-      applySceneObjectMeshAppearance(
-        mat,
-        mesh.geometry,
-        { ...assembly, materialType: indexToMaterialType(i) },
-        objects,
-        selectedIds
-      )
-    }
-  } else {
-    let mat: THREE.MeshStandardMaterial
-    if (Array.isArray(mesh.material)) {
-      mat = (mesh.material[0] as THREE.MeshStandardMaterial) ?? createAssemblyPreviewMaterial()
-      for (let i = 1; i < mesh.material.length; i++) {
-        mesh.material[i]?.dispose()
-      }
-      mesh.material = mat
-    } else if (mesh.material instanceof THREE.MeshStandardMaterial) {
-      mat = mesh.material
-    } else {
-      mat = createAssemblyPreviewMaterial()
-      mesh.material = mat
-    }
+  const prev = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+  const mats: THREE.MeshStandardMaterial[] = []
+  for (let i = 0; i < targetCount; i++) {
+    const candidate = prev[i]
+    mats.push(
+      candidate instanceof THREE.MeshStandardMaterial
+        ? candidate
+        : createAssemblyPreviewMaterial()
+    )
+  }
+  for (let i = 0; i < prev.length; i++) {
+    if (prev[i] && prev[i] !== mats[i]) prev[i].dispose()
+  }
+  mesh.material = targetCount === 1 ? mats[0] : mats
+
+  for (let i = 0; i < mats.length; i++) {
     applySceneObjectMeshAppearance(
-      mat,
+      mats[i],
       mesh.geometry,
-      assembly,
+      needsMultiMaterial
+        ? { ...assembly, materialType: indexToMaterialType(i) }
+        : assembly,
       objects,
       selectedIds
     )

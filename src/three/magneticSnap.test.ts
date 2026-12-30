@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
 import * as THREE from "three"
 import {
+  captureMagneticSnapContext,
   collectDraggedFamilyIds,
   getAllowedWorldAxes,
   MagneticSnapContext,
   resolveMagneticSnap,
 } from "./magneticSnap"
+import { DEFAULT_TEXT_SHAPE_DATA, SceneObject } from "../types/editor"
 
 function makeBoxContext(
   moving: [number, number, number, number, number, number],
@@ -242,5 +244,102 @@ describe("magneticSnap", () => {
       const onTop = Math.abs(az - 20) < 0.01 && Math.abs(bz - 20) < 0.01
       expect(onLeft || onRight || onBottom || onTop).toBe(true)
     }
+  })
+
+  it("emits only true outer and hole boundary edges for a triangulated ring on a subdivided top face", () => {
+    // Target: subdivided horizontal plate top at Z = 0 covering X [-30, 30], Y [-30, 30]
+    const plateGeo = new THREE.BoxGeometry(60, 60, 10, 6, 6, 1)
+    const plateMesh = new THREE.Mesh(plateGeo)
+    plateMesh.position.set(0, 0, -5)
+    plateMesh.updateMatrixWorld(true)
+
+    // Moving: extruded ring (letter-like shape with inner hole) resting flat on Z = 0
+    const outerR = 12
+    const innerR = 6
+    const outer = new THREE.Shape()
+    outer.absarc(0, 0, outerR, 0, Math.PI * 2, false)
+    const hole = new THREE.Path()
+    hole.absarc(0, 0, innerR, 0, Math.PI * 2, true)
+    outer.holes.push(hole)
+    const ringGeo = new THREE.ExtrudeGeometry(outer, {
+      depth: 4,
+      bevelEnabled: false,
+      curveSegments: 16,
+    })
+    const ringMesh = new THREE.Mesh(ringGeo)
+    ringMesh.updateMatrixWorld(true)
+
+    const ctx: MagneticSnapContext = {
+      movingBox: new THREE.Box3(
+        new THREE.Vector3(-outerR, -outerR, 0),
+        new THREE.Vector3(outerR, outerR, 4)
+      ),
+      movingPoints: [],
+      movingMeshes: [{ mesh: ringMesh, startWorldMatrix: ringMesh.matrixWorld.clone() }],
+      targets: [
+        {
+          id: "plate",
+          box: new THREE.Box3(
+            new THREE.Vector3(-30, -30, -10),
+            new THREE.Vector3(30, 30, 0)
+          ),
+          points: [],
+          meshes: [{ mesh: plateMesh, startWorldMatrix: plateMesh.matrixWorld.clone() }],
+        },
+      ],
+      excludeIds: new Set(),
+    }
+
+    const res = resolveMagneticSnap(ctx, { x: 0, y: 0, z: 0 }, ["x", "y"], 2.0)
+    const zGuide = res.guides.find((g) => g.axis === "z" && g.positionMm === 0)
+    expect(zGuide).toBeDefined()
+    const edges = zGuide!.contactEdges ?? []
+    expect(edges.length).toBeGreaterThan(0)
+
+    // Every boundary edge endpoint must sit on either the outer circle (r = 12)
+    // or the inner hole circle (r = 6), never inside the ring body (internal chords).
+    for (let i = 0; i < edges.length; i += 6) {
+      const ra = Math.hypot(edges[i], edges[i + 1])
+      const rb = Math.hypot(edges[i + 3], edges[i + 4])
+      const rMid = Math.hypot(
+        (edges[i] + edges[i + 3]) * 0.5,
+        (edges[i + 1] + edges[i + 4]) * 0.5
+      )
+      const onOuter = Math.abs(ra - outerR) < 0.2 && Math.abs(rb - outerR) < 0.2 && Math.abs(rMid - outerR) < 0.4
+      const onInner = Math.abs(ra - innerR) < 0.2 && Math.abs(rb - innerR) < 0.2 && Math.abs(rMid - innerR) < 0.4
+      expect(onOuter || onInner).toBe(true)
+    }
+
+    plateGeo.dispose()
+    ringGeo.dispose()
+  })
+
+  it("leaves movingPoints empty for text objects in captureMagneticSnapContext", () => {
+    const geom = new THREE.BoxGeometry(20, 10, 4)
+    const mesh = new THREE.Mesh(geom)
+    mesh.updateMatrixWorld(true)
+    const textObj: SceneObject = {
+      id: "txt-1",
+      name: "Text",
+      geometry: geom,
+      color: "#38bdf8",
+      visible: true,
+      pos: { x: 0, y: 0, z: 0 },
+      rot: { x: 0, y: 0, z: 0 },
+      scale: { sx: 1, sy: 1, sz: 1 },
+      baseDim: { x: 2, y: 1, z: 0.4 },
+      isHole: false,
+      partCount: 1,
+      textData: { ...DEFAULT_TEXT_SHAPE_DATA },
+    }
+    const objectMap = new Map<string, THREE.Object3D>([[textObj.id, mesh]])
+    const meshMap = new Map<string, THREE.Mesh>([[textObj.id, mesh]])
+
+    const ctx = captureMagneticSnapContext([textObj.id], [textObj], objectMap, meshMap)
+    expect(ctx).not.toBeNull()
+    expect(ctx!.movingBox.isEmpty()).toBe(false)
+    expect(ctx!.movingPoints).toEqual([])
+
+    geom.dispose()
   })
 })

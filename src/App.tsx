@@ -120,6 +120,7 @@ import {
   mirrorSceneObjectsAsync,
   symmetrizeSceneObjectsAsync,
   objectsWithFolderGhost,
+  resolveEnterGroupForSingleMesh,
   nextGroupName,
   parentWorldMatrix,
   reparentKeepingWorld,
@@ -1857,11 +1858,32 @@ export function AddHoleModelViewer() {
     setEditingTextId(null)
   }, [])
 
-  const selectToolMode = React.useCallback((mode: ToolMode) => {
-    setEditingTextId(null)
-    setToolMode(mode)
-    if (mode !== "transform") trackToolUsed(mode)
-  }, [])
+  const selectToolMode = React.useCallback(
+    (mode: ToolMode) => {
+      setEditingTextId(null)
+      if (mode === "bevel" && selectedIdsRef.current.length === 1) {
+        const sel = objectsRef.current.find((o) => o.id === selectedIdsRef.current[0])
+        if (sel?.isAssembly) {
+          const entered = resolveEnterGroupForSingleMesh(objectsRef.current, sel.id)
+          if (entered) {
+            setCurrentFolderId(entered.folderId)
+            setSelectedIds(entered.selectedId ? [entered.selectedId] : [])
+          }
+        } else if (
+          sel &&
+          !sel.isAssembly &&
+          (sel.groupChildren?.length || 0) > 1 &&
+          !editingGroupStateRef.current
+        ) {
+          const idx = sel.groupChildren!.findIndex((c) => c.visible !== false && !c.isHole)
+          enterGroupIsolation(sel.id, idx >= 0 ? idx : 0)
+        }
+      }
+      setToolMode(mode)
+      if (mode !== "transform") trackToolUsed(mode)
+    },
+    [enterGroupIsolation]
+  )
 
   React.useEffect(() => {
     if (editingTextId) setToolMode("transform")
@@ -3442,7 +3464,7 @@ export function AddHoleModelViewer() {
 
   const handleImportRefModel = async (file: File) => {
     const ext = file.name.split(".").pop()?.toLowerCase() || ""
-    if (!["stl", "3mf", "step", "stp"].includes(ext)) {
+    if (!["stl", "3mf", "obj", "glb", "gltf", "step", "stp"].includes(ext)) {
       alert(t("app.err.refFormats"))
       return
     }
@@ -3452,7 +3474,7 @@ export function AddHoleModelViewer() {
     activeImportAbortRef.current = abortController
     setCanCancelImportTask(true)
     try {
-      const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
+      const isMeshImport = ["stl", "3mf", "obj", "glb", "gltf", "step", "stp"].includes(ext)
       if (isMeshImport) {
         setLoadingText(t("app.loading.file", { name: file.name }))
         await new Promise<void>((resolve) =>
@@ -3475,6 +3497,12 @@ export function AddHoleModelViewer() {
             if (msg) setLoadingText(`${msg} (${file.name})`)
           },
         })
+      } else if (ext === "obj") {
+        const { parseObjToGeometry } = await import("./utils/objFormat")
+        geom = parseObjToGeometry(new TextDecoder().decode(buf), file.name)
+      } else if (ext === "glb" || ext === "gltf") {
+        const { parseGlbToGeometry } = await import("./utils/glbFormat")
+        geom = await parseGlbToGeometry(buf, file.name)
       } else {
         const { STLLoader } = await import("three/examples/jsm/loaders/STLLoader.js")
         geom = compactIndexedGeometry(new STLLoader().parse(buf), true)
@@ -5893,6 +5921,14 @@ export function AddHoleModelViewer() {
         },
       })
     }
+    if (ext === "obj") {
+      const { parseObjToGeometry } = await import("./utils/objFormat")
+      return parseObjToGeometry(new TextDecoder().decode(buf), fileName)
+    }
+    if (ext === "glb" || ext === "gltf") {
+      const { parseGlbToGeometry } = await import("./utils/glbFormat")
+      return parseGlbToGeometry(buf, fileName)
+    }
     const { STLLoader } = await import("three/examples/jsm/loaders/STLLoader.js")
     return compactIndexedGeometry(new STLLoader().parse(buf), true)
   }
@@ -5903,7 +5939,7 @@ export function AddHoleModelViewer() {
     if (!targetId) return
 
     const ext = file.name.split(".").pop()?.toLowerCase() || ""
-    if (!["stl", "3mf", "step", "stp"].includes(ext)) {
+    if (!["stl", "3mf", "obj", "glb", "gltf", "step", "stp"].includes(ext)) {
       alert(t("app.err.unsupportedFormat", { name: file.name }))
       return
     }
@@ -5977,6 +6013,9 @@ export function AddHoleModelViewer() {
         ![
           "stl",
           "3mf",
+          "obj",
+          "glb",
+          "gltf",
           "step",
           "stp",
           "svg",
@@ -5999,15 +6038,19 @@ export function AddHoleModelViewer() {
           ? "stl"
           : ext === "3mf"
             ? "3mf"
-            : ext === "step" || ext === "stp"
-              ? "step"
-              : ext === "svg"
-                ? "svg"
-                : ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp"
-                  ? "image"
-                  : "aho"
+            : ext === "obj"
+              ? "obj"
+              : ext === "glb" || ext === "gltf"
+                ? "glb"
+                : ext === "step" || ext === "stp"
+                  ? "step"
+                  : ext === "svg"
+                    ? "svg"
+                    : ext === "png" || ext === "jpg" || ext === "jpeg" || ext === "webp"
+                      ? "image"
+                      : "aho"
       trackImport(importFormat, file.size)
-      const isMeshImport = ["stl", "3mf", "step", "stp"].includes(ext)
+      const isMeshImport = ["stl", "3mf", "obj", "glb", "gltf", "step", "stp"].includes(ext)
       const isProjectImport =
         ext === "ah3d" ||
         ext === "aho" ||
@@ -6110,6 +6153,58 @@ export function AddHoleModelViewer() {
       setLoadingProgress(null)
       try {
         if (abortController.signal.aborted) continue
+        if (ext === "3mf" || ext === "obj" || ext === "glb" || ext === "gltf") {
+          let partsResult: {
+            parts: import("./utils/threemfFormat").ImportedMeshPart[]
+            rootName?: string
+          }
+          if (ext === "3mf") {
+            const { parse3mfToParts } = await import("./utils/fileLoaders")
+            partsResult = await parse3mfToParts(buf, {
+              signal: abortController.signal,
+              onProgress: (pct, msg) => {
+                setLoadingProgress(pct)
+                if (msg) setLoadingText(`${msg} (${file.name})`)
+              },
+            })
+          } else if (ext === "obj") {
+            const { parseObjToParts } = await import("./utils/objFormat")
+            partsResult = {
+              parts: parseObjToParts(
+                new TextDecoder().decode(buf),
+                file.name.replace(/\.[^/.]+$/, ""),
+                defaultModelHex
+              ),
+            }
+          } else {
+            const { parseGlbToParts } = await import("./utils/glbFormat")
+            partsResult = {
+              parts: await parseGlbToParts(
+                buf,
+                file.name.replace(/\.[^/.]+$/, ""),
+                defaultModelHex
+              ),
+            }
+          }
+          if (abortController.signal.aborted) continue
+          const { buildSceneObjectsFromImportedParts } = await import(
+            "./utils/importPartsHelper"
+          )
+          const { objectsToAdd, selectIds } = buildSceneObjectsFromImportedParts({
+            parts: partsResult.parts,
+            fileName: file.name,
+            rootName: partsResult.rootName,
+            defaultColor: defaultModelHex,
+            placementPos: positionInCurrentFolder(importPosition),
+            parentId: editingGroupState ? null : currentFolderId,
+            isEditingGroup: Boolean(editingGroupState),
+            currentDepth: editingGroupState ? 0 : groupDepth(objects, currentFolderId),
+            uid,
+          })
+          commitObjects((prev) => [...prev, ...objectsToAdd])
+          setSelectedIds(selectIds)
+          continue
+        }
         const geom = await parseMeshBufferToGeometry(
           buf,
           file.name,

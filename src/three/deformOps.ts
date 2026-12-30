@@ -664,6 +664,71 @@ function sliceMeshAtPlanes(
   return nextIndices
 }
 
+/**
+ * Watertightly subdivides a BufferGeometry along a single local axis (0=X, 1=Y, 2=Z)
+ * by welding shared vertices and slicing coplanar quads/triangles across uniform planes.
+ * Produces zero T-junctions so subsequent bending/arcing keeps closed solids watertight.
+ */
+export function subdivideGeometryAlongAxis(
+  g: THREE.BufferGeometry,
+  axIdx: 0 | 1 | 2,
+  maxSegmentLength: number
+): THREE.BufferGeometry {
+  if (!g.boundingBox) g.computeBoundingBox()
+  const bb = g.boundingBox
+  if (!bb || bb.isEmpty()) return g
+
+  const minArr = [bb.min.x, bb.min.y, bb.min.z]
+  const maxArr = [bb.max.x, bb.max.y, bb.max.z]
+  const uMin = minArr[axIdx]
+  const uMax = maxArr[axIdx]
+  const span = uMax - uMin
+  if (!Number.isFinite(span) || span <= 1e-6 || span <= maxSegmentLength) {
+    return g
+  }
+
+  const sliceCount = Math.min(
+    MAX_DEFORM_SLICES,
+    Math.max(2, Math.ceil(span / Math.max(1e-4, maxSegmentLength)))
+  )
+  const planes: number[] = []
+  for (let k = 1; k < sliceCount; k++) {
+    planes.push(uMin + (span * k) / sliceCount)
+  }
+
+  const srcPos = g.getAttribute("position")
+  if (!srcPos || srcPos.count < 3) return g
+
+  const clean = new THREE.BufferGeometry()
+  clean.setAttribute("position", srcPos.clone())
+  if (g.index) {
+    clean.setIndex(g.index.clone())
+  }
+  const welded = mergeVertices(clean, MERGE_TOLERANCE)
+  clean.dispose()
+
+  const wPos = welded.getAttribute("position")
+  const wIdx = welded.index
+  if (!wPos || !wIdx || wIdx.count < 3) {
+    welded.dispose()
+    return g
+  }
+
+  const positions = Array.from(wPos.array as ArrayLike<number>)
+  const indices = Array.from(wIdx.array as ArrayLike<number>)
+  welded.dispose()
+
+  const nextIndices = sliceMeshAtPlanes(positions, null, indices, axIdx, planes)
+
+  const out = new THREE.BufferGeometry()
+  out.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3))
+  out.setIndex(nextIndices)
+  out.computeVertexNormals()
+  out.computeBoundingBox()
+  out.computeBoundingSphere()
+  return out
+}
+
 function sanitizeAxis(value: unknown, fallback: DeformAxis): DeformAxis {
   return value === "x" || value === "y" || value === "z" ? value : fallback
 }

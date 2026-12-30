@@ -19,6 +19,8 @@ export type ExportAnalyticsFormat =
 export type ImportAnalyticsFormat =
   | "stl"
   | "3mf"
+  | "obj"
+  | "glb"
   | "step"
   | "svg"
   | "image"

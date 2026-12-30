@@ -39,6 +39,8 @@ type GroupCsgResponse =
         geometry: GeometryData
         name: string
         color: string
+        groupId?: string
+        groupName?: string
       }>
     }
   | { id: number; error: string }

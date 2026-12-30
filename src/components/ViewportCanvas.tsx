@@ -47,6 +47,11 @@ import {
 } from "../types/editor"
 import { createTextShapeGeometry } from "../three/textShape"
 import {
+  computeTextSnapOrientation,
+  estimateSurfaceBendRadiusMm,
+  extractTextSnapRollRad,
+} from "../three/textSurfaceSnap"
+import {
   lengthFromDisplay,
   lengthToDisplay,
   scaleSizeToDisplay,
@@ -60,10 +65,12 @@ import { isGroupColorTransparent } from "../constants/editorConfig"
 import {
   applyLocalMatrix,
   assemblyShowsUnifiedPreview,
+  computeViewportGhostIds,
   descendantMeshIds,
   isDescendantOfFolder,
   parentWorldMatrix,
   pickObjectsForSceneSync,
+  resolveOutsideGroupClickTarget,
   selectTargetInFolder,
   worldMatrixOf,
 } from "../utils/objectGroups"
@@ -119,6 +126,7 @@ interface InternalSceneHandle extends SceneControllerHandle {
   transformRig: TransformBoxRig
   faceHighlightMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   csgPreviewMap: Map<string, { sig: string; mesh: THREE.Mesh }>
+  editingVectorId?: string | null
   vectorDraftPoints?: VectorPoint[]
   requestSceneRender?: () => void
 }
@@ -733,6 +741,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         objects: objectsList,
         selectedIds: st.selectedIds?.length ? st.selectedIds : selectedIds,
         currentFolderId: st.currentFolderId ?? currentFolderId,
+        editingVectorId: st.editingVectorId ?? editingVectorId,
         assemblyCsgCacheRef,
         bracketGeometryCache: bracketGeometryCache.current,
         onRequestAssemblyCsg,
@@ -744,6 +753,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     sceneRef,
     selectedIds,
     currentFolderId,
+    editingVectorId,
     assemblyCsgCacheRef,
     onRequestAssemblyCsg,
     requestViewportRender,
@@ -767,18 +777,29 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
     const st = sceneRef.current
     if (!st) return
+    const ghostIds = computeViewportGhostIds(list, currentFolderId, editingVectorId)
     const meshMap = st.meshMap as Map<string, THREE.Mesh>
     for (const o of list) {
       const mesh = meshMap.get(o.id)
       const mat = mesh?.material
       if (!mesh || !(mat instanceof THREE.MeshStandardMaterial)) continue
-      applySceneObjectMeshAppearance(mat, mesh.geometry, o, list, selectedIds)
+      const isGhosted = Boolean(o.isGhostContext) || ghostIds.has(o.id)
+      applySceneObjectMeshAppearance(
+        mat,
+        mesh.geometry,
+        isGhosted ? { ...o, isGhostContext: true } : o,
+        list,
+        selectedIds
+      )
+      if (isGhosted) mesh.renderOrder = 1
     }
     requestViewportRender()
   }, [
     toolMode,
     selectedIds,
     objects,
+    currentFolderId,
+    editingVectorId,
     clippingPreview.enabled,
     clippingPreview.x,
     clippingPreview.y,
@@ -1033,6 +1054,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   React.useEffect(() => {
     onRequestAssemblyCsgRef.current = onRequestAssemblyCsg
   }, [onRequestAssemblyCsg])
+  const exitGroupIsolationRef = React.useRef(exitGroupIsolation)
+  exitGroupIsolationRef.current = exitGroupIsolation
   const onTransformPreviewRef = React.useRef(onTransformPreview)
   React.useEffect(() => {
     onTransformPreviewRef.current = onTransformPreview
@@ -1378,6 +1401,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       objectId: string
       historyBefore: EditorSnapshot
       lastBendRadiusMm: number
+      initialRollRad: number
+      startClientX: number
+      startClientY: number
+      dragOffsetX: number
+      dragOffsetY: number
+      hasMoved: boolean
+      lastNormal: THREE.Vector3 | null
     } | null = null
     const placementGhostMaterial = new THREE.MeshStandardMaterial({
       color: themeColorsRef.current.accentBorder,
@@ -1657,6 +1687,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       baseSelection: string[]
     } = null
     let emptyPointerDown: null | { x: number; y: number } = null
+    let outsideGroupPointerDown: null | {
+      x: number
+      y: number
+      rawHitId: string
+      pointerId: number
+    } = null
     let rightPointerDown: null | { x: number; y: number } = null
     const activeTouchPointers = new Set<number>()
     let touchPinchActive = false
@@ -1752,6 +1788,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         touchLongPressFired = true
         controls.enabled = true
         emptyPointerDown = null
+        outsideGroupPointerDown = null
         lastLeftClick = null
         pendingAdditiveTap = null
         pendingAdditiveToggle = null
@@ -1829,18 +1866,45 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const captureDragSnapshot = () => captureHistoryRef.current()
 
-    const getInteractiveMeshes = () => {
-      const ghostIds = new Set(
-        (sceneRef.current?.latestObjects || [])
-          .filter((o) => o.isGhostContext)
-          .map((o) => o.id)
+    const isNodeVisibleInHierarchy = (node: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = node
+      while (cur) {
+        if (!cur.visible) return false
+        cur = cur.parent
+      }
+      return true
+    }
+
+    const getGhostIdSet = () => {
+      const st = sceneRef.current as InternalSceneHandle | null
+      return computeViewportGhostIds(
+        st?.latestObjects || [],
+        st?.currentFolderId ?? null,
+        st?.editingVectorId ?? null
       )
+    }
+
+    const getInteractiveMeshes = () => {
+      const ghostIds = getGhostIdSet()
       const list: THREE.Mesh[] = []
       for (const [id, m] of meshMap.entries()) {
-        if (m.visible && !ghostIds.has(id)) list.push(m)
+        if (isNodeVisibleInHierarchy(m) && !ghostIds.has(id)) list.push(m)
       }
       for (const [id, entry] of csgPreviewMap.entries()) {
-        if (entry.mesh.visible && !ghostIds.has(id)) list.push(entry.mesh)
+        if (isNodeVisibleInHierarchy(entry.mesh) && !ghostIds.has(id)) {
+          list.push(entry.mesh)
+        }
+      }
+      return list
+    }
+
+    const getAllVisibleMeshes = () => {
+      const list: THREE.Mesh[] = []
+      for (const m of meshMap.values()) {
+        if (isNodeVisibleInHierarchy(m)) list.push(m)
+      }
+      for (const entry of csgPreviewMap.values()) {
+        if (isNodeVisibleInHierarchy(entry.mesh)) list.push(entry.mesh)
       }
       return list
     }
@@ -1861,6 +1925,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const onContextMenu = (e: MouseEvent) => e.preventDefault()
 
     const onDoubleClick = (e: MouseEvent) => {
+      outsideGroupPointerDown = null
       if (
         Boolean(sceneRef.current?.isEditingVector) &&
         sceneRef.current?.toolMode === "pen" &&
@@ -2016,6 +2081,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       clearTouchLongPressTracking()
       touchLongPressFired = false
       emptyPointerDown = null
+      outsideGroupPointerDown = null
       lastLeftClick = null
       pendingAdditiveTap = null
       pendingAdditiveToggle = null
@@ -2491,34 +2557,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
 
       if (
-        textSnapCubeMesh.visible &&
-        !e.altKey &&
-        !e.ctrlKey &&
-        !e.metaKey
-      ) {
-        const snapCubeHits = raycaster.intersectObject(textSnapCubeMesh, false)
-        if (snapCubeHits.length > 0) {
-          const snapId = sceneRef.current?.selectedIds?.[0]
-          const snapObj = (sceneRef.current?.latestObjects || []).find(
-            (o) => o.id === snapId
-          )
-          if (snapObj && isTextSceneObject(snapObj)) {
-            clearTouchLongPressTracking()
-            touchLongPressFired = false
-            textSnapDrag = {
-              objectId: snapObj.id,
-              historyBefore: captureHistoryRef.current(),
-              lastBendRadiusMm: snapObj.textData?.bendRadiusMm ?? 0,
-            }
-            controls.enabled = false
-            renderer.domElement.style.cursor = "grabbing"
-            requestSceneRender()
-            return
-          }
-        }
-      }
-
-      if (
         sceneRef.current?.toolMode === "transform" &&
         transformRig.root.visible &&
         primaryId
@@ -2869,9 +2907,92 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       }
 
-      const mHits = withFirstHitOnly(raycaster, () =>
-        raycaster.intersectObjects(getInteractiveMeshes(), false)
-      )
+      if (
+        textSnapCubeMesh.visible &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey
+      ) {
+        const snapCubeHits = raycaster.intersectObject(textSnapCubeMesh, false)
+        if (snapCubeHits.length > 0) {
+          const snapId = sceneRef.current?.selectedIds?.[0]
+          const snapObj = (sceneRef.current?.latestObjects || []).find(
+            (o) => o.id === snapId
+          )
+          if (snapObj && isTextSceneObject(snapObj)) {
+            clearTouchLongPressTracking()
+            touchLongPressFired = false
+            magneticSnapVisual.clear()
+
+            let dragOffsetX = 0
+            let dragOffsetY = 0
+            const rect = renderer.domElement.getBoundingClientRect()
+            const anchorWorld = new THREE.Vector3(
+              snapObj.pos.x * 10,
+              snapObj.pos.y * 10,
+              snapObj.pos.z * 10
+            )
+            anchorWorld.project(activeCam)
+            if (anchorWorld.z >= -1 && anchorWorld.z <= 1) {
+              const anchorClientX = rect.left + (anchorWorld.x * 0.5 + 0.5) * rect.width
+              const anchorClientY = rect.top + (-anchorWorld.y * 0.5 + 0.5) * rect.height
+              const rawOx = anchorClientX - e.clientX
+              const rawOy = anchorClientY - e.clientY
+              const len = Math.hypot(rawOx, rawOy)
+              if (Number.isFinite(len) && len > 0) {
+                const clamp = Math.min(24, len) / len
+                dragOffsetX = rawOx * clamp
+                dragOffsetY = rawOy * clamp
+              }
+            }
+
+            textSnapDrag = {
+              objectId: snapObj.id,
+              historyBefore: captureHistoryRef.current(),
+              lastBendRadiusMm: snapObj.textData?.bendRadiusMm ?? 0,
+              initialRollRad: extractTextSnapRollRad(snapObj.rot),
+              startClientX: e.clientX,
+              startClientY: e.clientY,
+              dragOffsetX,
+              dragOffsetY,
+              hasMoved: false,
+              lastNormal: null,
+            }
+            controls.enabled = false
+            renderer.domElement.style.cursor = "grabbing"
+            requestSceneRender()
+            return
+          }
+        }
+      }
+
+      const inGroupContext =
+        Boolean(sceneRef.current?.currentFolderId || sceneRef.current?.isEditingGroup) &&
+        !sceneRef.current?.isEditingVector
+      const pointerAdditive = isAdditiveSelection(e)
+      let mHits: THREE.Intersection[]
+      if (inGroupContext && !pointerAdditive) {
+        const allHits = withFirstHitOnly(raycaster, () =>
+          raycaster.intersectObjects(getAllVisibleMeshes(), false)
+        )
+        const topHitId = allHits[0]?.object.userData?.objId as string | undefined
+        if (topHitId && getGhostIdSet().has(topHitId)) {
+          outsideGroupPointerDown = {
+            x: e.clientX,
+            y: e.clientY,
+            rawHitId: topHitId,
+            pointerId: e.pointerId,
+          }
+          emptyPointerDown = null
+          lastVectorPointerDown = null
+          return
+        }
+        mHits = allHits
+      } else {
+        mHits = withFirstHitOnly(raycaster, () =>
+          raycaster.intersectObjects(getInteractiveMeshes(), false)
+        )
+      }
       if (mHits.length > 0) {
         const rawHitId = mHits[0].object.userData?.objId as string
         if (!rawHitId) return
@@ -3060,6 +3181,23 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       if (textSnapDrag) {
         const dragState = textSnapDrag
+        if (!dragState.hasMoved) {
+          if (
+            Math.hypot(
+              e.clientX - dragState.startClientX,
+              e.clientY - dragState.startClientY
+            ) < 2
+          ) {
+            renderer.domElement.style.cursor = "grabbing"
+            return
+          }
+          dragState.hasMoved = true
+        }
+
+        updateRayFromClient(
+          e.clientX + dragState.dragOffsetX,
+          e.clientY + dragState.dragOffsetY
+        )
         const targetMeshes = getInteractiveMeshes().filter(
           (m) => m.userData?.objId !== dragState.objectId
         )
@@ -3087,39 +3225,33 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             if (hitNormal.dot(raycaster.ray.direction) > 0) {
               hitNormal.negate()
             }
-
-            const worldUp = new THREE.Vector3(0, 0, 1)
-            let textUp = worldUp
-              .clone()
-              .addScaledVector(hitNormal, -worldUp.dot(hitNormal))
-            if (textUp.lengthSq() < 1e-4) {
-              const fallbackUp = new THREE.Vector3(0, 1, 0)
-              textUp = fallbackUp
-                .clone()
-                .addScaledVector(hitNormal, -fallbackUp.dot(hitNormal))
+            if (dragState.lastNormal && hitNormal.dot(dragState.lastNormal) > 0.9999) {
+              hitNormal.copy(dragState.lastNormal)
+            } else {
+              dragState.lastNormal = hitNormal.clone()
             }
-            textUp.normalize()
-            const textRight = new THREE.Vector3()
-              .crossVectors(textUp, hitNormal)
-              .normalize()
-            textUp = new THREE.Vector3()
-              .crossVectors(hitNormal, textRight)
-              .normalize()
+
+            const snapOrient = computeTextSnapOrientation(
+              hitNormal,
+              dragState.initialRollRad
+            )
+            const textRight = snapOrient.right
 
             const eps = Math.max(
               1.5,
               Math.min(6, (snapObj.textData.sizeMm || 10) * 0.25)
             )
+            const probeOffsetMm = 20
             const probeRay = new THREE.Raycaster()
             const probeDir = hitNormal.clone().negate()
             const probePlus = hitPt
               .clone()
               .addScaledVector(textRight, eps)
-              .addScaledVector(hitNormal, 20)
+              .addScaledVector(hitNormal, probeOffsetMm)
             const probeMinus = hitPt
               .clone()
               .addScaledVector(textRight, -eps)
-              .addScaledVector(hitNormal, 20)
+              .addScaledVector(hitNormal, probeOffsetMm)
             probeRay.set(probePlus, probeDir)
             const plusHits = withFirstHitOnly(probeRay, () =>
               probeRay.intersectObject(targetMesh, false)
@@ -3128,74 +3260,81 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             const minusHits = withFirstHitOnly(probeRay, () =>
               probeRay.intersectObject(targetMesh, false)
             )
-            if (
-              plusHits.length > 0 &&
-              minusHits.length > 0 &&
-              plusHits[0].face &&
-              minusHits[0].face &&
-              Math.abs(plusHits[0].distance - 20) < eps * 1.5 &&
-              Math.abs(minusHits[0].distance - 20) < eps * 1.5
-            ) {
-              const nPlus = plusHits[0].face.normal
-                .clone()
-                .transformDirection(targetMesh.matrixWorld)
-                .normalize()
-              const nMinus = minusHits[0].face.normal
-                .clone()
-                .transformDirection(targetMesh.matrixWorld)
-                .normalize()
-              const dNormalDot = nPlus.dot(textRight) - nMinus.dot(textRight)
-              if (Math.abs(dNormalDot) >= 0.015) {
-                const rawR = (2 * eps) / dNormalDot
-                const clamped = Math.max(-500, Math.min(500, rawR))
-                nextRadius =
-                  Math.abs(clamped) < 5
-                    ? clamped >= 0
-                      ? 5
-                      : -5
-                    : Math.round(clamped * 10) / 10
-              }
-            }
-
-            const basisMat = new THREE.Matrix4().makeBasis(
+            const plusHit =
+              plusHits.length > 0 && plusHits[0].face
+                ? {
+                    point: plusHits[0].point.clone(),
+                    normal: plusHits[0].face.normal
+                      .clone()
+                      .transformDirection(targetMesh.matrixWorld)
+                      .normalize(),
+                    distance: plusHits[0].distance,
+                  }
+                : null
+            const minusHit =
+              minusHits.length > 0 && minusHits[0].face
+                ? {
+                    point: minusHits[0].point.clone(),
+                    normal: minusHits[0].face.normal
+                      .clone()
+                      .transformDirection(targetMesh.matrixWorld)
+                      .normalize(),
+                    distance: minusHits[0].distance,
+                  }
+                : null
+            const textThicknessMm =
+              (snapObj.textData.heightMm || 4) +
+              Math.abs(snapObj.textData.surfaceOffsetMm ?? 0)
+            nextRadius = estimateSurfaceBendRadiusMm({
+              hitPoint: hitPt,
+              hitNormal,
               textRight,
-              textUp,
-              hitNormal
-            )
-            const quat = new THREE.Quaternion().setFromRotationMatrix(basisMat)
-            const euler = new THREE.Euler().setFromQuaternion(quat, "ZYX")
+              epsMm: eps,
+              probeOffsetMm,
+              plusHit,
+              minusHit,
+              textThicknessMm,
+            })
+
             nextPos = {
               x: hitPt.x / 10,
               y: hitPt.y / 10,
               z: hitPt.z / 10,
             }
-            nextRot = {
-              x: THREE.MathUtils.radToDeg(euler.x),
-              y: THREE.MathUtils.radToDeg(euler.y),
-              z: THREE.MathUtils.radToDeg(euler.z),
-            }
+            nextRot = snapOrient.rotDeg
           } else {
             const platePlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
             const platePt = new THREE.Vector3()
             if (raycaster.ray.intersectPlane(platePlane, platePt)) {
+              const plateNormal = new THREE.Vector3(0, 0, 1)
+              dragState.lastNormal = plateNormal.clone()
+              const plateOrient = computeTextSnapOrientation(
+                plateNormal,
+                dragState.initialRollRad
+              )
               nextPos = {
                 x: platePt.x / 10,
                 y: platePt.y / 10,
                 z: 0,
               }
-              nextRot = { x: 0, y: 0, z: 0 }
+              nextRot = plateOrient.rotDeg
               nextRadius = 0
             }
           }
 
           const radiusChanged =
-            Math.abs(nextRadius - dragState.lastBendRadiusMm) > 0.25
+            (nextRadius === 0) !== (dragState.lastBendRadiusMm === 0) ||
+            Math.abs(nextRadius - dragState.lastBendRadiusMm) >
+              Math.max(1.5, Math.abs(dragState.lastBendRadiusMm) * 0.05)
+          const effectiveRadius = radiusChanged
+            ? nextRadius
+            : dragState.lastBendRadiusMm
           if (radiusChanged) {
             dragState.lastBendRadiusMm = nextRadius
           }
           const nextTextData = {
             ...snapObj.textData,
-            bendRadiusMm: nextRadius || undefined,
+            bendRadiusMm: effectiveRadius || undefined,
           }
           const nextGeometry = radiusChanged
             ? createTextShapeGeometry(nextTextData)
@@ -3233,22 +3372,6 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         renderer.domElement.style.cursor = "grabbing"
         requestSceneRender()
         return
-      }
-
-      if (
-        !activeDrag &&
-        textSnapCubeMesh.visible &&
-        e.target === renderer.domElement &&
-        !sceneRef.current?.isEditingVector
-      ) {
-        const snapHover = raycaster.intersectObject(textSnapCubeMesh, false)
-        if (snapHover.length > 0) {
-          textSnapCubeMat.color.setHex(0xfef08a)
-          renderer.domElement.style.cursor = "grab"
-          requestSceneRender()
-          return
-        }
-        textSnapCubeMat.color.setHex(0xfacc15)
       }
 
       if (
@@ -3516,11 +3639,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             gizmoCtrl.setHovered(nextGizmoHoverId)
           }
         }
+        const prevTextSnapColor = textSnapCubeMat.color.getHex()
+        const textSnapHover =
+          !hov &&
+          textSnapCubeMesh.visible &&
+          overCanvas &&
+          !sceneRef.current?.isEditingVector &&
+          raycaster.intersectObject(textSnapCubeMesh, false).length > 0
+        textSnapCubeMat.color.setHex(textSnapHover ? 0xfef08a : 0xfacc15)
+
         const hoverVisualChanged =
           faceHighlightCleared ||
           nextRigHoverId !== lastRigHoveredId ||
           nextGizmoHoverId !== lastGizmoHoveredId ||
-          cornerUiRef.current.hoverId !== prevCornerHoverId
+          cornerUiRef.current.hoverId !== prevCornerHoverId ||
+          textSnapCubeMat.color.getHex() !== prevTextSnapColor
         lastRigHoveredId = nextRigHoverId
         lastGizmoHoveredId = nextGizmoHoverId
 
@@ -3539,9 +3672,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             ? "crosshair"
             : hov || tabHover
             ? "pointer"
-            : sceneRef.current?.marqueeSelectMode
-              ? "crosshair"
-              : "default"
+            : textSnapHover
+              ? "grab"
+              : sceneRef.current?.marqueeSelectMode
+                ? "crosshair"
+                : "default"
         renderer.domElement.title = gearTabHover
           ? tRef.current("plate.settingsTooltip")
           : arrangeTabHover
@@ -4054,10 +4189,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (textSnapDrag) {
         clearTouchLongPressTracking()
         touchLongPressFired = false
-        historyRef.current.past.push(textSnapDrag.historyBefore)
-        evictPastOverCap(historyRef.current.past, 40)
-        disposeFutureStack(historyRef.current.future)
-        syncHistFlags()
+        if (textSnapDrag.hasMoved) {
+          historyRef.current.past.push(textSnapDrag.historyBefore)
+          evictPastOverCap(historyRef.current.past, 40)
+          disposeFutureStack(historyRef.current.future)
+          syncHistFlags()
+        } else {
+          disposeEditorSnapshot(textSnapDrag.historyBefore)
+        }
         textSnapDrag = null
         controls.enabled = true
         renderer.domElement.style.cursor = ""
@@ -4094,6 +4233,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           dragPreviewActiveRef.current = false
         }
         emptyPointerDown = null
+        outsideGroupPointerDown = null
         lastLeftClick = null
         return
       }
@@ -4226,6 +4366,32 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           }
         }
         controls.enabled = true
+        return
+      }
+
+      if (outsideGroupPointerDown && e.pointerId === outsideGroupPointerDown.pointerId) {
+        const down = outsideGroupPointerDown
+        outsideGroupPointerDown = null
+        if (
+          !endedTouchLongPress &&
+          !touchPinchActive &&
+          Math.hypot(e.clientX - down.x, e.clientY - down.y) <= TAP_MOVE_PX
+        ) {
+          const st = sceneRef.current as InternalSceneHandle | null
+          if (st?.isEditingGroup) {
+            void exitGroupIsolationRef.current([down.rawHitId])
+          } else if (st?.currentFolderId) {
+            const objs = st.latestObjects || []
+            const exitTarget = resolveOutsideGroupClickTarget(
+              objs,
+              st.currentFolderId,
+              down.rawHitId
+            )
+            st.currentFolderId = exitTarget.folderId
+            st.setCurrentFolderId(exitTarget.folderId)
+            applySelectedIds(exitTarget.selectedId ? [exitTarget.selectedId] : [])
+          }
+        }
         return
       }
 
@@ -4409,6 +4575,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
 
     const onPointerCancel = (e: PointerEvent) => {
+      if (textSnapDrag) {
+        disposeEditorSnapshot(textSnapDrag.historyBefore)
+        textSnapDrag = null
+        controls.enabled = true
+        renderer.domElement.style.cursor = ""
+        requestSceneRender()
+      }
       if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
         pendingGearTabClick = null
       }
@@ -4427,6 +4600,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           controls.enabled = true
         }
         bevelPointerDown = null
+      }
+      if (outsideGroupPointerDown && e.pointerId === outsideGroupPointerDown.pointerId) {
+        outsideGroupPointerDown = null
       }
       if (e.pointerId === touchLongPressPointerId) {
         clearTouchLongPressTracking()
@@ -5749,16 +5925,26 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             : item
         )
         internalHandle.latestObjects = nextObjects
+        const ghostIds = computeViewportGhostIds(
+          nextObjects,
+          internalHandle.currentFolderId ?? null,
+          internalHandle.editingVectorId ?? null
+        )
 
         const applyToMesh = (mesh: THREE.Mesh | undefined, obj: SceneObject) => {
           if (!mesh) return
+          const isGhosted = Boolean(obj.isGhostContext) || ghostIds.has(obj.id)
+          const objForAppearance = isGhosted
+            ? { ...obj, isGhostContext: true }
+            : obj
           if (obj.isAssembly) {
             applyAssemblyCsgMeshAppearance(
               mesh,
-              obj,
+              objForAppearance,
               nextObjects,
               internalHandle.selectedIds
             )
+            if (isGhosted) mesh.renderOrder = 1
             return
           }
           const material = mesh.material
@@ -5766,10 +5952,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           applySceneObjectMeshAppearance(
             material,
             mesh.geometry,
-            obj,
+            objForAppearance,
             nextObjects,
             internalHandle.selectedIds
           )
+          if (isGhosted) mesh.renderOrder = 1
         }
 
         let needsNestedReconcile = false
@@ -5795,6 +5982,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               csgPreviewMap,
               assemblyCsgCacheRef,
               selectedIds: internalHandle.selectedIds,
+              ghostIds,
               onRequestAssemblyCsg: (gId) =>
                 onRequestAssemblyCsgRef.current(gId),
             }
@@ -5869,6 +6057,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       marqueeSelectMode: false,
       isEditingGroup: false,
       isEditingVector: false,
+      editingVectorId: null as string | null,
       enterGroupIsolation: () => {},
       exitGroupIsolation: () => {},
       setCurrentFolderId: (_id: string | null) => {},
@@ -6367,6 +6556,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     st.navigateFolderBack = navigateFolderBack
     st.isEditingGroup = Boolean(editingGroupState)
     st.isEditingVector = Boolean(editingVectorId)
+    st.editingVectorId = editingVectorId
     st.vectorDraftPoints = vectorDraftPoints
     st.onVectorPenPoint = onVectorPenPoint
     st.onVectorPointMove = onVectorPointMove
@@ -6440,6 +6630,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
     const activeIds = new Set(objectsToSync.map((o) => o.id))
     const selSet = new Set(selectedIds)
+    const ghostIds = computeViewportGhostIds(
+      objectsToSync,
+      currentFolderId,
+      editingVectorId
+    )
 
     for (const [id, mesh] of st.meshMap.entries()) {
       if (!activeIds.has(id)) {
@@ -6612,11 +6807,12 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         mat.needsUpdate = true
       }
 
+      const isGhosted = Boolean(obj.isGhostContext) || ghostIds.has(obj.id)
       const isCutDimmed =
         toolMode === "cut" && selectedIds.length === 1 && !selSet.has(obj.id)
-      const isSel = !obj.isGhostContext && !isCutDimmed && selSet.has(obj.id)
+      const isSel = !isGhosted && !isCutDimmed && selSet.has(obj.id)
 
-      if (obj.isGhostContext || isCutDimmed) {
+      if (isGhosted || isCutDimmed) {
         mat.color.set("#64748B")
         mat.vertexColors = false
         mat.transparent = true
@@ -6657,7 +6853,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         | undefined
       const showCavity =
         obj.visible &&
-        !obj.isGhostContext &&
+        !isGhosted &&
         !isCutDimmed &&
         !obj.isHole &&
         !isTextSceneObject(obj)
@@ -6695,7 +6891,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         | THREE.LineSegments
         | undefined
       const topologyMode = showWireframe ? "tri" : showQuads ? "quad" : null
-      if (topologyMode && obj.visible && !obj.isGhostContext) {
+      if (topologyMode && obj.visible && !isGhosted) {
         if (!wireOverlay) {
           wireOverlay = new THREE.LineSegments(
             topologyMode === "tri"
@@ -6741,11 +6937,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         )
         mesh.userData.minWorldZ = minWorldZ
         mesh.userData.isTouchingBed =
-          !obj.isHole && !obj.isGhostContext && Math.abs(minWorldZ) <= 0.18
+          !obj.isHole && !isGhosted && Math.abs(minWorldZ) <= 0.18
       }
       mesh.castShadow =
         !obj.isHole &&
-        !obj.isGhostContext &&
+        !isGhosted &&
         !isCutDimmed &&
         !mesh.userData.isTouchingBed
 
@@ -6824,6 +7020,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           csgPreviewMap: st.csgPreviewMap,
           assemblyCsgCacheRef,
           selectedIds,
+          ghostIds,
           onRequestAssemblyCsg: (groupId, options) =>
             onRequestAssemblyCsg(groupId, options),
         })
@@ -6859,7 +7056,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           ;(cavityOverlay.material as THREE.Material).dispose()
           cavityOverlay = undefined
         }
-        const showCavity = csgPreviewMesh.visible && obj.visible && !obj.isGhostContext
+        const showCavity =
+          csgPreviewMesh.visible &&
+          obj.visible &&
+          !obj.isGhostContext &&
+          !ghostIds.has(obj.id)
         if (showCavity) {
           if (!cavityOverlay) {
             const edgesGeo = buildCavityEdgesGeometry(csgPreviewMesh.geometry, 20)
@@ -6901,10 +7102,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       objectMap: st.objectMap,
       csgPreviewMap: st.csgPreviewMap,
       bracketGeometryCache: bracketGeometryCache.current,
+      ghostIds,
     })
 
     const activeSelected = objectsToSync.filter(
-      (o) => selSet.has(o.id) && o.visible && !o.isGhostContext
+      (o) => selSet.has(o.id) && o.visible && !o.isGhostContext && !ghostIds.has(o.id)
     )
     if (activeSelected.length > 0) {
       const combinedBox = new THREE.Box3()
@@ -6968,6 +7170,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     objectsRef,
     selectedIds,
     currentFolderId,
+    editingVectorId,
     showWireframe,
     showQuads,
     toolMode,

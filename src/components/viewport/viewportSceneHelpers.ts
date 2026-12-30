@@ -10,6 +10,7 @@ import {
   applyAssemblyCsgMeshAppearance,
   applySceneObjectMeshAppearance,
   buildCornerBracketsGeometry,
+  resolveSceneObjectOpacity,
 } from "../../three/sceneHelpers"
 import { ensureBoundingBox } from "../../three/meshBvh"
 import { createTransformBoxRig } from "../../three/transformBoxRig"
@@ -20,6 +21,7 @@ import {
   assemblyShowsUnifiedPreview,
   assemblySolidDisplayColor,
   childrenOf,
+  computeViewportGhostIds,
   descendantMeshIds,
   isDescendantOfFolder,
 } from "../../utils/objectGroups"
@@ -213,10 +215,12 @@ export type SceneTransformSyncCtx = {
     latestObjects: SceneObject[]
     selectedIds?: string[]
     currentFolderId?: string | null
+    editingVectorId?: string | null
   }
   objects: SceneObject[]
   selectedIds: string[]
   currentFolderId: string | null
+  editingVectorId?: string | null
   assemblyCsgCacheRef: AssemblyCsgCacheRef
   bracketGeometryCache?: Map<string, THREE.BufferGeometry>
   onRequestAssemblyCsg: (
@@ -256,6 +260,7 @@ export function syncSelectionBracketsInScene({
   objectMap,
   csgPreviewMap,
   bracketGeometryCache,
+  ghostIds,
 }: {
   objects: SceneObject[]
   selectedIds: string[]
@@ -264,6 +269,7 @@ export function syncSelectionBracketsInScene({
   objectMap: Map<string, THREE.Object3D>
   csgPreviewMap: Map<string, { sig: string; mesh: THREE.Mesh }>
   bracketGeometryCache?: Map<string, THREE.BufferGeometry>
+  ghostIds?: ReadonlySet<string>
 }) {
   const selSet = new Set(selectedIds)
   const bracketWorldScale = new THREE.Vector3()
@@ -276,7 +282,13 @@ export function syncSelectionBracketsInScene({
       let brackets = mesh.getObjectByName("sel_brackets") as
         | THREE.LineSegments
         | undefined
-      if (selSet.has(obj.id) && obj.visible && toolMode !== "transform") {
+      if (
+        !obj.isGhostContext &&
+        !ghostIds?.has(obj.id) &&
+        selSet.has(obj.id) &&
+        obj.visible &&
+        toolMode !== "transform"
+      ) {
         mesh.getWorldScale(bracketWorldScale)
         const bracketScaleKey = `${obj.geometry.uuid}_${bracketWorldScale.x}_${bracketWorldScale.y}_${bracketWorldScale.z}`
         if (!brackets || brackets.userData.scaleKey !== bracketScaleKey) {
@@ -344,6 +356,7 @@ export function syncSelectionBracketsInScene({
     ) as THREE.LineSegments | undefined
     const showGroupBrackets =
       !obj.isGhostContext &&
+      !ghostIds?.has(obj.id) &&
       selSet.has(obj.id) &&
       obj.visible &&
       toolMode !== "transform"
@@ -448,6 +461,7 @@ export function applySceneTransformSync({
   objects,
   selectedIds,
   currentFolderId,
+  editingVectorId,
   assemblyCsgCacheRef,
   bracketGeometryCache,
   onRequestAssemblyCsg,
@@ -455,6 +469,7 @@ export function applySceneTransformSync({
 }: SceneTransformSyncCtx) {
   st.latestObjects = objects
   const selSet = new Set(selectedIds)
+  const ghostIds = computeViewportGhostIds(objects, currentFolderId, editingVectorId)
 
   for (const obj of objects) {
     if (obj.isAssembly) {
@@ -515,6 +530,7 @@ export function applySceneTransformSync({
         csgPreviewMap: st.csgPreviewMap,
         assemblyCsgCacheRef,
         selectedIds,
+        ghostIds,
         onRequestAssemblyCsg,
       })
     } else {
@@ -535,10 +551,11 @@ export function applySceneTransformSync({
     objectMap: st.objectMap,
     csgPreviewMap: st.csgPreviewMap,
     bracketGeometryCache,
+    ghostIds,
   })
 
   const activeSelected = objects.filter(
-    (o) => selSet.has(o.id) && o.visible && !o.isGhostContext
+    (o) => selSet.has(o.id) && o.visible && !o.isGhostContext && !ghostIds.has(o.id)
   )
   if (activeSelected.length > 0) {
     const combinedBox = new THREE.Box3()
@@ -653,6 +670,7 @@ export type AssemblySceneCtx = {
   csgPreviewMap: Map<string, { sig: string; mesh: THREE.Mesh }>
   assemblyCsgCacheRef: AssemblyCsgCacheRef
   selectedIds: string[]
+  ghostIds?: ReadonlySet<string>
   onRequestAssemblyCsg: (
     groupId: string,
     options?: { quiet?: boolean }
@@ -706,22 +724,34 @@ export function refreshAssemblyAppearanceInScene(
 ) {
   const assembly = objects.find((object) => object.id === assemblyId)
   if (!assembly?.isAssembly) return
+  const isAssemblyGhosted =
+    Boolean(assembly.isGhostContext) || Boolean(ctx.ghostIds?.has(assembly.id))
+  const assemblyForAppearance = isAssemblyGhosted
+    ? { ...assembly, isGhostContext: true }
+    : assembly
 
   const showChildMeshes = () => {
     for (const child of childrenOf(objects, assemblyId)) {
       if (child.isAssembly) continue
       const mesh = ctx.meshMap.get(child.id)
       if (!mesh) continue
+      const isChildGhosted =
+        Boolean(child.isGhostContext) || Boolean(ctx.ghostIds?.has(child.id))
       mesh.visible = child.visible && !child.isGhostContext
       const material = mesh.material
       if (material instanceof THREE.MeshStandardMaterial) {
         applySceneObjectMeshAppearance(
           material,
           mesh.geometry,
-          child,
+          isChildGhosted ? { ...child, isGhostContext: true } : child,
           objects,
           ctx.selectedIds
         )
+        mesh.renderOrder = isChildGhosted
+          ? 1
+          : resolveSceneObjectOpacity(objects, child) < 0.99
+            ? 2
+            : 0
       }
     }
   }
@@ -751,6 +781,17 @@ export function refreshAssemblyAppearanceInScene(
     if (entry && groupNode instanceof THREE.Group) {
       entry.mesh.visible = true
       if (entry.mesh.parent !== groupNode) groupNode.add(entry.mesh)
+      applyAssemblyCsgMeshAppearance(
+        entry.mesh,
+        assemblyForAppearance,
+        objects,
+        ctx.selectedIds
+      )
+      entry.mesh.renderOrder = isAssemblyGhosted
+        ? 1
+        : resolveSceneObjectOpacity(objects, assembly) < 0.99
+          ? 2
+          : 0
       for (const childId of descendantMeshIds(objects, assemblyId)) {
         const mesh = ctx.meshMap.get(childId)
         if (mesh) mesh.visible = false
@@ -800,10 +841,15 @@ export function refreshAssemblyAppearanceInScene(
   }
   applyAssemblyCsgMeshAppearance(
     entry.mesh,
-    assembly,
+    assemblyForAppearance,
     objects,
     ctx.selectedIds
   )
+  entry.mesh.renderOrder = isAssemblyGhosted
+    ? 1
+    : resolveSceneObjectOpacity(objects, assembly) < 0.99
+      ? 2
+      : 0
   for (const childId of descendantMeshIds(objects, assemblyId)) {
     const mesh = ctx.meshMap.get(childId)
     if (mesh) mesh.visible = false

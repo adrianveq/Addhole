@@ -561,7 +561,7 @@ export function useViewportBevel({
   const targetObj = React.useMemo(() => {
     if (toolMode !== "bevel" || selectedIds.length !== 1) return null
     const obj = objects.find((o) => o.id === selectedIds[0])
-    if (!obj || obj.isAssembly || !obj.visible) return null
+    if (!obj || obj.isAssembly || !obj.visible || obj.isGhostContext) return null
     return obj
   }, [toolMode, selectedIds, objects])
 
