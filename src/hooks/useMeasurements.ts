@@ -195,18 +195,9 @@ export function useMeasurements({
           const rootA = findScopedRootAssembly(m.objectIdA, folderId, byId)
           const rootB = findScopedRootAssembly(m.objectIdB, folderId, byId)
           if (rootA && rootA === rootB) {
-            const collectKids = (pid: string): string[] => {
-              const out: string[] = []
-              for (const o of prev) {
-                if (o.parentId === pid) {
-                  if (o.isAssembly) out.push(...collectKids(o.id))
-                  else out.push(o.id)
-                }
-              }
-              return out
-            }
-            const kids = collectKids(rootA)
-            targetIds = kids.length > 0 ? kids : [rootA]
+            // Scale the group assembly itself so cached CSG previews, Inspector dimensions,
+            // and measurements anchored to the group node all stay in sync immediately.
+            targetIds = [rootA]
           } else if (m.objectIdA === m.objectIdB) {
             targetIds = [m.objectIdA]
           } else {

@@ -8626,20 +8626,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 const rootA = findScopedRootAssembly(idA, folderId, byId)
                 const rootB = findScopedRootAssembly(idB, folderId, byId)
                 if (rootA && rootA === rootB) {
-                  const collectKids = (pid: string): string[] => {
-                    const out: string[] = []
-                    for (const o of prev) {
-                      if (o.parentId === pid) {
-                        if (o.isAssembly) out.push(...collectKids(o.id))
-                        else out.push(o.id)
-                      }
-                    }
-                    return out
-                  }
-                  const kids = collectKids(rootA)
-                  const targetSet = new Set(kids.length > 0 ? kids : [rootA])
                   return prev.map((obj) =>
-                    targetSet.has(obj.id)
+                    obj.id === rootA
                       ? {
                           ...obj,
                           scale: {
