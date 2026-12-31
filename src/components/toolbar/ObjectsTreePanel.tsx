@@ -1096,6 +1096,7 @@ export function ObjectsTreePanel({
             {t("objects.title")}
           </span>
           <span
+            data-testid="objects-count"
             aria-label={t("objects.count", { count: visibleListObjects.length })}
             style={{
               fontSize: 11,

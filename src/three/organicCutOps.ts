@@ -901,7 +901,12 @@ export function toSingleLocalCutPiece(
   if (!posAttr || posAttr.count < 3) {
     return { status: "not_split" }
   }
-  const geom = subtracted.clone()
+  let geom = subtracted.clone()
+  const repaired = tryFastWatertightRepair(geom, { manifoldApi: getManifoldApi() })
+  if (repaired.repaired && repaired.geometry !== geom) {
+    geom.dispose()
+    geom = repaired.geometry
+  }
   geom.computeBoundingBox()
   const bb = geom.boundingBox
   if (!bb || bb.isEmpty()) {
@@ -924,6 +929,87 @@ export function toSingleLocalCutPiece(
       },
     ],
   }
+}
+
+/**
+ * Classifies separated parts against the canonical best-fit loop plane so Curve Cut
+ * matches Plane Cut and Line Cut: +normal (+Z/top) is discarded (gray/red) by default,
+ * -normal (-Z/bottom) is kept (blue). `invertDeleteSide` flips both sides.
+ */
+export function classifyOrganicCutPieces(
+  parts: THREE.BufferGeometry[],
+  points: OrganicCutPoint[],
+  invertDeleteSide = false,
+  offsets?: THREE.Vector3[]
+): boolean[] {
+  const count = parts.length
+  if (count === 0) return []
+  if (count < 2 || points.length < 3) {
+    return parts.map((_, i) => (invertDeleteSide ? i === 0 : i === count - 1))
+  }
+
+  const frame = computeBestFitFrame(points)
+  const normal = frame.normal.clone().normalize()
+  if (Math.abs(normal.z) > 0.25) {
+    if (normal.z < 0) normal.negate()
+  } else if (Math.abs(normal.y) > 0.25) {
+    if (normal.y < 0) normal.negate()
+  } else if (normal.x < 0) {
+    normal.negate()
+  }
+
+  const center = new THREE.Vector3()
+  const isPos: boolean[] = []
+  let hasPos = false
+  let hasNeg = false
+  for (let i = 0; i < count; i++) {
+    const g = parts[i]
+    g.computeBoundingBox()
+    const bb = g.boundingBox
+    if (bb && !bb.isEmpty()) bb.getCenter(center)
+    else center.set(0, 0, 0)
+    if (offsets && offsets[i]) center.add(offsets[i])
+    const side = center.sub(frame.origin).dot(normal) >= 0
+    isPos.push(side)
+    if (side) hasPos = true
+    else hasNeg = true
+  }
+
+  if (!hasPos || !hasNeg) {
+    return parts.map((_, i) => (invertDeleteSide ? i === 0 : i === count - 1))
+  }
+
+  const discardPos = !invertDeleteSide
+  return isPos.map((s) => (discardPos ? s : !s))
+}
+
+function finalizeOrganicCutPieces(
+  subtracted: THREE.BufferGeometry,
+  beforeParts: number,
+  points: OrganicCutPoint[],
+  mode: "both" | "deleteSmallest" | "deleteLargest"
+): { pieces: LocalCutPiece[] } | { status: "not_split" } {
+  const allRes = toLocalCutPieces(subtracted, beforeParts, "both")
+  if ("status" in allRes) {
+    if (mode !== "both") return allRes
+    return toSingleLocalCutPiece(subtracted)
+  }
+  if (mode === "both" || allRes.pieces.length < 2) {
+    return allRes
+  }
+  const invert = mode === "deleteLargest"
+  const discardMask = classifyOrganicCutPieces(
+    allRes.pieces.map((p) => p.geometry),
+    points,
+    invert,
+    allRes.pieces.map((p) => p.localOffsetMm)
+  )
+  const kept: LocalCutPiece[] = []
+  for (let i = 0; i < allRes.pieces.length; i++) {
+    if (discardMask[i]) allRes.pieces[i].geometry.dispose()
+    else kept.push(allRes.pieces[i])
+  }
+  return kept.length > 0 ? { pieces: kept } : { status: "not_split" }
 }
 
 /**
@@ -953,104 +1039,9 @@ export function splitGeometryByOrganicCurve(
     built.geometry.dispose()
   }
 
-  const out = toLocalCutPieces(subtracted, beforeParts, mode)
-  if ("status" in out && mode === "both") {
-    const single = toSingleLocalCutPiece(subtracted)
-    subtracted.dispose()
-    return single
-  }
+  const out = finalizeOrganicCutPieces(subtracted, beforeParts, state.points, mode)
   subtracted.dispose()
   return out
-}
-
-/**
- * Builds a watertight closed half-volume extruded from the organic cut patch
- * along `side * frame.normal` by `depth` mm. The patch sheet itself stays at
- * offset `0` so `(solid \ H, solid ∩ H)` yields an exact 0.000 mm gapless split.
- */
-export function buildOrganicHalfSpaceGeometry(
-  points: OrganicCutPoint[],
-  options: Omit<OrganicCutterOptions, "kerfMm">,
-  side: 1 | -1,
-  depth: number
-): { geometry: THREE.BufferGeometry; frame: CutFrame } | null {
-  const data = buildOrganicPatchData(points, { ...options, kerfMm: 0 })
-  if (!data) return null
-  const { frame, pts2D, heights, tris, boundaryLoop } = data
-
-  const d = Math.max(0.5, depth) * side
-  const vCount = pts2D.length
-  const positions = new Float32Array(vCount * 2 * 3)
-  const tmp = new THREE.Vector3()
-
-  for (let i = 0; i < vCount; i++) {
-    // Shared cutting surface sheet (offset 0)
-    tmp
-      .copy(frame.origin)
-      .addScaledVector(frame.u, pts2D[i].x)
-      .addScaledVector(frame.v, pts2D[i].y)
-      .addScaledVector(frame.normal, heights[i])
-    positions[i * 3] = tmp.x
-    positions[i * 3 + 1] = tmp.y
-    positions[i * 3 + 2] = tmp.z
-
-    // Far cap extruded along side * normal
-    tmp.addScaledVector(frame.normal, d)
-    const bOff = (vCount + i) * 3
-    positions[bOff] = tmp.x
-    positions[bOff + 1] = tmp.y
-    positions[bOff + 2] = tmp.z
-  }
-
-  const totalTris = tris.length * 2 + boundaryLoop.length * 2
-  const indices = new Uint32Array(totalTris * 3)
-  let ptr = 0
-
-  for (let i = 0; i < tris.length; i++) {
-    const [a, b, c] = tris[i]
-    indices[ptr++] = a
-    indices[ptr++] = b
-    indices[ptr++] = c
-  }
-  for (let i = 0; i < tris.length; i++) {
-    const [a, b, c] = tris[i]
-    indices[ptr++] = vCount + a
-    indices[ptr++] = vCount + c
-    indices[ptr++] = vCount + b
-  }
-  const bLen = boundaryLoop.length
-  for (let i = 0; i < bLen; i++) {
-    const a = boundaryLoop[i]
-    const b = boundaryLoop[(i + 1) % bLen]
-    const aBot = vCount + a
-    const bBot = vCount + b
-    indices[ptr++] = a
-    indices[ptr++] = aBot
-    indices[ptr++] = b
-    indices[ptr++] = b
-    indices[ptr++] = aBot
-    indices[ptr++] = bBot
-  }
-
-  const indexed = new THREE.BufferGeometry()
-  indexed.setAttribute("position", new THREE.BufferAttribute(positions, 3))
-  indexed.setIndex(new THREE.BufferAttribute(indices, 1))
-
-  if (signedMeshVolume(indexed) < 0) {
-    const idxArr = indexed.index!.array as Uint32Array
-    for (let i = 0; i < idxArr.length; i += 3) {
-      const swap = idxArr[i + 1]
-      idxArr[i + 1] = idxArr[i + 2]
-      idxArr[i + 2] = swap
-    }
-  }
-
-  const geometry = indexed.toNonIndexed()
-  indexed.dispose()
-  geometry.computeVertexNormals()
-  geometry.computeBoundingBox()
-  geometry.computeBoundingSphere()
-  return { geometry, frame }
 }
 
 /**
@@ -1098,12 +1089,7 @@ export async function splitObjectByOrganicCurveAsync(
     built.geometry.dispose()
   }
 
-  const out = toLocalCutPieces(subtracted, beforeParts, mode)
-  if ("status" in out && mode === "both") {
-    const single = toSingleLocalCutPiece(subtracted)
-    subtracted.dispose()
-    return single
-  }
+  const out = finalizeOrganicCutPieces(subtracted, beforeParts, state.points, mode)
   subtracted.dispose()
   return out
 }

@@ -682,6 +682,7 @@ export function TopToolbar({
 
         <button
           type="button"
+          data-testid="toolbar-add-shape"
           title={t("toolbar.addShape")}
           onClick={() => setAddMenuOpen(true)}
           style={sqToolBtn(addMenuOpen)}

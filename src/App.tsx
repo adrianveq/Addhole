@@ -6312,6 +6312,13 @@ export function AddHoleModelViewer() {
         cutToolMode={cutToolMode}
         onApplyCurveCut={handleApplyCurveCut}
         canApplyCurveCut={organicCutState.points.length >= 3}
+        onApplyLineCut={handleApplyLineCut}
+        canApplyLineCut={Boolean(
+          lineCutState.frontA &&
+            lineCutState.frontB &&
+            lineCutState.backA &&
+            lineCutState.backB
+        )}
         bevelProfile={
           bevelObjectId
             ? (
@@ -6381,6 +6388,7 @@ export function AddHoleModelViewer() {
         !editingVectorId &&
         !placementPreview && (
         <div
+          data-testid="empty-scene-drop"
           className="addhole-empty-scene-drop"
           onClick={() => setAddMenuOpen(true)}
           style={{
@@ -6399,10 +6407,11 @@ export function AddHoleModelViewer() {
             backdropFilter: "blur(6px)",
             textAlign: "center",
             cursor: "pointer",
-            zIndex: 8,
+            zIndex: 13,
           }}
         >
           <div
+            className="addhole-empty-brand"
             style={{
               display: "flex",
               alignItems: "center",
@@ -6507,6 +6516,7 @@ export function AddHoleModelViewer() {
           </div>
           <TypewriterGreeting accentColor={accentBorder} lang={lang} />
           <div
+            className="addhole-empty-cta"
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = "rgba(148,163,184,0.18)"
             }}
@@ -6531,6 +6541,7 @@ export function AddHoleModelViewer() {
               {t("app.dropzone.title")}
             </div>
             <div
+              className="addhole-empty-formats"
               style={{
                 fontSize: 13,
                 color: "#94A3B8",
@@ -6538,8 +6549,10 @@ export function AddHoleModelViewer() {
                 fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
               }}
             >
-              STL, 3MF, STEP, SVG, PNG, JPG
-              <br />
+              <span className="addhole-empty-format-list">
+                STL, 3MF, STEP, SVG, PNG, JPG
+                <br />
+              </span>
               {t("app.dropzone.orClick")}
             </div>
           </div>

@@ -335,6 +335,7 @@ export const BottomBar = React.memo(function BottomBar({
 
         <button
           type="button"
+          data-testid="export-modal-open"
           className="addhole-bottom-export-btn"
           title={t("bottom.exportStlTitle")}
           disabled={objects.length === 0}

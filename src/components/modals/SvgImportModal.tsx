@@ -68,6 +68,7 @@ export function SvgImportModal({
           </strong>
           <button
             type="button"
+            aria-label={t("modal.cancel")}
             onClick={() => setSvgModal(null)}
             style={iconBtn("#94A3B8")}
           >
@@ -141,7 +142,10 @@ export function SvgImportModal({
                 onChange={(e) => {
                   const raw = e.target.value
                   const num = parseFloat(raw.replace(",", "."))
-                  const asp = svgModal.an.spanY / svgModal.an.spanX
+                  const asp =
+                    svgModal.an.spanX > 0 && svgModal.an.spanY > 0
+                      ? svgModal.an.spanY / svgModal.an.spanX
+                      : 1
                   setSvgModal((s) => {
                     if (!s) return null
                     if (!s.lockXY || isNaN(num) || num <= 0 || k === "dimZ") {

@@ -4,7 +4,6 @@ import {
   ACCENT_GRADIENT,
   inp,
   neutralChipBtn,
-  rangePctStyle,
 } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { fmt } from "../../utils/format"
@@ -14,6 +13,7 @@ import {
   resampleClosedLoop3D,
 } from "../../three/organicCutOps"
 import { RESET_ORANGE, miniChip, sectionHead, sectionTitle } from "./shared"
+import { InspectorSliderRow } from "./InspectorSliderRow"
 
 export interface CurveCutSectionProps {
   rSm: number
@@ -157,170 +157,58 @@ export function CurveCutSection({
         </div>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-        <div style={sectionHead}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={sectionTitle}>{t("inspector.cut.curvePoints")}</span>
-            <button
-              type="button"
-              disabled={displayedPtCount === 6}
-              title={t("inspector.cut.resetParam")}
-              aria-label={t("inspector.cut.resetPoints")}
-              onClick={() => applyPointCount(6)}
-              style={{
-                ...miniChip(),
-                color: RESET_ORANGE,
-                opacity: displayedPtCount !== 6 ? 1 : 0.35,
-                cursor: displayedPtCount !== 6 ? "pointer" : "default",
-              }}
-            >
-              <Icon name="reset" size={10} />
-            </button>
-          </div>
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 700,
-              color: "#CBD5E1",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {displayedPtCount}
-          </span>
-        </div>
-        <input
-          type="range"
-          min={4}
-          max={32}
-          step={2}
-          value={Math.max(4, Math.min(32, displayedPtCount))}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) applyPointCount(v)
-          }}
-          style={{
-            width: "100%",
-            accentColor: accent,
-            cursor: "pointer",
-            margin: 0,
-            ...rangePctStyle(Math.max(4, Math.min(32, displayedPtCount)), 4, 32),
-          }}
-        />
-      </div>
+      <InspectorSliderRow
+        label={t("inspector.cut.curvePoints")}
+        valueLabel={String(displayedPtCount)}
+        value={displayedPtCount}
+        min={4}
+        max={32}
+        step={2}
+        accent={accent}
+        canReset={displayedPtCount !== 12}
+        resetTitle={t("inspector.cut.resetParam")}
+        resetAriaLabel={t("inspector.cut.resetPoints")}
+        onReset={() => applyPointCount(12)}
+        onChange={applyPointCount}
+      />
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-        <div style={sectionHead}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={sectionTitle}>{t("inspector.cut.curveMargin")}</span>
-            <button
-              type="button"
-              disabled={Math.abs(organicCutState.marginMm - 5) < 0.05}
-              title={t("inspector.cut.resetParam")}
-              aria-label={t("inspector.cut.resetMargin")}
-              onClick={() =>
-                setOrganicCutState((prev) => ({ ...prev, marginMm: 5 }))
-              }
-              style={{
-                ...miniChip(),
-                color: RESET_ORANGE,
-                opacity: Math.abs(organicCutState.marginMm - 5) >= 0.05 ? 1 : 0.35,
-                cursor:
-                  Math.abs(organicCutState.marginMm - 5) >= 0.05
-                    ? "pointer"
-                    : "default",
-              }}
-            >
-              <Icon name="reset" size={10} />
-            </button>
-          </div>
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 700,
-              color: "#CBD5E1",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {fmt(organicCutState.marginMm)} mm
-          </span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={15}
-          step={0.5}
-          value={Math.min(15, organicCutState.marginMm)}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) {
-              setOrganicCutState((prev) => ({ ...prev, marginMm: v }))
-            }
-          }}
-          style={{
-            width: "100%",
-            accentColor: accent,
-            cursor: "pointer",
-            margin: 0,
-            ...rangePctStyle(Math.min(15, organicCutState.marginMm), 0, 15),
-          }}
-        />
-      </div>
+      <InspectorSliderRow
+        label={t("inspector.cut.curveMargin")}
+        valueLabel={`${fmt(organicCutState.marginMm)} mm`}
+        value={organicCutState.marginMm}
+        min={0}
+        max={15}
+        step={0.1}
+        accent={accent}
+        canReset={Math.abs(organicCutState.marginMm - 5) >= 0.05}
+        resetTitle={t("inspector.cut.resetParam")}
+        resetAriaLabel={t("inspector.cut.resetMargin")}
+        onReset={() =>
+          setOrganicCutState((prev) => ({ ...prev, marginMm: 5 }))
+        }
+        onChange={(v) =>
+          setOrganicCutState((prev) => ({ ...prev, marginMm: v }))
+        }
+      />
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-        <div style={sectionHead}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={sectionTitle}>{t("inspector.cut.curveEdgeBend")}</span>
-            <button
-              type="button"
-              disabled={Math.abs(edgeBendMm) < 0.05}
-              title={t("inspector.cut.resetParam")}
-              aria-label={t("inspector.cut.resetEdgeBend")}
-              onClick={() =>
-                setOrganicCutState((prev) => ({ ...prev, edgeBendMm: 0 }))
-              }
-              style={{
-                ...miniChip(),
-                color: RESET_ORANGE,
-                opacity: Math.abs(edgeBendMm) >= 0.05 ? 1 : 0.35,
-                cursor: Math.abs(edgeBendMm) >= 0.05 ? "pointer" : "default",
-              }}
-            >
-              <Icon name="reset" size={10} />
-            </button>
-          </div>
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 700,
-              color: "#CBD5E1",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {edgeBendMm > 0 ? "+" : ""}
-            {fmt(edgeBendMm)} mm
-          </span>
-        </div>
-        <input
-          type="range"
-          min={-6}
-          max={6}
-          step={0.2}
-          value={edgeBendMm}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) {
-              setOrganicCutState((prev) => ({ ...prev, edgeBendMm: v }))
-            }
-          }}
-          style={{
-            width: "100%",
-            accentColor: accent,
-            cursor: "pointer",
-            margin: 0,
-            ...rangePctStyle(edgeBendMm, -6, 6),
-          }}
-        />
-      </div>
+      <InspectorSliderRow
+        label={t("inspector.cut.curveEdgeBend")}
+        valueLabel={`${edgeBendMm > 0 ? "+" : ""}${fmt(edgeBendMm)} mm`}
+        value={edgeBendMm}
+        min={-6}
+        max={6}
+        step={0.2}
+        accent={accent}
+        canReset={Math.abs(edgeBendMm) >= 0.05}
+        resetTitle={t("inspector.cut.resetParam")}
+        resetAriaLabel={t("inspector.cut.resetEdgeBend")}
+        onReset={() =>
+          setOrganicCutState((prev) => ({ ...prev, edgeBendMm: 0 }))
+        }
+        onChange={(v) =>
+          setOrganicCutState((prev) => ({ ...prev, edgeBendMm: v }))
+        }
+      />
 
       {hasSelfIntersection && (
         <div style={{ fontSize: 11, color: "#FCA5A5", lineHeight: 1.35 }}>
@@ -410,21 +298,7 @@ export function CurveCutSection({
             opacity: canCut ? 1 : 0.45,
           }}
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M5 3v10" />
-            <path d="M2.5 5.5L5 3l2.5 2.5" />
-            <path d="M11 13V3" />
-            <path d="M8.5 10.5L11 13l2.5-2.5" />
-          </svg>
+          <Icon name="invert" size={14} strokeWidth={2.2} />
         </button>
       </div>
     </div>

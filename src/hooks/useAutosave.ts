@@ -84,6 +84,7 @@ export function useAutosave({
   const corruptDetectedRef = React.useRef(false)
   const prevSuspendedRef = React.useRef(autosaveSuspended)
   const didPostHydrationInitRef = React.useRef(false)
+  const restoredObjectsRef = React.useRef<SceneObject[] | null>(null)
   const hasPendingSaveRef = React.useRef(false)
   const saveSeqRef = React.useRef(0)
   const editingGroupRef = React.useRef(Boolean(editingGroupState))
@@ -131,6 +132,7 @@ export function useAutosave({
             setPlatePrinterLabel(restored.printerLabel)
             setPlateName(restored.plateName)
             setMeasurements?.(restored.measurements)
+            restoredObjectsRef.current = restored.objects
             syncLiveGeometries(restored.objects, null)
             setObjects(restored.objects)
             setSceneStructureRevision((revision) => revision + 1)
@@ -158,7 +160,11 @@ export function useAutosave({
     if (editingGroupState) return
     if (!didPostHydrationInitRef.current) {
       didPostHydrationInitRef.current = true
-      return
+      const isInitialUnchangedState =
+        restoredObjectsRef.current !== null
+          ? objects === restoredObjectsRef.current
+          : objects.length === 0
+      if (isInitialUnchangedState) return
     }
     let idleHandle: number | null = null
     const ric = (

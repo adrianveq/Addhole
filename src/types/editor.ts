@@ -74,7 +74,7 @@ export const DEFAULT_ORGANIC_CUT_STATE: OrganicCutState = {
   marginMm: 5,
   flatnessPct: 0,
   kerfMm: 0.04,
-  autoLoopPoints: 6,
+  autoLoopPoints: 12,
   invertDeleteSide: false,
   selectionMode: "point",
   edgeBendMm: 0,

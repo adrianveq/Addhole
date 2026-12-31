@@ -519,21 +519,7 @@ export function CutSection({
             cursor: "pointer",
           }}
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M5 3v10" />
-            <path d="M2.5 5.5L5 3l2.5 2.5" />
-            <path d="M11 13V3" />
-            <path d="M8.5 10.5L11 13l2.5-2.5" />
-          </svg>
+          <Icon name="invert" size={14} strokeWidth={2.2} />
         </button>
       </div>
       </>

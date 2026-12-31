@@ -369,6 +369,7 @@ export function ExportModal({
       <button
         key={opt.id}
         type="button"
+        data-testid={`export-format-${opt.id}`}
         disabled={opt.disabled}
         title={opt.desc}
         onClick={() => {
@@ -704,6 +705,7 @@ export function ExportModal({
           </a>
           <button
             type="button"
+            data-testid="export-confirm-btn"
             disabled={activeRoots.length === 0}
             onClick={() => onConfirmExport(effectiveFormat, activeScope)}
             style={{

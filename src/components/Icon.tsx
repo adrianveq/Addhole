@@ -216,6 +216,14 @@ export function Icon({
         <path d="M3 3v5h5" />
       </>
     ),
+    invert: (
+      <>
+        <path d="M7.5 4.5v15" />
+        <path d="M3.75 8.25 7.5 4.5l3.75 3.75" />
+        <path d="M16.5 19.5v-15" />
+        <path d="M12.75 15.75 16.5 19.5l3.75-3.75" />
+      </>
+    ),
     undo: (
       <>
         <polyline points="9 14 4 9 9 4" />
@@ -931,9 +939,23 @@ const MeshMiniature = React.memo(function MeshMiniature({
   isHole?: boolean
 }) {
   const canvasRef = React.useRef<HTMLCanvasElement>(null)
-  const hasRenderedRef = React.useRef(false)
+  const prevStateRef = React.useRef<{
+    geometry: THREE.BufferGeometry
+    size: number
+    isHole: boolean
+  } | null>(null)
 
   React.useEffect(() => {
+    const resolution = Math.max(24, Math.round(size * 2))
+    const cacheKey = `${color}|${resolution}|${isHole ? 1 : 0}`
+    const prev = prevStateRef.current
+    const immediate =
+      !prev ||
+      prev.geometry !== geometry ||
+      prev.size !== size ||
+      prev.isHole !== isHole ||
+      Boolean(thumbnailCache.get(geometry)?.has(cacheKey))
+
     const renderThumbnail = () => {
       const canvas = canvasRef.current
       const positions = geometry.getAttribute("position")
@@ -942,17 +964,18 @@ const MeshMiniature = React.memo(function MeshMiniature({
       const context = canvas.getContext("2d")
       if (!context) return
 
-      const resolution = Math.max(24, Math.round(size * 2))
-      canvas.width = resolution
-      canvas.height = resolution
-      context.clearRect(0, 0, resolution, resolution)
+      if (canvas.width !== resolution || canvas.height !== resolution) {
+        canvas.width = resolution
+        canvas.height = resolution
+      } else {
+        context.clearRect(0, 0, resolution, resolution)
+      }
 
-      const cacheKey = `${color}|${resolution}|${isHole ? 1 : 0}`
       const geomCache = thumbnailCache.get(geometry)
       const cached = geomCache?.get(cacheKey)
       if (cached) {
         context.putImageData(cached, 0, 0)
-        hasRenderedRef.current = true
+        prevStateRef.current = { geometry, size, isHole }
         return
       }
 
@@ -1061,10 +1084,10 @@ const MeshMiniature = React.memo(function MeshMiniature({
         previewGeometry.dispose()
         mesh.geometry = emptyGeometry
       }
-      hasRenderedRef.current = true
+      prevStateRef.current = { geometry, size, isHole }
     }
 
-    if (!hasRenderedRef.current) {
+    if (immediate) {
       renderThumbnail()
       return
     }

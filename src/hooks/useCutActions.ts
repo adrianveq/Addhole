@@ -234,6 +234,7 @@ export function useCutActions({
         return results.map((r) => r.id)
       } catch (err) {
         if (err instanceof Error && /cancel/i.test(err.message)) return null
+        console.error("[Addhole Plane Cut]", err)
         setCutError(t("inspector.cut.errEmpty"))
         return null
       } finally {
@@ -339,17 +340,6 @@ export function useCutActions({
         })
         return res.geometry
       }
-      const intersectFn = async (
-        solid: THREE.BufferGeometry,
-        mask: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "intersect",
-          solid: packGeometry(solid),
-          hole: packGeometry(mask),
-        })
-        return res.geometry
-      }
 
       try {
         const effectiveMode =
@@ -360,8 +350,7 @@ export function useCutActions({
           selectedObj,
           effectiveState,
           subtractFn,
-          effectiveMode,
-          intersectFn
+          effectiveMode
         )
         if ("status" in result) {
           setCutError(
@@ -392,6 +381,7 @@ export function useCutActions({
         if (nextSelectedIds.length > 0) setSelectedIds([nextSelectedIds[0]])
       } catch (err) {
         if (err instanceof Error && /cancel/i.test(err.message)) return
+        console.error("[Addhole Curve Cut]", err)
         setCutError(t("inspector.cut.errEmpty"))
       } finally {
         setLoadingText("")
@@ -465,17 +455,6 @@ export function useCutActions({
         })
         return res.geometry
       }
-      const intersectFn = async (
-        solid: THREE.BufferGeometry,
-        mask: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "intersect",
-          solid: packGeometry(solid),
-          hole: packGeometry(mask),
-        })
-        return res.geometry
-      }
 
       try {
         const s = new THREE.Vector3()
@@ -493,7 +472,7 @@ export function useCutActions({
           lineCutState,
           subtractFn,
           effectiveMode,
-          intersectFn,
+          undefined,
           worldScale
         )
         if ("status" in result) {
@@ -525,6 +504,7 @@ export function useCutActions({
         }))
       } catch (err) {
         if (err instanceof Error && /cancel/i.test(err.message)) return
+        console.error("[Addhole Line Cut]", err)
         setCutError(t("inspector.cut.errEmpty"))
       } finally {
         setLoadingText("")

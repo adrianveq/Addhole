@@ -83,6 +83,7 @@ export function AboutModal({
   const [copiedEmail, setCopiedEmail] = React.useState(false)
   const [copiedReport, setCopiedReport] = React.useState(false)
   const [hoveredAuthor, setHoveredAuthor] = React.useState(false)
+  const [hoveredOverview, setHoveredOverview] = React.useState(false)
   const [hoveredDiag, setHoveredDiag] = React.useState(false)
 
   return (
@@ -171,7 +172,7 @@ export function AboutModal({
             <Icon name="x" size={16} />
           </button>
         </div>
-        <div style={{ display: "flex", gap: 6, flexShrink: 0, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 5, flexShrink: 0, flexWrap: "nowrap", minWidth: 0 }}>
           {(["info", "privacy", "licenses", "changelog"] as const).map((key) => {
             const active = tab === key
             const labelKey =
@@ -186,10 +187,13 @@ export function AboutModal({
               <button
                 key={key}
                 type="button"
+                title={t(labelKey)}
                 onClick={() => setTab(key)}
                 style={{
+                  flex: "1 1 0",
+                  minWidth: 0,
                   height: 28,
-                  padding: "0 12px",
+                  padding: "0 6px",
                   borderRadius: rSm,
                   border: active
                     ? `1px solid ${accentBorder}`
@@ -198,7 +202,10 @@ export function AboutModal({
                     ? "rgba(13,148,136,0.22)"
                     : "rgba(255,255,255,0.04)",
                   color: active ? "#F8FAFC" : "#94A3B8",
-                  fontSize: 12,
+                  fontSize: "clamp(10.5px, 2.9vw, 12px)",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
                   cursor: "pointer",
                 }}
               >
@@ -239,48 +246,189 @@ export function AboutModal({
               <div>{renderBoldText(t("modal.about.body2"))}</div>
               <div>{renderBoldText(t("modal.about.body3"))}</div>
             </div>
-            <a
-              href="https://www.adivi.pl/"
-              target="_blank"
-              rel="noopener noreferrer"
-              onMouseEnter={() => setHoveredAuthor(true)}
-              onMouseLeave={() => setHoveredAuthor(false)}
+            <div
               style={{
                 flexShrink: 0,
-                padding: "8px 12px",
-                borderRadius: rSm,
-                backgroundColor: hoveredAuthor
-                  ? "rgba(255,255,255,0.065)"
-                  : "rgba(255,255,255,0.035)",
-                border: "1px solid rgba(255,255,255,0.08)",
-                fontSize: 12,
+                display: "flex",
+                alignItems: "stretch",
+                gap: 8,
+              }}
+            >
+              <a
+                href="https://www.adivi.pl/"
+                target="_blank"
+                rel="noopener noreferrer"
+                onMouseEnter={() => setHoveredAuthor(true)}
+                onMouseLeave={() => setHoveredAuthor(false)}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "8px 12px",
+                  borderRadius: rSm,
+                  backgroundColor: hoveredAuthor
+                    ? "rgba(255,255,255,0.065)"
+                    : "rgba(255,255,255,0.035)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  fontSize: 12,
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "center",
+                  gap: 2,
+                  textDecoration: "none",
+                  cursor: "pointer",
+                  transition: "background-color 0.15s ease",
+                }}
+              >
+                <div style={{ color: "#94A3B8", fontSize: 11 }}>
+                  {t("modal.about.createdBy")}
+                </div>
+                <div style={{ fontWeight: 700, color: "#E2E8F0" }}>
+                  Adrian Fałkowski, Adivi Studio
+                </div>
+              </a>
+              <a
+                href={lang === "pl" ? "/start/index.html" : "/start/en/index.html"}
+                onMouseEnter={() => setHoveredOverview(true)}
+                onMouseLeave={() => setHoveredOverview(false)}
+                style={{
+                  flexShrink: 0,
+                  padding: "8px 14px",
+                  borderRadius: rSm,
+                  backgroundColor: hoveredOverview
+                    ? "rgba(255,255,255,0.065)"
+                    : "rgba(255,255,255,0.035)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  color: "#E2E8F0",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  textDecoration: "none",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  whiteSpace: "nowrap",
+                  cursor: "pointer",
+                  transition: "background-color 0.15s ease",
+                }}
+              >
+                {lang === "pl" ? "Strona projektu" : "Overview"}
+              </a>
+            </div>
+            <div
+              style={{
                 display: "flex",
                 flexDirection: "column",
-                gap: 2,
-                textDecoration: "none",
-                cursor: "pointer",
-                transition: "background-color 0.15s ease",
-              }}
-            >
-              <div style={{ color: "#94A3B8", fontSize: 11 }}>
-                {t("modal.about.createdBy")}
-              </div>
-              <div style={{ fontWeight: 700, color: "#E2E8F0" }}>
-                Adrian Fałkowski, Adivi Studio
-              </div>
-            </a>
-            <a
-              href={lang === "pl" ? "/start" : "/en/start"}
-              style={{
+                gap: 10,
                 flexShrink: 0,
-                fontSize: 12,
-                color: accentBorder,
-                textDecoration: "none",
-                alignSelf: "flex-start",
+                paddingTop: 2,
               }}
             >
-              {lang === "pl" ? "Strona informacyjna Addhole" : "Addhole overview page"}
-            </a>
+              <div
+                style={{
+                  fontSize: 13,
+                  color: "#B4C0D0",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexWrap: "wrap",
+                  gap: 6,
+                  minHeight: 22,
+                }}
+              >
+                <span>{t("modal.about.reportBug")}</span>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                  }}
+                >
+                  <a
+                    href="mailto:adrian@adivi.pl"
+                    style={{
+                      color: "#E2E8F0",
+                      textDecoration: "none",
+                      fontWeight: 600,
+                    }}
+                  >
+                    adrian@adivi.pl
+                  </a>
+                  <button
+                    type="button"
+                    title={
+                      copiedEmail
+                        ? t("modal.about.copied")
+                        : t("modal.about.copyEmail")
+                    }
+                    onClick={() => {
+                      navigator.clipboard?.writeText("adrian@adivi.pl")
+                      setCopiedEmail(true)
+                      setTimeout(() => setCopiedEmail(false), 1800)
+                    }}
+                    style={{
+                      padding: 2,
+                      border: "none",
+                      background: "transparent",
+                      color: copiedEmail ? accentBorder : "#94A3B8",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                    }}
+                  >
+                    <Icon name={copiedEmail ? "check" : "copy"} size={14} />
+                  </button>
+                </span>
+              </div>
+              <button
+                type="button"
+                onMouseEnter={() => setHoveredDiag(true)}
+                onMouseLeave={() => setHoveredDiag(false)}
+                title={
+                  copiedReport
+                    ? t("modal.about.copied")
+                    : t("modal.about.diagnosticsHint")
+                }
+                onClick={() => {
+                  navigator.clipboard
+                    ?.writeText(buildDiagnosticReport({ uiLang: lang }))
+                    .then(() => {
+                      setCopiedReport(true)
+                      setTimeout(() => setCopiedReport(false), 1800)
+                    })
+                    .catch(() => {})
+                }}
+                style={{
+                  width: "100%",
+                  height: 36,
+                  padding: "0 14px",
+                  boxSizing: "border-box",
+                  borderRadius: rSm,
+                  border: copiedReport
+                    ? `1px solid ${accentBorder}`
+                    : "1px solid rgba(255,255,255,0.08)",
+                  backgroundColor: copiedReport
+                    ? "rgba(13,148,136,0.18)"
+                    : hoveredDiag
+                      ? "rgba(255,255,255,0.065)"
+                      : "rgba(255,255,255,0.035)",
+                  color: copiedReport ? accentBorder : "#E2E8F0",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 7,
+                  transition: "background-color 0.15s ease",
+                }}
+              >
+                <Icon name={copiedReport ? "check" : "copy"} size={14} />
+                <span>
+                  {copiedReport
+                    ? t("modal.about.copied")
+                    : t("modal.about.copyReport")}
+                </span>
+              </button>
+            </div>
           </div>
         ) : tab === "privacy" ? (
           <PrivacyTabContent
@@ -405,123 +553,6 @@ export function AboutModal({
                 </div>
               ))}
             </div>
-          </div>
-        )}
-        {tab === "info" && (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-              flexShrink: 0,
-            }}
-          >
-            <div
-              style={{
-                fontSize: 13,
-                color: "#B4C0D0",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexWrap: "wrap",
-                gap: 6,
-                minHeight: 22,
-              }}
-            >
-              <span>{t("modal.about.reportBug")}</span>
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                }}
-              >
-                <a
-                  href="mailto:adrian@adivi.pl"
-                  style={{
-                    color: "#E2E8F0",
-                    textDecoration: "none",
-                    fontWeight: 600,
-                  }}
-                >
-                  adrian@adivi.pl
-                </a>
-                <button
-                  type="button"
-                  title={
-                    copiedEmail
-                      ? t("modal.about.copied")
-                      : t("modal.about.copyEmail")
-                  }
-                  onClick={() => {
-                    navigator.clipboard?.writeText("adrian@adivi.pl")
-                    setCopiedEmail(true)
-                    setTimeout(() => setCopiedEmail(false), 1800)
-                  }}
-                  style={{
-                    padding: 2,
-                    border: "none",
-                    background: "transparent",
-                    color: copiedEmail ? accentBorder : "#94A3B8",
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                  }}
-                >
-                  <Icon name={copiedEmail ? "check" : "copy"} size={14} />
-                </button>
-              </span>
-            </div>
-            <button
-              type="button"
-              onMouseEnter={() => setHoveredDiag(true)}
-              onMouseLeave={() => setHoveredDiag(false)}
-              title={
-                copiedReport
-                  ? t("modal.about.copied")
-                  : t("modal.about.diagnosticsHint")
-              }
-              onClick={() => {
-                navigator.clipboard
-                  ?.writeText(buildDiagnosticReport({ uiLang: lang }))
-                  .then(() => {
-                    setCopiedReport(true)
-                    setTimeout(() => setCopiedReport(false), 1800)
-                  })
-                  .catch(() => {})
-              }}
-              style={{
-                width: "100%",
-                height: 36,
-                padding: "0 14px",
-                boxSizing: "border-box",
-                borderRadius: rSm,
-                border: copiedReport
-                  ? `1px solid ${accentBorder}`
-                  : "1px solid rgba(255,255,255,0.08)",
-                backgroundColor: copiedReport
-                  ? "rgba(13,148,136,0.18)"
-                  : hoveredDiag
-                    ? "rgba(255,255,255,0.065)"
-                    : "rgba(255,255,255,0.035)",
-                color: copiedReport ? accentBorder : "#E2E8F0",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 7,
-                transition: "background-color 0.15s ease",
-              }}
-            >
-              <Icon name={copiedReport ? "check" : "copy"} size={14} />
-              <span>
-                {copiedReport
-                  ? t("modal.about.copied")
-                  : t("modal.about.copyReport")}
-              </span>
-            </button>
           </div>
         )}
       </div>

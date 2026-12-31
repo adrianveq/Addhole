@@ -1007,9 +1007,44 @@ button:not(:disabled):active {
   }
 
   .addhole-empty-scene-drop {
-    padding: 12px 22px 14px !important;
-    max-height: calc(100dvh - 104px);
-    overflow-y: auto;
+    padding: 10px 18px 12px !important;
+    max-height: calc(100dvh - 88px);
+    overflow: hidden;
+  }
+
+  .addhole-empty-brand {
+    margin-bottom: 8px !important;
+  }
+
+  .addhole-empty-cta {
+    padding: 10px 16px !important;
+  }
+
+  .addhole-empty-formats {
+    margin-top: 4px !important;
+    font-size: 11.5px !important;
+  }
+
+  .addhole-empty-format-list {
+    display: none !important;
+  }
+}
+
+@media (max-height: 400px) {
+  .addhole-empty-scene-drop {
+    padding: 8px 16px 10px !important;
+  }
+
+  .addhole-empty-brand {
+    margin-bottom: 6px !important;
+  }
+
+  .addhole-empty-cta {
+    padding: 8px 14px !important;
+  }
+
+  .addhole-empty-format-list {
+    display: none !important;
   }
 }
 

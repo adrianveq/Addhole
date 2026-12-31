@@ -75,27 +75,6 @@ export function WatertightWarningBanner({
         }}
       >
         {t("watertight.warning")}
-        <span
-          style={{
-            marginLeft: 6,
-            fontSize: 11,
-            fontWeight: 500,
-            color: "#FCD34D",
-            opacity: 0.9,
-          }}
-        >
-          ({report.openEdgeCount > 0 ? `${t("watertight.shortOpen")}:${report.openEdgeCount}` : ""}
-          {report.nonManifoldEdgeCount > 0
-            ? `${report.openEdgeCount > 0 ? " " : ""}${t("watertight.shortNonManifold")}:${report.nonManifoldEdgeCount}`
-            : ""}
-          {report.windingMismatchCount > 0
-            ? `${report.openEdgeCount > 0 || report.nonManifoldEdgeCount > 0 ? " " : ""}${t("watertight.shortWinding")}:${report.windingMismatchCount}`
-            : ""}
-          {report.duplicateTriCount > 0
-            ? `${report.openEdgeCount > 0 || report.nonManifoldEdgeCount > 0 || report.windingMismatchCount > 0 ? " " : ""}${t("watertight.shortDuplicates")}:${report.duplicateTriCount}`
-            : ""}
-          )
-        </span>
       </span>
       <button
         type="button"

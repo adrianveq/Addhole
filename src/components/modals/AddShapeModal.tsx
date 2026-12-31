@@ -267,6 +267,7 @@ export function AddShapeModal({
               <button
                 key={option.kind}
                 type="button"
+                data-testid={isHoleOption ? "add-shape-mode-hole" : "add-shape-mode-solid"}
                 title={option.title}
                 aria-label={option.label}
                 aria-pressed={active}
@@ -345,6 +346,7 @@ export function AddShapeModal({
             <button
               key={p.k}
               type="button"
+              data-testid={`add-shape-prim-${p.k}`}
               onClick={() => {
                 if (draggedPrimitiveRef.current) return
                 handleAddPrimitive(p.k, p.l, undefined, isHole)

@@ -1,11 +1,12 @@
 import * as React from "react"
 import type { LineCutState } from "../../types/editor"
-import { ACCENT_GRADIENT, inp, rangePctStyle } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, inp } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { fmt } from "../../utils/format"
 import { useT } from "../../i18n/LanguageContext"
 import { hasLineBlade } from "../../three/lineCutOps"
-import { RESET_ORANGE, miniChip, sectionHead, sectionTitle } from "./shared"
+import { RESET_ORANGE, miniChip } from "./shared"
+import { InspectorSliderRow } from "./InspectorSliderRow"
 
 export interface LineCutSectionProps {
   rSm: number
@@ -72,61 +73,24 @@ export function LineCutSection({
         </button>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-        <div style={sectionHead}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={sectionTitle}>{t("inspector.cut.curveMargin")}</span>
-            <button
-              type="button"
-              disabled={Math.abs(lineCutState.marginMm - 5) < 0.05}
-              title={t("inspector.cut.resetParam")}
-              aria-label={t("inspector.cut.resetMargin")}
-              onClick={() =>
-                setLineCutState((prev) => ({ ...prev, marginMm: 5 }))
-              }
-              style={{
-                ...miniChip(),
-                color: RESET_ORANGE,
-                opacity: Math.abs(lineCutState.marginMm - 5) >= 0.05 ? 1 : 0.35,
-                cursor:
-                  Math.abs(lineCutState.marginMm - 5) >= 0.05 ? "pointer" : "default",
-              }}
-            >
-              <Icon name="reset" size={10} />
-            </button>
-          </div>
-          <span
-            style={{
-              fontSize: 12,
-              fontWeight: 700,
-              color: "#CBD5E1",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {fmt(lineCutState.marginMm)} mm
-          </span>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={15}
-          step={0.5}
-          value={Math.min(15, lineCutState.marginMm)}
-          onChange={(e) => {
-            const v = Number(e.target.value)
-            if (Number.isFinite(v)) {
-              setLineCutState((prev) => ({ ...prev, marginMm: v }))
-            }
-          }}
-          style={{
-            width: "100%",
-            accentColor: accent,
-            cursor: "pointer",
-            margin: 0,
-            ...rangePctStyle(Math.min(15, lineCutState.marginMm), 0, 15),
-          }}
-        />
-      </div>
+      <InspectorSliderRow
+        label={t("inspector.cut.curveMargin")}
+        valueLabel={`${fmt(lineCutState.marginMm)} mm`}
+        value={lineCutState.marginMm}
+        min={0}
+        max={15}
+        step={0.1}
+        accent={accent}
+        canReset={Math.abs(lineCutState.marginMm - 5) >= 0.05}
+        resetTitle={t("inspector.cut.resetParam")}
+        resetAriaLabel={t("inspector.cut.resetMargin")}
+        onReset={() =>
+          setLineCutState((prev) => ({ ...prev, marginMm: 5 }))
+        }
+        onChange={(v) =>
+          setLineCutState((prev) => ({ ...prev, marginMm: v }))
+        }
+      />
 
       {cutError && (
         <div style={{ fontSize: 11, color: "#F87171", lineHeight: 1.35 }}>
@@ -210,21 +174,7 @@ export function LineCutSection({
             opacity: canCut ? 1 : 0.45,
           }}
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M5 3v10" />
-            <path d="M2.5 5.5L5 3l2.5 2.5" />
-            <path d="M11 13V3" />
-            <path d="M8.5 10.5L11 13l2.5-2.5" />
-          </svg>
+          <Icon name="invert" size={14} strokeWidth={2.2} />
         </button>
       </div>
     </div>

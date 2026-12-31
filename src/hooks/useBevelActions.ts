@@ -224,6 +224,8 @@ export function useBevelActions({
               ) {
                 return
               }
+              console.error("[Addhole Bevel] Hollow reapply failed:", err)
+              setBevelError(t("inspector.bevel.errHollowReapply"))
               patchObject(
                 targetId,
                 () => ({
@@ -417,6 +419,7 @@ export function useBevelActions({
         } else if (msg.includes("BEVEL_EMPTY_RESULT")) {
           setBevelError(t("inspector.bevel.errEmpty"))
         } else {
+          console.error("[Addhole Bevel] Apply failed:", err)
           setBevelError(t("inspector.bevel.errFailed"))
         }
       } finally {

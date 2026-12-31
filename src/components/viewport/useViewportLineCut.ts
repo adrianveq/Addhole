@@ -7,14 +7,8 @@ import type {
   SceneControllerHandle,
   ToolMode,
 } from "../../types/editor"
-import {
-  applyLiveClipPreview,
-  buildCutPartCavityOverlay,
-  CUT_ACCENT_HEX,
-  CUT_DELETE_EMISSIVE_HEX,
-  CUT_DELETE_HOVER_HEX,
-  CUT_DISCARD_PREVIEW_OPACITY,
-} from "../../three/clippingPreview"
+import { applyLiveClipPreview } from "../../three/clippingPreview"
+import { addSplitPreviewPartsToGroup } from "./cutPreviewHelpers"
 import { createGroupCsgSplitTask, packGeometry } from "../../three/groupCsgWorker"
 import {
   buildLineCutterGeometry,
@@ -23,6 +17,12 @@ import {
   computeCameraBladeEndpoints,
   hasLineBlade,
 } from "../../three/lineCutOps"
+import {
+  disposePreviewGeometries,
+  FAST_CUT_PREVIEW_MIN_TRIS,
+  previewSplitDenseMeshBySurface,
+} from "../../three/fastCutPreview"
+import { computeLineAutoMarginMm } from "../../three/cutAutoMargin"
 
 export interface UseViewportLineCutOptions {
   toolMode: ToolMode
@@ -63,7 +63,7 @@ function snapLineEnd(
   }
 }
 
-const PREVIEW_DEBOUNCE_MS = 100
+const PREVIEW_DEBOUNCE_MS = 50
 
 function disposeGroupChildren(group: THREE.Group): void {
   while (group.children.length > 0) {
@@ -82,7 +82,7 @@ function disposeGroupChildren(group: THREE.Group): void {
 }
 
 function disposeGeometries(geoms: THREE.BufferGeometry[]): void {
-  for (const g of geoms) g.dispose()
+  disposePreviewGeometries(geoms)
 }
 
 function bboxVolume(geom: THREE.BufferGeometry): number {
@@ -147,6 +147,8 @@ export function useViewportLineCut({
   } | null>(null)
   const previewTaskRef = React.useRef<{ cancel: () => void } | null>(null)
   const previewTimerRef = React.useRef<number | null>(null)
+  const latestSigRef = React.useRef("")
+  const pendingPreviewSigRef = React.useRef<string | null>(null)
   const drawingRef = React.useRef<{
     pointerId: number
     startX: number
@@ -234,60 +236,7 @@ export function useViewportLineCut({
 
       const matA = mesh.material as THREE.MeshStandardMaterial
       const discardMask = classifyLineCutPieces(exact.parts, cur)
-      const count = exact.parts.length
-      for (let i = 0; i < count; i++) {
-        const isDiscardSide = Boolean(discardMask[i])
-        const partMat = matA.clone()
-        partMat.clippingPlanes = null
-        partMat.side = THREE.DoubleSide
-        partMat.vertexColors = false
-        if (isDiscardSide) {
-          if (isDeleteHover) {
-            partMat.color.set(CUT_DELETE_HOVER_HEX)
-            partMat.transparent = true
-            partMat.opacity = 0.44
-            partMat.depthWrite = false
-            partMat.emissive.set(CUT_DELETE_EMISSIVE_HEX)
-            partMat.emissiveIntensity = 0.12
-          } else {
-            partMat.transparent = true
-            partMat.opacity = Math.min(matA.opacity, CUT_DISCARD_PREVIEW_OPACITY)
-            partMat.depthWrite = false
-          }
-        } else {
-          partMat.color.set(CUT_ACCENT_HEX)
-          partMat.transparent = matA.opacity < 1
-          partMat.opacity = matA.opacity
-          partMat.depthWrite = matA.opacity >= 1
-          partMat.emissive.set("#000000")
-          partMat.emissiveIntensity = 0
-        }
-        partMat.needsUpdate = true
-
-        const partMesh = new THREE.Mesh(exact.parts[i], partMat)
-        partMesh.userData = { sharedGeometry: true }
-        partMesh.matrixAutoUpdate = false
-        partMesh.matrix.copy(matW)
-        partMesh.updateMatrixWorld(true)
-        partMesh.renderOrder = isDiscardSide ? 1 : 0
-        partMesh.raycast = () => {}
-        group.add(partMesh)
-        const partGeom = exact.parts[i]
-        const partTriCount = partGeom.index
-          ? Math.floor(partGeom.index.count / 3)
-          : Math.floor((partGeom.getAttribute("position")?.count ?? 0) / 3)
-        if (!isDiscardSide && partTriCount <= 50_000) {
-          const cavityOverlay = buildCutPartCavityOverlay(
-            partGeom,
-            partMat,
-            partMesh.renderOrder + 1
-          )
-          cavityOverlay.matrixAutoUpdate = false
-          cavityOverlay.matrix.copy(matW)
-          cavityOverlay.updateMatrixWorld(true)
-          group.add(cavityOverlay)
-        }
-      }
+      addSplitPreviewPartsToGroup(group, exact.parts, discardMask, matA, matW, isDeleteHover)
     } else {
       restoreHiddenMesh()
     }
@@ -368,16 +317,18 @@ export function useViewportLineCut({
   const currentSig = active ? bladeSignature(lineCutState, currentMeshUuid) : ""
 
   React.useEffect(() => {
+    latestSigRef.current = currentSig
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current)
       previewTimerRef.current = null
     }
-    if (previewTaskRef.current) {
-      previewTaskRef.current.cancel()
-      previewTaskRef.current = null
-    }
 
     if (!active || !currentSig) {
+      pendingPreviewSigRef.current = null
+      if (previewTaskRef.current) {
+        previewTaskRef.current.cancel()
+        previewTaskRef.current = null
+      }
       if (exactPreviewRef.current) {
         disposeGeometries(exactPreviewRef.current.parts)
         exactPreviewRef.current = null
@@ -388,6 +339,7 @@ export function useViewportLineCut({
     }
 
     if (exactPreviewRef.current?.sig === currentSig) {
+      pendingPreviewSigRef.current = null
       rebuildVisuals()
       return
     }
@@ -401,15 +353,15 @@ export function useViewportLineCut({
       : posAttr
         ? Math.floor(posAttr.count / 3)
         : 0
-    const debounceMs =
-      meshTriCount > 100_000 ? 450 : meshTriCount > 30_000 ? 320 : PREVIEW_DEBOUNCE_MS
+    const useFastPreview = meshTriCount >= FAST_CUT_PREVIEW_MIN_TRIS
+    const debounceMs = useFastPreview ? 40 : PREVIEW_DEBOUNCE_MS
 
-    previewTimerRef.current = window.setTimeout(() => {
-      previewTimerRef.current = null
+    const runWorkerPreview = (targetSig: string) => {
       if (drawingRef.current) return
       const mesh = getTargetMesh()
       const cur = stateRef.current
       if (!mesh || !hasLineBlade(cur)) return
+      if (bladeSignature(cur, mesh.geometry.uuid) !== targetSig) return
 
       const blade = buildLineCutterGeometry(cur, avgWorldScale(mesh.matrixWorld))
       if (!blade) return
@@ -422,26 +374,72 @@ export function useViewportLineCut({
       blade.dispose()
       previewTaskRef.current = task
 
+      const finish = () => {
+        if (previewTaskRef.current === task) {
+          previewTaskRef.current = null
+        }
+        const nextSig = pendingPreviewSigRef.current
+        pendingPreviewSigRef.current = null
+        if (nextSig && nextSig === latestSigRef.current && nextSig !== exactPreviewRef.current?.sig) {
+          runWorkerPreview(nextSig)
+        }
+      }
+
       task.promise
         .then((parts) => {
-          if (previewTaskRef.current !== task) {
+          const isStale = previewTaskRef.current !== task || targetSig !== latestSigRef.current
+          if (isStale) {
             disposeGeometries(parts)
+            finish()
             return
           }
-          previewTaskRef.current = null
           parts.sort((a, b) => bboxVolume(b) - bboxVolume(a))
-
           if (exactPreviewRef.current) {
             disposeGeometries(exactPreviewRef.current.parts)
           }
-          exactPreviewRef.current = { sig: currentSig, parts }
+          exactPreviewRef.current = { sig: targetSig, parts }
           rebuildVisuals()
+          finish()
         })
-        .catch(() => {
-          if (previewTaskRef.current === task) {
-            previewTaskRef.current = null
+        .catch((err) => {
+          if (!(err instanceof Error && (err.name === "AbortError" || /cancel/i.test(err.message)))) {
+            console.warn("[Addhole Line Cut preview]", err)
           }
+          finish()
         })
+    }
+
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null
+      if (drawingRef.current) return
+      const mesh = getTargetMesh()
+      const cur = stateRef.current
+      if (!mesh || !hasLineBlade(cur)) return
+      if (bladeSignature(cur, mesh.geometry.uuid) !== currentSig) return
+
+      if (useFastPreview) {
+        const quad = buildLinePreviewQuadGeometry(cur, avgWorldScale(mesh.matrixWorld))
+        if (!quad) return
+        const fastParts = previewSplitDenseMeshBySurface(mesh.geometry, quad)
+        quad.dispose()
+        if (currentSig !== latestSigRef.current) {
+          disposeGeometries(fastParts)
+          return
+        }
+        if (exactPreviewRef.current) {
+          disposeGeometries(exactPreviewRef.current.parts)
+        }
+        exactPreviewRef.current = { sig: currentSig, parts: fastParts }
+        rebuildVisuals()
+        return
+      }
+
+      if (previewTaskRef.current) {
+        // Keep Manifold WASM warm: queue latest signature instead of killing worker
+        pendingPreviewSigRef.current = currentSig
+        return
+      }
+      runWorkerPreview(currentSig)
     }, debounceMs)
 
     return () => {
@@ -462,19 +460,23 @@ export function useViewportLineCut({
     const dom = st?.renderer?.domElement
     if (!dom) return
 
+    const toOverlayCoords = (clientX: number, clientY: number) => {
+      const rect = dom.getBoundingClientRect()
+      return { x: clientX - rect.left, y: clientY - rect.top }
+    }
+
     const ensureDragOverlay = () => {
       if (!dragSvgRef.current) {
+        const container = dom.parentElement
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
-        svg.setAttribute("width", String(window.innerWidth))
-        svg.setAttribute("height", String(window.innerHeight))
-        svg.style.position = "fixed"
+        svg.style.position = container ? "absolute" : "fixed"
         svg.style.top = "0"
         svg.style.left = "0"
-        svg.style.width = "100vw"
-        svg.style.height = "100vh"
-        svg.style.overflow = "visible"
+        svg.style.width = "100%"
+        svg.style.height = "100%"
+        svg.style.overflow = "hidden"
         svg.style.pointerEvents = "none"
-        svg.style.zIndex = "9999"
+        svg.style.zIndex = "6"
 
         const line = document.createElementNS("http://www.w3.org/2000/svg", "line")
         line.setAttribute("stroke", "#38BDF8")
@@ -497,7 +499,7 @@ export function useViewportLineCut({
         svg.appendChild(line)
         svg.appendChild(dotA)
         svg.appendChild(dotB)
-        document.body.appendChild(svg)
+        ;(container ?? document.body).appendChild(svg)
         dragSvgRef.current = svg
         dragLineElRef.current = line
         dragDotARef.current = dotA
@@ -551,19 +553,20 @@ export function useViewportLineCut({
         wasControlsEnabled: controls ? controls.enabled : true,
       }
       ensureDragOverlay()
+      const p0 = toOverlayCoords(e.clientX, e.clientY)
       if (dragLineElRef.current) {
-        dragLineElRef.current.setAttribute("x1", String(e.clientX))
-        dragLineElRef.current.setAttribute("y1", String(e.clientY))
-        dragLineElRef.current.setAttribute("x2", String(e.clientX))
-        dragLineElRef.current.setAttribute("y2", String(e.clientY))
+        dragLineElRef.current.setAttribute("x1", String(p0.x))
+        dragLineElRef.current.setAttribute("y1", String(p0.y))
+        dragLineElRef.current.setAttribute("x2", String(p0.x))
+        dragLineElRef.current.setAttribute("y2", String(p0.y))
       }
       if (dragDotARef.current) {
-        dragDotARef.current.setAttribute("cx", String(e.clientX))
-        dragDotARef.current.setAttribute("cy", String(e.clientY))
+        dragDotARef.current.setAttribute("cx", String(p0.x))
+        dragDotARef.current.setAttribute("cy", String(p0.y))
       }
       if (dragDotBRef.current) {
-        dragDotBRef.current.setAttribute("cx", String(e.clientX))
-        dragDotBRef.current.setAttribute("cy", String(e.clientY))
+        dragDotBRef.current.setAttribute("cx", String(p0.x))
+        dragDotBRef.current.setAttribute("cy", String(p0.y))
       }
       if (controls) controls.enabled = false
       e.stopPropagation()
@@ -588,13 +591,14 @@ export function useViewportLineCut({
         e.clientY,
         e.shiftKey
       )
+      const p1 = toOverlayCoords(snapped.x, snapped.y)
       if (dragLineElRef.current) {
-        dragLineElRef.current.setAttribute("x2", String(snapped.x))
-        dragLineElRef.current.setAttribute("y2", String(snapped.y))
+        dragLineElRef.current.setAttribute("x2", String(p1.x))
+        dragLineElRef.current.setAttribute("y2", String(p1.y))
       }
       if (dragDotBRef.current) {
-        dragDotBRef.current.setAttribute("cx", String(snapped.x))
-        dragDotBRef.current.setAttribute("cy", String(snapped.y))
+        dragDotBRef.current.setAttribute("cx", String(p1.x))
+        dragDotBRef.current.setAttribute("cy", String(p1.y))
       }
       e.stopPropagation()
     }
@@ -622,16 +626,11 @@ export function useViewportLineCut({
           mesh
         )
         if (blade) {
-          mesh.geometry.computeBoundingBox()
-          const bb = mesh.geometry.boundingBox
-          const worldDiag = bb && !bb.isEmpty()
-            ? bb.getSize(new THREE.Vector3()).length() * avgWorldScale(mesh.matrixWorld)
-            : 0
-          const autoMargin = Math.min(15, Math.max(5, Math.ceil(worldDiag * 0.03)))
+          const autoMargin = computeLineAutoMarginMm(mesh, blade)
           onChangeRef.current?.((prev) => ({
             ...prev,
             ...blade,
-            marginMm: Math.max(prev.marginMm, autoMargin),
+            marginMm: autoMargin,
           }))
         }
       } else if (cam && dist < minDragPx) {

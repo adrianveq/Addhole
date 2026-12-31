@@ -6,6 +6,7 @@ import { useLanguage } from "../../i18n/LanguageContext"
 import { ACCENT_GRADIENT, iconBtn, MODAL_WIDTH_LG, modalBackdrop } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { useIsPhoneLandscape } from "../../hooks/useViewportLayout"
+import { formatChangelogItemForUser } from "../../utils/changelogFormat"
 
 interface ChangelogSection {
   heading: string
@@ -155,10 +156,12 @@ function ChangelogEntryBody({
   sections,
   accentBorder,
   lang,
+  showTechnical,
 }: {
   sections: ChangelogSection[]
   accentBorder: string
   lang: string
+  showTechnical: boolean
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -190,7 +193,11 @@ function ChangelogEntryBody({
             }}
           >
             {section.items.map((item, iIdx) => (
-              <li key={iIdx}>{renderInlineMarkdown(item)}</li>
+              <li key={iIdx}>
+                {renderInlineMarkdown(
+                  showTechnical ? item : formatChangelogItemForUser(item)
+                )}
+              </li>
             ))}
           </ul>
         </div>
@@ -221,6 +228,7 @@ export function ChangelogContent({
   }, [lang])
 
   const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({})
+  const [showTechnical, setShowTechnical] = React.useState(false)
 
   const latest = entries[0] ?? null
   const olderGroups = React.useMemo(
@@ -296,22 +304,44 @@ export function ChangelogContent({
                       {t("modal.changelog.latest")}
                     </span>
                   </div>
-                  {latest.date && (
-                    <span
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <button
+                      type="button"
+                      data-testid="changelog-technical-toggle"
+                      aria-pressed={showTechnical}
+                      onClick={() => setShowTechnical((v) => !v)}
                       style={{
-                        fontSize: 11.5,
-                        color: "#94A3B8",
-                        fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
+                        height: 22,
+                        padding: "0 8px",
+                        borderRadius: 999,
+                        border: `1px solid ${showTechnical ? accentBorder : "rgba(255,255,255,0.16)"}`,
+                        backgroundColor: showTechnical ? `${accent}33` : "rgba(255,255,255,0.04)",
+                        color: showTechnical ? "#F8FAFC" : "#94A3B8",
+                        fontSize: 10.5,
+                        fontWeight: 600,
+                        cursor: "pointer",
                       }}
                     >
-                      {latest.date}
-                    </span>
-                  )}
+                      {t("modal.changelog.technicalToggle")}
+                    </button>
+                    {latest.date && (
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          color: "#94A3B8",
+                          fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
+                        }}
+                      >
+                        {latest.date}
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <ChangelogEntryBody
                   sections={latest.sections}
                   accentBorder={accentBorder}
                   lang={lang}
+                  showTechnical={showTechnical}
                 />
               </div>
 
@@ -428,6 +458,7 @@ export function ChangelogContent({
                                   sections={entry.sections}
                                   accentBorder={accentBorder}
                                   lang={lang}
+                                  showTechnical={showTechnical}
                                 />
                               </div>
                             ))}

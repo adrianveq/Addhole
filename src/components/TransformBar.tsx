@@ -5,7 +5,7 @@ import { useT } from "../i18n/LanguageContext"
 import { axisInk } from "./inspector/shared"
 import { ACCENT_GRADIENT, SPECIAL_TOOL_COLOR } from "../styles/uiStyles"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
-import { useTransformBarOrder } from "../hooks/useTransformBarOrder"
+import { SecondaryToolId, useTransformBarOrder } from "../hooks/useTransformBarOrder"
 import { useViewportLayout } from "../hooks/useViewportLayout"
 import { useTransformBarLayout } from "../hooks/useTransformBarLayout"
 
@@ -31,6 +31,8 @@ export const TransformBar = React.memo(function TransformBar({
   cutToolMode = "plane",
   onApplyCurveCut,
   canApplyCurveCut = false,
+  onApplyLineCut,
+  canApplyLineCut = false,
   bevelProfile,
   onBevelProfileChange,
   onBevelAddEntry,
@@ -80,6 +82,8 @@ export const TransformBar = React.memo(function TransformBar({
   cutToolMode?: import("../types/editor").CutToolMode
   onApplyCurveCut?: (mode: "both" | "deleteSmallest") => void
   canApplyCurveCut?: boolean
+  onApplyLineCut?: (mode: "both" | "deleteSmallest") => void
+  canApplyLineCut?: boolean
   bevelProfile?: "chamfer" | "fillet"
   onBevelProfileChange?: (profile: "chamfer" | "fillet") => void
   onBevelAddEntry?: () => void
@@ -124,13 +128,16 @@ export const TransformBar = React.memo(function TransformBar({
     secondaryOrder,
     transformGroupRef,
     secondaryGroupRef,
+    overflowMenuRef,
+    moreButtonRef,
+    secondaryLayoutRef,
     dragging,
     onToolPointerDown,
     consumeSuppressedClick,
   } = useTransformBarOrder()
 
   React.useEffect(() => {
-    if (dragging?.group === "secondary") {
+    if (dragging?.group === "transform") {
       setMoreOpen(false)
     }
   }, [dragging])
@@ -326,6 +333,7 @@ export const TransformBar = React.memo(function TransformBar({
 
   let visibleTools = secondaryTools
   let overflowTools: typeof secondaryTools = []
+  let promotedActiveId: SecondaryToolId | null = null
   if (secondaryTools.length > maxSlots) {
     const visibleCount = Math.max(1, maxSlots - 1)
     visibleTools = secondaryTools.slice(0, visibleCount)
@@ -333,12 +341,22 @@ export const TransformBar = React.memo(function TransformBar({
     const activeOverflowIdx = overflowTools.findIndex((item) => item.active)
     if (activeOverflowIdx >= 0) {
       const [activeItem] = overflowTools.splice(activeOverflowIdx, 1)
+      promotedActiveId = activeItem.id as SecondaryToolId
       const displaced = visibleTools[visibleTools.length - 1]
       visibleTools[visibleTools.length - 1] = activeItem
       if (displaced) overflowTools.unshift(displaced)
     }
   }
+  secondaryLayoutRef.current = {
+    visibleIds: visibleTools.map((item) => item.id as SecondaryToolId),
+    overflowIds: overflowTools.map((item) => item.id as SecondaryToolId),
+    promotedActiveId,
+  }
   const hasOverflowUnbaked = overflowTools.some((item) => item.unbaked)
+  const secondaryDropTarget = dragging?.group === "secondary" ? dragging.dropTarget : null
+  const draggedSecondaryTool =
+    dragging?.group === "secondary" ? secondaryToolMap[dragging.id] ?? null : null
+  const moreRect = dragging?.group === "secondary" ? moreRef.current?.getBoundingClientRect() : null
 
   return (
     <div
@@ -378,6 +396,7 @@ export const TransformBar = React.memo(function TransformBar({
                 key={tool.id}
                 type="button"
                 data-tool-id={tool.id}
+                data-testid={`tool-${tool.id}`}
                 title={tool.key ? `${tool.label} (${tool.key})` : tool.label}
                 onPointerDown={(e) => onToolPointerDown("transform", tool.id, e)}
                 onClick={() => {
@@ -397,12 +416,17 @@ export const TransformBar = React.memo(function TransformBar({
             ref={secondaryGroupRef}
             style={{
               ...glass,
+              position: "relative",
               height: 36,
               borderRadius: rSm,
               padding: 2,
               display: "flex",
               gap: 2,
               cursor: dragging?.group === "secondary" ? "grabbing" : undefined,
+              boxShadow:
+                secondaryDropTarget?.zone === "bar"
+                  ? `0 0 0 1px ${accentBorder}`
+                  : undefined,
             }}
           >
             {visibleTools.map((tool) => {
@@ -413,28 +437,50 @@ export const TransformBar = React.memo(function TransformBar({
                   key={tool.id}
                   type="button"
                   data-tool-id={tool.id}
+                  data-testid={`tool-${tool.id}`}
                   title={tool.title}
                   aria-label={tool.label}
                   aria-pressed={tool.active}
-                  onPointerDown={(e) => onToolPointerDown("secondary", tool.id, e)}
+                  onPointerDown={(e) => onToolPointerDown("secondary", tool.id, e, "bar")}
                   onClick={() => {
                     if (consumeSuppressedClick()) return
                     tool.onClick()
                   }}
-                  style={toolBtnStyle(
-                    tool.active,
-                    tool.activeBg,
-                    tool.unbaked !== undefined,
-                    isDragged
-                  )}
+                  style={{
+                    ...toolBtnStyle(
+                      tool.active,
+                      tool.activeBg,
+                      tool.unbaked !== undefined,
+                      isDragged
+                    ),
+                    touchAction: "none",
+                  }}
                 >
                   <Icon name={tool.icon} size={18} />
                   {renderUnbakedDot(tool.unbaked)}
                 </button>
               )
             })}
+            {secondaryDropTarget?.zone === "bar" && (
+              <span
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  top: 6,
+                  bottom: 6,
+                  left: secondaryDropTarget.indicatorX - 1,
+                  width: 2,
+                  borderRadius: 1,
+                  backgroundColor: accentBorder,
+                  boxShadow: "0 0 6px rgba(96,165,250,0.8)",
+                  pointerEvents: "none",
+                  zIndex: 5,
+                }}
+              />
+            )}
             {overflowTools.length > 0 && (
               <button
+                ref={moreButtonRef}
                 type="button"
                 title={t("transform.moreTools")}
                 aria-label={t("transform.moreTools")}
@@ -442,7 +488,17 @@ export const TransformBar = React.memo(function TransformBar({
                 aria-haspopup="menu"
                 onClick={() => setMoreOpen((v) => !v)}
                 style={{
-                  ...toolBtnStyle(moreOpen, "rgba(255,255,255,0.12)", true),
+                  ...toolBtnStyle(
+                    moreOpen || secondaryDropTarget?.zone === "moreBtn",
+                    secondaryDropTarget?.zone === "moreBtn"
+                      ? "rgba(96,165,250,0.28)"
+                      : "rgba(255,255,255,0.12)",
+                    true
+                  ),
+                  boxShadow:
+                    secondaryDropTarget?.zone === "moreBtn"
+                      ? `0 0 0 1px ${accentBorder}`
+                      : undefined,
                   outline: "none",
                 }}
               >
@@ -453,6 +509,7 @@ export const TransformBar = React.memo(function TransformBar({
           </div>
           {overflowTools.length > 0 && moreOpen && (
             <div
+              ref={overflowMenuRef}
               role="menu"
               className="addhole-inspector-scroll"
               onClick={(e) => e.stopPropagation()}
@@ -474,60 +531,129 @@ export const TransformBar = React.memo(function TransformBar({
                 flexDirection: "column",
                 gap: 2,
                 zIndex: 60,
-                boxShadow: "0 10px 28px rgba(0,0,0,0.38)",
+                boxShadow:
+                  secondaryDropTarget?.zone === "overflow"
+                    ? `0 0 0 1px ${accentBorder}, 0 10px 28px rgba(0,0,0,0.38)`
+                    : "0 10px 28px rgba(0,0,0,0.38)",
               }}
             >
-              {overflowTools.map((tool) => (
-                <button
-                  key={tool.id}
-                  type="button"
-                  role="menuitem"
-                  className="addhole-ctx-btn"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    tool.onClick()
-                  }}
-                  style={{
-                    height: 30,
-                    padding: "0 8px",
-                    border: "none",
-                    borderRadius: Math.max(2, rSm - 2),
-                    backgroundColor: tool.active ? tool.activeBg : "transparent",
-                    color: tool.active ? "#FFFFFF" : "#E2E8F0",
-                    fontSize: 12,
-                    fontWeight: 600,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    cursor: "pointer",
-                    textAlign: "left",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                    <Icon name={tool.icon} size={15} />
-                    <span>{tool.label}</span>
-                    {tool.unbaked && (
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: "50%",
-                          backgroundColor: "#F97316",
-                          flexShrink: 0,
-                        }}
-                      />
-                    )}
-                  </span>
-                  {tool.shortcut && (
-                    <span style={{ fontSize: 11, color: tool.active ? "#E2E8F0" : "#94A3B8" }}>
-                      {tool.shortcut}
+              {overflowTools.map((tool) => {
+                const isDragged =
+                  dragging?.group === "secondary" && dragging.id === tool.id
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    role="menuitem"
+                    data-overflow-tool-id={tool.id}
+                    className="addhole-ctx-btn"
+                    onPointerDown={(e) =>
+                      onToolPointerDown("secondary", tool.id, e, "overflow")
+                    }
+                    onClick={() => {
+                      if (consumeSuppressedClick()) return
+                      setMoreOpen(false)
+                      tool.onClick()
+                    }}
+                    style={{
+                      height: 30,
+                      padding: "0 8px",
+                      border: isDragged ? `1px dashed ${accentBorder}` : "none",
+                      borderRadius: Math.max(2, rSm - 2),
+                      backgroundColor: tool.active
+                        ? tool.activeBg
+                        : isDragged
+                          ? "rgba(255,255,255,0.08)"
+                          : "transparent",
+                      color: tool.active ? "#FFFFFF" : "#E2E8F0",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      cursor: isDragged ? "grabbing" : "pointer",
+                      opacity: isDragged ? 0.5 : 1,
+                      textAlign: "left",
+                      whiteSpace: "nowrap",
+                      userSelect: "none",
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                      <Icon name={tool.icon} size={15} />
+                      <span>{tool.label}</span>
+                      {tool.unbaked && (
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: "50%",
+                            backgroundColor: "#F97316",
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
                     </span>
-                  )}
-                </button>
-              ))}
+                    {tool.shortcut && (
+                      <span style={{ fontSize: 11, color: tool.active ? "#E2E8F0" : "#94A3B8" }}>
+                        {tool.shortcut}
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+              {secondaryDropTarget?.zone === "overflow" && (
+                <span
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    left: 6,
+                    right: 6,
+                    top: secondaryDropTarget.indicatorY - 1,
+                    height: 2,
+                    borderRadius: 1,
+                    backgroundColor: accentBorder,
+                    boxShadow: "0 0 6px rgba(96,165,250,0.8)",
+                    pointerEvents: "none",
+                    zIndex: 5,
+                  }}
+                />
+              )}
+            </div>
+          )}
+          {dragging?.group === "secondary" && draggedSecondaryTool && moreRect && (
+            <div
+              aria-hidden="true"
+              style={{
+                ...glass,
+                position: "absolute",
+                left: dragging.pointerX - moreRect.left,
+                top: dragging.pointerY - moreRect.top,
+                transform: "translate(-50%, -50%)",
+                height: 30,
+                padding: "0 8px",
+                borderRadius: Math.max(2, rSm - 2),
+                border: `1px solid ${accentBorder}`,
+                backgroundColor: draggedSecondaryTool.active
+                  ? draggedSecondaryTool.activeBg
+                  : "rgba(30,41,59,0.92)",
+                color: "#FFFFFF",
+                fontSize: 12,
+                fontWeight: 600,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                whiteSpace: "nowrap",
+                pointerEvents: "none",
+                zIndex: 80,
+                boxShadow: "0 6px 18px rgba(0,0,0,0.45)",
+              }}
+            >
+              <Icon name={draggedSecondaryTool.icon} size={15} />
+              {secondaryDropTarget?.zone !== "bar" && (
+                <span>{draggedSecondaryTool.label}</span>
+              )}
             </div>
           )}
         </div>
@@ -577,30 +703,69 @@ export const TransformBar = React.memo(function TransformBar({
                 cursor: canApplyCurveCut ? "pointer" : "default",
               }}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M5 3v10" />
-                <path d="M2.5 5.5L5 3l2.5 2.5" />
-                <path d="M11 13V3" />
-                <path d="M8.5 10.5L11 13l2.5-2.5" />
-              </svg>
+              <Icon name="invert" size={14} strokeWidth={2.2} />
             </button>
           )}
         </div>
       )}
 
-      {toolMode === "cut" && !textToolActive && cutToolMode !== "curve" && cutToolMode !== "section" && onApplyCut && (
+      {toolMode === "cut" && !textToolActive && cutToolMode === "line" && onApplyLineCut && (
         <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
           <button
             type="button"
+            data-testid="cut-line-apply-btn"
+            disabled={!canApplyLineCut}
+            title={t("inspector.cut.apply")}
+            onClick={() => onApplyLineCut("both")}
+            style={{
+              ...contextualBtnStyle(false),
+              opacity: canApplyLineCut ? 1 : 0.45,
+              cursor: canApplyLineCut ? "pointer" : "default",
+            }}
+          >
+            <span>{t("inspector.cut.actionCut")}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="cut-line-delete-btn"
+            disabled={!canApplyLineCut}
+            title={t("inspector.cut.curveDeleteHint")}
+            onClick={() => onApplyLineCut("deleteSmallest")}
+            onMouseEnter={() => onDeleteCutHoverChange?.(true)}
+            onMouseLeave={() => onDeleteCutHoverChange?.(false)}
+            style={{
+              ...contextualBtnStyle(false),
+              opacity: canApplyLineCut ? 1 : 0.45,
+              cursor: canApplyLineCut ? "pointer" : "default",
+            }}
+          >
+            <span>{t("inspector.cut.actionDeleteCut")}</span>
+          </button>
+          {onInvertCut && (
+            <button
+              type="button"
+              disabled={!canApplyLineCut}
+              title={t("inspector.cut.invert")}
+              aria-label={t("inspector.cut.invert")}
+              onClick={onInvertCut}
+              style={{
+                ...contextualBtnStyle(false),
+                padding: "0 8px",
+                opacity: canApplyLineCut ? 1 : 0.45,
+                cursor: canApplyLineCut ? "pointer" : "default",
+              }}
+            >
+              <Icon name="invert" size={14} strokeWidth={2.2} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {toolMode === "cut" && !textToolActive && cutToolMode !== "curve" && cutToolMode !== "line" && cutToolMode !== "section" && onApplyCut && (
+        <div className="addhole-transform-contextual" style={{ display: "flex", gap: 5, flexWrap: "wrap", justifyContent: "center", position: "relative", zIndex: 1, ...contextualStyleOverride }}>
+          <button
+            type="button"
+            data-testid="cut-apply-btn"
             title={t("inspector.cut.apply")}
             onClick={onApplyCut}
             style={contextualBtnStyle(false)}
@@ -630,21 +795,7 @@ export const TransformBar = React.memo(function TransformBar({
                 padding: "0 8px",
               }}
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M5 3v10" />
-                <path d="M2.5 5.5L5 3l2.5 2.5" />
-                <path d="M11 13V3" />
-                <path d="M8.5 10.5L11 13l2.5-2.5" />
-              </svg>
+              <Icon name="invert" size={14} strokeWidth={2.2} />
             </button>
           )}
         </div>

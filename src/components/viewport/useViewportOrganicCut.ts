@@ -9,22 +9,23 @@ import type {
   ToolMode,
 } from "../../types/editor"
 import { withFirstHitOnly } from "../../three/meshBvh"
-import {
-  applyLiveClipPreview,
-  buildCutPartCavityOverlay,
-  CUT_ACCENT_HEX,
-  CUT_DELETE_EMISSIVE_HEX,
-  CUT_DELETE_HOVER_HEX,
-  CUT_DISCARD_PREVIEW_OPACITY,
-} from "../../three/clippingPreview"
+import { applyLiveClipPreview } from "../../three/clippingPreview"
+import { addSplitPreviewPartsToGroup } from "./cutPreviewHelpers"
 import { createGroupCsgSplitTask, packGeometry } from "../../three/groupCsgWorker"
 import {
   buildOrganicCutterGeometry,
   buildOrganicPreviewPatchGeometry,
+  classifyOrganicCutPieces,
   computeBestFitFrame,
   hasSelfIntersection2D,
   resampleClosedLoop3D,
 } from "../../three/organicCutOps"
+import {
+  disposePreviewGeometries,
+  FAST_CUT_PREVIEW_MIN_TRIS,
+  previewSplitDenseMeshBySurface,
+} from "../../three/fastCutPreview"
+import { computeCurveAutoMarginMm } from "../../three/cutAutoMargin"
 import {
   detectAutoLoopOnMesh,
   sliceMeshLoopClosestToPoint,
@@ -63,7 +64,7 @@ const HANDLE_PICK_RADIUS_TOUCH_PX = 22
 const SEGMENT_PICK_RADIUS_PX = 7
 const SEGMENT_PICK_RADIUS_TOUCH_PX = 16
 const TILT_STEP_RAD = (5 * Math.PI) / 180
-const PREVIEW_DEBOUNCE_MS = 160
+const PREVIEW_DEBOUNCE_MS = 60
 
 function disposeGroupChildren(group: THREE.Group): void {
   while (group.children.length > 0) {
@@ -82,7 +83,7 @@ function disposeGroupChildren(group: THREE.Group): void {
 }
 
 function disposeGeometries(geoms: THREE.BufferGeometry[]): void {
-  for (const g of geoms) g.dispose()
+  disposePreviewGeometries(geoms)
 }
 
 function bboxVolume(geom: THREE.BufferGeometry): number {
@@ -102,7 +103,7 @@ function loopSignature(state: OrganicCutState, meshUuid: string | null): string 
         `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)}`
     )
     .join(";")
-  return `${meshUuid}|${state.marginMm.toFixed(2)}|${(state.edgeBendMm ?? 0).toFixed(2)}|${state.kerfMm.toFixed(3)}|${ptsSig}`
+  return `${meshUuid}|${state.marginMm.toFixed(2)}|${state.flatnessPct.toFixed(1)}|${(state.edgeBendMm ?? 0).toFixed(2)}|${state.kerfMm.toFixed(3)}|${ptsSig}`
 }
 
 function isControlLoopSelfIntersecting(points: OrganicCutPoint[]): boolean {
@@ -206,6 +207,8 @@ export function useViewportOrganicCut({
   } | null>(null)
   const previewTaskRef = React.useRef<{ cancel: () => void } | null>(null)
   const previewTimerRef = React.useRef<number | null>(null)
+  const latestSigRef = React.useRef("")
+  const pendingPreviewSigRef = React.useRef<string | null>(null)
   const lastPreviewDurationMsRef = React.useRef(80)
   const [previewNonce, setPreviewNonce] = React.useState(0)
 
@@ -242,14 +245,6 @@ export function useViewportOrganicCut({
     targetPointCount: number
     planeNormal: THREE.Vector3
     initialPerimeter: number
-  } | null>(null)
-  const altSlidingRef = React.useRef<{
-    pointerId: number
-    wasControlsEnabled: boolean
-    startX: number
-    startY: number
-    anchorLocalPos: THREE.Vector3
-    anchorLocalNormal: THREE.Vector3
   } | null>(null)
   const pointerDownRef = React.useRef<{
     pointerId: number
@@ -408,65 +403,12 @@ export function useViewportOrganicCut({
       hiddenMeshRef.current = mesh
 
       const matA = mesh.material as THREE.MeshStandardMaterial
-      const invert = Boolean(cur.invertDeleteSide)
-      const count = exact.parts.length
-
-      for (let i = 0; i < count; i++) {
-        // Match Plane Cut convention:
-        // - Discarded side (deleted by Delete Cut) is original color and turns red (#F87171) on Delete Cut hover
-        // - Kept side is sky blue (#38BDF8)
-        const isDiscardSide = invert ? i === 0 : i === count - 1
-        const partMat = matA.clone()
-        partMat.clippingPlanes = null
-        partMat.side = THREE.DoubleSide
-        partMat.vertexColors = false
-        if (isDiscardSide) {
-          if (isDeleteHover) {
-            partMat.color.set(CUT_DELETE_HOVER_HEX)
-            partMat.transparent = true
-            partMat.opacity = 0.44
-            partMat.depthWrite = false
-            partMat.emissive.set(CUT_DELETE_EMISSIVE_HEX)
-            partMat.emissiveIntensity = 0.12
-          } else {
-            partMat.transparent = true
-            partMat.opacity = Math.min(matA.opacity, CUT_DISCARD_PREVIEW_OPACITY)
-            partMat.depthWrite = false
-          }
-        } else {
-          partMat.color.set(CUT_ACCENT_HEX)
-          partMat.transparent = matA.opacity < 1
-          partMat.opacity = matA.opacity
-          partMat.depthWrite = matA.opacity >= 1
-          partMat.emissive.set("#000000")
-          partMat.emissiveIntensity = 0
-        }
-        partMat.needsUpdate = true
-
-        const partMesh = new THREE.Mesh(exact.parts[i], partMat)
-        partMesh.userData = { sharedGeometry: true }
-        partMesh.matrixAutoUpdate = false
-        partMesh.matrix.copy(matW)
-        partMesh.updateMatrixWorld(true)
-        partMesh.renderOrder = isDiscardSide ? 1 : 0
-        partMesh.raycast = () => {}
-        group.add(partMesh)
-        const partGeom = exact.parts[i]
-        const partTriCount = partGeom.index
-          ? Math.floor(partGeom.index.count / 3)
-          : Math.floor((partGeom.getAttribute("position")?.count ?? 0) / 3)
-        if (!isDiscardSide && partTriCount <= 50_000) {
-          const cavityOverlay = buildCutPartCavityOverlay(
-            partGeom,
-            partMat,
-            partMesh.renderOrder + 1
-          )
-          cavityOverlay.matrixAutoUpdate = false
-          cavityOverlay.matrix.copy(matW)
-          cavityOverlay.updateMatrixWorld(true)
-          group.add(cavityOverlay)
-        }
-      }
+      const discardMask = classifyOrganicCutPieces(
+        exact.parts,
+        pts,
+        Boolean(cur.invertDeleteSide)
+      )
+      addSplitPreviewPartsToGroup(group, exact.parts, discardMask, matA, matW, isDeleteHover)
     } else {
       restoreHiddenMesh()
     }
@@ -549,7 +491,7 @@ export function useViewportOrganicCut({
       if (pts.length >= 3) {
         const preview = buildOrganicPreviewPatchGeometry(pts, {
           marginMm: cur.marginMm,
-          flatnessPct: 0,
+          flatnessPct: cur.flatnessPct,
           kerfMm: cur.kerfMm,
           edgeBendMm: cur.edgeBendMm ?? 0,
         })
@@ -642,16 +584,18 @@ export function useViewportOrganicCut({
   const currentSig = active ? loopSignature(organicCutState, currentMeshUuid) : ""
 
   React.useEffect(() => {
+    latestSigRef.current = currentSig
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current)
       previewTimerRef.current = null
     }
-    if (previewTaskRef.current) {
-      previewTaskRef.current.cancel()
-      previewTaskRef.current = null
-    }
 
     if (!active || !currentSig) {
+      pendingPreviewSigRef.current = null
+      if (previewTaskRef.current) {
+        previewTaskRef.current.cancel()
+        previewTaskRef.current = null
+      }
       if (exactPreviewRef.current) {
         disposeGeometries(exactPreviewRef.current.parts)
         exactPreviewRef.current = null
@@ -662,6 +606,7 @@ export function useViewportOrganicCut({
     }
 
     if (exactPreviewRef.current?.sig === currentSig) {
+      pendingPreviewSigRef.current = null
       rebuildVisuals()
       return
     }
@@ -676,27 +621,27 @@ export function useViewportOrganicCut({
       : posAttr
         ? Math.floor(posAttr.count / 3)
         : 0
-    const debounceMs =
-      meshTriCount > 100_000
-        ? 450
-        : meshTriCount > 30_000
-          ? 320
-          : lastPreviewDurationMsRef.current > 400
-            ? Math.min(480, Math.round(lastPreviewDurationMsRef.current * 0.7))
-            : PREVIEW_DEBOUNCE_MS
+    const useFastPreview = meshTriCount >= FAST_CUT_PREVIEW_MIN_TRIS
+    const debounceMs = useFastPreview
+      ? 40
+      : lastPreviewDurationMsRef.current > 400
+        ? Math.min(260, Math.round(lastPreviewDurationMsRef.current * 0.4))
+        : PREVIEW_DEBOUNCE_MS
 
-    previewTimerRef.current = window.setTimeout(() => {
-      previewTimerRef.current = null
-      if (draggingRef.current || loopMovingRef.current || altSlidingRef.current) return
+    const runWorkerPreview = (targetSig: string) => {
+      if (draggingRef.current || loopMovingRef.current) return
       const mesh = getTargetMesh()
       const cur = stateRef.current
       if (!mesh || !cur.closed || cur.points.length < 3) return
+      if (loopSignature(cur, mesh.geometry.uuid) !== targetSig) return
 
       const built = buildOrganicCutterGeometry(cur.points, {
         marginMm: cur.marginMm,
-        flatnessPct: 0,
+        flatnessPct: cur.flatnessPct,
         kerfMm: cur.kerfMm,
         edgeBendMm: cur.edgeBendMm ?? 0,
+        curveSamples: 40,
+        subdivisions: 1,
       })
       if (!built) return
 
@@ -709,27 +654,83 @@ export function useViewportOrganicCut({
       built.geometry.dispose()
       previewTaskRef.current = task
 
+      const finish = () => {
+        if (previewTaskRef.current === task) {
+          previewTaskRef.current = null
+        }
+        const nextSig = pendingPreviewSigRef.current
+        pendingPreviewSigRef.current = null
+        if (nextSig && nextSig === latestSigRef.current && nextSig !== exactPreviewRef.current?.sig) {
+          runWorkerPreview(nextSig)
+        }
+      }
+
       task.promise
         .then((parts) => {
-          if (previewTaskRef.current !== task) {
+          const isStale = previewTaskRef.current !== task || targetSig !== latestSigRef.current
+          if (isStale) {
             disposeGeometries(parts)
+            finish()
             return
           }
           lastPreviewDurationMsRef.current = performance.now() - startedAt
-          previewTaskRef.current = null
           parts.sort((a, b) => bboxVolume(b) - bboxVolume(a))
-
           if (exactPreviewRef.current) {
             disposeGeometries(exactPreviewRef.current.parts)
           }
-          exactPreviewRef.current = { sig: currentSig, parts }
+          exactPreviewRef.current = { sig: targetSig, parts }
           rebuildVisuals()
+          finish()
         })
-        .catch(() => {
-          if (previewTaskRef.current === task) {
-            previewTaskRef.current = null
+        .catch((err) => {
+          if (!(err instanceof Error && (err.name === "AbortError" || /cancel/i.test(err.message)))) {
+            console.warn("[Addhole Curve Cut preview]", err)
           }
+          finish()
         })
+    }
+
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null
+      if (draggingRef.current || loopMovingRef.current) return
+      const mesh = getTargetMesh()
+      const cur = stateRef.current
+      if (!mesh || !cur.closed || cur.points.length < 3) return
+      if (loopSignature(cur, mesh.geometry.uuid) !== currentSig) return
+
+      if (useFastPreview) {
+        const patch = buildOrganicPreviewPatchGeometry(cur.points, {
+          marginMm: cur.marginMm,
+          flatnessPct: cur.flatnessPct,
+          kerfMm: cur.kerfMm,
+          edgeBendMm: cur.edgeBendMm ?? 0,
+          curveSamples: 40,
+          subdivisions: 1,
+        })
+        if (!patch) return
+        const fastParts = previewSplitDenseMeshBySurface(
+          mesh.geometry,
+          patch.geometry
+        )
+        patch.geometry.dispose()
+        if (currentSig !== latestSigRef.current) {
+          disposeGeometries(fastParts)
+          return
+        }
+        if (exactPreviewRef.current) {
+          disposeGeometries(exactPreviewRef.current.parts)
+        }
+        exactPreviewRef.current = { sig: currentSig, parts: fastParts }
+        rebuildVisuals()
+        return
+      }
+
+      if (previewTaskRef.current) {
+        // Keep Manifold WASM warm: queue latest signature instead of killing worker
+        pendingPreviewSigRef.current = currentSig
+        return
+      }
+      runWorkerPreview(currentSig)
     }, debounceMs)
 
     return () => {
@@ -1071,10 +1072,6 @@ export function useViewportOrganicCut({
         if (controls) controls.enabled = loopMovingRef.current.wasControlsEnabled
         loopMovingRef.current = null
       }
-      if (altSlidingRef.current) {
-        if (controls) controls.enabled = altSlidingRef.current.wasControlsEnabled
-        altSlidingRef.current = null
-      }
       dom.style.cursor = "crosshair"
     }
 
@@ -1194,17 +1191,25 @@ export function useViewportOrganicCut({
       if (isPrimaryBtn && (e.altKey || isLoopMode)) {
         const hit = raycastTarget(e.clientX, e.clientY, false)
         if (hit) {
-          const controls = cameraRef.current?.controls
-          altSlidingRef.current = {
-            pointerId: e.pointerId,
-            wasControlsEnabled: controls ? controls.enabled : true,
-            startX: e.clientX,
-            startY: e.clientY,
-            anchorLocalPos: hit.localPos.clone(),
-            anchorLocalNormal: hit.localNormal.clone(),
-          }
-          if (controls) controls.enabled = false
           updateAutoLoopHover(e.clientX, e.clientY, true, e.shiftKey)
+          const loop = autoLoopPreviewRef.current
+          if (loop && loop.points.length >= 3) {
+            const mesh = getTargetMesh()
+            const autoMargin = mesh ? computeCurveAutoMarginMm(mesh, loop.points) : null
+            onChangeRef.current?.((prev) => {
+              pushHistory(prev)
+              return {
+                ...prev,
+                points: loop.points,
+                closed: true,
+                ...(autoMargin !== null ? { marginMm: autoMargin } : {}),
+              }
+            })
+            autoLoopPreviewRef.current = null
+            pointerDownRef.current = null
+            setPreviewNonce((n) => n + 1)
+            rebuildVisuals()
+          }
           e.stopPropagation()
         }
       }
@@ -1218,7 +1223,7 @@ export function useViewportOrganicCut({
       }
       if (
         !isTouch &&
-        (draggingRef.current || altSlidingRef.current || loopMovingRef.current) &&
+        (draggingRef.current || loopMovingRef.current) &&
         e.buttons === 0
       ) {
         releaseControls()
@@ -1293,72 +1298,6 @@ export function useViewportOrganicCut({
               closed: true,
             }))
           })
-        }
-        e.stopPropagation()
-        return
-      }
-
-      if (altSlidingRef.current) {
-        const slide = altSlidingRef.current
-        if (e.pointerId !== slide.pointerId) return
-        const dragDx = e.clientX - slide.startX
-        const dragDy = e.clientY - slide.startY
-        const dragDist = Math.hypot(dragDx, dragDy)
-        const minOrientPx = isTouch ? 10 : 6
-        if (dragDist >= minOrientPx) {
-          const mesh = getTargetMesh()
-          const cam = cameraRef.current?.getCamera()
-          if (mesh && cam) {
-            const triCount = mesh.geometry.index
-              ? Math.floor(mesh.geometry.index.count / 3)
-              : Math.floor((mesh.geometry.getAttribute("position")?.count ?? 0) / 3)
-            const now = performance.now()
-            if (now - lastHoverMoveRef.current >= (triCount > 100_000 ? 50 : 25)) {
-              lastHoverMoveRef.current = now
-              let planeNormalWorld: THREE.Vector3
-              if (e.shiftKey) {
-                planeNormalWorld = new THREE.Vector3(0, 0, 1)
-              } else {
-                const viewDir = new THREE.Vector3()
-                cam.getWorldDirection(viewDir)
-                const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion)
-                const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion)
-                const dragDirWorld = camRight
-                  .multiplyScalar(dragDx)
-                  .addScaledVector(camUp, -dragDy)
-                  .normalize()
-                planeNormalWorld = new THREE.Vector3()
-                  .crossVectors(dragDirWorld, viewDir)
-                  .normalize()
-              }
-              const invRot = new THREE.Quaternion()
-              mesh.matrixWorld.decompose(new THREE.Vector3(), invRot, new THREE.Vector3())
-              invRot.invert()
-              const planeNormalLocal = planeNormalWorld
-                .clone()
-                .applyQuaternion(invRot)
-                .normalize()
-              const slice = sliceMeshLoopClosestToPoint(
-                mesh.geometry,
-                slide.anchorLocalPos,
-                planeNormalLocal
-              )
-              if (slice && slice.isClosed && slice.points.length >= 3) {
-                const ptCount = stateRef.current.autoLoopPoints
-                autoLoopPreviewRef.current = {
-                  points: resampleSlicePolyline(slice.points, ptCount, planeNormalLocal),
-                  rawLoop: slice.points,
-                  perimeterMm: slice.perimeter,
-                  bestAngleRad: 0,
-                  planeNormal: planeNormalLocal,
-                  isClosed: true,
-                }
-                rebuildVisuals()
-              }
-            }
-          }
-        } else {
-          updateAutoLoopHover(e.clientX, e.clientY, false, e.shiftKey)
         }
         e.stopPropagation()
         return
@@ -1491,27 +1430,6 @@ export function useViewportOrganicCut({
         return
       }
 
-      if (altSlidingRef.current) {
-        if (e.pointerId !== altSlidingRef.current.pointerId) return
-        const loop = autoLoopPreviewRef.current
-        releaseControls()
-        if (loop && loop.points.length >= 3) {
-          onChangeRef.current?.((prev) => {
-            pushHistory(prev)
-            return {
-              ...prev,
-              points: loop.points,
-              closed: true,
-            }
-          })
-          autoLoopPreviewRef.current = null
-          setPreviewNonce((n) => n + 1)
-          rebuildVisuals()
-        }
-        e.stopPropagation()
-        return
-      }
-
       if (draggingRef.current) {
         if (e.pointerId !== draggingRef.current.pointerId) return
         const draggedIdx = draggingRef.current.pointIdx
@@ -1522,7 +1440,15 @@ export function useViewportOrganicCut({
           !stateRef.current.closed &&
           stateRef.current.points.length >= 3
         ) {
-          onChangeRef.current?.((prev) => ({ ...prev, closed: true }))
+          const mesh = getTargetMesh()
+          const autoMargin = mesh
+            ? computeCurveAutoMarginMm(mesh, stateRef.current.points)
+            : null
+          onChangeRef.current?.((prev) => ({
+            ...prev,
+            closed: true,
+            ...(autoMargin !== null ? { marginMm: autoMargin } : {}),
+          }))
         }
         setPreviewNonce((n) => n + 1)
         rebuildVisuals()
@@ -1588,10 +1514,7 @@ export function useViewportOrganicCut({
     }
 
     const onWheel = (e: WheelEvent) => {
-      if (
-        (e.altKey && (autoLoopPreviewRef.current || altSlidingRef.current)) ||
-        altSlidingRef.current
-      ) {
+      if (e.altKey && autoLoopPreviewRef.current) {
         e.preventDefault()
         e.stopPropagation()
         tiltAngleRef.current += e.deltaY > 0 ? TILT_STEP_RAD : -TILT_STEP_RAD
@@ -1660,7 +1583,15 @@ export function useViewportOrganicCut({
       } else if (e.key === "Enter") {
         if (!stateRef.current.closed && stateRef.current.points.length >= 3) {
           e.preventDefault()
-          onChangeRef.current?.((prev) => ({ ...prev, closed: true }))
+          const mesh = getTargetMesh()
+          const autoMargin = mesh
+            ? computeCurveAutoMarginMm(mesh, stateRef.current.points)
+            : null
+          onChangeRef.current?.((prev) => ({
+            ...prev,
+            closed: true,
+            ...(autoMargin !== null ? { marginMm: autoMargin } : {}),
+          }))
         }
       } else if (e.key === "Shift" && lastPointerClientRef.current) {
         const hasPlacedLoop =
@@ -1696,7 +1627,7 @@ export function useViewportOrganicCut({
         }
         return
       }
-      if (e.key === "Alt" && !altSlidingRef.current && autoLoopPreviewRef.current) {
+      if (e.key === "Alt" && autoLoopPreviewRef.current) {
         autoLoopPreviewRef.current = null
         rebuildVisuals()
       }

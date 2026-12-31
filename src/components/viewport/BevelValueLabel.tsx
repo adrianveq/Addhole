@@ -49,15 +49,19 @@ export function BevelValueLabel({
     return () => cancelAnimationFrame(raf)
   }, [focusToken, label.entryId, isDragging])
 
+  const nextProfile: BevelProfile = label.profile === "fillet" ? "chamfer" : "fillet"
+
   const parseInput = (
     raw: string
   ): { sizeMm: number; profile?: BevelProfile } | null => {
     const cleaned = raw.replace(/,/g, ".").trim()
-    if (!cleaned || cleaned === "-") return null
+    if (!cleaned) return null
+    const profile: BevelProfile | undefined = cleaned.startsWith("-")
+      ? nextProfile
+      : undefined
+    if (cleaned === "-") return { sizeMm: label.sizeMm, profile }
     const parsed = parseFloat(cleaned)
     if (!Number.isFinite(parsed)) return null
-    const profile: BevelProfile | undefined =
-      parsed < 0 ? "fillet" : parsed > 0 ? "chamfer" : undefined
     const sizeMm = Math.max(
       0,
       Math.min(
@@ -88,7 +92,6 @@ export function BevelValueLabel({
     onCommit(label.entryId, nextMm)
   }
 
-  const nextProfile: BevelProfile = label.profile === "fillet" ? "chamfer" : "fillet"
   const hasLeader =
     typeof label.tipX === "number" &&
     typeof label.tipY === "number" &&

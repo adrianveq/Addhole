@@ -321,10 +321,13 @@ workerScope.onmessage = async (event) => {
       const solid = unpackGeometry(request.solid)
       const hole = unpackGeometry(request.hole)
       try {
-        const result =
+        const raw =
           request.type === "intersect"
             ? intersectKeepingVoids(solid, hole)
             : subtractKeepingVoids(solid, [{ geometry: hole }])
+        const repaired = tryFastWatertightRepair(raw, { manifoldApi: getManifoldApi() })
+        const result = repaired.repaired && repaired.geometry !== raw ? repaired.geometry : raw
+        if (result !== raw) raw.dispose()
         postProgress(id, 0.9)
         postGeometry(id, result)
         result.dispose()
