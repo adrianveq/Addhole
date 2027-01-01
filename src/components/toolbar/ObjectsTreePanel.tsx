@@ -1022,6 +1022,7 @@ export function ObjectsTreePanel({
             patchObject={patchObject}
             beginHistorySession={beginHistorySession}
             sceneRef={sceneRef}
+            onClose={() => setColorPopoverId(null)}
           />
         )}
       </div>
@@ -1980,6 +1981,7 @@ export function ObjectsTreePanel({
                       patchObject={patchObject}
                       beginHistorySession={beginHistorySession}
                       sceneRef={sceneRef}
+                      onClose={() => setColorPopoverId(null)}
                     />
                   )}
                 </div>
@@ -2441,10 +2443,11 @@ export function ObjectsTreePanel({
             onPointerDown={(e) => {
               e.stopPropagation()
               const startY = e.clientY
-              const startH = objectsListHeight
+              const minH = isPortraitMobile ? 124 : 88
+              const startH = Math.max(minH, objectsListHeight)
               const onMove = (ev: PointerEvent) =>
                 setObjectsListHeight(
-                  THREE.MathUtils.clamp(startH + (ev.clientY - startY), 88, 520)
+                  THREE.MathUtils.clamp(startH + (ev.clientY - startY), minH, 520)
                 )
               const onUp = () => {
                 window.removeEventListener("pointermove", onMove)

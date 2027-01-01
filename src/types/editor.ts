@@ -959,6 +959,8 @@ export interface SceneObject {
   primitiveParams?: PrimitiveParams
   /** UI flag: primitive shape controls were applied/dismissed independently of edge bevel. */
   primitiveShapeApplied?: boolean
+  /** Per-parameter UI flags: individual primitive shape sliders were accepted/dismissed. */
+  primitiveAppliedParams?: Partial<Record<keyof PrimitiveParams | "prismWalls", boolean>>
   /** UI flag: primitive edge controls were applied/dismissed independently of shape params. */
   primitiveEdgesApplied?: boolean
   vectorData?: VectorShapeData

@@ -45,7 +45,11 @@ import { ScaleSection } from "./inspector/ScaleSection"
 import { PositionSection } from "./inspector/PositionSection"
 import { RotationSection } from "./inspector/RotationSection"
 import { EdgeBevelSection } from "./inspector/EdgeBevelSection"
-import { PrimitiveDimensionsSection } from "./inspector/PrimitiveDimensionsSection"
+import {
+  hasVisiblePrimitiveShapeControls,
+  PrimitiveDimensionsSection,
+  type PrimitiveShapeParamKey,
+} from "./inspector/PrimitiveDimensionsSection"
 import { InflateSection } from "./inspector/InflateSection"
 import { DeformSection } from "./inspector/DeformSection"
 import { CutSection } from "./inspector/CutSection"
@@ -370,7 +374,6 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     selectedObj,
     inspectorCollapsed,
     isEditingText,
-    panelRef,
     patchObject,
     beginHistorySession,
     sceneRef,
@@ -524,19 +527,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   }, [inspectorCollapsed])
 
   const showPrimitiveShapeControls =
-    isSingleMeshSelected &&
-    !selectedObj.primitiveShapeApplied &&
-    Boolean(
-      selectedObj.primitiveKind === "cylinder" ||
-        selectedObj.primitiveKind === "cone" ||
-        selectedObj.primitiveKind === "pyramid" ||
-        selectedObj.primitiveKind === "prism" ||
-        selectedObj.primitiveKind === "sphere" ||
-        selectedObj.primitiveKind === "hemisphere" ||
-        selectedObj.primitiveKind === "torus" ||
-        selectedObj.primitiveKind === "pipe" ||
-        selectedObj.primitiveKind === "arch"
-    )
+    isSingleMeshSelected && hasVisiblePrimitiveShapeControls(selectedObj)
   const showPrimitiveEdgeControls =
     isSingleMeshSelected && !selectedObj.primitiveEdgesApplied && Boolean(edgeKind)
   const hasPrimitiveSection = showPrimitiveShapeControls || showPrimitiveEdgeControls
@@ -548,12 +539,18 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     isTransformLikeTool &&
     !isMobilePortrait
 
-  const handleApplyPrimitiveShape = React.useCallback(() => {
-    patchObject(selectedObj.id, (object) => ({
-      ...object,
-      primitiveShapeApplied: true,
-    }))
-  }, [patchObject, selectedObj.id])
+  const handleApplyPrimitiveParam = React.useCallback(
+    (key: PrimitiveShapeParamKey) => {
+      patchObject(selectedObj.id, (object) => ({
+        ...object,
+        primitiveAppliedParams: {
+          ...object.primitiveAppliedParams,
+          [key]: true,
+        },
+      }))
+    },
+    [patchObject, selectedObj.id]
+  )
 
   const handleApplyPrimitiveEdges = React.useCallback(() => {
     patchObject(selectedObj.id, (object) => ({
@@ -581,7 +578,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           updateRingDimension={updateRingDimension}
           primitiveParams={primitiveParams}
           updatePrimitiveParams={updatePrimitiveParams}
-          onBakePrimitive={handleApplyPrimitiveShape}
+          onAcceptParam={handleApplyPrimitiveParam}
           accent={accent}
         />
       )}
@@ -622,10 +619,10 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         const isMobile = isPortraitMobileViewport(window.innerWidth, window.innerHeight)
         const startY = event.clientY
         if (isMobile) {
-          const startHeight = resolvedMobileHeight
+          const startHeight = Math.max(124, resolvedMobileHeight)
           const onMove = (moveEvent: PointerEvent) => {
             const next = startHeight + (moveEvent.clientY - startY)
-            updateMobileHeight(Math.max(88, Math.min(520, next)))
+            updateMobileHeight(Math.max(124, Math.min(520, next)))
           }
           const onUp = () => {
             window.removeEventListener("pointermove", onMove)

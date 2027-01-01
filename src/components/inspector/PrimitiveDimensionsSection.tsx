@@ -15,6 +15,33 @@ import { IntSliderRow } from "./InspectorSliderRow"
 import { limitToTwoDecimals, sectionTitle } from "./shared"
 import { useT } from "../../i18n/LanguageContext"
 
+export type PrimitiveShapeParamKey = keyof PrimitiveParams | "prismWalls"
+
+export function hasVisiblePrimitiveShapeControls(obj: SceneObject): boolean {
+  if (obj.primitiveShapeApplied) return false
+  const applied = obj.primitiveAppliedParams
+  switch (obj.primitiveKind) {
+    case "prism":
+      return !applied?.prismWalls
+    case "cylinder":
+      return !applied?.sides
+    case "pipe":
+      return true
+    case "cone":
+    case "pyramid":
+      return !applied?.sides || !applied?.topRatio
+    case "sphere":
+    case "hemisphere":
+      return !applied?.segments
+    case "torus":
+      return true
+    case "arch":
+      return !applied?.segments || !applied?.archRatio
+    default:
+      return false
+  }
+}
+
 export interface PrimitiveDimensionsSectionProps {
   selectedObj: SceneObject
   lengthUnit: LengthUnit
@@ -43,7 +70,7 @@ export interface PrimitiveDimensionsSectionProps {
     partial: Partial<PrimitiveParams>,
     recordHistoryOverride?: boolean
   ) => void
-  onBakePrimitive?: () => void
+  onAcceptParam?: (key: PrimitiveShapeParamKey) => void
   accent: string
 }
 
@@ -61,13 +88,18 @@ export function PrimitiveDimensionsSection({
   updateRingDimension,
   primitiveParams,
   updatePrimitiveParams,
-  onBakePrimitive,
+  onAcceptParam,
   accent,
 }: PrimitiveDimensionsSectionProps) {
   const t = useT()
   const acceptTitle = t("inspector.prim.accept")
   const kind = selectedObj.primitiveKind
   const defaults = getPrimitiveParamDefaults(kind)
+  const applied = selectedObj.primitiveAppliedParams
+  const showParam = (key: PrimitiveShapeParamKey) => !applied?.[key]
+  const acceptParam = onAcceptParam
+    ? (key: PrimitiveShapeParamKey) => () => onAcceptParam(key)
+    : undefined
   const showShapeParams =
     kind === "cylinder" ||
     kind === "cone" ||
@@ -80,7 +112,7 @@ export function PrimitiveDimensionsSection({
 
   return (
     <>
-      {selectedObj.primitiveKind === "prism" && (
+      {selectedObj.primitiveKind === "prism" && showParam("prismWalls") && (
         <IntSliderRow
           label={t("inspector.prim.wallsOf", { kind: t("prim.prism") })}
           value={prismWalls}
@@ -89,7 +121,7 @@ export function PrimitiveDimensionsSection({
           max={32}
           accent={accent}
           acceptTitle={acceptTitle}
-          onAccept={onBakePrimitive}
+          onAccept={acceptParam?.("prismWalls")}
           onChange={(walls, rec) => {
             if (rec) prismEditSessionRef.current = null
             updatePrismWalls(walls)
@@ -229,7 +261,7 @@ export function PrimitiveDimensionsSection({
             gap: 8,
           }}
         >
-          {(kind === "cylinder" || kind === "pipe") && (
+          {(kind === "cylinder" || kind === "pipe") && showParam("sides") && (
             <IntSliderRow
               label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
               value={primitiveParams.sides}
@@ -238,63 +270,71 @@ export function PrimitiveDimensionsSection({
               max={64}
               accent={accent}
               acceptTitle={acceptTitle}
-              onAccept={onBakePrimitive}
+              onAccept={acceptParam?.("sides")}
               onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
             />
           )}
           {kind === "cone" && (
             <>
-              <IntSliderRow
-                label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
-                value={primitiveParams.sides}
-                defaultValue={defaults.sides}
-                min={3}
-                max={64}
-                accent={accent}
-                acceptTitle={acceptTitle}
-                onAccept={onBakePrimitive}
-                onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
-              />
-              <IntSliderRow
-                label={t("inspector.prim.topRadius")}
-                value={Math.round(primitiveParams.topRatio * 100)}
-                defaultValue={Math.round(defaults.topRatio * 100)}
-                min={0}
-                max={100}
-                accent={accent}
-                acceptTitle={acceptTitle}
-                onAccept={onBakePrimitive}
-                onChange={(pct, rec) => updatePrimitiveParams({ topRatio: pct / 100 }, rec)}
-              />
+              {showParam("sides") && (
+                <IntSliderRow
+                  label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
+                  value={primitiveParams.sides}
+                  defaultValue={defaults.sides}
+                  min={3}
+                  max={64}
+                  accent={accent}
+                  acceptTitle={acceptTitle}
+                  onAccept={acceptParam?.("sides")}
+                  onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
+                />
+              )}
+              {showParam("topRatio") && (
+                <IntSliderRow
+                  label={t("inspector.prim.topRadius")}
+                  value={Math.round(primitiveParams.topRatio * 100)}
+                  defaultValue={Math.round(defaults.topRatio * 100)}
+                  min={0}
+                  max={100}
+                  accent={accent}
+                  acceptTitle={acceptTitle}
+                  onAccept={acceptParam?.("topRatio")}
+                  onChange={(pct, rec) => updatePrimitiveParams({ topRatio: pct / 100 }, rec)}
+                />
+              )}
             </>
           )}
           {kind === "pyramid" && (
             <>
-              <IntSliderRow
-                label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
-                value={primitiveParams.sides}
-                defaultValue={defaults.sides}
-                min={3}
-                max={24}
-                accent={accent}
-                acceptTitle={acceptTitle}
-                onAccept={onBakePrimitive}
-                onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
-              />
-              <IntSliderRow
-                label={t("inspector.prim.topRadius")}
-                value={Math.round(primitiveParams.topRatio * 100)}
-                defaultValue={Math.round(defaults.topRatio * 100)}
-                min={0}
-                max={100}
-                accent={accent}
-                acceptTitle={acceptTitle}
-                onAccept={onBakePrimitive}
-                onChange={(pct, rec) => updatePrimitiveParams({ topRatio: pct / 100 }, rec)}
-              />
+              {showParam("sides") && (
+                <IntSliderRow
+                  label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
+                  value={primitiveParams.sides}
+                  defaultValue={defaults.sides}
+                  min={3}
+                  max={24}
+                  accent={accent}
+                  acceptTitle={acceptTitle}
+                  onAccept={acceptParam?.("sides")}
+                  onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
+                />
+              )}
+              {showParam("topRatio") && (
+                <IntSliderRow
+                  label={t("inspector.prim.topRadius")}
+                  value={Math.round(primitiveParams.topRatio * 100)}
+                  defaultValue={Math.round(defaults.topRatio * 100)}
+                  min={0}
+                  max={100}
+                  accent={accent}
+                  acceptTitle={acceptTitle}
+                  onAccept={acceptParam?.("topRatio")}
+                  onChange={(pct, rec) => updatePrimitiveParams({ topRatio: pct / 100 }, rec)}
+                />
+              )}
             </>
           )}
-          {(kind === "sphere" || kind === "hemisphere") && (
+          {(kind === "sphere" || kind === "hemisphere") && showParam("segments") && (
             <IntSliderRow
               label={t("inspector.prim.segmentsOf", { kind: t(`prim.${kind}`) })}
               value={primitiveParams.segments}
@@ -303,58 +343,68 @@ export function PrimitiveDimensionsSection({
               max={48}
               accent={accent}
               acceptTitle={acceptTitle}
-              onAccept={onBakePrimitive}
+              onAccept={acceptParam?.("segments")}
               onChange={(segments, rec) => updatePrimitiveParams({ segments }, rec)}
             />
           )}
           {kind === "torus" && (
             <>
-              <IntSliderRow
-                label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
-                value={primitiveParams.sides}
-                defaultValue={defaults.sides}
-                min={6}
-                max={48}
-                accent={accent}
-                acceptTitle={acceptTitle}
-                onAccept={onBakePrimitive}
-                onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
-              />
-              <IntSliderRow
-                label={t("inspector.prim.tubeSegments")}
-                value={primitiveParams.tubeSegments}
-                defaultValue={defaults.tubeSegments}
-                min={4}
-                max={24}
-                accent={accent}
-                acceptTitle={acceptTitle}
-                onAccept={onBakePrimitive}
-                onChange={(tubeSegments, rec) => updatePrimitiveParams({ tubeSegments }, rec)}
-              />
+              {showParam("sides") && (
+                <IntSliderRow
+                  label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
+                  value={primitiveParams.sides}
+                  defaultValue={defaults.sides}
+                  min={6}
+                  max={48}
+                  accent={accent}
+                  acceptTitle={acceptTitle}
+                  onAccept={acceptParam?.("sides")}
+                  onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
+                />
+              )}
+              {showParam("tubeSegments") && (
+                <IntSliderRow
+                  label={t("inspector.prim.tubeSegments")}
+                  value={primitiveParams.tubeSegments}
+                  defaultValue={defaults.tubeSegments}
+                  min={4}
+                  max={24}
+                  accent={accent}
+                  acceptTitle={acceptTitle}
+                  onAccept={acceptParam?.("tubeSegments")}
+                  onChange={(tubeSegments, rec) => updatePrimitiveParams({ tubeSegments }, rec)}
+                />
+              )}
             </>
           )}
           {kind === "arch" && (
             <>
-              <IntSliderRow
-                label={t("inspector.prim.segmentsOf", { kind: t(`prim.${kind}`) })}
-                value={primitiveParams.segments}
-                defaultValue={defaults.segments}
-                min={4}
-                max={36}
-                accent={accent}
-                acceptTitle={acceptTitle}
-                onAccept={onBakePrimitive}
-                onChange={(segments, rec) => updatePrimitiveParams({ segments }, rec)}
-              />
-              <IntSliderRow
-                label={t("inspector.prim.archRatio")}
-                value={Math.round(primitiveParams.archRatio * 100)}
-                defaultValue={Math.round(defaults.archRatio * 100)}
-                min={20}
-                max={85}
-                accent={accent}
-                onChange={(pct, rec) => updatePrimitiveParams({ archRatio: pct / 100 }, rec)}
-              />
+              {showParam("segments") && (
+                <IntSliderRow
+                  label={t("inspector.prim.segmentsOf", { kind: t(`prim.${kind}`) })}
+                  value={primitiveParams.segments}
+                  defaultValue={defaults.segments}
+                  min={4}
+                  max={36}
+                  accent={accent}
+                  acceptTitle={acceptTitle}
+                  onAccept={acceptParam?.("segments")}
+                  onChange={(segments, rec) => updatePrimitiveParams({ segments }, rec)}
+                />
+              )}
+              {showParam("archRatio") && (
+                <IntSliderRow
+                  label={t("inspector.prim.archRatio")}
+                  value={Math.round(primitiveParams.archRatio * 100)}
+                  defaultValue={Math.round(defaults.archRatio * 100)}
+                  min={20}
+                  max={85}
+                  accent={accent}
+                  acceptTitle={acceptTitle}
+                  onAccept={acceptParam?.("archRatio")}
+                  onChange={(pct, rec) => updatePrimitiveParams({ archRatio: pct / 100 }, rec)}
+                />
+              )}
             </>
           )}
         </div>

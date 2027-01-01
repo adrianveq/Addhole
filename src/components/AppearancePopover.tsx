@@ -859,6 +859,7 @@ export function ObjectsListAppearancePopover({
   patchObject,
   beginHistorySession,
   sceneRef,
+  onClose,
 }: {
   object: SceneObject
   glass: React.CSSProperties
@@ -872,6 +873,7 @@ export function ObjectsListAppearancePopover({
   ) => void
   beginHistorySession: () => void
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
+  onClose?: () => void
 }) {
   const colorEditSessionRef = React.useRef<string | null>(null)
   const {
@@ -933,6 +935,33 @@ export function ObjectsListAppearancePopover({
       window.removeEventListener("resize", updatePosition)
     }
   }, [updatePosition, object.id, object.isHole])
+
+  React.useEffect(() => {
+    if (!onClose) return
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (popoverRef.current?.contains(target)) return
+      if (anchorRef.current?.parentElement?.contains(target)) return
+      if (appearanceColorPickingRef.current) {
+        appearanceColorPickingRef.current = false
+        colorEditSessionRef.current = null
+        return
+      }
+      onClose()
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation()
+        onClose()
+      }
+    }
+    document.addEventListener("pointerdown", handlePointerDown, true)
+    window.addEventListener("keydown", handleKeyDown, true)
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown, true)
+      window.removeEventListener("keydown", handleKeyDown, true)
+    }
+  }, [onClose, appearanceColorPickingRef])
 
   return (
     <>

@@ -313,7 +313,7 @@ export const TransformBar = React.memo(function TransformBar({
     secondaryCount: secondaryTools.length,
   })
 
-  const leftBound = 14 + 298 + 12
+  const leftBound = 14 + Math.max(298, objectsPanelWidth ?? 298) + 12
   const rightBound = 14 + (inspectorPanelWidth ?? objectsPanelWidth ?? 308) + 12
   const availableBarWidth = isPortraitMobile
     ? viewportWidth - 16

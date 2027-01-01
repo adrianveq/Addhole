@@ -6,7 +6,6 @@ export interface UseInspectorAppearancePopoverOptions {
   selectedObj: SceneObject
   inspectorCollapsed: boolean
   isEditingText: boolean
-  panelRef: React.RefObject<HTMLDivElement | null>
   patchObject: (
     id: string,
     fn: (o: SceneObject) => SceneObject,
@@ -20,7 +19,6 @@ export function useInspectorAppearancePopover({
   selectedObj,
   inspectorCollapsed,
   isEditingText,
-  panelRef,
   patchObject,
   beginHistorySession,
   sceneRef,
