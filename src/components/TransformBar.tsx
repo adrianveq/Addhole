@@ -3,7 +3,7 @@ import { ArrayToolMode, MeasureSubMode, ToolMode } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
 import { axisInk } from "./inspector/shared"
-import { ACCENT_GRADIENT, SPECIAL_TOOL_COLOR } from "../styles/uiStyles"
+import { ACCENT_GRADIENT, SPECIAL_TOOL_COLOR, Z } from "../styles/uiStyles"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
 import { SecondaryToolId, useTransformBarOrder } from "../hooks/useTransformBarOrder"
 import { useViewportLayout } from "../hooks/useViewportLayout"
@@ -314,9 +314,7 @@ export const TransformBar = React.memo(function TransformBar({
   })
 
   const leftBound = 14 + 298 + 12
-  const rightBound = inspectorCollapsed
-    ? 14 + 160 + 12
-    : 14 + (inspectorPanelWidth ?? objectsPanelWidth ?? 308) + 12
+  const rightBound = 14 + (inspectorPanelWidth ?? objectsPanelWidth ?? 308) + 12
   const availableBarWidth = isPortraitMobile
     ? viewportWidth - 16
     : Math.max(200, viewportWidth - 2 * Math.max(leftBound, rightBound))
@@ -370,10 +368,10 @@ export const TransformBar = React.memo(function TransformBar({
         flexDirection: "column",
         alignItems: "center",
         gap: 6,
-        zIndex: 14,
+        zIndex: Z.panel,
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: 6, position: "relative", zIndex: 30 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, position: "relative", zIndex: 2 }}>
         <div
           ref={transformGroupRef}
           style={{
@@ -530,7 +528,7 @@ export const TransformBar = React.memo(function TransformBar({
                 display: "flex",
                 flexDirection: "column",
                 gap: 2,
-                zIndex: 60,
+                zIndex: 3,
                 boxShadow:
                   secondaryDropTarget?.zone === "overflow"
                     ? `0 0 0 1px ${accentBorder}, 0 10px 28px rgba(0,0,0,0.38)`
@@ -597,7 +595,7 @@ export const TransformBar = React.memo(function TransformBar({
                     </span>
                     {tool.shortcut && (
                       <span style={{ fontSize: 11, color: tool.active ? "#E2E8F0" : "#94A3B8" }}>
-                        {tool.shortcut}
+                        ({tool.shortcut})
                       </span>
                     )}
                   </button>
@@ -646,7 +644,7 @@ export const TransformBar = React.memo(function TransformBar({
                 gap: 6,
                 whiteSpace: "nowrap",
                 pointerEvents: "none",
-                zIndex: 80,
+                zIndex: 4,
                 boxShadow: "0 6px 18px rgba(0,0,0,0.45)",
               }}
             >

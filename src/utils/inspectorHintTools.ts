@@ -9,6 +9,15 @@ export function isInspectorHintToolMode(mode: ToolMode): boolean {
   return INSPECTOR_HINT_TOOL_MODES.has(mode)
 }
 
+export function isTransformLikeToolMode(mode: ToolMode): boolean {
+  return (
+    mode === "transform" ||
+    mode === "move" ||
+    mode === "rotate" ||
+    mode === "scale"
+  )
+}
+
 /** Mesh-like row in the objects list (not a folder / assembly container). */
 export function isObjectsPanelMeshEntry(object: SceneObject): boolean {
   if (object.isAssembly) return false

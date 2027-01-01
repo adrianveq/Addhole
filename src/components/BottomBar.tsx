@@ -1,9 +1,13 @@
-import { formatInt } from "../utils/format"
+import { fmt, formatInt } from "../utils/format"
 import * as React from "react"
-import { SceneControllerHandle, SnapAction, SceneObject } from "../types/editor"
+import { LengthUnit, SceneControllerHandle, SnapAction, SceneObject } from "../types/editor"
+import { lengthToDisplay } from "../utils/dimUnits"
 import { Icon } from "./Icon"
+import { SnapOptionsPopover } from "./SnapOptionsPopover"
+import { OverhangOptionsPopover } from "./OverhangOptionsPopover"
+import { useLongPressHandlers } from "../hooks/useLongPress"
 import { useT } from "../i18n/LanguageContext"
-import { ACCENT_GRADIENT } from "../styles/uiStyles"
+import { ACCENT_GRADIENT, Z } from "../styles/uiStyles"
 
 export const BottomBar = React.memo(function BottomBar({
   glass,
@@ -22,8 +26,16 @@ export const BottomBar = React.memo(function BottomBar({
   showOverhangs,
   setShowOverhangs,
   overhangAngleDeg,
+  setOverhangAngleDeg,
   showWireframe,
   setShowWireframe,
+  snapEnabled,
+  setSnapEnabled,
+  objectSnapEnabled,
+  setObjectSnapEnabled,
+  snapStepMm,
+  setSnapStepMm,
+  lengthUnit,
   sceneRef,
   isTurntable,
   setIsTurntable,
@@ -55,8 +67,16 @@ export const BottomBar = React.memo(function BottomBar({
   showOverhangs: boolean
   setShowOverhangs: React.Dispatch<React.SetStateAction<boolean>>
   overhangAngleDeg: number
+  setOverhangAngleDeg: React.Dispatch<React.SetStateAction<number>>
   showWireframe: boolean
   setShowWireframe: React.Dispatch<React.SetStateAction<boolean>>
+  snapEnabled: boolean
+  setSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
+  objectSnapEnabled: boolean
+  setObjectSnapEnabled: React.Dispatch<React.SetStateAction<boolean>>
+  snapStepMm: number
+  setSnapStepMm: React.Dispatch<React.SetStateAction<number>>
+  lengthUnit: LengthUnit
   sceneRef: React.MutableRefObject<SceneControllerHandle | null>
   isTurntable: boolean
   setIsTurntable: React.Dispatch<React.SetStateAction<boolean>>
@@ -73,6 +93,48 @@ export const BottomBar = React.memo(function BottomBar({
   selectedTriCount?: number
 }) {
   const t = useT()
+  const [snapPopoverOpen, setSnapPopoverOpen] = React.useState(false)
+  const [overhangPopoverOpen, setOverhangPopoverOpen] = React.useState(false)
+  const snapBtnRef = React.useRef<HTMLButtonElement>(null)
+  const overhangBtnRef = React.useRef<HTMLButtonElement>(null)
+  const bananaLongPress = useLongPressHandlers({
+    onClick: () => setShowScaleRef((v) => !v),
+    onLongPress: onTriggerRefModelInput,
+  })
+  const overhangLongPress = useLongPressHandlers({
+    onClick: () => setShowOverhangs((v) => !v),
+    onLongPress: () => {
+      setSnapPopoverOpen(false)
+      setOverhangPopoverOpen((v) => !v)
+    },
+  })
+  const snapLongPress = useLongPressHandlers({
+    onClick: () => setSnapEnabled((v) => !v),
+    onLongPress: () => {
+      setOverhangPopoverOpen(false)
+      setSnapPopoverOpen((v) => !v)
+    },
+  })
+  const touchBtnStyle = (active: boolean): React.CSSProperties => ({
+    ...subtleSqBtn(active),
+    WebkitTouchCallout: "none",
+    userSelect: "none",
+  })
+  const snapActiveParts: string[] = []
+  if (snapEnabled) {
+    snapActiveParts.push(
+      t("snap.gridShort", {
+        step: fmt(lengthToDisplay(snapStepMm / 10, lengthUnit)),
+        unit: lengthUnit,
+      })
+    )
+  }
+  if (objectSnapEnabled) {
+    snapActiveParts.push(t("snap.objectsShort"))
+  }
+  const snapTooltip = t("bottom.snapStatus", {
+    status: snapActiveParts.length > 0 ? snapActiveParts.join(", ") : t("snap.off"),
+  })
   const wireTitle =
     selectedTriCount > 0
       ? `${t("bottom.wireframe")} (${formatInt(selectedTriCount)})`
@@ -89,7 +151,7 @@ export const BottomBar = React.memo(function BottomBar({
         justifyContent: "space-between",
         alignItems: "flex-end",
         gap: 8,
-        zIndex: 12,
+        zIndex: Z.panel,
         pointerEvents: "none",
       }}
     >
@@ -121,13 +183,8 @@ export const BottomBar = React.memo(function BottomBar({
           <button
             type="button"
             title={refTooltip}
-            onClick={() => setShowScaleRef((v) => !v)}
-            onContextMenu={(e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              onTriggerRefModelInput()
-            }}
-            style={subtleSqBtn(showScaleRef)}
+            {...bananaLongPress}
+            style={touchBtnStyle(showScaleRef)}
           >
             <Icon name="banana" size={18} />
           </button>
@@ -142,15 +199,30 @@ export const BottomBar = React.memo(function BottomBar({
           </button>
 
           <button
+            ref={overhangBtnRef}
             type="button"
             title={t("bottom.overhangTitle", { angle: overhangAngleDeg })}
             aria-label={t("bottom.overhang")}
             aria-pressed={showOverhangs}
-            onClick={() => setShowOverhangs((v) => !v)}
-            style={subtleSqBtn(showOverhangs)}
+            aria-expanded={overhangPopoverOpen}
+            {...overhangLongPress}
+            style={touchBtnStyle(showOverhangs)}
           >
             <Icon name="overhang" size={18} />
           </button>
+          {overhangPopoverOpen && (
+            <OverhangOptionsPopover
+              anchorRef={overhangBtnRef}
+              onClose={() => setOverhangPopoverOpen(false)}
+              glass={glass}
+              rSm={rSm}
+              accentBorder={accentBorder}
+              showOverhangs={showOverhangs}
+              setShowOverhangs={setShowOverhangs}
+              overhangAngleDeg={overhangAngleDeg}
+              setOverhangAngleDeg={setOverhangAngleDeg}
+            />
+          )}
 
           <button
             type="button"
@@ -161,6 +233,35 @@ export const BottomBar = React.memo(function BottomBar({
           >
             <Icon name="tris" size={18} />
           </button>
+
+          <button
+            ref={snapBtnRef}
+            type="button"
+            title={snapTooltip}
+            aria-label={snapTooltip}
+            aria-pressed={snapEnabled}
+            aria-expanded={snapPopoverOpen}
+            {...snapLongPress}
+            style={touchBtnStyle(snapEnabled)}
+          >
+            <Icon name="magnet" size={18} />
+          </button>
+          {snapPopoverOpen && (
+            <SnapOptionsPopover
+              anchorRef={snapBtnRef}
+              onClose={() => setSnapPopoverOpen(false)}
+              glass={glass}
+              rSm={rSm}
+              accentBorder={accentBorder}
+              snapEnabled={snapEnabled}
+              setSnapEnabled={setSnapEnabled}
+              objectSnapEnabled={objectSnapEnabled}
+              setObjectSnapEnabled={setObjectSnapEnabled}
+              snapStepMm={snapStepMm}
+              setSnapStepMm={setSnapStepMm}
+              lengthUnit={lengthUnit}
+            />
+          )}
         </div>
 
         <div className="addhole-view-presets" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>

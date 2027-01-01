@@ -1,4 +1,5 @@
 import * as React from "react"
+import { createPortal } from "react-dom"
 import { APP_VERSION } from "../constants/editorConfig"
 import {
   EditingGroupState,
@@ -6,7 +7,7 @@ import {
   SceneControllerHandle,
   SceneObject,
 } from "../types/editor"
-import { UiTheme } from "../styles/uiStyles"
+import { UiTheme, Z } from "../styles/uiStyles"
 import { Icon } from "./Icon"
 import { ObjectsTreePanel } from "./toolbar/ObjectsTreePanel"
 import { useLanguage } from "../i18n/LanguageContext"
@@ -257,12 +258,38 @@ export function TopToolbar({
     }
   }, [])
   const [mainMenuOpen, setMainMenuOpen] = React.useState(false)
+  const [mainMenuRect, setMainMenuRect] = React.useState<{ top: number; left: number; maxHeight: number } | null>(null)
   const mainMenuRef = React.useRef<HTMLDivElement>(null)
+  const mainMenuDropdownRef = React.useRef<HTMLDivElement>(null)
+
+  React.useLayoutEffect(() => {
+    if (!mainMenuOpen) {
+      setMainMenuRect(null)
+      return
+    }
+    const updateRect = () => {
+      const rect = mainMenuRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const top = rect.bottom + 6
+      setMainMenuRect({
+        top,
+        left: Math.max(8, Math.min(rect.left, window.innerWidth - 236)),
+        maxHeight: Math.max(120, window.innerHeight - top - 12),
+      })
+    }
+    updateRect()
+    window.addEventListener("resize", updateRect)
+    return () => window.removeEventListener("resize", updateRect)
+  }, [mainMenuOpen])
 
   React.useEffect(() => {
     if (!mainMenuOpen) return
     const onPointerDown = (event: PointerEvent) => {
-      if (!mainMenuRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node
+      if (
+        !mainMenuRef.current?.contains(target) &&
+        !mainMenuDropdownRef.current?.contains(target)
+      ) {
         setMainMenuOpen(false)
       }
     }
@@ -323,7 +350,7 @@ export function TopToolbar({
         display: "flex",
         flexDirection: "column",
         gap: 7,
-        zIndex: 15,
+        zIndex: Z.panel,
         pointerEvents: "none",
       }}
     >
@@ -365,17 +392,19 @@ export function TopToolbar({
               }}
             />
           </button>
-          {mainMenuOpen && (
+          {mainMenuOpen && mainMenuRect && createPortal(
             <div
+              ref={mainMenuDropdownRef}
               className="addhole-main-menu-dropdown addhole-inspector-scroll"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
               style={{
                 ...glass,
-                position: "absolute",
-                top: 40,
-                left: 0,
+                position: "fixed",
+                top: mainMenuRect.top,
+                left: mainMenuRect.left,
                 width: 228,
-                maxHeight: "calc(100dvh - 56px)",
+                maxHeight: mainMenuRect.maxHeight,
                 overflowY: "auto",
                 overscrollBehavior: "contain",
                 borderRadius: rSm,
@@ -383,7 +412,9 @@ export function TopToolbar({
                 display: "flex",
                 flexDirection: "column",
                 gap: 2,
-                zIndex: 40,
+                zIndex: Z.popover,
+                fontFamily: "Inter, system-ui, sans-serif",
+                userSelect: "none",
                 boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
               }}
             >
@@ -676,7 +707,8 @@ export function TopToolbar({
                   <Icon name="refresh" size={10} strokeWidth={2} />
                 </button>
               </div>
-            </div>
+            </div>,
+            document.body
           )}
         </div>
 

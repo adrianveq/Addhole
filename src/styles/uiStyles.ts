@@ -12,6 +12,17 @@ export function rangePctStyle(
   return { "--range-pct": `${pct}%` } as React.CSSProperties
 }
 
+/** Centralized stacking layers across Addhole (see AGENTS.md: viewport overlays <= 6). */
+export const Z = {
+  viewportOverlay: 6,
+  panel: 10,
+  welcome: 11,
+  banner: 20,
+  modal: 30,
+  overlay: 40,
+  popover: 50,
+} as const
+
 export const MODAL_WIDTH_SM = 340
 export const MODAL_WIDTH_MD = 420
 export const MODAL_WIDTH_LG = 500
@@ -26,7 +37,7 @@ export const modalBackdrop: React.CSSProperties = {
   padding:
     "max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left))",
   boxSizing: "border-box",
-  zIndex: 30,
+  zIndex: Z.modal,
 }
 
 export const neutralChipBtn = (active: boolean): React.CSSProperties => ({

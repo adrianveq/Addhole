@@ -3,13 +3,12 @@ import {
   BoxEdgeTreatment,
   LengthUnit,
   PRIMITIVE_EDGE_SECTION_LABELS,
-  PrimitiveKind,
   SceneObject,
-  clearedPrimitiveEdgeFields,
 } from "../../types/editor"
 import { fmt } from "../../utils/format"
 import { lengthToDisplay } from "../../utils/dimUnits"
-import { inp, lbl, neutralChipBtn } from "../../styles/uiStyles"
+import { inp, neutralChipBtn, rangePctStyle } from "../../styles/uiStyles"
+import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
 import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import {
@@ -31,7 +30,12 @@ export interface EdgeBevelSectionProps {
   setEdgeSizeInput: React.Dispatch<React.SetStateAction<string>>
   edgeEditSessionRef: React.MutableRefObject<string | null>
   updateEdgeTreatment: (treatment: BoxEdgeTreatment) => void
-  updateEdgeSize: (input: HTMLInputElement, reportInvalid?: boolean) => boolean
+  updateEdgeSize: (
+    input: HTMLInputElement | number,
+    reportInvalid?: boolean
+  ) => boolean
+  accent: string
+  onBakePrimitive?: () => void
   patchObject: (
     id: string,
     fn: (o: SceneObject) => SceneObject,
@@ -51,33 +55,52 @@ export function EdgeBevelSection({
   edgeEditSessionRef,
   updateEdgeTreatment,
   updateEdgeSize,
+  accent,
+  onBakePrimitive,
   patchObject,
 }: EdgeBevelSectionProps) {
   const t = useT()
+  const minDisplay = lengthUnit === "mm" ? 0.5 : 0.05
+  const maxDisplay = lengthToDisplay(
+    Math.max(
+      0.1,
+      Math.min(edgeDimensionsMm.x, edgeDimensionsMm.y, edgeDimensionsMm.z) / 2 -
+        0.1
+    ) / 10,
+    lengthUnit
+  )
+  const stepDisplay = lengthUnit === "mm" ? 0.5 : 0.05
+  const currentDisplay = Math.max(
+    minDisplay,
+    Math.min(maxDisplay, lengthToDisplay(edgeSizeMm / 10, lengthUnit))
+  )
+
   return (
     <div
       style={{
         display: "flex",
         flexDirection: "column",
         gap: 6,
-        paddingTop: 10,
-        borderTop: "1px solid rgba(255,255,255,0.12)",
       }}
     >
       <div style={sectionHead}>
         <span style={sectionTitle}>
           {t("inspector.edges.suffix", { kind: t(`prim.${edgeKind}`) })}
+          {edgeTreatment !== "none" ? ` (${lengthUnit})` : ""}
         </span>
         <TransformSectionActions
           modified={edgeTreatment !== "none"}
           acceptTitle={t("inspector.edges.accept")}
-          onAccept={() =>
+          onAccept={() => {
+            if (onBakePrimitive) {
+              onBakePrimitive()
+              return
+            }
             patchObject(selectedObj.id, (object) => ({
               ...object,
-              primitiveKind: undefined,
-              ...clearedPrimitiveEdgeFields(),
+              primitiveEdgesApplied: true,
             }))
-          }
+          }}
           resetTitle={t("inspector.edges.reset")}
           onReset={() => updateEdgeTreatment("none")}
         />
@@ -85,57 +108,47 @@ export function EdgeBevelSection({
       <div style={{ display: "flex", gap: 5 }}>
         {(
           [
-            { value: "none", label: t("inspector.edges.none") },
-            { value: "chamfer", label: t("inspector.edges.chamfer") },
-            { value: "fillet", label: t("inspector.edges.fillet") },
+            { value: "chamfer", label: t("inspector.edges.chamfer"), icon: "chamfer" },
+            { value: "fillet", label: t("inspector.edges.fillet"), icon: "fillet" },
           ] as const
-        ).map(({ value, label }) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={edgeTreatment === value}
-            onClick={() => updateEdgeTreatment(value)}
-            style={{
-              ...neutralChipBtn(edgeTreatment === value),
-              height: 28,
-              flex: 1,
-              gap: 5,
-              fontSize: 12,
-              fontWeight: 700,
-            }}
-          >
-            <span>{label}</span>
-            {value === "chamfer" && (
-              <PrintFriendlyBadge title={t("inspector.text.printFriendly")} />
-            )}
-          </button>
-        ))}
+        ).map(({ value, label, icon }) => {
+          const active = edgeTreatment === value
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => updateEdgeTreatment(active ? "none" : value)}
+              style={{
+                ...neutralChipBtn(active),
+                height: 28,
+                flex: 1,
+                gap: 5,
+                fontSize: 12,
+                fontWeight: 700,
+              }}
+            >
+              <Icon name={icon} size={14} />
+              <span>{label}</span>
+              {value === "chamfer" && (
+                <PrintFriendlyBadge title={t("inspector.text.printFriendly")} />
+              )}
+            </button>
+          )
+        })}
       </div>
       {edgeTreatment !== "none" && (
-        <label style={lbl}>
-          <span>{t("inspector.edges.size", { unit: lengthUnit })}</span>
+        <>
           <StepperNumberInput
             segmented
             decimals={2}
             className="addhole-num-input"
             type="number"
             aria-label={t("inspector.edges.size", { unit: lengthUnit })}
-            min={lengthUnit === "mm" ? 0.5 : 0.05}
-            max={lengthToDisplay(
-              Math.max(
-                0.1,
-                Math.min(
-                  edgeDimensionsMm.x,
-                  edgeDimensionsMm.y,
-                  edgeDimensionsMm.z
-                ) /
-                  2 -
-                  0.1
-              ) / 10,
-              lengthUnit
-            )}
-            step={lengthUnit === "mm" ? 0.5 : 0.05}
-            stepBy={lengthUnit === "mm" ? 0.5 : 0.05}
+            min={minDisplay}
+            max={maxDisplay}
+            step={stepDisplay}
+            stepBy={stepDisplay}
             value={edgeSizeInput}
             onChange={(event) => {
               event.currentTarget.setCustomValidity("")
@@ -167,7 +180,32 @@ export function EdgeBevelSection({
             }}
             style={inp}
           />
-        </label>
+          <input
+            type="range"
+            aria-label={t("inspector.edges.size", { unit: lengthUnit })}
+            min={minDisplay}
+            max={Math.max(minDisplay, maxDisplay)}
+            step={lengthUnit === "mm" ? 0.1 : 0.01}
+            value={currentDisplay}
+            onChange={(event) => {
+              const parsed = Number(event.target.value)
+              if (!Number.isFinite(parsed)) return
+              setEdgeSizeInput(fmt(parsed))
+              updateEdgeSize(parsed)
+            }}
+            style={{
+              width: "100%",
+              accentColor: accent,
+              cursor: "pointer",
+              margin: 0,
+              ...rangePctStyle(
+                currentDisplay,
+                minDisplay,
+                Math.max(minDisplay + 0.01, maxDisplay)
+              ),
+            }}
+          />
+        </>
       )}
     </div>
   )

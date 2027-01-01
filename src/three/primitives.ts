@@ -8,9 +8,21 @@ import {
   EdgeBevelPrimitiveKind,
   PipeDimensions,
   PrimitiveKind,
+  PrimitiveParams,
   RingDimensions,
   VectorShapeData,
+  getPrimitiveParamDefaults,
 } from "../types/editor"
+
+function clampInt(value: number | undefined, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback
+  return Math.max(min, Math.min(max, Math.round(value)))
+}
+
+function clampNum(value: number | undefined, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback
+  return Math.max(min, Math.min(max, value))
+}
 import { createTextPrimitivePreviewGeometry } from "./textShape"
 import {
   mergeBakedGeometries,
@@ -129,15 +141,16 @@ function createChamferedPolygonExtrude(
     spanY > 1e-6 ? dimMm.y / spanY : 1,
     depth > 1e-6 ? dimMm.z / depth : 1
   )
-  return sealCoincidentVertices(geometry)
+  return geometry
 }
 
 function createChamferedCylinderGeometry(
   dimMm: { x: number; y: number; z: number },
   bevelMm: number,
-  mode: BevelMode
+  mode: BevelMode,
+  sides = 36
 ): THREE.BufferGeometry {
-  return createChamferedPolygonExtrude(dimMm, bevelMm, mode, 48)
+  return createChamferedPolygonExtrude(dimMm, bevelMm, mode, sides)
 }
 
 function applyFrustumTaper(
@@ -165,14 +178,15 @@ function applyFrustumTaper(
   position.needsUpdate = true
 }
 
-function buildArchShape(arcSegments = 24): THREE.Shape {
+function buildArchShape(arcSegments = 24, archRatio = 0.52): THREE.Shape {
   // Sample the semicircle explicitly to avoid duplicate seam vertices that
   // Shape.absarc() introduces where the arc joins the straight base edges.
+  const cutoutRadius = 10 * clampNum(archRatio, 0.2, 0.85, 0.52)
   const shape = new THREE.Shape()
   shape.moveTo(-10, 0)
   for (let i = 0; i <= arcSegments; i++) {
     const angle = Math.PI - (i / arcSegments) * Math.PI
-    shape.lineTo(Math.cos(angle) * 5.2, Math.sin(angle) * 5.2)
+    shape.lineTo(Math.cos(angle) * cutoutRadius, Math.sin(angle) * cutoutRadius)
   }
   shape.lineTo(10, 0)
   shape.lineTo(10, 16)
@@ -205,14 +219,16 @@ function stripDegenerateTriangles(geometry: THREE.BufferGeometry): THREE.BufferG
 function createChamferedArchGeometry(
   dimMm: { x: number; y: number; z: number },
   bevelMm: number,
-  mode: BevelMode
+  mode: BevelMode,
+  arcSegments = 24,
+  archRatio = 0.52
 ): THREE.BufferGeometry {
   const bevel = THREE.MathUtils.clamp(
     bevelMm,
     0.1,
     Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
   )
-  const shape = buildArchShape(24)
+  const shape = buildArchShape(arcSegments, archRatio)
   const geometry = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(0.2, 12 - 2 * bevel),
     bevelEnabled: true,
@@ -405,8 +421,11 @@ export function createPrimitiveGeometry(
     pipeDimensions?: PipeDimensions
     torusDimensions?: RingDimensions
     prismWalls?: number
+    primitiveParams?: PrimitiveParams
   }
 ): THREE.BufferGeometry {
+  const defs = getPrimitiveParamDefaults(kind)
+  const params = opts?.primitiveParams
   let g: THREE.BufferGeometry
   if (kind === "box") {
     const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
@@ -422,47 +441,66 @@ export function createPrimitiveGeometry(
     )
   } else if (kind === "cylinder") {
     const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
+    const sides = clampInt(params?.sides, 3, 64, defs.sides)
     if (opts?.mode && opts.sizeMm !== undefined) {
-      g = createChamferedCylinderGeometry(dimMm, opts.sizeMm, opts.mode)
+      g = createChamferedCylinderGeometry(dimMm, opts.sizeMm, opts.mode, sides)
     } else {
       const radius = circumradiusFromDimMm(dimMm)
-      g = new THREE.CylinderGeometry(radius, radius, dimMm.z, 36)
+      g = new THREE.CylinderGeometry(radius, radius, dimMm.z, sides)
       g.rotateX(Math.PI / 2)
     }
   } else if (kind === "sphere") {
-    g = new THREE.SphereGeometry(10, 32, 24)
-  } else if (kind === "hemisphere") {
-    g = new THREE.SphereGeometry(10, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2)
+    const radialSegs = clampInt(params?.segments, 6, 48, defs.segments)
+    // Keep ring count even so the sphere always has an exact equator ring (r = 10).
+    const rings = Math.max(4, Math.round((radialSegs * 0.75) / 2) * 2)
+    g = new THREE.SphereGeometry(10, radialSegs, rings)
     g.rotateX(Math.PI / 2)
-    const cap = new THREE.CircleGeometry(10, 32)
+  } else if (kind === "hemisphere") {
+    const radialSegs = clampInt(params?.segments, 6, 48, defs.segments)
+    const rings = Math.max(3, Math.round(radialSegs / 2))
+    g = new THREE.SphereGeometry(10, radialSegs, rings, 0, Math.PI * 2, 0, Math.PI / 2)
+    g.rotateX(Math.PI / 2)
+    const cap = new THREE.CircleGeometry(10, radialSegs)
     cap.rotateX(Math.PI)
     g = mergeBakedGeometries([g, cap])
   } else if (kind === "cone") {
     const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
+    const sides = clampInt(params?.sides, 3, 64, defs.sides)
+    const topRatio = clampNum(params?.topRatio, 0, 1, defs.topRatio)
     const bottomRadius = circumradiusFromDimMm(dimMm)
+    const topRadius = bottomRadius * topRatio
     if (opts?.mode && opts.sizeMm !== undefined) {
-      g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, 36)
-      applyFrustumTaper(g, 0, bottomRadius)
+      g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, sides)
+      applyFrustumTaper(g, topRadius, bottomRadius)
     } else {
-      g = new THREE.ConeGeometry(bottomRadius, dimMm.z, 36)
+      g =
+        topRatio > 1e-6
+          ? new THREE.CylinderGeometry(topRadius, bottomRadius, dimMm.z, sides)
+          : new THREE.ConeGeometry(bottomRadius, dimMm.z, sides)
       g.rotateX(Math.PI / 2)
     }
   } else if (kind === "pyramid") {
     const dimMm = opts?.dimMm ?? { x: 24, y: 24, z: 20 }
+    const sides = clampInt(params?.sides, 3, 24, defs.sides)
+    const topRatio = clampNum(params?.topRatio, 0, 1, defs.topRatio)
     const bottomRadius = circumradiusFromDimMm(dimMm)
+    const topRadius = bottomRadius * topRatio
     if (opts?.mode && opts.sizeMm !== undefined) {
-      g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, 4)
-      applyFrustumTaper(g, 0, bottomRadius)
-      g.rotateZ(Math.PI / 4)
+      g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, sides)
+      applyFrustumTaper(g, topRadius, bottomRadius)
+      if (sides === 4) g.rotateZ(Math.PI / 4)
     } else {
-      g = new THREE.ConeGeometry(bottomRadius, dimMm.z, 4)
+      g =
+        topRatio > 1e-6
+          ? new THREE.CylinderGeometry(topRadius, bottomRadius, dimMm.z, sides)
+          : new THREE.ConeGeometry(bottomRadius, dimMm.z, sides)
       g.rotateX(Math.PI / 2)
-      g.rotateZ(Math.PI / 4)
+      if (sides === 4) g.rotateZ(Math.PI / 4)
     }
   } else if (kind === "prism") {
     const walls = opts?.prismWalls ?? DEFAULT_PRISM_WALLS
-    if (!Number.isInteger(walls) || walls < 3 || walls > 64) {
-      throw new Error("Hex prism walls must be a whole number between 3 and 64.")
+    if (!Number.isInteger(walls) || walls < 3 || walls > 32) {
+      throw new Error("Hex prism walls must be a whole number between 3 and 32.")
     }
     const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
     if (opts?.mode && opts.sizeMm !== undefined) {
@@ -484,14 +522,16 @@ export function createPrimitiveGeometry(
     ) {
       throw new Error("Torus outer diameter must be greater than its hole diameter.")
     }
+    const tubularSegments = clampInt(params?.sides, 6, 48, defs.sides)
+    const radialSegments = clampInt(params?.tubeSegments, 4, 24, defs.tubeSegments)
     g = new THREE.TorusGeometry(
       (outerRadius + holeRadius) / 2,
       (outerRadius - holeRadius) / 2,
-      18,
-      40
+      radialSegments,
+      tubularSegments
     )
   } else if (kind === "pipe") {
-    const segmentCount = 48
+    const segmentCount = clampInt(params?.sides, 3, 64, defs.sides)
     const dimensions = opts?.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
     const outerRadius = dimensions.outerDiameterMm / 2
     const innerRadius = dimensions.holeDiameterMm / 2
@@ -541,10 +581,12 @@ export function createPrimitiveGeometry(
     return createTextPrimitivePreviewGeometry()
   } else if (kind === "arch") {
     const dimMm = opts?.dimMm ?? { x: 20, y: 16, z: 12 }
+    const arcSegments = clampInt(params?.segments, 4, 36, defs.segments)
+    const archRatio = clampNum(params?.archRatio, 0.2, 0.85, defs.archRatio)
     if (opts?.mode && opts.sizeMm !== undefined) {
-      g = createChamferedArchGeometry(dimMm, opts.sizeMm, opts.mode)
+      g = createChamferedArchGeometry(dimMm, opts.sizeMm, opts.mode, arcSegments, archRatio)
     } else {
-      const s = buildArchShape(24)
+      const s = buildArchShape(arcSegments, archRatio)
       g = new THREE.ExtrudeGeometry(s, {
         depth: 12,
         bevelEnabled: false,

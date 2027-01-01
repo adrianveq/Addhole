@@ -396,6 +396,13 @@ export function Icon({
     tris: (
       <path d="M3 20V5l18 15H3z" />
     ),
+    magnet: (
+      <g transform="rotate(35 12 12)">
+        <path d="M5.5 5.5h3.8V12a2.7 2.7 0 0 0 5.4 0V5.5h3.8V12a6.5 6.5 0 0 1-13 0V5.5z" />
+        <line x1="5.5" y1="8.8" x2="9.3" y2="8.8" />
+        <line x1="14.7" y1="8.8" x2="18.5" y2="8.8" />
+      </g>
+    ),
     overhang: (
       <>
         <path d="M4 20V5h16v5H9.5v10" />

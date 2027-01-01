@@ -1,14 +1,12 @@
 import * as THREE from "three"
-import { isTextSceneObject, SceneObject } from "../types/editor"
+import { SceneObject } from "../types/editor"
 
 export type SnapAxis = "x" | "y" | "z"
 export type SnapGuideKind = "face" | "edge" | "center" | "point" | "plate"
 
-export const MAGNETIC_SNAP_THRESHOLD_MM = 2.0
-export const MAGNETIC_SNAP_PLATE_THRESHOLD_MM = 1.5
-const PERP_BONUS_MARGIN_MM = 5.0
-const MAX_PERP_DISTANCE_MM = 200.0
-const POINT_SNAP_PERP_RADIUS_MM = 14.0
+export const MAGNETIC_SNAP_THRESHOLD_MM = 1.0
+export const MAGNETIC_SNAP_PLATE_THRESHOLD_MM = 1.0
+const MAGNETIC_SNAP_RELEASE_HYSTERESIS_MM = 0.35
 
 export interface CachedSnapMesh {
   mesh: THREE.Mesh
@@ -28,6 +26,8 @@ export interface MagneticSnapContext {
   movingMeshes?: CachedSnapMesh[]
   targets: MagneticSnapTarget[]
   excludeIds: Set<string>
+  activeLocks?: Partial<Record<SnapAxis, { key: string; targetPosMm: number }>>
+  contactCache?: { key: string; guides: MagneticSnapGuide[] }
 }
 
 export interface MagneticSnapGuide {
@@ -60,6 +60,7 @@ export interface MagneticSnapResult {
 interface SnapCandidate {
   axis: SnapAxis
   kind: SnapGuideKind
+  lockKey: string
   errorMm: number
   score: number
   targetPosMm: number
@@ -74,24 +75,6 @@ function perpAxes(axis: SnapAxis): [SnapAxis, SnapAxis] {
   if (axis === "x") return ["y", "z"]
   if (axis === "y") return ["x", "z"]
   return ["x", "y"]
-}
-
-function intervalGap(minA: number, maxA: number, minB: number, maxB: number): number {
-  if (maxA < minB) return minB - maxA
-  if (maxB < minA) return minA - maxB
-  return 0
-}
-
-function boxPerpGap(
-  aMin: THREE.Vector3,
-  aMax: THREE.Vector3,
-  b: THREE.Box3,
-  axis: SnapAxis
-): number {
-  const [p1, p2] = perpAxes(axis)
-  const g1 = intervalGap(aMin[p1], aMax[p1], b.min[p1], b.max[p1])
-  const g2 = intervalGap(aMin[p2], aMax[p2], b.min[p2], b.max[p2])
-  return Math.hypot(g1, g2)
 }
 
 /** Returns selected IDs together with all descendants so groups never snap to their own children. */
@@ -125,14 +108,12 @@ function isRealModelMesh(child: THREE.Object3D): child is THREE.Mesh {
 }
 
 /**
- * Computes tight world-space bounds and sampled corner/extreme vertices strictly from
- * real mesh geometry positions (never inflated transformed Box3 or helper children).
+ * Computes tight world-space bounds strictly from real mesh geometry positions
+ * (never inflated transformed Box3 or helper children).
  */
-function extractRealGeometryBoundsAndPoints(
+function extractRealGeometryBounds(
   root: THREE.Object3D,
   outBox: THREE.Box3,
-  outPoints: THREE.Vector3[],
-  maxPoints = 64,
   outMeshes?: CachedSnapMesh[]
 ): void {
   root.updateMatrixWorld(true)
@@ -155,45 +136,14 @@ function extractRealGeometryBoundsAndPoints(
     totalVerts += m.geometry.attributes.position.count
   }
 
-  // Keep point sampling bounded and uniform across the model
-  const pointStride = totalVerts > maxPoints ? Math.ceil(totalVerts / maxPoints) : 1
   const boundsStride = totalVerts > 12000 ? Math.ceil(totalVerts / 12000) : 1
 
-  let seenVerts = 0
   for (const mesh of meshes) {
     const pos = mesh.geometry.attributes.position
     const matrix = mesh.matrixWorld
-    let minXPt: THREE.Vector3 | null = null
-    let maxXPt: THREE.Vector3 | null = null
-    let minYPt: THREE.Vector3 | null = null
-    let maxYPt: THREE.Vector3 | null = null
-    let minZPt: THREE.Vector3 | null = null
-    let maxZPt: THREE.Vector3 | null = null
-
     for (let i = 0; i < pos.count; i += boundsStride) {
       v.fromBufferAttribute(pos, i).applyMatrix4(matrix)
       outBox.expandByPoint(v)
-
-      if (!minXPt || v.x < minXPt.x) minXPt = v.clone()
-      if (!maxXPt || v.x > maxXPt.x) maxXPt = v.clone()
-      if (!minYPt || v.y < minYPt.y) minYPt = v.clone()
-      if (!maxYPt || v.y > maxYPt.y) maxYPt = v.clone()
-      if (!minZPt || v.z < minZPt.z) minZPt = v.clone()
-      if (!maxZPt || v.z > maxZPt.z) maxZPt = v.clone()
-
-      if (maxPoints > 0 && outPoints.length < maxPoints && seenVerts % pointStride === 0) {
-        outPoints.push(v.clone())
-      }
-      seenVerts += boundsStride
-    }
-
-    // Always include true extreme surface vertices for accurate rotated/curved snapping
-    if (maxPoints > 0) {
-      for (const ep of [minXPt, maxXPt, minYPt, maxYPt, minZPt, maxZPt]) {
-        if (ep && outPoints.length < maxPoints + 12) {
-          outPoints.push(ep)
-        }
-      }
     }
   }
 }
@@ -218,15 +168,12 @@ export function captureMagneticSnapContext(
   const excludeIds = collectDraggedFamilyIds(objects, selectedIds)
   const byId = new Map(objects.map((o) => [o.id, o]))
   const movingBox = new THREE.Box3()
-  const movingPoints: THREE.Vector3[] = []
   const movingMeshes: CachedSnapMesh[] = []
 
   for (const id of selectedIds) {
     const obj = objectMap.get(id) || meshMap.get(id)
     if (!obj) continue
-    const sceneObj = byId.get(id)
-    const maxPts = sceneObj && isTextSceneObject(sceneObj) ? 0 : 48
-    extractRealGeometryBoundsAndPoints(obj, movingBox, movingPoints, maxPts, movingMeshes)
+    extractRealGeometryBounds(obj, movingBox, movingMeshes)
   }
 
   if (movingBox.isEmpty()) return null
@@ -253,15 +200,13 @@ export function captureMagneticSnapContext(
     const obj = objectMap.get(o.id) || meshMap.get(o.id)
     if (!obj) continue
     const box = new THREE.Box3()
-    const points: THREE.Vector3[] = []
     const meshes: CachedSnapMesh[] = []
-    const maxPts = isTextSceneObject(o) ? 0 : 64
-    extractRealGeometryBoundsAndPoints(obj, box, points, maxPts, meshes)
+    extractRealGeometryBounds(obj, box, meshes)
     if (box.isEmpty()) continue
-    targets.push({ id: o.id, box, points, meshes })
+    targets.push({ id: o.id, box, points: [], meshes })
   }
 
-  return { movingBox, movingPoints, movingMeshes, targets, excludeIds }
+  return { movingBox, movingPoints: [], movingMeshes, targets, excludeIds }
 }
 
 function buildGuideForCandidate(
@@ -1012,11 +957,10 @@ function attachRealContactGeometry(
 /**
  * Computes subtle magnetic snap offsets (in world mm) for the allowed move axes.
  * Prioritizes:
- * 1) Face-to-face flush (moving min -> target max, moving max -> target min)
+ * Computes subtle, physical-contact-only magnetic snapping:
+ * 1) Face-to-face flush (adjacent overlapping faces: moving min -> target max, moving max -> target min)
  * 2) Build plate flush (Z min -> 0)
- * 3) Coplanar edge/face alignment (min -> min, max -> max)
- * 4) Oriented corner/point alignment (for rotated shapes)
- * 5) Center-to-center alignment
+ * Applies light release hysteresis so locked contacts stay stable without jitter.
  */
 export function resolveMagneticSnap(
   context: MagneticSnapContext,
@@ -1026,10 +970,9 @@ export function resolveMagneticSnap(
 ): MagneticSnapResult {
   const deltaMm = { x: rawDeltaMm.x, y: rawDeltaMm.y, z: rawDeltaMm.z }
   const snappedAxes: Partial<Record<SnapAxis, boolean>> = {}
-  const guides: MagneticSnapGuide[] = []
 
   if (thresholdMm <= 0 || allowedAxes.length === 0) {
-    return { deltaMm, snappedAxes, guides }
+    return { deltaMm, snappedAxes, guides: [] }
   }
 
   const shiftedMin = new THREE.Vector3(
@@ -1042,138 +985,97 @@ export function resolveMagneticSnap(
     context.movingBox.max.y + rawDeltaMm.y,
     context.movingBox.max.z + rawDeltaMm.z
   )
-  const shiftedCenter = new THREE.Vector3(
-    (shiftedMin.x + shiftedMax.x) / 2,
-    (shiftedMin.y + shiftedMax.y) / 2,
-    (shiftedMin.z + shiftedMax.z) / 2
-  )
+  const hysteresisMm = Math.min(MAGNETIC_SNAP_RELEASE_HYSTERESIS_MM, thresholdMm * 0.35)
+  const locks = context.activeLocks ?? (context.activeLocks = {})
   const winners: SnapCandidate[] = []
 
   for (const axis of allowedAxes) {
+    const prevLock = locks[axis]
     let best: SnapCandidate | null = null
-    const consider = (cand: SnapCandidate) => {
-      if (Math.abs(cand.errorMm) > thresholdMm) return
-      if (!best || cand.score < best.score) best = cand
+    const consider = (cand: SnapCandidate, baseThreshold: number) => {
+      const isLocked = prevLock?.key === cand.lockKey
+      const limit = isLocked ? baseThreshold + hysteresisMm : baseThreshold
+      if (Math.abs(cand.errorMm) > limit) return
+      const score = Math.abs(cand.errorMm) - (isLocked ? 0.05 : 0)
+      if (!best || score < best.score) {
+        best = { ...cand, score }
+      }
     }
 
     // Build plate Z=0 flush
     if (axis === "z") {
-      const err = 0 - shiftedMin.z
-      if (Math.abs(err) <= MAGNETIC_SNAP_PLATE_THRESHOLD_MM) {
-        consider({
+      const plateBase = Math.min(thresholdMm, MAGNETIC_SNAP_PLATE_THRESHOLD_MM)
+      consider(
+        {
           axis: "z",
           kind: "plate",
-          errorMm: err,
-          score: Math.abs(err) + 0.12,
+          lockKey: "plate",
+          errorMm: 0 - shiftedMin.z,
+          score: 0,
           targetPosMm: 0,
           targetBox: null,
-        })
-      }
+        },
+        plateBase
+      )
     }
 
     const [p1, p2] = perpAxes(axis)
 
     for (const target of context.targets) {
-      const perpGap = boxPerpGap(shiftedMin, shiftedMax, target.box, axis)
-      if (perpGap > MAX_PERP_DISTANCE_MM) continue
-      const perpPenalty =
-        perpGap <= PERP_BONUS_MARGIN_MM ? 0 : Math.min(perpGap / 200, 0.8)
+      // Only snap faces that genuinely overlap perpendicularly (guarantees visible contact).
+      const ovMin1 = Math.max(shiftedMin[p1], target.box.min[p1])
+      const ovMax1 = Math.min(shiftedMax[p1], target.box.max[p1])
+      const ovMin2 = Math.max(shiftedMin[p2], target.box.min[p2])
+      const ovMax2 = Math.min(shiftedMax[p2], target.box.max[p2])
+      if (ovMax1 <= ovMin1 + 0.05 || ovMax2 <= ovMin2 + 0.05) continue
 
       const tMin = target.box.min[axis]
       const tMax = target.box.max[axis]
-      const tCenter = (tMin + tMax) / 2
 
-      // Face-to-face flush (highest priority)
-      const errMinToMax = tMax - shiftedMin[axis]
-      consider({
-        axis,
-        kind: "face",
-        errorMm: errMinToMax,
-        score: Math.abs(errMinToMax) + perpPenalty,
-        targetPosMm: tMax,
-        targetBox: target.box,
-      })
+      consider(
+        {
+          axis,
+          kind: "face",
+          lockKey: `${target.id}:minToMax`,
+          errorMm: tMax - shiftedMin[axis],
+          score: 0,
+          targetPosMm: tMax,
+          targetBox: target.box,
+        },
+        thresholdMm
+      )
 
-      const errMaxToMin = tMin - shiftedMax[axis]
-      consider({
-        axis,
-        kind: "face",
-        errorMm: errMaxToMin,
-        score: Math.abs(errMaxToMin) + perpPenalty,
-        targetPosMm: tMin,
-        targetBox: target.box,
-      })
-
-      // Coplanar wall / edge alignment
-      const errMinToMin = tMin - shiftedMin[axis]
-      consider({
-        axis,
-        kind: "edge",
-        errorMm: errMinToMin,
-        score: Math.abs(errMinToMin) + 0.22 + perpPenalty,
-        targetPosMm: tMin,
-        targetBox: target.box,
-      })
-
-      const errMaxToMax = tMax - shiftedMax[axis]
-      consider({
-        axis,
-        kind: "edge",
-        errorMm: errMaxToMax,
-        score: Math.abs(errMaxToMax) + 0.22 + perpPenalty,
-        targetPosMm: tMax,
-        targetBox: target.box,
-      })
-
-      // Center-to-center alignment
-      const errCenter = tCenter - shiftedCenter[axis]
-      consider({
-        axis,
-        kind: "center",
-        errorMm: errCenter,
-        score: Math.abs(errCenter) + 0.35 + perpPenalty,
-        targetPosMm: tCenter,
-        targetBox: target.box,
-      })
-
-      // Oriented corner/point alignment (for close vertices, e.g. rotated cubes)
-      if (context.movingPoints.length > 0 && target.points.length > 0) {
-        for (const mp of context.movingPoints) {
-          const mpAxis = mp[axis] + rawDeltaMm[axis]
-          const mp1 = mp[p1] + rawDeltaMm[p1]
-          const mp2 = mp[p2] + rawDeltaMm[p2]
-          for (const tp of target.points) {
-            const err = tp[axis] - mpAxis
-            if (Math.abs(err) > thresholdMm) continue
-            const perpDist = Math.hypot(tp[p1] - mp1, tp[p2] - mp2)
-            if (perpDist > POINT_SNAP_PERP_RADIUS_MM) continue
-            consider({
-              axis,
-              kind: "point",
-              errorMm: err,
-              score: Math.abs(err) + 0.18 + Math.min(perpDist / 40, 0.35),
-              targetPosMm: tp[axis],
-              targetBox: target.box,
-              snapPoint: new THREE.Vector3(
-                mp.x + rawDeltaMm.x,
-                mp.y + rawDeltaMm.y,
-                mp.z + rawDeltaMm.z
-              ),
-              targetPoint: tp,
-            })
-          }
-        }
-      }
+      consider(
+        {
+          axis,
+          kind: "face",
+          lockKey: `${target.id}:maxToMin`,
+          errorMm: tMin - shiftedMax[axis],
+          score: 0,
+          targetPosMm: tMin,
+          targetBox: target.box,
+        },
+        thresholdMm
+      )
     }
 
     if (best !== null) {
       const winner = best as SnapCandidate
       deltaMm[axis] = rawDeltaMm[axis] + winner.errorMm
       snappedAxes[axis] = true
+      locks[axis] = { key: winner.lockKey, targetPosMm: winner.targetPosMm }
       winners.push(winner)
+    } else {
+      delete locks[axis]
     }
   }
 
+  const cacheKey = `${winners.map((w) => `${w.axis}:${w.lockKey}`).join("|")}|${Math.round(deltaMm.x * 10)},${Math.round(deltaMm.y * 10)},${Math.round(deltaMm.z * 10)}`
+  if (context.contactCache && context.contactCache.key === cacheKey) {
+    return { deltaMm, snappedAxes, guides: context.contactCache.guides }
+  }
+
+  const guides: MagneticSnapGuide[] = []
   const finalMin = new THREE.Vector3(
     context.movingBox.min.x + deltaMm.x,
     context.movingBox.min.y + deltaMm.y,
@@ -1243,6 +1145,7 @@ export function resolveMagneticSnap(
     }
   }
 
+  context.contactCache = { key: cacheKey, guides }
   return { deltaMm, snappedAxes, guides }
 }
 
@@ -1257,6 +1160,7 @@ export class MagneticSnapGuideVisual {
   private contactPlanes: THREE.Mesh
   private contactPlaneMat: THREE.MeshBasicMaterial
   private lastSnapKey = ""
+  private lastGuidesRef: readonly MagneticSnapGuide[] | null = null
   private pulseStartMs = 0
   private readonly pulseDurationMs = 460
 
@@ -1330,6 +1234,10 @@ export class MagneticSnapGuideVisual {
   }
 
   update(guides: readonly MagneticSnapGuide[]): void {
+    if (guides === this.lastGuidesRef && guides.length > 0) {
+      this.tick()
+      return
+    }
     const planeTris: number[] = []
     const facePos: number[] = []
 
@@ -1349,9 +1257,11 @@ export class MagneticSnapGuideVisual {
     if (planeTris.length === 0 && facePos.length === 0) {
       this.group.visible = false
       this.lastSnapKey = ""
+      this.lastGuidesRef = null
       this.pulseStartMs = 0
       return
     }
+    this.lastGuidesRef = guides
 
     const snapKey = guides
       .filter((g) => (g.contactTris && g.contactTris.length > 0) || (g.contactEdges && g.contactEdges.length > 0) || g.contactRect)
@@ -1406,6 +1316,7 @@ export class MagneticSnapGuideVisual {
   clear(): void {
     this.group.visible = false
     this.lastSnapKey = ""
+    this.lastGuidesRef = null
     this.pulseStartMs = 0
   }
 

@@ -308,6 +308,7 @@ export function serializeProjectPayload(
       pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
       torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
       prismWalls: o.prismWalls,
+      primitiveParams: o.primitiveParams ? { ...o.primitiveParams } : undefined,
       vectorData: o.vectorData
         ? {
             ...o.vectorData,
@@ -485,6 +486,7 @@ export function deserializeProjectPayload(data: any): {
           }
         : undefined,
       prismWalls: raw.prismWalls,
+      primitiveParams: raw.primitiveParams ? { ...raw.primitiveParams } : undefined,
       vectorData: raw.vectorData
         ? {
             points: (raw.vectorData.points || []).map((point: { x: number; y: number; z: number }) => ({ ...point })),
@@ -831,6 +833,7 @@ export function buildIncrementalAutosaveManifest(
       pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
       torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
       prismWalls: o.prismWalls,
+      primitiveParams: o.primitiveParams ? { ...o.primitiveParams } : undefined,
       vectorData: o.vectorData
         ? {
             ...o.vectorData,

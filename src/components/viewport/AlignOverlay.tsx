@@ -1,5 +1,6 @@
 import * as React from "react"
 import { TRANSFORM_AXIS_CSS } from "../../three/transformBoxRig"
+import { Z } from "../../styles/uiStyles"
 
 export type AlignAxis = "x" | "y" | "z"
 export type AlignMode = "min" | "center" | "max"
@@ -89,7 +90,7 @@ export const AlignOverlayHost = React.memo(function AlignOverlayHost({
         inset: 0,
         pointerEvents: "none",
         overflow: "hidden",
-        zIndex: 14,
+        zIndex: Z.panel,
       }}
     >
       {handles.map((h) => {

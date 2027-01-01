@@ -1,9 +1,17 @@
 import * as React from "react"
-import { LengthUnit, PipeDimensions, SceneObject } from "../../types/editor"
+import {
+  DEFAULT_PRISM_WALLS,
+  LengthUnit,
+  PipeDimensions,
+  PrimitiveParams,
+  SceneObject,
+  getPrimitiveParamDefaults,
+} from "../../types/editor"
 import { fmt } from "../../utils/format"
 import { lengthToDisplay } from "../../utils/dimUnits"
 import { inp, lbl } from "../../styles/uiStyles"
 import { StepperNumberInput } from "../StepperNumberInput"
+import { IntSliderRow } from "./InspectorSliderRow"
 import { limitToTwoDecimals, sectionTitle } from "./shared"
 import { useT } from "../../i18n/LanguageContext"
 
@@ -30,14 +38,19 @@ export interface PrimitiveDimensionsSectionProps {
     input: HTMLInputElement,
     reportInvalid?: boolean
   ) => boolean
+  primitiveParams: Required<PrimitiveParams>
+  updatePrimitiveParams: (
+    partial: Partial<PrimitiveParams>,
+    recordHistoryOverride?: boolean
+  ) => void
+  onBakePrimitive?: () => void
+  accent: string
 }
 
 export function PrimitiveDimensionsSection({
   selectedObj,
   lengthUnit,
   prismWalls,
-  prismWallsInput,
-  setPrismWallsInput,
   prismEditSessionRef,
   updatePrismWalls,
   ringKind,
@@ -46,74 +59,45 @@ export function PrimitiveDimensionsSection({
   setRingInputs,
   ringEditSessionRef,
   updateRingDimension,
+  primitiveParams,
+  updatePrimitiveParams,
+  onBakePrimitive,
+  accent,
 }: PrimitiveDimensionsSectionProps) {
   const t = useT()
+  const acceptTitle = t("inspector.prim.accept")
+  const kind = selectedObj.primitiveKind
+  const defaults = getPrimitiveParamDefaults(kind)
+  const showShapeParams =
+    kind === "cylinder" ||
+    kind === "cone" ||
+    kind === "pyramid" ||
+    kind === "sphere" ||
+    kind === "hemisphere" ||
+    kind === "torus" ||
+    kind === "pipe" ||
+    kind === "arch"
+
   return (
     <>
       {selectedObj.primitiveKind === "prism" && (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 6,
-            paddingTop: 10,
-            borderTop: "1px solid rgba(255,255,255,0.12)",
+        <IntSliderRow
+          label={t("inspector.prim.wallsOf", { kind: t("prim.prism") })}
+          value={prismWalls}
+          defaultValue={DEFAULT_PRISM_WALLS}
+          min={3}
+          max={32}
+          accent={accent}
+          acceptTitle={acceptTitle}
+          onAccept={onBakePrimitive}
+          onChange={(walls, rec) => {
+            if (rec) prismEditSessionRef.current = null
+            updatePrismWalls(walls)
           }}
-        >
-          <span style={sectionTitle}>{t("prim.prism")}</span>
-          <label style={lbl}>
-            <span>{t("inspector.prim.walls")}</span>
-            <div className="addhole-stepper-input addhole-stepper-input--segmented">
-              <button
-                type="button"
-                className="addhole-stepper-btn"
-                title={t("inspector.prim.decreaseWalls")}
-                disabled={prismWalls <= 3}
-                onClick={() => updatePrismWalls(Math.max(3, prismWalls - 1))}
-              >
-                −
-              </button>
-              <input
-                className="addhole-num-input"
-                type="number"
-                aria-label={t("inspector.prim.walls")}
-                min={3}
-                max={64}
-                step={1}
-                value={prismWallsInput}
-                onChange={(event) => {
-                  event.currentTarget.setCustomValidity("")
-                  setPrismWallsInput(event.target.value)
-                  updatePrismWalls(event.currentTarget)
-                }}
-                onBlur={(event) => {
-                  const valid = updatePrismWalls(event.currentTarget, true)
-                  prismEditSessionRef.current = null
-                  if (!valid) {
-                    event.currentTarget.setCustomValidity("")
-                    setPrismWallsInput(String(prismWalls))
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault()
-                    event.currentTarget.blur()
-                  }
-                }}
-                style={{ ...inp, flex: 1, minWidth: 0 }}
-              />
-              <button
-                type="button"
-                className="addhole-stepper-btn"
-                title={t("inspector.prim.increaseWalls")}
-                disabled={prismWalls >= 64}
-                onClick={() => updatePrismWalls(Math.min(64, prismWalls + 1))}
-              >
-                +
-              </button>
-            </div>
-          </label>
-        </div>
+          onBlur={() => {
+            prismEditSessionRef.current = null
+          }}
+        />
       )}
 
       {ringKind && (
@@ -122,8 +106,6 @@ export function PrimitiveDimensionsSection({
             display: "flex",
             flexDirection: "column",
             gap: 6,
-            paddingTop: 10,
-            borderTop: "1px solid rgba(255,255,255,0.12)",
           }}
         >
           <span style={sectionTitle}>
@@ -236,6 +218,145 @@ export function PrimitiveDimensionsSection({
               )
             })}
           </div>
+        </div>
+      )}
+
+      {showShapeParams && kind && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 8,
+          }}
+        >
+          {(kind === "cylinder" || kind === "pipe") && (
+            <IntSliderRow
+              label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
+              value={primitiveParams.sides}
+              defaultValue={defaults.sides}
+              min={3}
+              max={64}
+              accent={accent}
+              acceptTitle={acceptTitle}
+              onAccept={onBakePrimitive}
+              onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
+            />
+          )}
+          {kind === "cone" && (
+            <>
+              <IntSliderRow
+                label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
+                value={primitiveParams.sides}
+                defaultValue={defaults.sides}
+                min={3}
+                max={64}
+                accent={accent}
+                acceptTitle={acceptTitle}
+                onAccept={onBakePrimitive}
+                onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
+              />
+              <IntSliderRow
+                label={t("inspector.prim.topRadius")}
+                value={Math.round(primitiveParams.topRatio * 100)}
+                defaultValue={Math.round(defaults.topRatio * 100)}
+                min={0}
+                max={100}
+                accent={accent}
+                acceptTitle={acceptTitle}
+                onAccept={onBakePrimitive}
+                onChange={(pct, rec) => updatePrimitiveParams({ topRatio: pct / 100 }, rec)}
+              />
+            </>
+          )}
+          {kind === "pyramid" && (
+            <>
+              <IntSliderRow
+                label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
+                value={primitiveParams.sides}
+                defaultValue={defaults.sides}
+                min={3}
+                max={24}
+                accent={accent}
+                acceptTitle={acceptTitle}
+                onAccept={onBakePrimitive}
+                onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
+              />
+              <IntSliderRow
+                label={t("inspector.prim.topRadius")}
+                value={Math.round(primitiveParams.topRatio * 100)}
+                defaultValue={Math.round(defaults.topRatio * 100)}
+                min={0}
+                max={100}
+                accent={accent}
+                acceptTitle={acceptTitle}
+                onAccept={onBakePrimitive}
+                onChange={(pct, rec) => updatePrimitiveParams({ topRatio: pct / 100 }, rec)}
+              />
+            </>
+          )}
+          {(kind === "sphere" || kind === "hemisphere") && (
+            <IntSliderRow
+              label={t("inspector.prim.segmentsOf", { kind: t(`prim.${kind}`) })}
+              value={primitiveParams.segments}
+              defaultValue={defaults.segments}
+              min={6}
+              max={48}
+              accent={accent}
+              acceptTitle={acceptTitle}
+              onAccept={onBakePrimitive}
+              onChange={(segments, rec) => updatePrimitiveParams({ segments }, rec)}
+            />
+          )}
+          {kind === "torus" && (
+            <>
+              <IntSliderRow
+                label={t("inspector.prim.sidesOf", { kind: t(`prim.${kind}`) })}
+                value={primitiveParams.sides}
+                defaultValue={defaults.sides}
+                min={6}
+                max={48}
+                accent={accent}
+                acceptTitle={acceptTitle}
+                onAccept={onBakePrimitive}
+                onChange={(sides, rec) => updatePrimitiveParams({ sides }, rec)}
+              />
+              <IntSliderRow
+                label={t("inspector.prim.tubeSegments")}
+                value={primitiveParams.tubeSegments}
+                defaultValue={defaults.tubeSegments}
+                min={4}
+                max={24}
+                accent={accent}
+                acceptTitle={acceptTitle}
+                onAccept={onBakePrimitive}
+                onChange={(tubeSegments, rec) => updatePrimitiveParams({ tubeSegments }, rec)}
+              />
+            </>
+          )}
+          {kind === "arch" && (
+            <>
+              <IntSliderRow
+                label={t("inspector.prim.segmentsOf", { kind: t(`prim.${kind}`) })}
+                value={primitiveParams.segments}
+                defaultValue={defaults.segments}
+                min={4}
+                max={36}
+                accent={accent}
+                acceptTitle={acceptTitle}
+                onAccept={onBakePrimitive}
+                onChange={(segments, rec) => updatePrimitiveParams({ segments }, rec)}
+              />
+              <IntSliderRow
+                label={t("inspector.prim.archRatio")}
+                value={Math.round(primitiveParams.archRatio * 100)}
+                defaultValue={Math.round(defaults.archRatio * 100)}
+                min={20}
+                max={85}
+                accent={accent}
+                onChange={(pct, rec) => updatePrimitiveParams({ archRatio: pct / 100 }, rec)}
+              />
+            </>
+          )}
         </div>
       )}
     </>

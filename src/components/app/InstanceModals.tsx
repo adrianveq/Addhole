@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useT } from "../../i18n/LanguageContext"
-import { MODAL_WIDTH_SM, modalBackdrop } from "../../styles/uiStyles"
+import { MODAL_WIDTH_SM, modalBackdrop, Z } from "../../styles/uiStyles"
 
 export interface LinkConfirmPromptState {
   targetIds: string[]
@@ -45,7 +45,7 @@ export const InstanceModals = React.memo(function InstanceModals({
           style={{
             ...modalBackdrop,
             position: "fixed",
-            zIndex: 10000,
+            zIndex: Z.modal,
             backgroundColor: "rgba(2, 6, 23, 0.65)",
           }}
           onClick={onCancelLink}
@@ -125,7 +125,7 @@ export const InstanceModals = React.memo(function InstanceModals({
           style={{
             ...modalBackdrop,
             position: "fixed",
-            zIndex: 10000,
+            zIndex: Z.modal,
             backgroundColor: "rgba(2, 6, 23, 0.65)",
           }}
           onClick={onCancelUnlink}

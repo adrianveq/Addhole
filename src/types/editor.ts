@@ -412,6 +412,36 @@ export interface RingDimensions {
   holeDiameterMm: number
 }
 
+export interface PrimitiveParams {
+  /** Radial sides/segments (cylinder, cone, pyramid, pipe, torus main ring). */
+  sides?: number
+  /** Secondary smoothness steps (sphere/hemisphere resolution, arch arc segments). */
+  segments?: number
+  /** Torus tube cross-section segments (4–32). */
+  tubeSegments?: number
+  /** Top radius ratio for cone/pyramid (0 = sharp tip, 1 = flat prism/cylinder). */
+  topRatio?: number
+  /** Arch cutout width ratio relative to full width (0.2–0.85). */
+  archRatio?: number
+}
+
+export function getPrimitiveParamDefaults(kind?: PrimitiveKind): Required<PrimitiveParams> {
+  return {
+    sides:
+      kind === "pyramid"
+        ? 4
+        : kind === "pipe"
+          ? 48
+          : kind === "torus"
+            ? 40
+            : 36,
+    segments: kind === "arch" ? 24 : 32,
+    tubeSegments: 18,
+    topRatio: 0,
+    archRatio: 0.52,
+  }
+}
+
 export type PipeDimensions = RingDimensions
 
 export const DEFAULT_PIPE_DIMENSIONS: RingDimensions = {
@@ -926,6 +956,11 @@ export interface SceneObject {
   pipeDimensions?: PipeDimensions
   torusDimensions?: RingDimensions
   prismWalls?: number
+  primitiveParams?: PrimitiveParams
+  /** UI flag: primitive shape controls were applied/dismissed independently of edge bevel. */
+  primitiveShapeApplied?: boolean
+  /** UI flag: primitive edge controls were applied/dismissed independently of shape params. */
+  primitiveEdgesApplied?: boolean
   vectorData?: VectorShapeData
   textData?: TextShapeData
   boxEdgeTreatment?: BoxEdgeTreatment

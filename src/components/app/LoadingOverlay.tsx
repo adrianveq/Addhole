@@ -1,5 +1,6 @@
 import * as React from "react"
 import { useT } from "../../i18n/LanguageContext"
+import { Z } from "../../styles/uiStyles"
 
 export interface LoadingOverlayProps {
   loadingText: string
@@ -56,7 +57,7 @@ export const LoadingOverlay = React.memo(function LoadingOverlay({
         justifyContent: "center",
         fontWeight: 700,
         fontSize: 14,
-        zIndex: 35,
+        zIndex: Z.overlay,
         flexDirection: "column",
         gap: 12,
       }}

@@ -2,6 +2,7 @@ import * as React from "react"
 import { EditingGroupState, SceneObject } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
+import { Z } from "../styles/uiStyles"
 
 export function ContextMenu({
   contextMenu,
@@ -125,7 +126,7 @@ export function ContextMenu({
         display: "flex",
         flexDirection: "column",
         gap: 2,
-        zIndex: 35,
+        zIndex: Z.overlay,
         boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
       }}
     >

@@ -191,6 +191,7 @@ import {
   hexToRgba,
   rangePctStyle,
   ACCENT_GRADIENT,
+  Z,
 } from "./styles/uiStyles"
 import { Icon } from "./components/Icon"
 import {
@@ -939,9 +940,11 @@ export function AddHoleModelViewer() {
           object.scale,
           sizeMm,
           treatment,
-          object.primitiveKind === "prism"
-            ? { prismWalls: object.prismWalls }
-            : undefined
+          {
+            prismWalls:
+              object.primitiveKind === "prism" ? object.prismWalls : undefined,
+            primitiveParams: object.primitiveParams,
+          }
         )
         let regenerated: SceneObject = {
           ...object,
@@ -5685,7 +5688,6 @@ export function AddHoleModelViewer() {
         color: "#F8FAFC",
         overflow: "hidden",
         userSelect: "none",
-        zIndex: 9990,
       }}
     >
       <ViewportCanvas
@@ -5911,7 +5913,7 @@ export function AddHoleModelViewer() {
             border: `1px solid ${accentBorder}`,
             backgroundColor: "rgba(20, 184, 166, 0.14)",
             pointerEvents: "none",
-            zIndex: 20,
+            zIndex: Z.banner,
           }}
         />
       )}
@@ -5930,7 +5932,7 @@ export function AddHoleModelViewer() {
             display: "flex",
             flexDirection: "column",
             gap: 10,
-            zIndex: 14,
+            zIndex: Z.panel,
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -6407,7 +6409,7 @@ export function AddHoleModelViewer() {
             backdropFilter: "blur(6px)",
             textAlign: "center",
             cursor: "pointer",
-            zIndex: 13,
+            zIndex: Z.welcome,
           }}
         >
           <div
@@ -6568,7 +6570,7 @@ export function AddHoleModelViewer() {
             border: `2px dashed ${accentBorder}`,
             backgroundColor: hexToRgba(accent, 0.16),
             pointerEvents: "none",
-            zIndex: 35,
+            zIndex: Z.overlay,
           }}
         />
       )}
@@ -6819,8 +6821,16 @@ export function AddHoleModelViewer() {
         showOverhangs={showOverhangs}
         setShowOverhangs={setShowOverhangs}
         overhangAngleDeg={overhangAngleDeg}
+        setOverhangAngleDeg={setOverhangAngleDeg}
         showWireframe={showWireframe}
         setShowWireframe={setShowWireframe}
+        snapEnabled={snapEnabled}
+        setSnapEnabled={setSnapEnabled}
+        objectSnapEnabled={objectSnapEnabled}
+        setObjectSnapEnabled={setObjectSnapEnabled}
+        snapStepMm={snapStepMm}
+        setSnapStepMm={setSnapStepMm}
+        lengthUnit={lengthUnit}
         sceneRef={sceneRef}
         isTurntable={isTurntable}
         setIsTurntable={setIsTurntable}

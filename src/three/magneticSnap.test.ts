@@ -59,16 +59,17 @@ describe("magneticSnap", () => {
     expect(res.guides).toHaveLength(0)
   })
 
-  it("snaps coplanar walls on Y while placing flush on X", () => {
+  it("snaps flush on X without silently snapping non-touching coplanar Y edges", () => {
     const ctx = makeBoxContext([30, 1.2, 0, 50, 21.2, 20], [
       { id: "a", box: [0, 0, 0, 20, 20, 20] },
     ])
     const res = resolveMagneticSnap(ctx, { x: -9.2, y: 0.1, z: 0 }, ["x", "y"], 2.0)
     expect(res.snappedAxes.x).toBe(true)
     expect(res.deltaMm.x).toBeCloseTo(-10.0, 5)
-    expect(res.snappedAxes.y).toBe(true)
-    expect(res.deltaMm.y).toBeCloseTo(-1.2, 5)
-    expect(res.guides).toHaveLength(2)
+    expect(res.snappedAxes.y).toBeUndefined()
+    expect(res.deltaMm.y).toBeCloseTo(0.1, 5)
+    expect(res.guides).toHaveLength(1)
+    expect(res.guides[0].kind).toBe("face")
   })
 
   it("respects allowedAxes and never snaps locked axes", () => {
@@ -115,15 +116,14 @@ describe("magneticSnap", () => {
     ).toEqual(["x", "y"])
   })
 
-  it("prefers center alignment when faces are far away", () => {
+  it("does not trigger invisible center alignment for distant objects", () => {
     const ctx = makeBoxContext([0, 30, 0, 10, 40, 10], [
-      { id: "wide", box: [-10, 0, 0, 20, 20, 10] }, // center X = 5
+      { id: "wide", box: [-10, 0, 0, 20, 20, 10] }, // center X = 5, separated in Y
     ])
-    // moving center X = 5, shift by +0.8 -> 5.8 (0.8 mm from 5)
     const res = resolveMagneticSnap(ctx, { x: 0.8, y: 0, z: 0 }, ["x"], 2.0)
-    expect(res.snappedAxes.x).toBe(true)
-    expect(res.deltaMm.x).toBeCloseTo(0, 5)
-    expect(res.guides[0].kind).toBe("center")
+    expect(res.snappedAxes.x).toBeUndefined()
+    expect(res.deltaMm.x).toBeCloseTo(0.8, 5)
+    expect(res.guides).toHaveLength(0)
   })
 
   it("emits only the horizontal contact plane when stacking a cube on top", () => {
@@ -145,15 +145,14 @@ describe("magneticSnap", () => {
     })
   })
 
-  it("does not emit contact planes for non-touching edge alignment", () => {
+  it("does not snap non-overlapping separated cubes", () => {
     // Two cubes separated in Y, only X min edges aligned
     const ctx = makeBoxContext([0.8, 40, 0, 20.8, 60, 20], [
       { id: "a", box: [0, 0, 0, 20, 20, 20] },
     ])
     const res = resolveMagneticSnap(ctx, { x: 0, y: 0, z: 0 }, ["x", "y"], 2.0)
-    expect(res.snappedAxes.x).toBe(true)
-    expect(res.guides[0].kind).toBe("edge")
-    expect(res.guides[0].contactRect).toBeUndefined()
+    expect(res.snappedAxes.x).toBeUndefined()
+    expect(res.guides).toHaveLength(0)
   })
 
   it("clips overhanging coplanar faces to only their true intersection area", () => {
@@ -341,5 +340,46 @@ describe("magneticSnap", () => {
     expect(ctx!.movingPoints).toEqual([])
 
     geom.dispose()
+  })
+
+  it("applies release hysteresis to prevent jitter on the snap boundary", () => {
+    // Target cube X [0, 20], moving cube X [30, 50] -> flush at dx = -10.0
+    const ctx = makeBoxContext([30, 0, 0, 50, 20, 20], [
+      { id: "a", box: [0, 0, 0, 20, 20, 20] },
+    ])
+    // Enter default 1.0 mm threshold (error = -0.8 mm)
+    const snapped = resolveMagneticSnap(ctx, { x: -9.2, y: 0, z: 0 }, ["x"])
+    expect(snapped.snappedAxes.x).toBe(true)
+    expect(snapped.deltaMm.x).toBeCloseTo(-10.0, 5)
+
+    // Pull back to 1.2 mm error (within 1.0 + 0.35 hysteresis) -> stays locked
+    const held = resolveMagneticSnap(ctx, { x: -8.8, y: 0, z: 0 }, ["x"])
+    expect(held.snappedAxes.x).toBe(true)
+    expect(held.deltaMm.x).toBeCloseTo(-10.0, 5)
+
+    // Pull further to 1.5 mm error (> 1.35 mm) -> releases cleanly
+    const released = resolveMagneticSnap(ctx, { x: -8.5, y: 0, z: 0 }, ["x"])
+    expect(released.snappedAxes.x).toBeUndefined()
+    expect(released.deltaMm.x).toBeCloseTo(-8.5, 5)
+  })
+
+  it("does not face-snap cubes without perpendicular overlap", () => {
+    // Target X [0, 20], Y [0, 20]; moving X [20.5, 40.5], Y [25, 45] (0.5 mm gap on X, separated on Y)
+    const ctx = makeBoxContext([20.5, 25, 0, 40.5, 45, 20], [
+      { id: "a", box: [0, 0, 0, 20, 20, 20] },
+    ])
+    const res = resolveMagneticSnap(ctx, { x: 0, y: 0, z: 0 }, ["x"])
+    expect(res.snappedAxes.x).toBeUndefined()
+    expect(res.guides).toHaveLength(0)
+  })
+
+  it("reuses cached contact guides for identical quantized snapped deltas", () => {
+    const ctx = makeBoxContext([30, 0, 0, 50, 20, 20], [
+      { id: "a", box: [0, 0, 0, 20, 20, 20] },
+    ])
+    const first = resolveMagneticSnap(ctx, { x: -9.4, y: 0, z: 0 }, ["x"])
+    const second = resolveMagneticSnap(ctx, { x: -9.3, y: 0, z: 0 }, ["x"])
+    expect(first.guides).toHaveLength(1)
+    expect(second.guides).toBe(first.guides)
   })
 })

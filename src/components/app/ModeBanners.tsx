@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ACCENT_GRADIENT } from "../../styles/uiStyles"
+import { ACCENT_GRADIENT, Z } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import type { EditingGroupState, SceneObject } from "../../types/editor"
 import type { WatertightReport } from "../../three/meshWatertight"
@@ -90,7 +90,7 @@ export const ModeBanners = React.memo(function ModeBanners({
           flexDirection: "column",
           alignItems: "center",
           gap: 6,
-          zIndex: 18,
+          zIndex: Z.banner,
           pointerEvents: "none",
         }}
       >

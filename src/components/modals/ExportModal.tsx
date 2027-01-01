@@ -10,7 +10,7 @@ import {
 } from "../../utils/exportVolume"
 import { safeGetItemWithLegacy, safeSetItem } from "../../utils/safeStorage"
 import type { ExportPartItem } from "../../utils/projectFileActions"
-import { MODAL_WIDTH_LG, MODAL_WIDTH_MD, modalBackdrop } from "../../styles/uiStyles"
+import { MODAL_WIDTH_LG, MODAL_WIDTH_MD, modalBackdrop, Z } from "../../styles/uiStyles"
 import { useT } from "../../i18n/LanguageContext"
 import { Icon } from "../Icon"
 import { PrintFriendlyBadge } from "../PrintFriendlyBadge"
@@ -176,7 +176,7 @@ function ExportMaterialPicker({
               bottom: menuRect.bottom,
               left: menuRect.left,
               width: menuRect.width,
-              zIndex: 99999,
+              zIndex: Z.popover,
               padding: 4,
               borderRadius: rSm,
               border: "1px solid rgba(255,255,255,0.14)",

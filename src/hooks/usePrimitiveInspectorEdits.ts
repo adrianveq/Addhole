@@ -7,7 +7,9 @@ import {
   DEFAULT_TORUS_DIMENSIONS,
   LengthUnit,
   PipeDimensions,
+  PrimitiveParams,
   SceneObject,
+  getPrimitiveParamDefaults,
   primitiveEdgeStatePatch,
   primitiveSupportsEdgeBevel,
   readPrimitiveEdgeSizeMm,
@@ -73,6 +75,33 @@ export function usePrimitiveInspectorEdits({
   const ringEditSessionRef = React.useRef<string | null>(null)
   const edgeEditSessionRef = React.useRef<string | null>(null)
   const prismEditSessionRef = React.useRef<string | null>(null)
+  const paramEditSessionRef = React.useRef<string | null>(null)
+  const paramRafRef = React.useRef<number | null>(null)
+  const pendingParamPatchRef = React.useRef<Partial<PrimitiveParams> | null>(null)
+  const prismRafRef = React.useRef<number | null>(null)
+  const pendingPrismWallsRef = React.useRef<number | null>(null)
+  const selectedObjRef = React.useRef(selectedObj)
+  selectedObjRef.current = selectedObj
+  const patchObjectRef = React.useRef(patchObject)
+  patchObjectRef.current = patchObject
+
+  const cancelPendingRafs = React.useCallback(() => {
+    if (paramRafRef.current !== null) {
+      window.cancelAnimationFrame(paramRafRef.current)
+      paramRafRef.current = null
+    }
+    pendingParamPatchRef.current = null
+    if (prismRafRef.current !== null) {
+      window.cancelAnimationFrame(prismRafRef.current)
+      prismRafRef.current = null
+    }
+    pendingPrismWallsRef.current = null
+  }, [])
+
+  const primitiveParams: Required<PrimitiveParams> = {
+    ...getPrimitiveParamDefaults(selectedObj.primitiveKind),
+    ...selectedObj.primitiveParams,
+  }
 
   const ringKind =
     selectedObj.primitiveKind === "pipe" || selectedObj.primitiveKind === "torus"
@@ -97,7 +126,10 @@ export function usePrimitiveInspectorEdits({
   React.useEffect(() => {
     ringEditSessionRef.current = null
     edgeEditSessionRef.current = null
-  }, [lengthUnit])
+    paramEditSessionRef.current = null
+    cancelPendingRafs()
+    return cancelPendingRafs
+  }, [lengthUnit, selectedObj.id, cancelPendingRafs])
 
   React.useEffect(() => {
     if (ringEditSessionRef.current === selectedObj.id) return
@@ -165,8 +197,14 @@ export function usePrimitiveInspectorEdits({
 
     const geometry =
       ringKind === "pipe"
-        ? createPrimitiveGeometry("pipe", { pipeDimensions: nextDimensions })
-        : createPrimitiveGeometry("torus", { torusDimensions: nextDimensions })
+        ? createPrimitiveGeometry("pipe", {
+            pipeDimensions: nextDimensions,
+            primitiveParams: selectedObj.primitiveParams,
+          })
+        : createPrimitiveGeometry("torus", {
+            torusDimensions: nextDimensions,
+            primitiveParams: selectedObj.primitiveParams,
+          })
     geometry.computeBoundingBox()
     const bounds = geometry.boundingBox
     if (!bounds || bounds.isEmpty()) {
@@ -200,28 +238,31 @@ export function usePrimitiveInspectorEdits({
   }
 
   const updateEdgeSize = (
-    input: HTMLInputElement,
+    input: HTMLInputElement | number,
     reportInvalid = false
   ): boolean => {
     if (!edgeKind) return false
-    const parsed = Number(input.value.replace(",", "."))
+    const parsed =
+      typeof input === "number" ? input : Number(input.value.replace(",", "."))
     const sizeMm = Math.round(lengthFromDisplay(parsed, lengthUnit) * 1000) / 100
     const maxSizeMm = Math.max(
       0.1,
       Math.min(edgeDimensionsMm.x, edgeDimensionsMm.y, edgeDimensionsMm.z) / 2 - 0.1
     )
     const valid = Number.isFinite(parsed) && sizeMm >= 0.5 && sizeMm <= maxSizeMm
-    input.setCustomValidity(
-      valid
-        ? ""
-        : `Edge size must be between 0.5 and ${fmt(lengthToDisplay(maxSizeMm / 10, lengthUnit))} ${lengthUnit}.`
-    )
+    if (typeof input !== "number") {
+      input.setCustomValidity(
+        valid
+          ? ""
+          : `Edge size must be between 0.5 and ${fmt(lengthToDisplay(maxSizeMm / 10, lengthUnit))} ${lengthUnit}.`
+      )
+    }
     if (!valid) {
-      if (reportInvalid) input.reportValidity()
+      if (reportInvalid && typeof input !== "number") input.reportValidity()
       return false
     }
 
-    input.setCustomValidity("")
+    if (typeof input !== "number") input.setCustomValidity("")
     if (Math.abs(sizeMm - edgeSizeMm) < 1e-6) return true
     const geometry =
       edgeTreatment === "none"
@@ -232,7 +273,10 @@ export function usePrimitiveInspectorEdits({
             selectedObj.scale,
             sizeMm,
             edgeTreatment,
-            edgeKind === "prism" ? { prismWalls } : undefined
+            {
+              prismWalls: edgeKind === "prism" ? prismWalls : undefined,
+              primitiveParams: selectedObj.primitiveParams,
+            }
           )
     const recordHistory = edgeEditSessionRef.current !== selectedObj.id
     patchObject(
@@ -263,6 +307,7 @@ export function usePrimitiveInspectorEdits({
         ? createPrimitiveGeometry(edgeKind, {
             dimMm,
             ...(edgeKind === "prism" ? { prismWalls } : {}),
+            primitiveParams: selectedObj.primitiveParams,
           })
         : createScaledEdgeGeometry(
             edgeKind,
@@ -270,7 +315,10 @@ export function usePrimitiveInspectorEdits({
             selectedObj.scale,
             edgeSizeMm,
             treatment,
-            edgeKind === "prism" ? { prismWalls } : undefined
+            {
+              prismWalls: edgeKind === "prism" ? prismWalls : undefined,
+              primitiveParams: selectedObj.primitiveParams,
+            }
           )
     patchObject(selectedObj.id, (object) => {
       if (object.primitiveKind !== edgeKind) return object
@@ -285,15 +333,63 @@ export function usePrimitiveInspectorEdits({
     edgeEditSessionRef.current = null
   }
 
+  const commitPrismWalls = React.useCallback((walls: number) => {
+    const obj = selectedObjRef.current
+    if (obj.primitiveKind !== "prism") return
+    const edgeActive =
+      readPrimitiveEdgeTreatment(obj) === "fillet" ||
+      readPrimitiveEdgeTreatment(obj) === "chamfer"
+    const geometry = edgeActive
+      ? createScaledEdgeGeometry(
+          "prism",
+          obj.baseDim,
+          obj.scale,
+          readPrimitiveEdgeSizeMm(obj),
+          readPrimitiveEdgeTreatment(obj) as "fillet" | "chamfer",
+          { prismWalls: walls, primitiveParams: obj.primitiveParams }
+        )
+      : createPrimitiveGeometry("prism", {
+          prismWalls: walls,
+          dimMm: {
+            x: obj.baseDim.x * 10,
+            y: obj.baseDim.y * 10,
+            z: obj.baseDim.z * 10,
+          },
+          primitiveParams: obj.primitiveParams,
+        })
+    geometry.computeBoundingBox()
+    const bounds = geometry.boundingBox
+    if (!bounds || bounds.isEmpty()) {
+      geometry.dispose()
+      throw new Error("Hex prism geometry has no measurable bounds.")
+    }
+    const recordHistory = prismEditSessionRef.current !== obj.id
+    patchObjectRef.current(
+      obj.id,
+      (object) => {
+        if (object.primitiveKind !== "prism") return object
+        return applyModifiersOnBase(
+          {
+            ...object,
+            prismWalls: walls,
+          },
+          geometry
+        )
+      },
+      recordHistory
+    )
+    prismEditSessionRef.current = obj.id
+  }, [])
+
   const updatePrismWalls = (
     input: HTMLInputElement | number,
     reportInvalid = false
   ): boolean => {
     const walls = typeof input === "number" ? input : Number(input.value)
-    const valid = Number.isInteger(walls) && walls >= 3 && walls <= 64
+    const valid = Number.isInteger(walls) && walls >= 3 && walls <= 32
     if (typeof input !== "number") {
       input.setCustomValidity(
-        valid ? "" : "Walls must be a whole number between 3 and 64."
+        valid ? "" : "Walls must be a whole number between 3 and 32."
       )
     }
     if (!valid) {
@@ -303,48 +399,116 @@ export function usePrimitiveInspectorEdits({
 
     if (typeof input !== "number") input.setCustomValidity("")
     setPrismWallsInput(String(walls))
-    if (walls === prismWalls) return true
-    const edgeActive =
-      readPrimitiveEdgeTreatment(selectedObj) === "fillet" ||
-      readPrimitiveEdgeTreatment(selectedObj) === "chamfer"
-    const geometry = edgeActive
-      ? createScaledEdgeGeometry(
-          "prism",
-          selectedObj.baseDim,
-          selectedObj.scale,
-          readPrimitiveEdgeSizeMm(selectedObj),
-          readPrimitiveEdgeTreatment(selectedObj) as "fillet" | "chamfer",
-          { prismWalls: walls }
-        )
-      : createPrimitiveGeometry("prism", { prismWalls: walls })
-    geometry.computeBoundingBox()
-    const bounds = geometry.boundingBox
-    if (!bounds || bounds.isEmpty()) {
-      geometry.dispose()
-      throw new Error("Hex prism geometry has no measurable bounds.")
+    if (walls === prismWalls && pendingPrismWallsRef.current === null) return true
+    if (prismEditSessionRef.current === null) {
+      commitPrismWalls(walls)
+      return true
     }
-    const recordHistory = prismEditSessionRef.current !== selectedObj.id
-    patchObject(
-      selectedObj.id,
-      (object) => {
-        if (object.primitiveKind !== "prism") return object
-        return applyModifiersOnBase(
-          {
-            ...object,
-            prismWalls: walls,
-            baseDim: {
-              x: (bounds.max.x - bounds.min.x) / 10,
-              y: (bounds.max.y - bounds.min.y) / 10,
-              z: (bounds.max.z - bounds.min.z) / 10,
-            },
-          },
-          geometry
-        )
-      },
-      recordHistory
-    )
-    prismEditSessionRef.current = selectedObj.id
+    pendingPrismWallsRef.current = walls
+    if (prismRafRef.current === null) {
+      prismRafRef.current = window.requestAnimationFrame(() => {
+        prismRafRef.current = null
+        const next = pendingPrismWallsRef.current
+        pendingPrismWallsRef.current = null
+        if (next !== null) commitPrismWalls(next)
+      })
+    }
     return true
+  }
+
+  const commitPrimitiveParams = React.useCallback(
+    (partial: Partial<PrimitiveParams>, recordHistoryOverride?: boolean) => {
+      const obj = selectedObjRef.current
+      const kind = obj.primitiveKind
+      if (!kind || kind === "text") return
+      const nextParams: PrimitiveParams = {
+        ...obj.primitiveParams,
+        ...partial,
+      }
+      const dimMm = {
+        x: obj.baseDim.x * 10,
+        y: obj.baseDim.y * 10,
+        z: obj.baseDim.z * 10,
+      }
+      const currentPrismWalls = obj.prismWalls ?? DEFAULT_PRISM_WALLS
+      const currentRingDimensions =
+        kind === "torus"
+          ? obj.torusDimensions ?? DEFAULT_TORUS_DIMENSIONS
+          : obj.pipeDimensions ?? DEFAULT_PIPE_DIMENSIONS
+      const activeEdge =
+        primitiveSupportsEdgeBevel(kind) &&
+        (readPrimitiveEdgeTreatment(obj) === "fillet" ||
+          readPrimitiveEdgeTreatment(obj) === "chamfer")
+      const geometry = activeEdge
+        ? createScaledEdgeGeometry(
+            kind,
+            obj.baseDim,
+            obj.scale,
+            readPrimitiveEdgeSizeMm(obj),
+            readPrimitiveEdgeTreatment(obj) as "fillet" | "chamfer",
+            {
+              prismWalls: kind === "prism" ? currentPrismWalls : undefined,
+              primitiveParams: nextParams,
+            }
+          )
+        : createPrimitiveGeometry(kind, {
+            dimMm,
+            pipeDimensions: kind === "pipe" ? currentRingDimensions : undefined,
+            torusDimensions: kind === "torus" ? currentRingDimensions : undefined,
+            prismWalls: kind === "prism" ? currentPrismWalls : undefined,
+            primitiveParams: nextParams,
+          })
+      geometry.computeBoundingBox()
+      const bounds = geometry.boundingBox
+      if (!bounds || bounds.isEmpty()) {
+        geometry.dispose()
+        return
+      }
+      const recordHistory =
+        recordHistoryOverride ?? paramEditSessionRef.current !== obj.id
+      patchObjectRef.current(
+        obj.id,
+        (object) => {
+          if (object.primitiveKind !== kind) return object
+          return applyModifiersOnBase(
+            {
+              ...object,
+              primitiveParams: nextParams,
+            },
+            geometry
+          )
+        },
+        recordHistory
+      )
+      paramEditSessionRef.current = obj.id
+    },
+    []
+  )
+
+  const updatePrimitiveParams = (
+    partial: Partial<PrimitiveParams>,
+    recordHistoryOverride?: boolean
+  ) => {
+    if (recordHistoryOverride) {
+      if (paramRafRef.current !== null) {
+        window.cancelAnimationFrame(paramRafRef.current)
+        paramRafRef.current = null
+      }
+      pendingParamPatchRef.current = null
+      commitPrimitiveParams(partial, true)
+      return
+    }
+    pendingParamPatchRef.current = {
+      ...pendingParamPatchRef.current,
+      ...partial,
+    }
+    if (paramRafRef.current !== null) return
+    paramRafRef.current = window.requestAnimationFrame(() => {
+      paramRafRef.current = null
+      const next = pendingParamPatchRef.current
+      pendingParamPatchRef.current = null
+      if (next) commitPrimitiveParams(next)
+    })
   }
 
   return {
@@ -357,6 +521,7 @@ export function usePrimitiveInspectorEdits({
     ringEditSessionRef,
     edgeEditSessionRef,
     prismEditSessionRef,
+    paramEditSessionRef,
     ringKind,
     ringDimensions,
     edgeKind,
@@ -364,9 +529,11 @@ export function usePrimitiveInspectorEdits({
     edgeSizeMm,
     edgeDimensionsMm,
     prismWalls,
+    primitiveParams,
     updateRingDimension,
     updateEdgeSize,
     updateEdgeTreatment,
     updatePrismWalls,
+    updatePrimitiveParams,
   }
 }

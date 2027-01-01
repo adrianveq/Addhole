@@ -10,6 +10,7 @@ import {
   SceneObject,
 } from "../types/editor"
 import { Icon, SolidCheckerIcon } from "./Icon"
+import { Z } from "../styles/uiStyles"
 import { neutralChipBtn, rangePctStyle } from "../styles/uiStyles"
 import {
   MATERIAL_PRESETS,
@@ -34,7 +35,7 @@ function appearancePopoverBase(
     flexDirection: "column",
     gap: 12,
     alignItems: "stretch",
-    zIndex: 25,
+    zIndex: Z.popover,
     overflow: "visible",
     boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
   }
@@ -49,7 +50,7 @@ export function appearanceInspectorColorPopoverStyle(
     position: "fixed",
     left: 0,
     top: 0,
-    zIndex: 9995,
+    zIndex: Z.popover,
     maxHeight: "calc(100dvh - 28px)",
     overflowY: "auto",
     fontFamily: "Inter, system-ui, sans-serif",
@@ -67,7 +68,7 @@ export function appearanceObjectsListColorPopoverStyle(
     position: "fixed",
     left: 0,
     top: 0,
-    zIndex: 9995,
+    zIndex: Z.popover,
     maxHeight: "calc(100dvh - 20px)",
     overflowY: "auto",
     overscrollBehavior: "contain",

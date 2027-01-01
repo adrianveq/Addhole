@@ -3,6 +3,20 @@ import { SceneObject, ToolMode } from "../../types/editor"
 import { Icon } from "../Icon"
 import { AppearanceAddHoleRow } from "../AppearancePopover"
 import { useT } from "../../i18n/LanguageContext"
+import { isTransformLikeToolMode } from "../../utils/inspectorHintTools"
+
+function formatSelectedObjectsCount(
+  count: number,
+  t: ReturnType<typeof useT>
+): string {
+  const mod10 = count % 10
+  const mod100 = count % 100
+  const key =
+    mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+      ? "inspector.panel.selectedObjectsFew"
+      : "inspector.panel.selectedObjectsMany"
+  return t(key, { count })
+}
 
 function inspectorPanelToolIcon(toolMode: ToolMode): string {
   switch (toolMode) {
@@ -96,6 +110,17 @@ export const InspectorHeader = React.memo(function InspectorHeader({
                       ? t("transform.bevel")
                       : t("transform.transform")
 
+  const isObjectContext = !isEditingText && isTransformLikeToolMode(toolMode)
+  const trimmedObjectName = selectedObj.name.trim()
+  const headerLabel = isObjectContext
+    ? selectedIdsLength > 1
+      ? formatSelectedObjectsCount(selectedIdsLength, t)
+      : trimmedObjectName || toolLabel
+    : toolLabel
+  const buttonTitle = isObjectContext
+    ? `${headerLabel} (${toolLabel}) — ${toggleLabel}`
+    : toggleLabel
+
   return (
     <div
       style={{
@@ -104,13 +129,14 @@ export const InspectorHeader = React.memo(function InspectorHeader({
         justifyContent: "space-between",
         alignItems: "center",
         gap: 8,
+        minWidth: 0,
         flexShrink: 0,
         paddingRight: inspectorCollapsed ? 0 : 8,
       }}
     >
       <button
         type="button"
-        title={toggleLabel}
+        title={buttonTitle}
         aria-label={toggleLabel}
         onClick={() => setInspectorCollapsed((v) => !v)}
         style={{
@@ -148,7 +174,7 @@ export const InspectorHeader = React.memo(function InspectorHeader({
             whiteSpace: "nowrap",
           }}
         >
-          {toolLabel}
+          {headerLabel}
         </span>
         <span style={{ display: "inline-flex", flexShrink: 0 }}>
           <Icon

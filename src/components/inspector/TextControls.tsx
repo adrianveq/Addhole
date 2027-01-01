@@ -14,7 +14,7 @@ import {
 } from "../../three/textShape"
 import { fmt } from "../../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
-import { inp } from "../../styles/uiStyles"
+import { inp, Z } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { NozzleIconSvg, PrintFriendlyBadge } from "../PrintFriendlyBadge"
 import { useT } from "../../i18n/LanguageContext"
@@ -406,7 +406,7 @@ export function TextFontPicker({
               bottom: menuRect.bottom,
               left: menuRect.left,
               width: menuRect.width,
-              zIndex: 99999,
+              zIndex: Z.popover,
               padding: 4,
               borderRadius: rSm,
               border: "1px solid rgba(255,255,255,0.14)",

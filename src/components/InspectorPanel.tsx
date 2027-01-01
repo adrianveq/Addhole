@@ -2,6 +2,7 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 import * as THREE from "three"
 import { safeGetItemWithLegacy, safeSetItem } from "../utils/safeStorage"
+import { Z } from "../styles/uiStyles"
 import { isPortraitMobileViewport } from "../hooks/useViewportLayout"
 import {
   DEFAULT_TEXT_SHAPE_DATA,
@@ -32,6 +33,7 @@ import { fmt } from "../utils/format"
 import { lengthToDisplay } from "../utils/dimUnits"
 import {
   isInspectorHintToolMode,
+  isTransformLikeToolMode,
   PANEL_HINT_FLASH_MS,
 } from "../utils/inspectorHintTools"
 import { TextEditorSection } from "./inspector/TextEditorSection"
@@ -50,7 +52,6 @@ import { CutSection } from "./inspector/CutSection"
 import { BevelSection, type BevelSectionProps } from "./inspector/BevelSection"
 import { HollowSection } from "./inspector/HollowSection"
 import { RemeshAndMeshSection } from "./inspector/RemeshAndMeshSection"
-import { SnappingSection } from "./inspector/SnappingSection"
 import { InspectorHeader } from "./inspector/InspectorHeader"
 import { VectorStyleSection } from "./inspector/VectorStyleSection"
 import {
@@ -341,7 +342,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
       if (event.key === "Escape") exitTextEditor()
     }
     window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
+  return () => window.removeEventListener("keydown", onKey)
   }, [isEditingText, exitTextEditor])
   const scaleBaseDim = selectedObj.baseDim
 
@@ -385,10 +386,12 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     edgeSizeMm,
     edgeDimensionsMm,
     prismWalls,
+    primitiveParams,
     updateRingDimension,
     updateEdgeSize,
     updateEdgeTreatment,
     updatePrismWalls,
+    updatePrimitiveParams,
   } = usePrimitiveInspectorEdits({
     selectedObj,
     lengthUnit,
@@ -482,7 +485,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     }
     setInspectorHintFlash(true)
     const timer = window.setTimeout(() => setInspectorHintFlash(false), PANEL_HINT_FLASH_MS)
-    return () => window.clearTimeout(timer)
+  return () => window.clearTimeout(timer)
   }, [toolMode, inspectorCollapsed])
 
   const patchTextData = (
@@ -498,7 +501,214 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     textEditSessionRef.current = selectedObj.id
   }
 
+  const [mainPanelHeight, setMainPanelHeight] = React.useState(0)
+  const [isMobilePortrait, setIsMobilePortrait] = React.useState(() =>
+    typeof window !== "undefined"
+      ? isPortraitMobileViewport(window.innerWidth, window.innerHeight)
+      : false
+  )
+
+  React.useEffect(() => {
+    const onResize = () => {
+      setIsMobilePortrait(isPortraitMobileViewport(window.innerWidth, window.innerHeight))
+    }
+    window.addEventListener("resize", onResize)
+  return () => window.removeEventListener("resize", onResize)
+  }, [])
+
+  React.useLayoutEffect(() => {
+    const el = panelRef.current
+    if (!el || inspectorCollapsed) return
+    const update = () => setMainPanelHeight(Math.round(el.getBoundingClientRect().height))
+    update()
+    if (typeof ResizeObserver === "undefined") return
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+  return () => ro.disconnect()
+  }, [inspectorCollapsed])
+
+  const showPrimitiveShapeControls =
+    isSingleMeshSelected &&
+    !selectedObj.primitiveShapeApplied &&
+    Boolean(
+      selectedObj.primitiveKind === "cylinder" ||
+        selectedObj.primitiveKind === "cone" ||
+        selectedObj.primitiveKind === "pyramid" ||
+        selectedObj.primitiveKind === "prism" ||
+        selectedObj.primitiveKind === "sphere" ||
+        selectedObj.primitiveKind === "hemisphere" ||
+        selectedObj.primitiveKind === "torus" ||
+        selectedObj.primitiveKind === "pipe" ||
+        selectedObj.primitiveKind === "arch"
+    )
+  const showPrimitiveEdgeControls =
+    isSingleMeshSelected && !selectedObj.primitiveEdgesApplied && Boolean(edgeKind)
+  const hasPrimitiveSection = showPrimitiveShapeControls || showPrimitiveEdgeControls
+  const isTransformLikeTool = isTransformLikeToolMode(toolMode)
+  const showDockedPrimitivePanel =
+    hasPrimitiveSection &&
+    !inspectorCollapsed &&
+    !isEditingText &&
+    isTransformLikeTool &&
+    !isMobilePortrait
+
+  const handleApplyPrimitiveShape = React.useCallback(() => {
+    patchObject(selectedObj.id, (object) => ({
+      ...object,
+      primitiveShapeApplied: true,
+    }))
+  }, [patchObject, selectedObj.id])
+
+  const handleApplyPrimitiveEdges = React.useCallback(() => {
+    patchObject(selectedObj.id, (object) => ({
+      ...object,
+      primitiveEdgesApplied: true,
+    }))
+  }, [patchObject, selectedObj.id])
+
+  const primitiveControls = hasPrimitiveSection ? (
+    <>
+      {showPrimitiveShapeControls && (
+        <PrimitiveDimensionsSection
+          selectedObj={selectedObj}
+          lengthUnit={lengthUnit}
+          prismWalls={prismWalls}
+          prismWallsInput={prismWallsInput}
+          setPrismWallsInput={setPrismWallsInput}
+          prismEditSessionRef={prismEditSessionRef}
+          updatePrismWalls={updatePrismWalls}
+          ringKind={ringKind}
+          ringDimensions={ringDimensions}
+          ringInputs={ringInputs}
+          setRingInputs={setRingInputs}
+          ringEditSessionRef={ringEditSessionRef}
+          updateRingDimension={updateRingDimension}
+          primitiveParams={primitiveParams}
+          updatePrimitiveParams={updatePrimitiveParams}
+          onBakePrimitive={handleApplyPrimitiveShape}
+          accent={accent}
+        />
+      )}
+
+      {showPrimitiveEdgeControls && edgeKind && (
+        <EdgeBevelSection
+          selectedObj={selectedObj}
+          edgeKind={edgeKind}
+          edgeTreatment={edgeTreatment}
+          edgeSizeMm={edgeSizeMm}
+          edgeDimensionsMm={edgeDimensionsMm}
+          lengthUnit={lengthUnit}
+          edgeSizeInput={edgeSizeInput}
+          setEdgeSizeInput={setEdgeSizeInput}
+          edgeEditSessionRef={edgeEditSessionRef}
+          updateEdgeTreatment={updateEdgeTreatment}
+          updateEdgeSize={updateEdgeSize}
+          accent={accent}
+          onBakePrimitive={handleApplyPrimitiveEdges}
+          patchObject={patchObject}
+        />
+      )}
+    </>
+  ) : null
+
+  const verticalResizeHandle = (
+    <div
+      className="addhole-panel-resize-handle"
+      title={t("inspector.panel.resizeVert")}
+      onDoubleClick={(event) => {
+        event.stopPropagation()
+        if (!isPortraitMobileViewport(window.innerWidth, window.innerHeight)) {
+          setInspectorDesktopHeight(null)
+        }
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation()
+        const isMobile = isPortraitMobileViewport(window.innerWidth, window.innerHeight)
+        const startY = event.clientY
+        if (isMobile) {
+          const startHeight = inspectorListHeight
+          const onMove = (moveEvent: PointerEvent) => {
+            const next = startHeight + (moveEvent.clientY - startY)
+            setInspectorListHeight(Math.max(88, Math.min(520, next)))
+          }
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove)
+            window.removeEventListener("pointerup", onUp)
+          }
+          window.addEventListener("pointermove", onMove)
+          window.addEventListener("pointerup", onUp)
+          return
+        }
+
+        const panelEl = panelRef.current
+        const scrollEl = scrollRef.current
+        const startHeight = panelEl
+          ? panelEl.getBoundingClientRect().height
+          : inspectorListHeight
+        const naturalHeight =
+          panelEl && scrollEl
+            ? panelEl.getBoundingClientRect().height -
+              scrollEl.clientHeight +
+              scrollEl.scrollHeight
+            : Number.POSITIVE_INFINITY
+        const maxViewportHeight = Math.max(
+          120,
+          window.innerHeight - topOffset - 48
+        )
+        const onMove = (moveEvent: PointerEvent) => {
+          const next = startHeight + (moveEvent.clientY - startY)
+          if (next >= naturalHeight - 4 && next <= maxViewportHeight) {
+            setInspectorDesktopHeight(null)
+            return
+          }
+          setInspectorDesktopHeight(
+            Math.max(120, Math.min(maxViewportHeight, Math.round(next)))
+          )
+        }
+        const onUp = () => {
+          window.removeEventListener("pointermove", onMove)
+          window.removeEventListener("pointerup", onUp)
+        }
+        window.addEventListener("pointermove", onMove)
+        window.addEventListener("pointerup", onUp)
+      }}
+      style={{
+        position: "relative",
+        height: 11,
+        minHeight: 11,
+        marginTop: -4,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        cursor: "ns-resize",
+        touchAction: "none",
+        zIndex: 5,
+        flexShrink: 0,
+      }}
+    >
+      <div
+        aria-hidden="true"
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          top: -10,
+          bottom: -10,
+        }}
+      />
+      <div
+        style={{
+          width: 32,
+          height: 3,
+          borderRadius: 99,
+          backgroundColor: "rgba(148, 163, 184, 0.36)",
+        }}
+      />
+    </div>
+  )
+
   return (
+    <>
     <div
       ref={panelRef}
       className={`addhole-inspector-panel${inspectorCollapsed ? " addhole-inspector-panel-collapsed" : " addhole-inspector-panel-expanded"}${inspectorHintFlash ? " addhole-panel-hint-flash" : ""}${objectsCollapsed ? "" : " addhole-mobile-objects-open"}`}
@@ -518,8 +728,9 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         display: "flex",
         flexDirection: "column",
         gap: inspectorCollapsed ? 0 : 16,
-        zIndex: 13,
+        zIndex: Z.panel,
         "--addhole-mobile-panel-height": `${inspectorListHeight}px`,
+        "--addhole-inspector-width": `${inspectorPanelWidth}px`,
       } as React.CSSProperties}
     >
       <InspectorHeader
@@ -840,38 +1051,19 @@ export const InspectorPanel = React.memo(function InspectorPanel({
             />
           )}
 
-          {edgeKind && (
-            <EdgeBevelSection
-              selectedObj={selectedObj}
-              edgeKind={edgeKind}
-              edgeTreatment={edgeTreatment}
-              edgeSizeMm={edgeSizeMm}
-              edgeDimensionsMm={edgeDimensionsMm}
-              lengthUnit={lengthUnit}
-              edgeSizeInput={edgeSizeInput}
-              setEdgeSizeInput={setEdgeSizeInput}
-              edgeEditSessionRef={edgeEditSessionRef}
-              updateEdgeTreatment={updateEdgeTreatment}
-              updateEdgeSize={updateEdgeSize}
-              patchObject={patchObject}
-            />
+          {hasPrimitiveSection && isTransformLikeTool && isMobilePortrait && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 10,
+                paddingTop: 10,
+                borderTop: "1px solid rgba(255,255,255,0.12)",
+              }}
+            >
+              {primitiveControls}
+            </div>
           )}
-
-          <PrimitiveDimensionsSection
-            selectedObj={selectedObj}
-            lengthUnit={lengthUnit}
-            prismWalls={prismWalls}
-            prismWallsInput={prismWallsInput}
-            setPrismWallsInput={setPrismWallsInput}
-            prismEditSessionRef={prismEditSessionRef}
-            updatePrismWalls={updatePrismWalls}
-            ringKind={ringKind}
-            ringDimensions={ringDimensions}
-            ringInputs={ringInputs}
-            setRingInputs={setRingInputs}
-            ringEditSessionRef={ringEditSessionRef}
-            updateRingDimension={updateRingDimension}
-          />
         </>
       )}
 
@@ -913,123 +1105,10 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           patchObject={patchObject}
         />
       )}
-
-      {!inspectorCollapsed &&
-        !isEditingText &&
-        toolMode !== "move" &&
-        toolMode !== "inflate" &&
-        toolMode !== "hollow" &&
-        toolMode !== "deform" &&
-        toolMode !== "cut" &&
-        toolMode !== "bevel" && (
-        <SnappingSection
-          snapEnabled={snapEnabled}
-          setSnapEnabled={setSnapEnabled}
-          snapStepMm={snapStepMm}
-          setSnapStepMm={setSnapStepMm}
-          snapStepInput={snapStepInput}
-          setSnapStepInput={setSnapStepInput}
-          lengthUnit={lengthUnit}
-          accentBorder={accentBorder}
-        />
-      )}
         </div>
       )}
 
-      {!inspectorCollapsed && (
-        <div
-          className="addhole-panel-resize-handle"
-          title={t("inspector.panel.resizeVert")}
-          onDoubleClick={(event) => {
-            event.stopPropagation()
-            if (!isPortraitMobileViewport(window.innerWidth, window.innerHeight)) {
-              setInspectorDesktopHeight(null)
-            }
-          }}
-          onPointerDown={(event) => {
-            event.stopPropagation()
-            const isMobile = isPortraitMobileViewport(window.innerWidth, window.innerHeight)
-            const startY = event.clientY
-            if (isMobile) {
-              const startHeight = inspectorListHeight
-              const onMove = (moveEvent: PointerEvent) => {
-                const next = startHeight + (moveEvent.clientY - startY)
-                setInspectorListHeight(Math.max(88, Math.min(520, next)))
-              }
-              const onUp = () => {
-                window.removeEventListener("pointermove", onMove)
-                window.removeEventListener("pointerup", onUp)
-              }
-              window.addEventListener("pointermove", onMove)
-              window.addEventListener("pointerup", onUp)
-              return
-            }
-
-            const panelEl = panelRef.current
-            const scrollEl = scrollRef.current
-            const startHeight = panelEl
-              ? panelEl.getBoundingClientRect().height
-              : inspectorListHeight
-            const naturalHeight =
-              panelEl && scrollEl
-                ? panelEl.getBoundingClientRect().height -
-                  scrollEl.clientHeight +
-                  scrollEl.scrollHeight
-                : Number.POSITIVE_INFINITY
-            const maxViewportHeight = Math.max(
-              120,
-              window.innerHeight - topOffset - 48
-            )
-            const onMove = (moveEvent: PointerEvent) => {
-              const next = startHeight + (moveEvent.clientY - startY)
-              if (next >= naturalHeight - 4 && next <= maxViewportHeight) {
-                setInspectorDesktopHeight(null)
-                return
-              }
-              setInspectorDesktopHeight(
-                Math.max(120, Math.min(maxViewportHeight, Math.round(next)))
-              )
-            }
-            const onUp = () => {
-              window.removeEventListener("pointermove", onMove)
-              window.removeEventListener("pointerup", onUp)
-            }
-            window.addEventListener("pointermove", onMove)
-            window.addEventListener("pointerup", onUp)
-          }}
-          style={{
-            position: "relative",
-            height: 11,
-            minHeight: 11,
-            marginTop: -4,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "ns-resize",
-            touchAction: "none",
-            zIndex: 5,
-          }}
-        >
-          <div
-            aria-hidden="true"
-            style={{
-              position: "absolute",
-              left: 0,
-              right: 0,
-              top: -10,
-              bottom: -10,
-            }}
-          />
-          <div
-            style={{
-              width: 32,
-              height: 3,
-              borderRadius: 99,
-              backgroundColor: "rgba(148, 163, 184, 0.36)",
-            }}
-          />
-        </div>
-      )}
+      {!inspectorCollapsed && verticalResizeHandle}
 
       {!inspectorCollapsed && (
         <div
@@ -1057,5 +1136,33 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         </div>
       )}
     </div>
+
+    {showDockedPrimitivePanel && mainPanelHeight > 0 && (
+      <div
+        className="addhole-inspector-scroll"
+        onClick={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
+        style={{
+          ...glass,
+          position: "absolute",
+          top: topOffset + mainPanelHeight + 4,
+          right: 14,
+          width: inspectorPanelWidth,
+          maxWidth: "calc(100vw - 28px)",
+          maxHeight: `max(96px, calc(100dvh - ${topOffset + mainPanelHeight + 66}px))`,
+          borderRadius: radius,
+          padding: 11,
+          display: "flex",
+          flexDirection: "column",
+          gap: 10,
+          overflowY: "auto",
+          overflowX: "hidden",
+          zIndex: Z.panel,
+        }}
+      >
+        {primitiveControls}
+      </div>
+    )}
+    </>
   )
 })

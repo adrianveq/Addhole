@@ -1,6 +1,7 @@
 import * as React from "react"
 import type { WatertightReport } from "../three/meshWatertight"
 import { useT } from "../i18n/LanguageContext"
+import { Z } from "../styles/uiStyles"
 
 export interface WatertightWarningBannerProps {
   report: WatertightReport
@@ -49,7 +50,7 @@ export function WatertightWarningBanner({
         alignItems: "center",
         gap: 10,
         fontSize: 12.5,
-        zIndex: 19,
+        zIndex: Z.banner,
         maxWidth: "calc(100vw - 32px)",
         boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
       }}

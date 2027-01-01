@@ -33,6 +33,7 @@ import {
   clearedPrimitiveEdgeFields,
   PipeDimensions,
   PrimitiveKind,
+  PrimitiveParams,
   RingDimensions,
   Scale3,
   SceneObject,
@@ -185,7 +186,7 @@ export function createScaledEdgeGeometry(
   scale: Scale3,
   sizeMm: number,
   mode: BevelMode,
-  extra?: { prismWalls?: number }
+  extra?: { prismWalls?: number; primitiveParams?: PrimitiveParams }
 ): THREE.BufferGeometry {
   const scaled = {
     x: baseDimCm.x * scale.sx * 10,
@@ -197,6 +198,7 @@ export function createScaledEdgeGeometry(
     sizeMm,
     mode,
     prismWalls: extra?.prismWalls,
+    primitiveParams: extra?.primitiveParams,
   })
   geometry.scale(1 / scale.sx, 1 / scale.sy, 1 / scale.sz)
   geometry.computeBoundingBox()

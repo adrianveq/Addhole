@@ -1,6 +1,7 @@
 import { formatInt } from "../../utils/format"
 import * as React from "react"
 import { useT } from "../../i18n/LanguageContext"
+import { Z } from "../../styles/uiStyles"
 
 export interface HighPolyBannerProps {
   triangles: number
@@ -40,7 +41,7 @@ export const HighPolyBanner = React.memo(function HighPolyBanner({
         alignItems: "center",
         gap: 8,
         fontSize: 12.5,
-        zIndex: 19,
+        zIndex: Z.banner,
         maxWidth: "calc(100vw - 16px)",
         width: "max-content",
         boxSizing: "border-box",

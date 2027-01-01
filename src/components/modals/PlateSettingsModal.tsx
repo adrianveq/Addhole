@@ -20,6 +20,7 @@ import {
   MODAL_WIDTH_MD,
   modalBackdrop,
   neutralChipBtn,
+  Z,
 } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { StepperNumberInput } from "../StepperNumberInput"
@@ -305,7 +306,7 @@ function PrinterPresetPicker({
               bottom: menuRect.bottom,
               left: menuRect.left,
               width: menuRect.width,
-              zIndex: 99999,
+              zIndex: Z.popover,
               padding: 4,
               borderRadius: rSm,
               border: "1px solid rgba(255,255,255,0.14)",

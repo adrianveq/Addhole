@@ -1,5 +1,6 @@
 import * as React from "react"
 import { useT } from "../../i18n/LanguageContext"
+import { Z } from "../../styles/uiStyles"
 
 export interface AutosaveCorruptBannerProps {
   glass: React.CSSProperties
@@ -35,7 +36,7 @@ export const AutosaveCorruptBanner = React.memo(function AutosaveCorruptBanner({
         alignItems: "center",
         gap: 8,
         fontSize: 12.5,
-        zIndex: 20,
+        zIndex: Z.banner,
         maxWidth: "calc(100vw - 16px)",
         width: "max-content",
         boxSizing: "border-box",

@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.92-alpha] - 2027-01-02
+### Added
+- **Bottom Bar Popovers for Snapping & Overhangs (`BottomBar.tsx`, `BottomBarPopover.tsx`, `SnapOptionsPopover.tsx`, `OverhangOptionsPopover.tsx`, `useLongPress.ts`, `App.tsx`)**: Added quick-access **Snap** and **Overhang** option popovers directly on the bottom bar (right-click on desktop or long-press on touch) with toggles for **Grid snap** (with step input), **Object snap**, **Show overhangs**, and overhang gradient start angle.
+- **Parametric Primitive Shape Controls (`primitives.ts`, `primitives.test.ts`, `editor.ts`, `PrimitiveDimensionsSection.tsx`, `usePrimitiveInspectorEdits.ts`, `projectStorage.ts`, `instanceSync.ts`, `geometryOps.ts`)**: Added editable `primitiveParams` (sides, segments, tube steps, cone/pyramid top radius ratio, and arch opening ratio) with unit tests, instance sync, and `.aho` project/autosave persistence, plus independent apply/bake flags for shape and edge controls.
+- **Dynamic Inspector Header Context (`InspectorHeader.tsx`, `inspectorHintTools.ts`)**: Transform-like modes now display the selected object's name (or localized multi-object count) in the inspector header.
+- **Edge Bevel Slider & Centralized Layering (`EdgeBevelSection.tsx`, `InspectorSliderRow.tsx`, `uiStyles.ts`, `styles.css`)**: Added a live range slider alongside the numeric input for primitive edge chamfer/fillet, enhanced `InspectorSliderRow`, and introduced centralized `Z` layer constants (`viewportOverlay`, `panel`, `welcome`, `banner`, `modal`, `overlay`, `popover`) across panels, popovers, banners, and modals.
+- **Inflate Live Ghost Preview (`inflatePreview.ts`, `InflateSection.tsx`, `InspectorPanel.tsx`)**: Added live ghost mesh preview while adjusting the Inflate offset before baking.
+- **Autosave Corruption Banner & Persistent Storage (`AutosaveCorruptBanner.tsx`, `useAutosave.ts`, `projectStorage.ts`, `projectFileActions.ts`, `ErrorBoundary.tsx`)**: Added recovery UI when IndexedDB autosave data cannot be loaded, persistent storage requests, a clear-autosave-and-reload action in `ErrorBoundary`, and binary `.aho` encode/decode helpers (`encodeProjectFileBytes` / `decodeProjectFileBytes`) with unit tests (`projectStorage.test.ts`).
+- **Self-Hosted OCCT STEP Runtime & SW Precaching (`public/vendor/occt/`, `vite.config.ts`, `public/sw.js`, `vercel.json`)**: Bundled `occt-import-js.js` and `occt-import-js.wasm` locally for offline/reliable STEP import, added build-time Service Worker precache manifest generation (`addholeSwPrecachePlugin`), and adjusted cache headers.
+- **Changelog User-Friendly Mode & Playwright E2E Smoke Suite (`ChangelogModal.tsx`, `changelogFormat.ts`, `e2e/smoke.spec.ts`, `playwright.config.ts`, `.github/workflows/ci.yml`, `vitest.config.ts`)**: Added a technical-details toggle in `ChangelogModal` (defaulting to clean user-facing items via `formatChangelogItemForUser`), plus Playwright E2E smoke tests integrated into CI.
+
+### Changed
+- **Refined Magnetic Object Snapping (`magneticSnap.ts`, `magneticSnap.test.ts`, `ViewportCanvas.tsx`)**: Tightened snap and plate thresholds (`1.0 mm`), added release hysteresis (`0.35 mm`) and contact-guide caching to prevent jitter during drags, simplified bounds extraction to real mesh geometry, and flushed drag updates inside the main render loop.
+- **Main Menu Portal & Transform Bar Reordering (`TopToolbar.tsx`, `TransformBar.tsx`, `useTransformBarOrder.ts`)**: Rendered the top main menu dropdown in a `document.body` portal so it always floats cleanly above panels, improved `TransformBar` drag-and-drop secondary tool reordering (`computeReorderedSecondaryOrder` with unit tests in `useTransformBarOrder.test.ts`), aligned right-bound calculations and overflow menu stacking with `Z`, and wrapped shortcut hints in parentheses.
+- **Cut Tools Polish & Auto-Margin (`CurveCutSection.tsx`, `LineCutSection.tsx`, `CutSection.tsx`, `useViewportLineCut.ts`, `useViewportOrganicCut.ts`, `cutPreviewHelpers.ts`, `cutAutoMargin.ts`, `organicCutOps.ts`, `lineCutOps.ts`)**: Streamlined curve/line cut inspector sections using `InspectorSliderRow`, extracted shared cut preview helpers and automatic cut margin calculation, and tightened bevel value label positioning (`BevelValueLabel.tsx`).
+- **About Modal & Repo Cleanup (`AboutModal.tsx`, `Icon.tsx`, `addhole.gif`, `choinka-addhole.adiv`)**: Refreshed `AboutModal` layout and icons, and removed obsolete demo assets (`addhole.gif`, `choinka-addhole.adiv`).
+- **Localization (`translations.ts`, `LanguageContext.tsx`, `App.tsx`)**: Added EN/PL keys for bottom bar snap/overhang popovers, parametric primitive shape controls, multi-object inspector header counts, autosave recovery, and `ErrorBoundary` (717 keys per language, exact parity).
+
+### Fixed
+- **Language URL Stripping (`LanguageContext.tsx`)**: Cleaned `/pl` and `?lang=` from the browser URL bar after applying the selected language via `history.replaceState`, keeping URLs tidy while preserving saved preferences.
+- **Polish Tooltip Fix (`App.tsx`)**: Corrected minor Polish tooltip copy.
+- **Service Worker Navigation Caching (`public/sw.js`)**: Guarded root navigation caching so only successful (`response.ok`) responses are stored in the cache.
+
 ## [0.2.91-alpha] - 2026-12-30
 ### Changed
 - **Bevel Too-Dense Message (`BevelSection.tsx`, `useBevelActions.ts`, `translations.ts`)**: Consolidated duplicate Bevel density error strings into a single concise `inspector.bevel.tooDense` message that displays both actual limits directly from `BEVEL_MAX_TRIANGLES` (`60k`) and `BEVEL_MAX_SHARP_SEGMENTS` (`8k`).
