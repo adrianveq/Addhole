@@ -69,13 +69,13 @@ export function AboutModal({
   rSm: number
   accent: string
   accentBorder: string
-  initialTab?: "info" | "privacy" | "licenses" | "changelog"
+  initialTab?: "info" | "legal" | "changelog"
   onClose: () => void
   onOpenChangelog?: () => void
 }) {
   const { lang, t } = useLanguage()
   const isPhoneLandscape = useIsPhoneLandscape()
-  const [tab, setTab] = React.useState<"info" | "privacy" | "licenses" | "changelog">(initialTab)
+  const [tab, setTab] = React.useState<"info" | "legal" | "changelog">(initialTab)
 
   React.useEffect(() => {
     setTab(initialTab)
@@ -173,16 +173,14 @@ export function AboutModal({
           </button>
         </div>
         <div style={{ display: "flex", gap: 5, flexShrink: 0, flexWrap: "nowrap", minWidth: 0 }}>
-          {(["info", "privacy", "licenses", "changelog"] as const).map((key) => {
+          {(["info", "legal", "changelog"] as const).map((key) => {
             const active = tab === key
             const labelKey =
               key === "info"
                 ? "modal.about.tabInfo"
-                : key === "privacy"
-                  ? "modal.about.tabPrivacy"
-                  : key === "licenses"
-                    ? "modal.about.tabLicenses"
-                    : "modal.about.tabChangelog"
+                : key === "legal"
+                  ? "modal.about.tabLegal"
+                  : "modal.about.tabChangelog"
             return (
               <button
                 key={key}
@@ -315,11 +313,12 @@ export function AboutModal({
             </div>
             <div
               style={{
+                marginTop: "auto",
                 display: "flex",
                 flexDirection: "column",
                 gap: 10,
                 flexShrink: 0,
-                paddingTop: 2,
+                paddingTop: 8,
               }}
             >
               <div
@@ -430,12 +429,6 @@ export function AboutModal({
               </button>
             </div>
           </div>
-        ) : tab === "privacy" ? (
-          <PrivacyTabContent
-            rSm={rSm}
-            accent={accent}
-            accentBorder={accentBorder}
-          />
         ) : tab === "changelog" ? (
           <ChangelogContent
             rSm={rSm}
@@ -444,116 +437,124 @@ export function AboutModal({
             paddingRight={4}
           />
         ) : (
-          <div
-            className="addhole-inspector-scroll"
-            style={{
-              flex: 1,
-              minHeight: 0,
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-              overflowY: "auto",
-              paddingRight: 4,
-              fontSize: 12,
-              color: "#B4C0D0",
-              lineHeight: 1.45,
-            }}
+          <PrivacyTabContent
+            rSm={rSm}
+            accent={accent}
+            accentBorder={accentBorder}
           >
-            <div style={{ color: "#B4C0D0" }}>
-              {t("modal.about.licensesIntro")}
-            </div>
             <div
               style={{
+                marginTop: 6,
+                paddingTop: 10,
+                borderTop: "1px solid rgba(255,255,255,0.08)",
                 display: "flex",
                 flexDirection: "column",
-                gap: 6,
-              }}
-            >
-              {FONT_LICENSE_ENTRIES.map((entry) => (
-                <div
-                  key={entry.family}
-                  style={{
-                    padding: "6px 8px",
-                    borderRadius: rSm,
-                    background: "rgba(255,255,255,0.035)",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                  }}
-                >
-                  <div style={{ fontWeight: 600, color: "#E2E8F0", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <span>{entry.family}</span>
-                    {entry.license && (
-                      <span style={{ fontSize: 10, fontWeight: 600, color: accentBorder }}>
-                        {entry.license}
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 11, color: "#B4C0D0" }}>
-                    {entry.copyright}
-                    {entry.reservedName
-                      ? ` · Reserved Font Name: ${entry.reservedName}`
-                      : ""}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <pre
-              style={{
-                margin: 0,
-                padding: 10,
-                borderRadius: rSm,
-                background: "rgba(255,255,255,0.035)",
-                border: "1px solid rgba(255,255,255,0.08)",
-                whiteSpace: "pre-wrap",
-                fontFamily: "var(--addhole-font-sans)",
-                fontSize: 11,
-                lineHeight: 1.45,
+                gap: 10,
+                fontSize: 12,
                 color: "#B4C0D0",
+                lineHeight: 1.45,
+                flexShrink: 0,
               }}
             >
-              {SIL_OFL_1_1_TEXT}
-            </pre>
-            <div style={{ fontWeight: 600, color: "#E2E8F0", marginTop: 4 }}>
-              {t("modal.about.librariesTitle")}
-            </div>
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-              }}
-            >
-              {OPEN_SOURCE_LIBRARIES.map((lib) => (
-                <div
-                  key={lib.name}
-                  style={{
-                    padding: "6px 8px",
-                    borderRadius: rSm,
-                    background: "rgba(255,255,255,0.035)",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                  }}
-                >
-                  <div style={{ fontWeight: 600, color: "#E2E8F0" }}>
-                    {lib.url ? (
-                      <a
-                        href={lib.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: "#E2E8F0", textDecoration: "underline", textDecorationColor: "rgba(255,255,255,0.28)" }}
-                      >
-                        {lib.name}
-                      </a>
-                    ) : (
-                      lib.name
-                    )}
+              <div style={{ fontWeight: 700, fontSize: 12.5, color: "#E2E8F0" }}>
+                {t("modal.about.tabLicenses")}
+              </div>
+              <div style={{ color: "#B4C0D0" }}>
+                {t("modal.about.licensesIntro")}
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                {FONT_LICENSE_ENTRIES.map((entry) => (
+                  <div
+                    key={entry.family}
+                    style={{
+                      padding: "6px 8px",
+                      borderRadius: rSm,
+                      background: "rgba(255,255,255,0.035)",
+                      border: "1px solid rgba(255,255,255,0.08)",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, color: "#E2E8F0", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <span>{entry.family}</span>
+                      {entry.license && (
+                        <span style={{ fontSize: 10, fontWeight: 600, color: accentBorder }}>
+                          {entry.license}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 11, color: "#B4C0D0" }}>
+                      {entry.copyright}
+                      {entry.reservedName
+                        ? ` · Reserved Font Name: ${entry.reservedName}`
+                        : ""}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 11, color: "#B4C0D0" }}>
-                    {lib.license}
-                    {lib.note ? ` · ${lib.note}` : ""}
+                ))}
+              </div>
+              <pre
+                style={{
+                  margin: 0,
+                  padding: 10,
+                  borderRadius: rSm,
+                  background: "rgba(255,255,255,0.035)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  whiteSpace: "pre-wrap",
+                  fontFamily: "var(--addhole-font-sans)",
+                  fontSize: 11,
+                  lineHeight: 1.45,
+                  color: "#B4C0D0",
+                }}
+              >
+                {SIL_OFL_1_1_TEXT}
+              </pre>
+              <div style={{ fontWeight: 600, color: "#E2E8F0", marginTop: 4 }}>
+                {t("modal.about.librariesTitle")}
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                {OPEN_SOURCE_LIBRARIES.map((lib) => (
+                  <div
+                    key={lib.name}
+                    style={{
+                      padding: "6px 8px",
+                      borderRadius: rSm,
+                      background: "rgba(255,255,255,0.035)",
+                      border: "1px solid rgba(255,255,255,0.08)",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, color: "#E2E8F0" }}>
+                      {lib.url ? (
+                        <a
+                          href={lib.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ color: "#E2E8F0", textDecoration: "underline", textDecorationColor: "rgba(255,255,255,0.28)" }}
+                        >
+                          {lib.name}
+                        </a>
+                      ) : (
+                        lib.name
+                      )}
+                    </div>
+                    <div style={{ fontSize: 11, color: "#B4C0D0" }}>
+                      {lib.license}
+                      {lib.note ? ` · ${lib.note}` : ""}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          </PrivacyTabContent>
         )}
       </div>
     </div>

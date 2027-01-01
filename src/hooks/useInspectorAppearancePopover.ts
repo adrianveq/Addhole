@@ -44,8 +44,9 @@ export function useInspectorAppearancePopover({
   )
 
   React.useEffect(() => {
+    if (!appearanceOpen) return
     const closePopovers = (event: PointerEvent) => {
-      if (panelRef.current?.contains(event.target as Node)) return
+      if (appearanceAnchorRef.current?.contains(event.target as Node)) return
       if (appearancePopoverRef.current?.contains(event.target as Node)) return
       if (liveEdit.appearanceColorPickingRef.current) {
         liveEdit.appearanceColorPickingRef.current = false
@@ -55,18 +56,18 @@ export function useInspectorAppearancePopover({
       setAppearanceOpen(false)
     }
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && appearanceOpen) {
+      if (event.key === "Escape") {
         event.stopPropagation()
         setAppearanceOpen(false)
       }
     }
-    document.addEventListener("pointerdown", closePopovers)
+    document.addEventListener("pointerdown", closePopovers, true)
     window.addEventListener("keydown", closeOnEscape, true)
     return () => {
-      document.removeEventListener("pointerdown", closePopovers)
+      document.removeEventListener("pointerdown", closePopovers, true)
       window.removeEventListener("keydown", closeOnEscape, true)
     }
-  }, [appearanceOpen, liveEdit.appearanceColorPickingRef, panelRef])
+  }, [appearanceOpen, liveEdit.appearanceColorPickingRef])
 
   const updateAppearancePopoverPosition = React.useCallback(() => {
     const anchor = appearanceAnchorRef.current

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom"
 import * as THREE from "three"
 import { safeGetItemWithLegacy, safeSetItem } from "../utils/safeStorage"
 import { Z } from "../styles/uiStyles"
-import { isPortraitMobileViewport } from "../hooks/useViewportLayout"
+import { isPortraitMobileViewport, useViewportLayout } from "../hooks/useViewportLayout"
 import {
   DEFAULT_TEXT_SHAPE_DATA,
   isTextSceneObject,
@@ -67,6 +67,8 @@ import { useT } from "../i18n/LanguageContext"
 export const InspectorPanel = React.memo(function InspectorPanel({
   topOffset,
   objectsCollapsed,
+  mobilePanelHeight,
+  setMobilePanelHeight,
   inspectorPanelWidth,
   setInspectorPanelWidth,
   glass,
@@ -161,6 +163,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
 }: {
   topOffset: number
   objectsCollapsed: boolean
+  mobilePanelHeight?: number
+  setMobilePanelHeight?: React.Dispatch<React.SetStateAction<number>>
   inspectorPanelWidth: number
   setInspectorPanelWidth: React.Dispatch<React.SetStateAction<number>>
   glass: React.CSSProperties
@@ -282,10 +286,13 @@ export const InspectorPanel = React.memo(function InspectorPanel({
     return Number.isFinite(saved) && saved >= 88 && saved <= 520 ? saved : 235
   })
   const [inspectorDesktopHeight, setInspectorDesktopHeight] = React.useState<number | null>(null)
+  const resolvedMobileHeight = mobilePanelHeight ?? inspectorListHeight
+  const updateMobileHeight = setMobilePanelHeight ?? setInspectorListHeight
   React.useEffect(() => {
+    if (mobilePanelHeight !== undefined) return
     safeSetItem("addhole-inspector-panel-height", String(inspectorListHeight))
     document.documentElement.style.setProperty("--addhole-mobile-inspector-height", `${inspectorListHeight}px`)
-  }, [inspectorListHeight])
+  }, [inspectorListHeight, mobilePanelHeight])
   const [snapStepInput, setSnapStepInput] = React.useState(
     fmt(lengthToDisplay(snapStepMm / 10, lengthUnit))
   )
@@ -502,19 +509,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   }
 
   const [mainPanelHeight, setMainPanelHeight] = React.useState(0)
-  const [isMobilePortrait, setIsMobilePortrait] = React.useState(() =>
-    typeof window !== "undefined"
-      ? isPortraitMobileViewport(window.innerWidth, window.innerHeight)
-      : false
-  )
-
-  React.useEffect(() => {
-    const onResize = () => {
-      setIsMobilePortrait(isPortraitMobileViewport(window.innerWidth, window.innerHeight))
-    }
-    window.addEventListener("resize", onResize)
-  return () => window.removeEventListener("resize", onResize)
-  }, [])
+  const { isPortraitMobile: isMobilePortrait } = useViewportLayout()
+  const isMobileExpanded = isMobilePortrait && !inspectorCollapsed
 
   React.useLayoutEffect(() => {
     const el = panelRef.current
@@ -626,10 +622,10 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         const isMobile = isPortraitMobileViewport(window.innerWidth, window.innerHeight)
         const startY = event.clientY
         if (isMobile) {
-          const startHeight = inspectorListHeight
+          const startHeight = resolvedMobileHeight
           const onMove = (moveEvent: PointerEvent) => {
             const next = startHeight + (moveEvent.clientY - startY)
-            setInspectorListHeight(Math.max(88, Math.min(520, next)))
+            updateMobileHeight(Math.max(88, Math.min(520, next)))
           }
           const onUp = () => {
             window.removeEventListener("pointermove", onMove)
@@ -729,7 +725,7 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         flexDirection: "column",
         gap: inspectorCollapsed ? 0 : 16,
         zIndex: Z.panel,
-        "--addhole-mobile-panel-height": `${inspectorListHeight}px`,
+        "--addhole-mobile-panel-height": `${resolvedMobileHeight}px`,
         "--addhole-inspector-width": `${inspectorPanelWidth}px`,
       } as React.CSSProperties}
     >
@@ -746,6 +742,14 @@ export const InspectorPanel = React.memo(function InspectorPanel({
         appearanceAnchorRef={appearanceAnchorRef}
         setAppearanceOpen={setAppearanceOpen}
         patchSelected={patchSelected}
+        containerStyle={
+          isMobileExpanded
+            ? {
+                ...glass,
+                borderRadius: radius,
+              }
+            : undefined
+        }
       />
 
       {!isEditingText && !selectedObj.vectorData && appearanceOpen &&
@@ -779,10 +783,11 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           document.body
         )}
 
-      {!inspectorCollapsed && (
-        <div
-          ref={scrollRef}
-          className="addhole-inspector-scroll"
+      {!inspectorCollapsed && (() => {
+        const scrollContent = (
+          <div
+            ref={scrollRef}
+            className="addhole-inspector-scroll"
           style={{
             display: "flex",
             flexDirection: "column",
@@ -1105,10 +1110,23 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           patchObject={patchObject}
         />
       )}
-        </div>
-      )}
-
-      {!inspectorCollapsed && verticalResizeHandle}
+          </div>
+        )
+        return isMobileExpanded ? (
+          <div
+            className="addhole-mobile-panel-body addhole-mobile-inspector-body"
+            style={{ ...glass, borderRadius: radius }}
+          >
+            {scrollContent}
+            {verticalResizeHandle}
+          </div>
+        ) : (
+          <>
+            {scrollContent}
+            {verticalResizeHandle}
+          </>
+        )
+      })()}
 
       {!inspectorCollapsed && (
         <div

@@ -19,6 +19,7 @@ import {
 } from "../../utils/inspectorHintTools"
 import { ACCENT_GRADIENT, iconBtn } from "../../styles/uiStyles"
 import { useLanguage } from "../../i18n/LanguageContext"
+import { useViewportLayout } from "../../hooks/useViewportLayout"
 import { Icon, ObjectMiniature } from "../Icon"
 import { ObjectsListAppearancePopover } from "../AppearancePopover"
 import { GroupMiniatureDots } from "./GroupMiniatureDots"
@@ -165,6 +166,8 @@ export function ObjectsTreePanel({
   onOpenContextMenu,
 }: ObjectsTreePanelProps) {
   const { t } = useLanguage()
+  const { isPortraitMobile } = useViewportLayout()
+  const isMobileExpanded = isPortraitMobile && !objectsCollapsed
   const [measurementsExpanded, setMeasurementsExpanded] = React.useState(true)
   const [editingMeasureId, setEditingMeasureId] = React.useState<string | null>(
     null
@@ -1027,9 +1030,191 @@ export function ObjectsTreePanel({
 
   if (visibleListObjects.length === 0) return null
 
+  const hasHeaderActions = Boolean(
+    editingGroupState ||
+      currentFolderId ||
+      canGroupSelected ||
+      canUngroupSelected ||
+      canSplitSelected ||
+      canUnifySelected
+  )
+  const headerActions = (
+    <div
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        flexShrink: 0,
+      }}
+    >
+      {editingGroupState ? (
+        <button
+          type="button"
+          onClick={() => exitGroupIsolation()}
+          style={{
+            height: 24,
+            padding: "0 9px",
+            borderRadius: 4,
+            border: "none",
+            backgroundColor: accent,
+            backgroundImage: ACCENT_GRADIENT,
+            color: "#FFF",
+            fontSize: 11.5,
+            fontWeight: 700,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            cursor: "pointer",
+          }}
+        >
+          <Icon name="check" size={12} />
+          <span>{t("objects.done")}</span>
+        </button>
+      ) : (
+        <>
+          {currentFolderId && (
+            <button
+              type="button"
+              title={t("objects.stepUp")}
+              onClick={navigateFolderBack}
+              style={{
+                height: 24,
+                padding: "0 10px",
+                borderRadius: 4,
+                border: "none",
+                backgroundColor: accent,
+                backgroundImage: ACCENT_GRADIENT,
+                color: "#FFF",
+                fontSize: 12,
+                fontWeight: 700,
+                lineHeight: 1,
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
+                cursor: "pointer",
+                boxSizing: "border-box",
+              }}
+            >
+              <span style={{ lineHeight: 1 }}>{t("objects.done")}</span>
+            </button>
+          )}
+          {canGroupSelected && (
+            <button
+              type="button"
+              title={t("objects.groupTitle")}
+              aria-label={t("objects.groupAria", {
+                count: selectedIds.length,
+              })}
+              onClick={handleGroupSelected}
+              style={{
+                height: 24,
+                padding: "0 7px",
+                borderRadius: 4,
+                border: "none",
+                backgroundColor: accent,
+                backgroundImage: ACCENT_GRADIENT,
+                color: "#FFF",
+                display: "inline-flex",
+                justifyContent: "center",
+                alignItems: "center",
+                gap: 4,
+                cursor: "pointer",
+              }}
+            >
+              <span style={{ fontSize: 11.5 }}>
+                {t("objects.group")} ({selectedIds.length})
+              </span>
+            </button>
+          )}
+          {canUngroupSelected && (
+            <button
+              type="button"
+              title={t("objects.ungroupTitle", { count: ungroupCount })}
+              aria-label={t("objects.ungroupTitle", {
+                count: ungroupCount,
+              })}
+              onClick={handleUngroupSelected}
+              style={{
+                height: 24,
+                padding: "0 7px",
+                borderRadius: 4,
+                border: "1px solid rgba(255,255,255,0.18)",
+                backgroundColor: "rgba(255,255,255,0.1)",
+                color: "#F8FAFC",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 4,
+                cursor: "pointer",
+              }}
+            >
+              <span style={{ fontSize: 11.5 }}>
+                {t("objects.ungroup")} ({ungroupCount})
+              </span>
+            </button>
+          )}
+          {canSplitSelected && selectedObj && (
+            <button
+              type="button"
+              title={
+                selectedObj.isAssembly || selectedObj.groupChildren?.length
+                  ? t("objects.splitGroupTitle")
+                  : t("objects.splitPartsTitle")
+              }
+              aria-label={t("objects.splitAria", { count: splitCount })}
+              onClick={handleSplitSelected}
+              style={{
+                minWidth: 40,
+                height: 24,
+                padding: "0 5px",
+                borderRadius: 4,
+                border: "1px solid rgba(255,255,255,0.18)",
+                backgroundColor: "rgba(255,255,255,0.1)",
+                color: "#F8FAFC",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 3,
+                cursor: "pointer",
+              }}
+            >
+              <Icon name="split" size={14} />
+              <span style={{ fontSize: 11.5 }}>({splitCount})</span>
+            </button>
+          )}
+          {canUnifySelected && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              title={t("objects.unifyTitle")}
+              aria-label={t("objects.unifyTitle")}
+              onClick={handleUnifySelected}
+              style={{
+                width: 26,
+                height: 24,
+                padding: 0,
+                borderRadius: 4,
+                border: "1px solid rgba(255,255,255,0.18)",
+                backgroundColor: "rgba(255,255,255,0.1)",
+                color: "#34D399",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                cursor: "pointer",
+              }}
+            >
+              <Icon name="check" size={14} strokeWidth={2.6} />
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  )
+
   return (
     <div
-      className={`addhole-objects-panel${objectsCollapsed ? " addhole-objects-panel-collapsed" : ""}${objectsHintFlash ? " addhole-panel-hint-flash" : ""}`}
+      className={`addhole-objects-panel${objectsCollapsed ? " addhole-objects-panel-collapsed" : ""}${selectedObj ? "" : " addhole-objects-panel-no-inspector"}${objectsHintFlash ? " addhole-panel-hint-flash" : ""}`}
       style={{
         ...glass,
         width: objectsCollapsed ? undefined : objectsPanelWidth,
@@ -1056,6 +1241,12 @@ export function ObjectsTreePanel({
           minHeight: 24,
           gap: 6,
           paddingRight: objectsCollapsed ? 0 : 5,
+          ...(isMobileExpanded
+            ? {
+                ...glass,
+                borderRadius: radius,
+              }
+            : undefined),
         }}
       >
         <button
@@ -1077,7 +1268,7 @@ export function ObjectsTreePanel({
             alignItems: "center",
             justifyContent: "flex-start",
             flex: 1,
-            flexShrink: 0,
+            minWidth: 0,
             whiteSpace: "nowrap",
             gap: 5,
             padding: 0,
@@ -1091,6 +1282,8 @@ export function ObjectsTreePanel({
               fontWeight: 700,
               color: "#94A3B8",
               lineHeight: "16px",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
             }}
           >
             {t("objects.title")}
@@ -1102,6 +1295,7 @@ export function ObjectsTreePanel({
               fontSize: 11,
               fontWeight: 700,
               color: accentBorder,
+              flexShrink: 0,
             }}
           >
             ({visibleListObjects.length})
@@ -1112,287 +1306,26 @@ export function ObjectsTreePanel({
           />
         </button>
 
-        {!objectsCollapsed && (
-          <div
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 4,
-              flexShrink: 0,
-            }}
-          >
-            {editingGroupState ? (
-              <button
-                type="button"
-                onClick={() => exitGroupIsolation()}
-                style={{
-                  height: 24,
-                  padding: "0 9px",
-                  borderRadius: 4,
-                  border: "none",
-                  backgroundColor: accent,
-                  backgroundImage: ACCENT_GRADIENT,
-                  color: "#FFF",
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 4,
-                  cursor: "pointer",
-                }}
-              >
-                <Icon name="check" size={12} />
-                <span>{t("objects.done")}</span>
-              </button>
-            ) : (
-              <>
-                {currentFolderId && (
-                  <button
-                    type="button"
-                    title={t("objects.stepUp")}
-                    onClick={navigateFolderBack}
-                    style={{
-                      height: 24,
-                      padding: "0 10px",
-                      borderRadius: 4,
-                      border: "none",
-                      backgroundColor: accent,
-                      backgroundImage: ACCENT_GRADIENT,
-                      color: "#FFF",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      lineHeight: 1,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 4,
-                      cursor: "pointer",
-                      boxSizing: "border-box",
-                    }}
-                  >
-                    <span style={{ lineHeight: 1 }}>{t("objects.done")}</span>
-                  </button>
-                )}
-                {canGroupSelected && (
-                  <button
-                    type="button"
-                    title={t("objects.groupTitle")}
-                    aria-label={t("objects.groupAria", {
-                      count: selectedIds.length,
-                    })}
-                    onClick={handleGroupSelected}
-                    style={{
-                      height: 24,
-                      padding: "0 7px",
-                      borderRadius: 4,
-                      border: "none",
-                      backgroundColor: accent,
-                      backgroundImage: ACCENT_GRADIENT,
-                      color: "#FFF",
-                      display: "inline-flex",
-                      justifyContent: "center",
-                      alignItems: "center",
-                      gap: 4,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <span style={{ fontSize: 11.5 }}>
-                      {t("objects.group")} ({selectedIds.length})
-                    </span>
-                  </button>
-                )}
-                {canUngroupSelected && (
-                  <button
-                    type="button"
-                    title={t("objects.ungroupTitle", { count: ungroupCount })}
-                    aria-label={t("objects.ungroupTitle", {
-                      count: ungroupCount,
-                    })}
-                    onClick={handleUngroupSelected}
-                    style={{
-                      height: 24,
-                      padding: "0 7px",
-                      borderRadius: 4,
-                      border: "1px solid rgba(255,255,255,0.18)",
-                      backgroundColor: "rgba(255,255,255,0.1)",
-                      color: "#F8FAFC",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 4,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <span style={{ fontSize: 11.5 }}>
-                      {t("objects.ungroup")} ({ungroupCount})
-                    </span>
-                  </button>
-                )}
-                {canSplitSelected && selectedObj && (
-                  <button
-                    type="button"
-                    title={
-                      selectedObj.isAssembly || selectedObj.groupChildren?.length
-                        ? t("objects.splitGroupTitle")
-                        : t("objects.splitPartsTitle")
-                    }
-                    aria-label={t("objects.splitAria", { count: splitCount })}
-                    onClick={handleSplitSelected}
-                    style={{
-                      minWidth: 40,
-                      height: 24,
-                      padding: "0 5px",
-                      borderRadius: 4,
-                      border: "1px solid rgba(255,255,255,0.18)",
-                      backgroundColor: "rgba(255,255,255,0.1)",
-                      color: "#F8FAFC",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 3,
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Icon name="split" size={14} />
-                    <span style={{ fontSize: 11.5 }}>({splitCount})</span>
-                  </button>
-                )}
-                {canUnifySelected && (
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    title={t("objects.unifyTitle")}
-                    aria-label={t("objects.unifyTitle")}
-                    onClick={handleUnifySelected}
-                    style={{
-                      width: 26,
-                      height: 24,
-                      padding: 0,
-                      borderRadius: 4,
-                      border: "1px solid rgba(255,255,255,0.18)",
-                      backgroundColor: "rgba(255,255,255,0.1)",
-                      color: "#34D399",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Icon name="check" size={14} strokeWidth={2.6} />
-                  </button>
-                )}
-              </>
-            )}
-          </div>
-        )}
+        {!objectsCollapsed && !isPortraitMobile && headerActions}
       </div>
 
-      {!objectsCollapsed && (
-        <>
-          {!editingGroupState && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                flexWrap: "nowrap",
-                gap: 4,
-                fontSize: 11.5,
-                height: 16,
-                minWidth: 0,
-                flexShrink: 0,
-                overflow: "hidden",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {allObjectsOutside ? (
-                <span
+      {!objectsCollapsed &&
+        (() => {
+          const bodyContent = (
+            <>
+              {isMobileExpanded && hasHeaderActions && (
+                <div
                   style={{
-                    padding: "0 2px",
-                    color: accentBorder,
-                    fontWeight: 700,
-                    fontSize: 11.5,
-                    lineHeight: "16px",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    minWidth: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 6,
+                    flexShrink: 0,
                   }}
-                  title={t("objects.outside")}
                 >
-                  {t("objects.outside")}
-                </span>
-              ) : (
-                breadcrumbs.map((crumb, bIdx) => {
-                  const isLast = bIdx === breadcrumbs.length - 1
-                  const label = crumb.name
-                  return (
-                    <React.Fragment key={crumb.id ?? "scene"}>
-                      {bIdx > 0 && (
-                        <span
-                          style={{
-                            color: "#64748B",
-                            fontWeight: 600,
-                            flexShrink: 0,
-                          }}
-                        >
-                          /
-                        </span>
-                      )}
-                      {isLast ? (
-                        <span
-                          style={{
-                            padding: "0 2px",
-                            color: accentBorder,
-                            fontWeight: 700,
-                            fontSize: 11.5,
-                            lineHeight: "16px",
-                            maxWidth: 110,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            minWidth: 0,
-                            flexShrink: 1,
-                          }}
-                          title={label}
-                        >
-                          {label}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (crumb.id !== currentFolderId) {
-                              setCurrentFolderId(crumb.id)
-                              setSelectedIds(crumb.id ? [crumb.id] : [])
-                            }
-                          }}
-                          style={{
-                            background: "none",
-                            border: "none",
-                            padding: "0 2px",
-                            color: "#CBD5E1",
-                            fontWeight: 500,
-                            fontSize: 11.5,
-                            lineHeight: "16px",
-                            cursor: "pointer",
-                            maxWidth: 110,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            minWidth: 0,
-                            flexShrink: 1,
-                          }}
-                          title={label}
-                        >
-                          {label}
-                        </button>
-                      )}
-                    </React.Fragment>
-                  )
-                })
+                  {headerActions}
+                </div>
               )}
-            </div>
-          )}
           <div
             ref={objectsScrollRef}
             className="addhole-objects-scroll"
@@ -1424,6 +1357,110 @@ export function ObjectsTreePanel({
               gap: 4,
             }}
           >
+            {!editingGroupState && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "nowrap",
+                  gap: 4,
+                  fontSize: 11.5,
+                  height: 16,
+                  minWidth: 0,
+                  flexShrink: 0,
+                  overflow: "hidden",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {allObjectsOutside ? (
+                  <span
+                    style={{
+                      padding: "0 2px",
+                      color: accentBorder,
+                      fontWeight: 700,
+                      fontSize: 11.5,
+                      lineHeight: "16px",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                      minWidth: 0,
+                    }}
+                    title={t("objects.outside")}
+                  >
+                    {t("objects.outside")}
+                  </span>
+                ) : (
+                  breadcrumbs.map((crumb, bIdx) => {
+                    const isLast = bIdx === breadcrumbs.length - 1
+                    const label = crumb.name
+                    return (
+                      <React.Fragment key={crumb.id ?? "scene"}>
+                        {bIdx > 0 && (
+                          <span
+                            style={{
+                              color: "#64748B",
+                              fontWeight: 600,
+                              flexShrink: 0,
+                            }}
+                          >
+                            /
+                          </span>
+                        )}
+                        {isLast ? (
+                          <span
+                            style={{
+                              padding: "0 2px",
+                              color: accentBorder,
+                              fontWeight: 700,
+                              fontSize: 11.5,
+                              lineHeight: "16px",
+                              maxWidth: 110,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              minWidth: 0,
+                              flexShrink: 1,
+                            }}
+                            title={label}
+                          >
+                            {label}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (crumb.id !== currentFolderId) {
+                                setCurrentFolderId(crumb.id)
+                                setSelectedIds(crumb.id ? [crumb.id] : [])
+                              }
+                            }}
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: "0 2px",
+                              color: "#CBD5E1",
+                              fontWeight: 500,
+                              fontSize: 11.5,
+                              lineHeight: "16px",
+                              cursor: "pointer",
+                              maxWidth: 110,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              minWidth: 0,
+                              flexShrink: 1,
+                            }}
+                            title={label}
+                          >
+                            {label}
+                          </button>
+                        )}
+                      </React.Fragment>
+                    )
+                  })
+                )}
+              </div>
+            )}
             {(() => {
               const renderTopLevelObject = (
                 o: SceneObject,
@@ -2446,8 +2483,19 @@ export function ObjectsTreePanel({
               }}
             />
           </div>
-        </>
-      )}
+            </>
+          )
+          return isMobileExpanded ? (
+            <div
+              className="addhole-mobile-panel-body addhole-mobile-objects-body"
+              style={{ ...glass, borderRadius: radius }}
+            >
+              {bodyContent}
+            </div>
+          ) : (
+            bodyContent
+          )
+        })()}
 
       {!objectsCollapsed && (
         <div

@@ -156,12 +156,10 @@ function ChangelogEntryBody({
   sections,
   accentBorder,
   lang,
-  showTechnical,
 }: {
   sections: ChangelogSection[]
   accentBorder: string
   lang: string
-  showTechnical: boolean
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -194,9 +192,7 @@ function ChangelogEntryBody({
           >
             {section.items.map((item, iIdx) => (
               <li key={iIdx}>
-                {renderInlineMarkdown(
-                  showTechnical ? item : formatChangelogItemForUser(item)
-                )}
+                {renderInlineMarkdown(formatChangelogItemForUser(item))}
               </li>
             ))}
           </ul>
@@ -228,7 +224,6 @@ export function ChangelogContent({
   }, [lang])
 
   const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({})
-  const [showTechnical, setShowTechnical] = React.useState(false)
 
   const latest = entries[0] ?? null
   const olderGroups = React.useMemo(
@@ -304,44 +299,22 @@ export function ChangelogContent({
                       {t("modal.changelog.latest")}
                     </span>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <button
-                      type="button"
-                      data-testid="changelog-technical-toggle"
-                      aria-pressed={showTechnical}
-                      onClick={() => setShowTechnical((v) => !v)}
+                  {latest.date && (
+                    <span
                       style={{
-                        height: 22,
-                        padding: "0 8px",
-                        borderRadius: 999,
-                        border: `1px solid ${showTechnical ? accentBorder : "rgba(255,255,255,0.16)"}`,
-                        backgroundColor: showTechnical ? `${accent}33` : "rgba(255,255,255,0.04)",
-                        color: showTechnical ? "#F8FAFC" : "#94A3B8",
-                        fontSize: 10.5,
-                        fontWeight: 600,
-                        cursor: "pointer",
+                        fontSize: 11.5,
+                        color: "#94A3B8",
+                        fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
                       }}
                     >
-                      {t("modal.changelog.technicalToggle")}
-                    </button>
-                    {latest.date && (
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          color: "#94A3B8",
-                          fontFamily: '"JetBrains Mono", "Fira Code", "Consolas", monospace',
-                        }}
-                      >
-                        {latest.date}
-                      </span>
-                    )}
-                  </div>
+                      {latest.date}
+                    </span>
+                  )}
                 </div>
                 <ChangelogEntryBody
                   sections={latest.sections}
                   accentBorder={accentBorder}
                   lang={lang}
-                  showTechnical={showTechnical}
                 />
               </div>
 
@@ -458,7 +431,6 @@ export function ChangelogContent({
                                   sections={entry.sections}
                                   accentBorder={accentBorder}
                                   lang={lang}
-                                  showTechnical={showTechnical}
                                 />
                               </div>
                             ))}

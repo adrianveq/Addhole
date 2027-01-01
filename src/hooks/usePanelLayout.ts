@@ -19,6 +19,10 @@ export function usePanelLayout() {
       "--addhole-mobile-objects-height",
       `${objectsListHeight}px`
     )
+    document.documentElement.style.setProperty(
+      "--addhole-mobile-inspector-height",
+      `${objectsListHeight}px`
+    )
   }, [objectsListHeight])
 
   const [objectsPanelWidth, setObjectsPanelWidth] = React.useState<number>(() =>

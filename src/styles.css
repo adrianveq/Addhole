@@ -526,6 +526,9 @@ button:not(:disabled):active {
 }
 
 @media (max-width: 759px), (max-width: 900px) and (min-height: 521px) {
+  :root {
+    --addhole-mobile-icon-pill-w: 36px;
+  }
   .addhole-panel-resize-handle {
     display: flex !important;
   }
@@ -562,9 +565,9 @@ button:not(:disabled):active {
   }
 
   .addhole-objects-panel {
-    width: calc(50% - 6px) !important;
-    max-width: calc(50% - 6px) !important;
-    height: 40px;
+    width: calc(50% - 3px) !important;
+    max-width: calc(50% - 3px) !important;
+    height: 36px;
     max-height: 70dvh;
     padding-top: 0 !important;
     padding-left: 8px !important;
@@ -574,7 +577,7 @@ button:not(:disabled):active {
   }
 
   .addhole-objects-panel.addhole-objects-panel-collapsed {
-    height: 40px !important;
+    height: 36px !important;
     padding-top: 0 !important;
     padding-bottom: 0 !important;
     overflow: hidden !important;
@@ -585,16 +588,32 @@ button:not(:disabled):active {
     width: 100% !important;
     max-width: 100% !important;
     height: min(var(--addhole-mobile-panel-height), 70dvh) !important;
-    gap: 0 !important;
+    gap: 5px !important;
     justify-content: flex-start !important;
-    overflow: hidden !important;
+    overflow: visible !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    pointer-events: none !important;
   }
 
   .addhole-objects-panel:not(.addhole-objects-panel-collapsed) > div:first-child {
     position: relative;
     z-index: 2;
-    padding-right: 0 !important;
+    width: calc(100% - var(--addhole-mobile-icon-pill-w) - 6px) !important;
+    min-height: 36px !important;
+    height: 36px !important;
+    padding: 0 8px !important;
     flex-shrink: 0;
+    pointer-events: auto;
+  }
+
+  .addhole-objects-panel.addhole-objects-panel-no-inspector,
+  .addhole-objects-panel.addhole-objects-panel-no-inspector:not(.addhole-objects-panel-collapsed) > div:first-child {
+    width: 100% !important;
+    max-width: 100% !important;
   }
 
   .addhole-objects-panel:not(.addhole-objects-panel-collapsed) .addhole-objects-scroll {
@@ -602,9 +621,9 @@ button:not(:disabled):active {
     max-height: none !important;
     min-height: 0;
     flex: 1 1 auto;
-    margin-top: 4px;
+    margin-top: 0;
     margin-bottom: 0;
-    padding-top: 2px;
+    padding-top: 8px;
     padding-bottom: 8px;
     -webkit-mask-image: none;
     mask-image: none;
@@ -618,7 +637,21 @@ button:not(:disabled):active {
     transform: translateY(2px);
   }
 
-  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel {
+  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel.addhole-objects-panel-collapsed {
+    width: var(--addhole-mobile-icon-pill-w) !important;
+    max-width: var(--addhole-mobile-icon-pill-w) !important;
+    padding: 0 !important;
+    opacity: 0.78;
+  }
+
+  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel.addhole-objects-panel-collapsed > div:first-child > button {
+    justify-content: center !important;
+    gap: 0 !important;
+    width: 100%;
+  }
+
+  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel.addhole-objects-panel-collapsed > div:first-child > button > span,
+  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel.addhole-objects-panel-collapsed > div:first-child > button > svg:last-child {
     display: none !important;
   }
 
@@ -628,56 +661,57 @@ button:not(:disabled):active {
   }
 
   .addhole-objects-panel > div:first-child {
-    min-height: 38px !important;
-    height: 38px !important;
+    min-height: 34px !important;
+    height: 34px !important;
     flex-shrink: 0 !important;
     align-items: center !important;
   }
 
   .addhole-objects-panel > div:first-child > button {
-    min-height: 38px;
-    height: 38px;
+    min-height: 34px;
+    height: 34px;
     align-items: center !important;
   }
 
   .addhole-inspector-panel > div:first-child {
-    min-height: 38px !important;
-    height: 38px !important;
+    min-height: 34px !important;
+    height: 34px !important;
     flex-shrink: 0 !important;
     align-items: center !important;
     padding-right: 0 !important;
   }
 
   .addhole-inspector-panel > div:first-child > button {
-    min-height: 38px;
-    height: 38px;
+    min-height: 34px;
+    height: 34px;
     align-items: center !important;
   }
 
   .addhole-inspector-panel {
-    top: 55px !important;
+    top: calc(max(8px, env(safe-area-inset-top)) + 47px) !important;
     right: 8px !important;
     bottom: auto !important;
-    left: auto !important;
-    width: calc(50% - 6px) !important;
-    max-width: calc(50% - 6px) !important;
-    height: 40px;
+    left: calc(50% + 3px) !important;
+    width: auto !important;
+    max-width: none !important;
+    height: 36px;
     max-height: 70dvh !important;
     padding-top: 0 !important;
-    padding-left: 11px !important;
-    padding-right: 11px !important;
+    padding-left: 9px !important;
+    padding-right: 9px !important;
     overflow: hidden;
   }
 
   .addhole-inspector-panel.addhole-inspector-panel-collapsed {
-    left: auto !important;
-    height: 40px !important;
+    left: calc(50% + 3px) !important;
+    right: 8px !important;
+    height: 36px !important;
     padding-top: 0 !important;
     padding-bottom: 0 !important;
     overflow: hidden !important;
     justify-content: flex-start !important;
-    width: calc(50% - 6px) !important;
-    max-width: calc(50% - 6px) !important;
+    width: auto !important;
+    max-width: none !important;
   }
 
   .addhole-inspector-panel.addhole-inspector-panel-expanded {
@@ -686,13 +720,26 @@ button:not(:disabled):active {
     width: auto !important;
     max-width: none !important;
     height: min(var(--addhole-mobile-panel-height), 70dvh) !important;
-    gap: 0 !important;
+    gap: 5px !important;
     justify-content: flex-start !important;
+    overflow: visible !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    pointer-events: none !important;
   }
 
   .addhole-inspector-panel.addhole-inspector-panel-expanded > div:first-child {
     position: relative;
     z-index: 2;
+    height: 36px !important;
+    min-height: 36px !important;
+    margin-left: calc(var(--addhole-mobile-icon-pill-w) + 6px);
+    padding-left: 9px !important;
+    padding-right: 9px !important;
+    pointer-events: auto;
   }
 
   .addhole-inspector-panel.addhole-inspector-panel-expanded .addhole-inspector-scroll {
@@ -713,12 +760,52 @@ button:not(:disabled):active {
     flex-shrink: 0;
   }
 
-  .addhole-inspector-panel.addhole-mobile-objects-open {
+  .addhole-inspector-panel.addhole-inspector-panel-collapsed.addhole-mobile-objects-open {
+    left: auto !important;
+    right: 8px !important;
+    width: var(--addhole-mobile-icon-pill-w) !important;
+    padding: 0 !important;
+    opacity: 0.78;
+  }
+
+  .addhole-inspector-panel.addhole-inspector-panel-collapsed.addhole-mobile-objects-open > div:first-child {
+    justify-content: center !important;
+    width: 100%;
+    gap: 0 !important;
+  }
+
+  .addhole-inspector-panel.addhole-inspector-panel-collapsed.addhole-mobile-objects-open > div:first-child > div,
+  .addhole-inspector-panel.addhole-inspector-panel-collapsed.addhole-mobile-objects-open > div:first-child > button > span:not(:first-child) {
     display: none !important;
   }
 
+  .addhole-inspector-panel.addhole-inspector-panel-collapsed.addhole-mobile-objects-open > div:first-child > button {
+    justify-content: center !important;
+    gap: 0 !important;
+    width: 100%;
+  }
+
+  .addhole-mobile-panel-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    pointer-events: auto;
+  }
+
+  .addhole-mobile-objects-body {
+    padding: 2px 3px 4px 8px;
+    gap: 4px;
+  }
+
+  .addhole-mobile-inspector-body {
+    padding: 2px 3px 4px 11px;
+  }
+
   .addhole-transform-bar {
-    top: calc(max(8px, env(safe-area-inset-top)) + 94px) !important;
+    top: calc(max(8px, env(safe-area-inset-top)) + 90px) !important;
     max-width: calc(100vw - 16px);
   }
 
@@ -767,15 +854,22 @@ button:not(:disabled):active {
     flex-shrink: 0;
   }
 
-  .addhole-view-presets button {
+  .addhole-view-presets button:not(.addhole-bottom-focus-btn) {
     padding-right: 6px !important;
     padding-left: 6px !important;
   }
 
   .addhole-display-toggles button,
+  .addhole-bottom-focus-btn {
+    width: 30px;
+    min-width: 30px;
+    height: 30px !important;
+    padding: 0 !important;
+  }
+
   .addhole-view-presets button {
-    min-width: 40px;
-    height: 40px !important;
+    min-width: 30px;
+    height: 30px !important;
   }
 
   .addhole-bottom-actions {
@@ -789,8 +883,8 @@ button:not(:disabled):active {
 
   .addhole-bottom-actions > button,
   .addhole-bottom-actions > div > button {
-    min-width: 42px;
-    height: 40px !important;
+    min-width: 30px;
+    height: 30px !important;
     justify-content: center;
   }
 
@@ -799,7 +893,7 @@ button:not(:disabled):active {
   }
 
   .addhole-bottom-actions > div > button:first-child {
-    width: 42px;
+    width: 30px;
     padding: 0 !important;
   }
 
@@ -808,16 +902,12 @@ button:not(:disabled):active {
   }
 
   .addhole-bottom-actions > div > button:last-child {
-    min-width: 34px;
-    height: 40px !important;
+    min-width: 28px;
+    height: 30px !important;
   }
 }
 
 @media (max-width: 380px) {
-  .addhole-transform-bar {
-    top: calc(max(8px, env(safe-area-inset-top)) + 94px) !important;
-  }
-
   .addhole-inspector-panel {
     bottom: calc(144px + env(safe-area-inset-bottom)) !important;
   }

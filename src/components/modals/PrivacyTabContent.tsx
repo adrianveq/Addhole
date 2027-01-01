@@ -9,10 +9,12 @@ export function PrivacyTabContent({
   rSm,
   accent,
   accentBorder,
+  children,
 }: {
   rSm: number
   accent: string
   accentBorder: string
+  children?: React.ReactNode
 }) {
   const { t } = useLanguage()
   const [analyticsOn, setAnalyticsOn] = React.useState(() =>
@@ -179,6 +181,8 @@ export function PrivacyTabContent({
         <div style={bodyStyle}>{t("modal.privacy.ownershipBody")}</div>
         <div style={bodyStyle}>{t("modal.privacy.disclaimerBody")}</div>
       </div>
+
+      {children}
     </div>
   )
 }

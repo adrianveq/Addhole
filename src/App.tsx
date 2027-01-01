@@ -6675,6 +6675,8 @@ export function AddHoleModelViewer() {
         <InspectorPanel
           topOffset={topOffset}
           objectsCollapsed={objectsCollapsed}
+          mobilePanelHeight={objectsListHeight}
+          setMobilePanelHeight={setObjectsListHeight}
           inspectorPanelWidth={inspectorPanelWidth}
           setInspectorPanelWidth={setInspectorPanelWidth}
           glass={glass}

@@ -63,6 +63,7 @@ export interface InspectorHeaderProps {
     fn: (o: SceneObject) => SceneObject,
     recordHistory?: boolean
   ) => void
+  containerStyle?: React.CSSProperties
 }
 
 export const InspectorHeader = React.memo(function InspectorHeader({
@@ -78,6 +79,7 @@ export const InspectorHeader = React.memo(function InspectorHeader({
   appearanceAnchorRef,
   setAppearanceOpen,
   patchSelected,
+  containerStyle,
 }: InspectorHeaderProps) {
   const t = useT()
   const toggleLabel = inspectorCollapsed
@@ -132,6 +134,7 @@ export const InspectorHeader = React.memo(function InspectorHeader({
         minWidth: 0,
         flexShrink: 0,
         paddingRight: inspectorCollapsed ? 0 : 8,
+        ...containerStyle,
       }}
     >
       <button
