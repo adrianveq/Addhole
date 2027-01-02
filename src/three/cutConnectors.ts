@@ -320,7 +320,45 @@ function canonicalizeFrame(raw: CutFrame): CutFrame {
   return { origin: raw.origin.clone(), u, v, normal }
 }
 
-function buildConnector(
+/** Builds a watertight upright dowel along +Z (0..totalHeight) with gentle 45° lead-in chamfers on both ends. */
+export function buildChamferedDowelGeometry(
+  radius: number,
+  totalHeight: number,
+  segs = 24
+): THREE.BufferGeometry {
+  const ch = Math.min(
+    THREE.MathUtils.clamp(radius * 0.14, 0.25, 0.6),
+    radius * 0.3,
+    totalHeight * 0.2
+  )
+  const frame: CutFrame = {
+    origin: new THREE.Vector3(0, 0, 0),
+    u: new THREE.Vector3(1, 0, 0),
+    v: new THREE.Vector3(0, 1, 0),
+    normal: new THREE.Vector3(0, 0, 1),
+  }
+  const outer = circleProfile(radius, segs)
+  const sections =
+    ch >= 0.05
+      ? [
+          { z: 0, poly: circleProfile(radius - ch, segs) },
+          { z: ch, poly: outer },
+          { z: totalHeight - ch, poly: outer },
+          { z: totalHeight, poly: circleProfile(radius - ch, segs) },
+        ]
+      : [
+          { z: 0, poly: outer },
+          { z: totalHeight, poly: outer },
+        ]
+  const raw = buildLoftedPrism(sections, frame, 1)
+  const creased = toCreasedNormals(raw, Math.PI / 6)
+  raw.dispose()
+  creased.computeBoundingBox()
+  creased.computeBoundingSphere()
+  return creased
+}
+
+export function buildConnector(
   frame: CutFrame,
   config: CutConnectorConfig,
   autoSize: number,
@@ -675,7 +713,7 @@ export async function applyCutConnectorToPieces(
   const pieceBox = new THREE.Box3()
   let maxX = -Infinity
   let minY = 0
-  let minZ = 0
+  let minZ = Infinity
 
   try {
     for (let i = 0; i < pieces.length; i++) {
@@ -686,8 +724,8 @@ export async function applyCutConnectorToPieces(
       if (pieceBox.max.x > maxX) {
         maxX = pieceBox.max.x
         minY = (pieceBox.min.y + pieceBox.max.y) * 0.5
-        minZ = pieceBox.min.z
       }
+      if (pieceBox.min.z < minZ) minZ = pieceBox.min.z
       const sideSign = isPositive[i] ? 1 : -1
       const isPegSide = sideSign === -conn.pegDir
 
@@ -713,20 +751,19 @@ export async function applyCutConnectorToPieces(
     clippedPegAdd?.dispose()
   }
 
-  if (conn.separatePart) {
+  if (conn.separatePart && pieces.length >= 2) {
     const radius = Math.max(1, conn.effectiveSizeMm * 0.5)
     const totalHeight = Math.max(1, conn.effectiveHeightMm * 2)
-    const upright = new THREE.CylinderGeometry(radius, radius, totalHeight, 24)
-    upright.rotateX(Math.PI / 2)
-    upright.translate(0, 0, totalHeight * 0.5)
-    const creased = toCreasedNormals(upright, Math.PI / 6)
-    upright.dispose()
-    creased.computeBoundingBox()
-    creased.computeBoundingSphere()
+    const dowel = buildChamferedDowelGeometry(radius, totalHeight)
     pieces.push({
-      geometry: creased,
-      localOffsetMm: new THREE.Vector3(Number.isFinite(maxX) ? maxX + radius + 8 : 0, minY, minZ),
+      geometry: dowel,
+      localOffsetMm: new THREE.Vector3(
+        Number.isFinite(maxX) ? maxX + radius + 8 : 0,
+        minY,
+        Number.isFinite(minZ) ? minZ : 0
+      ),
       suffix: " Dowel",
+      unscaledPart: true,
     })
   }
 }

@@ -3,7 +3,7 @@ import { ArrayToolMode, MeasureSubMode, ToolMode } from "../types/editor"
 import { Icon } from "./Icon"
 import { useT } from "../i18n/LanguageContext"
 import { axisInk } from "./inspector/shared"
-import { ACCENT_GRADIENT, SPECIAL_TOOL_COLOR, Z } from "../styles/uiStyles"
+import { ACCENT_GRADIENT, Z } from "../styles/uiStyles"
 import { MEASURE_COLOR_CSS } from "../three/measureTool"
 import { SecondaryToolId, useTransformBarOrder } from "../hooks/useTransformBarOrder"
 import { useViewportLayout } from "../hooks/useViewportLayout"
@@ -60,6 +60,7 @@ export const TransformBar = React.memo(function TransformBar({
   canApplyArray = false,
   measureSubMode = "points",
   onMeasureSubModeChange,
+  selectedIsGroup = false,
 }: {
   topOffset: number
   objectsCollapsed: boolean
@@ -113,6 +114,7 @@ export const TransformBar = React.memo(function TransformBar({
   canApplyArray?: boolean
   measureSubMode?: MeasureSubMode
   onMeasureSubModeChange?: (mode: MeasureSubMode) => void
+  selectedIsGroup?: boolean
 }) {
   const t = useT()
   const [moreOpen, setMoreOpen] = React.useState(false)
@@ -212,6 +214,7 @@ export const TransformBar = React.memo(function TransformBar({
       active: boolean
       activeBg: string
       unbaked?: boolean
+      disabled?: boolean
       onClick: () => void
     }
   > = {
@@ -229,53 +232,68 @@ export const TransformBar = React.memo(function TransformBar({
       id: "bevel",
       icon: "bevel",
       label: t("transform.bevel"),
-      title: t("transform.bevelTitle"),
+      title: selectedIsGroup
+        ? t("transform.groupToolUnavailable", { tool: t("transform.bevel") })
+        : t("transform.bevelTitle"),
       shortcut: "B",
       active: toolMode === "bevel" && !textToolActive,
-      activeBg: SPECIAL_TOOL_COLOR,
+      activeBg: accent,
       unbaked: unbakedTools?.bevel,
+      disabled: selectedIsGroup,
       onClick: () => setToolMode("bevel"),
     },
     hollow: {
       id: "hollow",
       icon: "hollow",
       label: t("transform.hollow"),
-      title: t("transform.hollow"),
+      title: selectedIsGroup
+        ? t("transform.groupToolUnavailable", { tool: t("transform.hollow") })
+        : t("transform.hollow"),
       active: toolMode === "hollow" && !textToolActive,
-      activeBg: SPECIAL_TOOL_COLOR,
+      activeBg: accent,
       unbaked: unbakedTools?.hollow,
+      disabled: selectedIsGroup,
       onClick: () => setToolMode("hollow"),
     },
     cut: {
       id: "cut",
       icon: "planeCut",
       label: t("transform.cut"),
-      title: t("transform.cutTitle"),
+      title: selectedIsGroup
+        ? t("transform.groupToolUnavailable", { tool: t("transform.cut") })
+        : t("transform.cutTitle"),
       shortcut: "C",
       active: toolMode === "cut" && !textToolActive,
-      activeBg: SPECIAL_TOOL_COLOR,
+      activeBg: accent,
       unbaked: unbakedTools?.cut,
+      disabled: selectedIsGroup,
       onClick: () => setToolMode("cut"),
     },
     deform: {
       id: "deform",
       icon: "deform",
       label: t("transform.deform"),
-      title: t("transform.deformTitle"),
+      title: selectedIsGroup
+        ? t("transform.groupToolUnavailable", { tool: t("transform.deform") })
+        : t("transform.deformTitle"),
       active: toolMode === "deform" && !textToolActive,
-      activeBg: SPECIAL_TOOL_COLOR,
+      activeBg: accent,
       unbaked: unbakedTools?.deform,
+      disabled: selectedIsGroup,
       onClick: () => setToolMode("deform"),
     },
     inflate: {
       id: "inflate",
       icon: "inflate",
       label: t("transform.inflate"),
-      title: t("transform.inflateTitle"),
+      title: selectedIsGroup
+        ? t("transform.groupToolUnavailable", { tool: t("transform.inflate") })
+        : t("transform.inflateTitle"),
       shortcut: "I",
       active: toolMode === "inflate" && !textToolActive,
-      activeBg: SPECIAL_TOOL_COLOR,
+      activeBg: accent,
       unbaked: unbakedTools?.inflate,
+      disabled: selectedIsGroup,
       onClick: () => setToolMode("inflate"),
     },
   }
@@ -286,7 +304,7 @@ export const TransformBar = React.memo(function TransformBar({
       label: t("transform.text"),
       title: t("transform.textTitle"),
       active: textToolActive,
-      activeBg: SPECIAL_TOOL_COLOR,
+      activeBg: accent,
       onClick: onTextTool,
     }
   }
@@ -439,9 +457,10 @@ export const TransformBar = React.memo(function TransformBar({
                   title={tool.title}
                   aria-label={tool.label}
                   aria-pressed={tool.active}
+                  aria-disabled={tool.disabled ? true : undefined}
                   onPointerDown={(e) => onToolPointerDown("secondary", tool.id, e, "bar")}
                   onClick={() => {
-                    if (consumeSuppressedClick()) return
+                    if (consumeSuppressedClick() || tool.disabled) return
                     tool.onClick()
                   }}
                   style={{
@@ -451,6 +470,8 @@ export const TransformBar = React.memo(function TransformBar({
                       tool.unbaked !== undefined,
                       isDragged
                     ),
+                    opacity: tool.disabled ? 0.36 : undefined,
+                    cursor: tool.disabled ? "default" : undefined,
                     touchAction: "none",
                   }}
                 >
@@ -545,11 +566,13 @@ export const TransformBar = React.memo(function TransformBar({
                     role="menuitem"
                     data-overflow-tool-id={tool.id}
                     className="addhole-ctx-btn"
+                    title={tool.title}
+                    aria-disabled={tool.disabled ? true : undefined}
                     onPointerDown={(e) =>
                       onToolPointerDown("secondary", tool.id, e, "overflow")
                     }
                     onClick={() => {
-                      if (consumeSuppressedClick()) return
+                      if (consumeSuppressedClick() || tool.disabled) return
                       setMoreOpen(false)
                       tool.onClick()
                     }}
@@ -570,8 +593,12 @@ export const TransformBar = React.memo(function TransformBar({
                       alignItems: "center",
                       justifyContent: "space-between",
                       gap: 10,
-                      cursor: isDragged ? "grabbing" : "pointer",
-                      opacity: isDragged ? 0.5 : 1,
+                      cursor: tool.disabled
+                        ? "default"
+                        : isDragged
+                          ? "grabbing"
+                          : "pointer",
+                      opacity: tool.disabled ? 0.42 : isDragged ? 0.5 : 1,
                       textAlign: "left",
                       whiteSpace: "nowrap",
                       userSelect: "none",

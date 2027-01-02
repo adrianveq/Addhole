@@ -432,12 +432,22 @@ export function syncSelectionBracketsInScene({
             )
             bracketGeometryCache?.set(bracketKey, bracketGeometry)
           }
+          const avgScale = Math.max(
+            (Math.abs(bracketWorldScale.x) +
+              Math.abs(bracketWorldScale.y) +
+              Math.abs(bracketWorldScale.z)) /
+              3,
+            1e-4
+          )
+          const groupBracketGeom = bracketGeometry.clone()
           brackets = new THREE.LineSegments(
-            bracketGeometry,
-            new THREE.LineBasicMaterial({
+            groupBracketGeom,
+            new THREE.LineDashedMaterial({
               color: 0xe2e8f0,
-              transparent: false,
-              opacity: 1,
+              dashSize: 2.0 / avgScale,
+              gapSize: 1.2 / avgScale,
+              transparent: true,
+              opacity: 0.92,
               depthTest: true,
               depthWrite: false,
               polygonOffset: true,
@@ -445,6 +455,7 @@ export function syncSelectionBracketsInScene({
               polygonOffsetUnits: -2,
             })
           )
+          brackets.computeLineDistances()
           brackets.name = "sel_brackets"
           brackets.renderOrder = 1002
           brackets.userData.bracketKey = bracketKey
@@ -604,6 +615,9 @@ export function applySceneTransformSync({
       }
     }
     if (primaryMesh) selectedMeshes.push(primaryMesh)
+    st.transformRig.setDashed(
+      activeSelected.length === 1 && Boolean(activeSelected[0].isAssembly)
+    )
     st.transformRig.setTargets(selectedMeshes)
     if (hasValid && !combinedBox.isEmpty()) {
       const showTransform = st.toolMode === "transform"

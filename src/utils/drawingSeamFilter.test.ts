@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { type BoundaryEdge, filterSmoothBoundarySeams } from "./drawingSeamFilter"
+import {
+  type BoundaryEdge,
+  filterDrawingBoundaryEdges,
+  filterSmoothBoundarySeams,
+} from "./drawingSeamFilter"
 
 const COS_22 = Math.cos((22 * Math.PI) / 180)
 
@@ -55,5 +59,28 @@ describe("filterSmoothBoundarySeams", () => {
     const { hard, smoothPairs } = filterSmoothBoundarySeams([a, b], COS_22)
     expect(hard).toHaveLength(2)
     expect(smoothPairs).toHaveLength(0)
+  })
+})
+
+describe("filterDrawingBoundaryEdges", () => {
+  it("drops isolated unpaired boundary/T-junction edges on flat planes", () => {
+    const stray = makeEdge(0, 0, 0, 10, 10, 0, 0, 0, 1)
+    const { hard, smoothPairs } = filterDrawingBoundaryEdges([stray], COS_22)
+    expect(hard).toHaveLength(0)
+    expect(smoothPairs).toHaveLength(0)
+  })
+
+  it("keeps sharp overlapping boundary pairs and suppresses smooth ones", () => {
+    const sharpA = makeEdge(0, 0, 0, 10, 0, 0, 0, 0, 1)
+    const sharpB = makeEdge(0, 0.002, 0, 10, 0.002, 0, 0, 1, 0)
+    const smoothA = makeEdge(0, 20, 0, 10, 20, 0, 0, 0, 1)
+    const smoothB = makeEdge(0, 20.002, 0, 5, 20.002, 0, 0, 0, 1)
+
+    const { hard, smoothPairs } = filterDrawingBoundaryEdges(
+      [sharpA, sharpB, smoothA, smoothB],
+      COS_22
+    )
+    expect(hard).toHaveLength(2)
+    expect(smoothPairs).toHaveLength(1)
   })
 })

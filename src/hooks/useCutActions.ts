@@ -2,7 +2,6 @@ import * as React from "react"
 import * as THREE from "three"
 import {
   applyCutPiecesToInstances,
-  splitObjectByPlaneAsync,
   splitObjectByPlanePiecesAsync,
 } from "../three/cutPlaneOps"
 import { splitObjectByOrganicCurveAsync } from "../three/organicCutOps"
@@ -25,8 +24,10 @@ import {
   DEFAULT_CUT_PLANE_STATE,
   DEFAULT_LINE_CUT_STATE,
   DEFAULT_ORGANIC_CUT_STATE,
+  DEFAULT_PLANE_CUT_CONNECTOR_STATE,
   type LineCutState,
   OrganicCutState,
+  type PlaneCutConnectorState,
   SceneControllerHandle,
   SceneObject,
   ToolMode,
@@ -44,17 +45,21 @@ function wrapDowelCutResultsInGroup(
   const resultSet = new Set(resultIds)
   const groupId = uid("grp")
   const baseName = source.name.replace(/\.[^/.]+$/, "")
-  const groupObj = createAssemblySceneObject({
-    id: groupId,
-    name: baseName,
-    parentId: null,
-    color: source.color,
-    pos: { x: source.pos.x, y: source.pos.y, z: source.pos.z },
-  })
+  const groupObj = {
+    ...createAssemblySceneObject({
+      id: groupId,
+      name: baseName,
+      parentId: null,
+      color: source.color,
+      pos: { x: source.pos.x, y: source.pos.y, z: source.pos.z },
+    }),
+    isHole: Boolean(source.isHole),
+  }
   const updated = nextObjects.map((o) =>
     resultSet.has(o.id)
       ? {
           ...o,
+          isHole: source.isHole ? false : o.isHole,
           parentId: groupId,
           pos: {
             x: o.pos.x - groupObj.pos.x,
@@ -66,6 +71,48 @@ function wrapDowelCutResultsInGroup(
   )
   updated.push(groupObj)
   return { objects: updated, selectedIds: [groupId] }
+}
+
+function createCsgOps(
+  runCsgTask: (
+    request: Parameters<typeof createGroupCsgTask>[0]
+  ) => ReturnType<typeof createGroupCsgTask>["promise"]
+) {
+  return {
+    subtractFn: async (
+      solid: THREE.BufferGeometry,
+      hole: THREE.BufferGeometry
+    ) =>
+      (
+        await runCsgTask({
+          type: "subtract",
+          solid: packGeometry(solid),
+          hole: packGeometry(hole),
+        })
+      ).geometry,
+    unionFn: async (
+      solidA: THREE.BufferGeometry,
+      solidB: THREE.BufferGeometry
+    ) =>
+      (
+        await runCsgTask({
+          type: "union",
+          solidA: packGeometry(solidA),
+          solidB: packGeometry(solidB),
+        })
+      ).geometry,
+    intersectFn: async (
+      solid: THREE.BufferGeometry,
+      hole: THREE.BufferGeometry
+    ) =>
+      (
+        await runCsgTask({
+          type: "intersect",
+          solid: packGeometry(solid),
+          hole: packGeometry(hole),
+        })
+      ).geometry,
+  }
 }
 
 export interface UseCutActionsOptions {
@@ -111,6 +158,8 @@ export function useCutActions({
   const [cutPlaneState, setCutPlaneState] = React.useState<CutPlaneState>(
     DEFAULT_CUT_PLANE_STATE
   )
+  const [planeCutConnectorState, setPlaneCutConnectorState] =
+    React.useState<PlaneCutConnectorState>(DEFAULT_PLANE_CUT_CONNECTOR_STATE)
   const [organicCutState, setOrganicCutState] = React.useState<OrganicCutState>(
     DEFAULT_ORGANIC_CUT_STATE
   )
@@ -191,6 +240,12 @@ export function useCutActions({
 
   const lastCutObjectIdRef = React.useRef<string | null>(null)
   const lastCutBoundsCenterRef = React.useRef<{ x: number; y: number; z: number } | null>(null)
+  const lastPlaneCutRef = React.useRef<{
+    objectId: string
+    beforeGeometry: THREE.BufferGeometry
+    planeState: CutPlaneState
+    connectorState: PlaneCutConnectorState
+  } | null>(null)
   React.useEffect(() => {
     if (toolMode !== "cut") {
       lastCutObjectIdRef.current = null
@@ -209,10 +264,30 @@ export function useCutActions({
       y: (cutBoundsCm.min.y + cutBoundsCm.max.y) / 2,
       z: (cutBoundsCm.min.z + cutBoundsCm.max.z) / 2,
     }
+    const savedPlane = lastPlaneCutRef.current
+    if (
+      savedPlane &&
+      curId === savedPlane.objectId &&
+      selectedObj.geometry === savedPlane.beforeGeometry
+    ) {
+      setCutToolMode("plane")
+      setCutPlaneState(savedPlane.planeState)
+      setPlaneCutConnectorState(savedPlane.connectorState)
+      setCutError(null)
+      lastCutObjectIdRef.current = curId
+      lastCutBoundsCenterRef.current = curCenter
+      lastPlaneCutRef.current = null
+      return
+    }
     if (curId !== lastCutObjectIdRef.current) {
       lastCutObjectIdRef.current = curId
       lastCutBoundsCenterRef.current = curCenter
       resetCutPlaneToSelected()
+      setPlaneCutConnectorState((prev) =>
+        prev.placements.length === 0 && !prev.selectedId
+          ? prev
+          : { ...prev, placements: [], selectedId: null }
+      )
     } else if (lastCutBoundsCenterRef.current) {
       const dx = curCenter.x - lastCutBoundsCenterRef.current.x
       const dy = curCenter.y - lastCutBoundsCenterRef.current.y
@@ -243,62 +318,76 @@ export function useCutActions({
       const bigMesh = selectedObj ? getTriangleCount(selectedObj.geometry) > 100000 : false
       if (bigMesh) setShowLoadingOverlay(true)
       await new Promise((r) => setTimeout(r, bigMesh ? 30 : 0))
-      const subtractFn = async (
-        solid: THREE.BufferGeometry,
-        hole: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "subtract",
-          solid: packGeometry(solid),
-          hole: packGeometry(hole),
-        })
-        return res.geometry
-      }
+      const { subtractFn, unionFn, intersectFn } = createCsgOps(runCsgTask)
+      const hasConnectors =
+        planeCutConnectorState.config.type !== "none" &&
+        planeCutConnectorState.placements.length > 0
+      const connectorOpts = hasConnectors
+        ? {
+            config: planeCutConnectorState.config,
+            placements: planeCutConnectorState.placements,
+            autoSizeMm: planeCutConnectorState.autoSizeMm ?? 6,
+            autoHeightMm: planeCutConnectorState.autoHeightMm ?? 4,
+            unionFn,
+            intersectFn,
+          }
+        : undefined
       const parentMat = parentWorldMatrix(objects, selectedObj.parentId ?? null)
 
       try {
-        if (selectedObj.instanceGroupId) {
-          const pieces = await splitObjectByPlanePiecesAsync(
-            selectedObj,
-            cutPlaneState,
-            subtractFn,
-            keepSide,
-            parentMat
-          )
-          if (!pieces || pieces.length === 0) {
-            setCutError(t("inspector.cut.errEmpty"))
-            return null
-          }
-          let nextSelectedIds: string[] = []
-          commitObjects((prev) => {
-            const { nextObjects, selectedResultIds } = applyCutPiecesToInstances(
-              prev,
-              selectedObj,
-              pieces,
-              uid
-            )
-            nextSelectedIds = selectedResultIds
-            return nextObjects
-          })
-          return nextSelectedIds
-        }
-
-        const results = await splitObjectByPlaneAsync(
+        const pieces = await splitObjectByPlanePiecesAsync(
           selectedObj,
           cutPlaneState,
-          uid,
           subtractFn,
           keepSide,
-          parentMat
+          parentMat,
+          connectorOpts
         )
-        if (!results || results.length === 0) {
+        if (!pieces || pieces.length === 0) {
           setCutError(t("inspector.cut.errEmpty"))
           return null
         }
-        commitObjects((prev) =>
-          prev.flatMap((o) => (o.id === selectedObj.id ? results : [o]))
-        )
-        return results.map((r) => r.id)
+        lastPlaneCutRef.current = {
+          objectId: selectedObj.id,
+          beforeGeometry: selectedObj.geometry,
+          planeState: {
+            pos: { ...cutPlaneState.pos },
+            rot: { ...cutPlaneState.rot },
+          },
+          connectorState: {
+            config: { ...planeCutConnectorState.config },
+            placements: planeCutConnectorState.placements.map((p) => ({ ...p })),
+            selectedId: null,
+            autoSizeMm: planeCutConnectorState.autoSizeMm,
+            autoHeightMm: planeCutConnectorState.autoHeightMm,
+          },
+        }
+        let nextSelectedIds: string[] = []
+        commitObjects((prev) => {
+          const { nextObjects, selectedResultIds } = applyCutPiecesToInstances(
+            prev,
+            selectedObj,
+            pieces,
+            uid
+          )
+          if (
+            hasConnectors &&
+            keepSide === "both" &&
+            planeCutConnectorState.config.type === "dowel"
+          ) {
+            const grouped = wrapDowelCutResultsInGroup(
+              nextObjects,
+              selectedResultIds,
+              selectedObj
+            )
+            nextSelectedIds = grouped.selectedIds
+            return grouped.objects
+          }
+          nextSelectedIds = selectedResultIds
+          return nextObjects
+        })
+        setPlaneCutConnectorState(DEFAULT_PLANE_CUT_CONNECTOR_STATE)
+        return nextSelectedIds
       } catch (err) {
         if (err instanceof Error && /cancel/i.test(err.message)) return null
         console.error("[Addhole Plane Cut]", err)
@@ -313,6 +402,7 @@ export function useCutActions({
       confirmBakeModifiersIfNeeded,
       cutPlaneState,
       objects,
+      planeCutConnectorState,
       runCsgTask,
       selectedObj,
       setLoadingText,
@@ -324,7 +414,7 @@ export function useCutActions({
   const handleApplyCut = React.useCallback(async () => {
     const nextIds = await performCut("both")
     if (!nextIds?.length) return
-    const keptId = nextIds[nextIds.length - 1]
+    const keptId = nextIds.length >= 2 ? nextIds[1] : nextIds[0]
     setCutDeleteHover(false)
     lastCutObjectIdRef.current = keptId
     lastCutBoundsCenterRef.current = null
@@ -414,41 +504,7 @@ export function useCutActions({
       if (bigMesh) setShowLoadingOverlay(true)
       await new Promise((r) => setTimeout(r, bigMesh ? 30 : 0))
 
-      const subtractFn = async (
-        solid: THREE.BufferGeometry,
-        hole: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "subtract",
-          solid: packGeometry(solid),
-          hole: packGeometry(hole),
-        })
-        return res.geometry
-      }
-
-      const unionFn = async (
-        solidA: THREE.BufferGeometry,
-        solidB: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "union",
-          solidA: packGeometry(solidA),
-          solidB: packGeometry(solidB),
-        })
-        return res.geometry
-      }
-
-      const intersectFn = async (
-        solid: THREE.BufferGeometry,
-        hole: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "intersect",
-          solid: packGeometry(solid),
-          hole: packGeometry(hole),
-        })
-        return res.geometry
-      }
+      const { subtractFn, unionFn, intersectFn } = createCsgOps(runCsgTask)
 
       try {
         const effectiveMode =
@@ -564,41 +620,7 @@ export function useCutActions({
         mode === "deleteSmallest" && lineCutState.invertDeleteSide
           ? "deleteLargest"
           : mode
-      const subtractFn = async (
-        solid: THREE.BufferGeometry,
-        hole: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "subtract",
-          solid: packGeometry(solid),
-          hole: packGeometry(hole),
-        })
-        return res.geometry
-      }
-
-      const unionFn = async (
-        solidA: THREE.BufferGeometry,
-        solidB: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "union",
-          solidA: packGeometry(solidA),
-          solidB: packGeometry(solidB),
-        })
-        return res.geometry
-      }
-
-      const intersectFn = async (
-        solid: THREE.BufferGeometry,
-        hole: THREE.BufferGeometry
-      ) => {
-        const res = await runCsgTask({
-          type: "intersect",
-          solid: packGeometry(solid),
-          hole: packGeometry(hole),
-        })
-        return res.geometry
-      }
+      const { subtractFn, unionFn, intersectFn } = createCsgOps(runCsgTask)
 
       try {
         const s = new THREE.Vector3()
@@ -744,6 +766,8 @@ export function useCutActions({
     setCutToolMode,
     cutPlaneState,
     setCutPlaneState,
+    planeCutConnectorState,
+    setPlaneCutConnectorState,
     organicCutState,
     setOrganicCutState,
     lineCutState,

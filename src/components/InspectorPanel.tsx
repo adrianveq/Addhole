@@ -18,6 +18,7 @@ import {
   CutPlaneState,
   OrganicCutState,
   LineCutState,
+  PlaneCutConnectorState,
   Vec3,
 } from "../types/editor"
 import {
@@ -142,6 +143,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   setCutToolMode,
   cutPlaneState,
   setCutPlaneState,
+  planeCutConnectorState,
+  setPlaneCutConnectorState,
   organicCutState,
   setOrganicCutState,
   organicCutSelfIntersection,
@@ -250,6 +253,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
   setCutToolMode?: (mode: CutToolMode) => void
   cutPlaneState: CutPlaneState
   setCutPlaneState: React.Dispatch<React.SetStateAction<CutPlaneState>>
+  planeCutConnectorState?: PlaneCutConnectorState
+  setPlaneCutConnectorState?: React.Dispatch<React.SetStateAction<PlaneCutConnectorState>>
   organicCutState?: OrganicCutState
   setOrganicCutState?: React.Dispatch<React.SetStateAction<OrganicCutState>>
   organicCutSelfIntersection?: boolean
@@ -911,6 +916,8 @@ export const InspectorPanel = React.memo(function InspectorPanel({
           setCutToolMode={setCutToolMode}
           cutPlaneState={cutPlaneState}
           setCutPlaneState={setCutPlaneState}
+          planeCutConnectorState={planeCutConnectorState}
+          setPlaneCutConnectorState={setPlaneCutConnectorState}
           organicCutState={organicCutState}
           setOrganicCutState={setOrganicCutState}
           organicCutSelfIntersection={organicCutSelfIntersection}

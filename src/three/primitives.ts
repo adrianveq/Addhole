@@ -37,7 +37,12 @@ export function createRoundedBoxGeometry(
   const sx = Math.max(1, dimMm.x)
   const sy = Math.max(1, dimMm.y)
   const sz = Math.max(1, dimMm.z)
-  const r = THREE.MathUtils.clamp(bevelMm, 0.1, Math.min(sx, sy, sz) * 0.45)
+  if (bevelMm <= 1e-4) {
+    const g = new THREE.BoxGeometry(sx, sy, sz)
+    g.clearGroups()
+    return g
+  }
+  const r = THREE.MathUtils.clamp(bevelMm, 0.01, Math.min(sx, sy, sz) * 0.45)
   const hx = sx / 2
   const hy = sy / 2
   const ix = Math.max(0.05, hx - r)
@@ -116,7 +121,7 @@ function createChamferedPolygonExtrude(
   const radius = circumradiusFromDimMm(dimMm)
   const bevel = THREE.MathUtils.clamp(
     bevelMm,
-    0.1,
+    0.01,
     Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
   )
   // Build an explicit closed polygon for all side counts (including cylinders)
@@ -225,7 +230,7 @@ function createChamferedArchGeometry(
 ): THREE.BufferGeometry {
   const bevel = THREE.MathUtils.clamp(
     bevelMm,
-    0.1,
+    0.01,
     Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
   )
   const shape = buildArchShape(arcSegments, archRatio)
@@ -255,7 +260,7 @@ function createChamferedWedgeGeometry(
 ): THREE.BufferGeometry {
   const bevel = THREE.MathUtils.clamp(
     bevelMm,
-    0.1,
+    0.01,
     Math.min(dimMm.x, dimMm.y, dimMm.z) * 0.45
   )
   const shape = new THREE.Shape()
@@ -426,11 +431,14 @@ export function createPrimitiveGeometry(
 ): THREE.BufferGeometry {
   const defs = getPrimitiveParamDefaults(kind)
   const params = opts?.primitiveParams
+  const hasBevel = Boolean(
+    opts?.mode && opts.sizeMm !== undefined && opts.sizeMm > 1e-4
+  )
   let g: THREE.BufferGeometry
   if (kind === "box") {
     const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
     g =
-      opts?.mode && opts.sizeMm !== undefined
+      hasBevel && opts?.mode && opts.sizeMm !== undefined
         ? createRoundedBoxGeometry(dimMm, opts.sizeMm, opts.mode)
         : new THREE.BoxGeometry(dimMm.x, dimMm.y, dimMm.z)
   } else if (kind === "roundedBox") {
@@ -442,7 +450,7 @@ export function createPrimitiveGeometry(
   } else if (kind === "cylinder") {
     const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
     const sides = clampInt(params?.sides, 3, 64, defs.sides)
-    if (opts?.mode && opts.sizeMm !== undefined) {
+    if (hasBevel && opts?.mode && opts.sizeMm !== undefined) {
       g = createChamferedCylinderGeometry(dimMm, opts.sizeMm, opts.mode, sides)
     } else {
       const radius = circumradiusFromDimMm(dimMm)
@@ -469,7 +477,7 @@ export function createPrimitiveGeometry(
     const topRatio = clampNum(params?.topRatio, 0, 1, defs.topRatio)
     const bottomRadius = circumradiusFromDimMm(dimMm)
     const topRadius = bottomRadius * topRatio
-    if (opts?.mode && opts.sizeMm !== undefined) {
+    if (hasBevel && opts?.mode && opts.sizeMm !== undefined) {
       g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, sides)
       applyFrustumTaper(g, topRadius, bottomRadius)
     } else {
@@ -485,7 +493,7 @@ export function createPrimitiveGeometry(
     const topRatio = clampNum(params?.topRatio, 0, 1, defs.topRatio)
     const bottomRadius = circumradiusFromDimMm(dimMm)
     const topRadius = bottomRadius * topRatio
-    if (opts?.mode && opts.sizeMm !== undefined) {
+    if (hasBevel && opts?.mode && opts.sizeMm !== undefined) {
       g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, sides)
       applyFrustumTaper(g, topRadius, bottomRadius)
       if (sides === 4) g.rotateZ(Math.PI / 4)
@@ -503,7 +511,7 @@ export function createPrimitiveGeometry(
       throw new Error("Hex prism walls must be a whole number between 3 and 32.")
     }
     const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
-    if (opts?.mode && opts.sizeMm !== undefined) {
+    if (hasBevel && opts?.mode && opts.sizeMm !== undefined) {
       g = createChamferedPolygonExtrude(dimMm, opts.sizeMm, opts.mode, walls)
     } else {
       const radius = circumradiusFromDimMm(dimMm)
@@ -583,7 +591,7 @@ export function createPrimitiveGeometry(
     const dimMm = opts?.dimMm ?? { x: 20, y: 16, z: 12 }
     const arcSegments = clampInt(params?.segments, 4, 36, defs.segments)
     const archRatio = clampNum(params?.archRatio, 0.2, 0.85, defs.archRatio)
-    if (opts?.mode && opts.sizeMm !== undefined) {
+    if (hasBevel && opts?.mode && opts.sizeMm !== undefined) {
       g = createChamferedArchGeometry(dimMm, opts.sizeMm, opts.mode, arcSegments, archRatio)
     } else {
       const s = buildArchShape(arcSegments, archRatio)
@@ -603,7 +611,7 @@ export function createPrimitiveGeometry(
     }
   } else {
     const dimMm = opts?.dimMm ?? { x: 20, y: 20, z: 20 }
-    if (opts?.mode && opts.sizeMm !== undefined) {
+    if (hasBevel && opts?.mode && opts.sizeMm !== undefined) {
       g = createChamferedWedgeGeometry(dimMm, opts.sizeMm, opts.mode)
     } else {
       const s = new THREE.Shape()

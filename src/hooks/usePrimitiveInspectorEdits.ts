@@ -249,12 +249,12 @@ export function usePrimitiveInspectorEdits({
       0.1,
       Math.min(edgeDimensionsMm.x, edgeDimensionsMm.y, edgeDimensionsMm.z) / 2 - 0.1
     )
-    const valid = Number.isFinite(parsed) && sizeMm >= 0.5 && sizeMm <= maxSizeMm
+    const valid = Number.isFinite(parsed) && sizeMm >= 0 && sizeMm <= maxSizeMm
     if (typeof input !== "number") {
       input.setCustomValidity(
         valid
           ? ""
-          : `Edge size must be between 0.5 and ${fmt(lengthToDisplay(maxSizeMm / 10, lengthUnit))} ${lengthUnit}.`
+          : `Edge size must be between 0 and ${fmt(lengthToDisplay(maxSizeMm / 10, lengthUnit))} ${lengthUnit}.`
       )
     }
     if (!valid) {

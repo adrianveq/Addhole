@@ -3865,6 +3865,8 @@ export function AddHoleModelViewer() {
     setCutToolMode,
     cutPlaneState,
     setCutPlaneState,
+    planeCutConnectorState,
+    setPlaneCutConnectorState,
     organicCutState,
     setOrganicCutState,
     lineCutState,
@@ -5811,6 +5813,8 @@ export function AddHoleModelViewer() {
         cutPlaneState={cutPlaneState}
         cutDeleteHover={cutDeleteHover}
         onCutPlaneChange={setCutPlaneState}
+        planeCutConnectorState={planeCutConnectorState}
+        onPlaneCutConnectorStateChange={setPlaneCutConnectorState}
         organicCutState={organicCutState}
         onOrganicCutChange={setOrganicCutState}
         lineCutState={lineCutState}
@@ -6379,6 +6383,7 @@ export function AddHoleModelViewer() {
           canApplyArray={arrayCopyInfo.copies > 0}
           measureSubMode={measureSubMode}
           onMeasureSubModeChange={setMeasureSubMode}
+          selectedIsGroup={Boolean(selectedIds.length === 1 && selectedObj?.isAssembly)}
           unbakedTools={unbakedTools}
         />
       )}
@@ -6761,6 +6766,8 @@ export function AddHoleModelViewer() {
           }}
           cutPlaneState={cutPlaneState}
           setCutPlaneState={setCutPlaneState}
+          planeCutConnectorState={planeCutConnectorState}
+          setPlaneCutConnectorState={setPlaneCutConnectorState}
           organicCutState={organicCutState}
           setOrganicCutState={setOrganicCutState}
           organicCutSelfIntersection={organicCutSelfIntersection}

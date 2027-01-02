@@ -245,7 +245,7 @@ export function RoundedBoxModal({
                 decimals={2}
                 className="addhole-num-input"
                 type="number"
-                min={lengthUnit === "mm" ? 0.5 : 0.05}
+                min={0}
                 max={lengthUnit === "mm" ? 25 : 2.5}
                 step={lengthUnit === "mm" ? 0.5 : 0.05}
                 stepBy={lengthUnit === "mm" ? 0.5 : 0.05}
@@ -255,7 +255,7 @@ export function RoundedBoxModal({
                   if (Number.isFinite(parsed)) {
                     setBevelRadiusMm(
                       Math.max(
-                        0.1,
+                        0,
                         Math.min(
                           25,
                           lengthFromDisplay(parsed, lengthUnit) * 10

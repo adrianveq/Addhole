@@ -50,7 +50,11 @@ function pointToSegmentDistSq(
   return cx * cx + cy * cy + cz * cz
 }
 
-function areEdgesSmoothSeam(a: BoundaryEdge, b: BoundaryEdge, cosThreshold: number): boolean {
+/**
+ * Checks whether two collinear/overlapping boundary edges share a seam (twins
+ * or T-junctions) regardless of the angle between their face normals.
+ */
+function areEdgesCollinearSeam(a: BoundaryEdge, b: BoundaryEdge): boolean {
   // Fast AABB rejection
   if (
     a.maxX + SEAM_TOL < b.minX ||
@@ -62,10 +66,6 @@ function areEdgesSmoothSeam(a: BoundaryEdge, b: BoundaryEdge, cosThreshold: numb
   ) {
     return false
   }
-
-  // Must be smoothly continuous across the seam (normals within threshold angle)
-  const dot = a.n1x * b.n1x + a.n1y * b.n1y + a.n1z * b.n1z
-  if (dot < cosThreshold) return false
 
   // Check if the shorter edge lies along the longer edge (handles twins & T-junctions)
   const lenASq = (a.bx - a.ax) ** 2 + (a.by - a.ay) ** 2 + (a.bz - a.az) ** 2
@@ -100,6 +100,13 @@ function areEdgesSmoothSeam(a: BoundaryEdge, b: BoundaryEdge, cosThreshold: numb
   return d2 <= SEAM_TOL_SQ
 }
 
+function areEdgesSmoothSeam(a: BoundaryEdge, b: BoundaryEdge, cosThreshold: number): boolean {
+  if (!areEdgesCollinearSeam(a, b)) return false
+  // Must be smoothly continuous across the seam (normals within threshold angle)
+  const dot = a.n1x * b.n1x + a.n1y * b.n1y + a.n1z * b.n1z
+  return dot >= cosThreshold
+}
+
 /**
  * Classifies `count === 1` boundary edges from CSG/quantization seams:
  * - If a boundary edge overlaps another collinear boundary edge (twin or T-junction)
@@ -132,6 +139,48 @@ export function filterSmoothBoundarySeams(
   const hard: BoundaryEdge[] = []
   for (let i = 0; i < n; i++) {
     if (!suppressed[i]) hard.push(boundaries[i])
+  }
+  return { hard, smoothPairs }
+}
+
+/**
+ * Technical-drawing boundary classifier:
+ * - Smooth collinear pairs (twins / T-junctions) go to `smoothPairs` (silhouette-only).
+ * - Sharp collinear pairs (unwelded real creases) stay in `hard`.
+ * - Isolated unpaired boundary edges (coplanar T-junctions or leftover sliver edges)
+ *   are dropped; outer silhouettes and depth jumps are handled by the silhouette pass.
+ */
+export function filterDrawingBoundaryEdges(
+  boundaries: BoundaryEdge[],
+  cosThreshold: number
+): { hard: BoundaryEdge[]; smoothPairs: Array<[BoundaryEdge, BoundaryEdge]> } {
+  const n = boundaries.length
+  if (n === 0 || n > 2000) return { hard: [], smoothPairs: [] }
+
+  const isSharp = new Uint8Array(n)
+  const isSmooth = new Uint8Array(n)
+  const smoothPairs: Array<[BoundaryEdge, BoundaryEdge]> = []
+
+  for (let i = 0; i < n; i++) {
+    const a = boundaries[i]
+    for (let j = i + 1; j < n; j++) {
+      const b = boundaries[j]
+      if (!areEdgesCollinearSeam(a, b)) continue
+      const dot = a.n1x * b.n1x + a.n1y * b.n1y + a.n1z * b.n1z
+      if (dot >= cosThreshold) {
+        isSmooth[i] = 1
+        isSmooth[j] = 1
+        smoothPairs.push([a, b])
+      } else {
+        isSharp[i] = 1
+        isSharp[j] = 1
+      }
+    }
+  }
+
+  const hard: BoundaryEdge[] = []
+  for (let i = 0; i < n; i++) {
+    if (isSharp[i] && !isSmooth[i]) hard.push(boundaries[i])
   }
   return { hard, smoothPairs }
 }

@@ -83,6 +83,18 @@ export function buildCavityEdgesGeometry(
     const v0 = getVertId(i0)
     const v1 = getVertId(i1)
     const v2 = getVertId(i2)
+    // Skip triangles that collapse after vertex welding or have sub-micron
+    // altitude; their noisy normals turn flat coplanar edges into creases.
+    if (v0 === v1 || v1 === v2 || v2 === v0) continue
+
+    const abSq = ax * ax + ay * ay + az * az
+    const acSq = bx * bx + by * by + bz * bz
+    const bcx = x2 - x1
+    const bcy = y2 - y1
+    const bcz = z2 - z1
+    const bcSq = bcx * bcx + bcy * bcy + bcz * bcz
+    const maxEdgeSq = Math.max(abSq, acSq, bcSq)
+    if (lenSq < maxEdgeSq * 1e-6) continue
 
     const triEdges: [number, number, number, number][] = [
       [v0, v1, i0, i1],

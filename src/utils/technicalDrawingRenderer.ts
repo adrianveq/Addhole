@@ -1,7 +1,10 @@
 import * as THREE from "three"
 import { WOOD_NOISE_GLSL } from "../three/woodShader"
 import { despeckleRgba } from "./drawingDespeckle"
-import { type BoundaryEdge, filterSmoothBoundarySeams } from "./drawingSeamFilter"
+import {
+  type BoundaryEdge,
+  filterDrawingBoundaryEdges,
+} from "./drawingSeamFilter"
 import {
   computeSilhouetteConfig,
   createSilhouettePass,
@@ -165,12 +168,12 @@ function extractWeldedEdges(parts: ExportPartItem[]): ExtractedEdges {
     const recordEdge = (
       p1: THREE.Vector3,
       p2: THREE.Vector3,
+      k1: string,
+      k2: string,
       nx: number,
       ny: number,
       nz: number
     ) => {
-      const k1 = quantizeVertexKey(p1.x, p1.y, p1.z)
-      const k2 = quantizeVertexKey(p2.x, p2.y, p2.z)
       if (k1 === k2) return
       const key = k1 < k2 ? `${k1}|${k2}` : `${k2}|${k1}`
       const existing = edgeMap.get(key)
@@ -214,16 +217,29 @@ function extractWeldedEdges(parts: ExportPartItem[]): ExtractedEdges {
       b.fromBufferAttribute(pos, i1)
       c.fromBufferAttribute(pos, i2)
 
+      // Skip triangles that collapse under vertex welding or have sub-micron
+      // altitude; their noisy normals would turn flat coplanar edges into hard lines.
+      const k0 = quantizeVertexKey(a.x, a.y, a.z)
+      const k1 = quantizeVertexKey(b.x, b.y, b.z)
+      const k2 = quantizeVertexKey(c.x, c.y, c.z)
+      if (k0 === k1 || k1 === k2 || k2 === k0) continue
+
       ab.subVectors(b, a)
       ac.subVectors(c, a)
       nrm.crossVectors(ab, ac)
       const lenSq = nrm.lengthSq()
       if (lenSq < 1e-12) continue
+      const maxEdgeSq = Math.max(
+        ab.lengthSq(),
+        ac.lengthSq(),
+        b.distanceToSquared(c)
+      )
+      if (lenSq < maxEdgeSq * 1e-6) continue
       nrm.divideScalar(Math.sqrt(lenSq))
 
-      recordEdge(a, b, nrm.x, nrm.y, nrm.z)
-      recordEdge(b, c, nrm.x, nrm.y, nrm.z)
-      recordEdge(c, a, nrm.x, nrm.y, nrm.z)
+      recordEdge(a, b, k0, k1, nrm.x, nrm.y, nrm.z)
+      recordEdge(b, c, k1, k2, nrm.x, nrm.y, nrm.z)
+      recordEdge(c, a, k2, k0, nrm.x, nrm.y, nrm.z)
     }
 
     const boundaryEdges: BoundaryEdge[] = []
@@ -269,7 +285,7 @@ function extractWeldedEdges(parts: ExportPartItem[]): ExtractedEdges {
     }
 
     if (boundaryEdges.length > 0) {
-      const { hard, smoothPairs } = filterSmoothBoundarySeams(
+      const { hard, smoothPairs } = filterDrawingBoundaryEdges(
         boundaryEdges,
         EDGE_COS_THRESHOLD
       )

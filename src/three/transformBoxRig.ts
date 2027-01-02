@@ -1,4 +1,4 @@
-﻿import * as THREE from "three"
+import * as THREE from "three"
 
 /**
  * Oriented bounding-box manipulator for ToolMode "transform".
@@ -28,6 +28,7 @@ export interface TransformFrame {
 export interface TransformBoxRig {
   root: THREE.Group
   setVisible: (visible: boolean) => void
+  setDashed: (dashed: boolean) => void
   setTargets: (meshes: THREE.Object3D[]) => void
   hasTargets: () => boolean
   getDimensions: () => THREE.Vector3 | null
@@ -648,30 +649,51 @@ export function createTransformBoxRig(): TransformBoxRig {
 
   const unitBox = new THREE.BoxGeometry(1, 1, 1)
   const boxEdgeGeo = new THREE.EdgesGeometry(unitBox)
-  const boxLines = new THREE.LineSegments(
-    boxEdgeGeo,
-    new THREE.LineBasicMaterial({
-      color: 0xe2e8f0,
-      transparent: false,
-      opacity: 1,
-      depthTest: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    })
-  )
-  const boxLinesBehind = new THREE.LineSegments(
-    boxEdgeGeo,
-    new THREE.LineBasicMaterial({
-      color: 0xe2e8f0,
-      transparent: true,
-      opacity: 0.28,
-      depthTest: true,
-      depthWrite: false,
-      depthFunc: THREE.GreaterDepth,
-    })
-  )
+  const boxSolidMat = new THREE.LineBasicMaterial({
+    color: 0xe2e8f0,
+    transparent: false,
+    opacity: 1,
+    depthTest: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  })
+  const boxSolidBehindMat = new THREE.LineBasicMaterial({
+    color: 0xe2e8f0,
+    transparent: true,
+    opacity: 0.28,
+    depthTest: true,
+    depthWrite: false,
+    depthFunc: THREE.GreaterDepth,
+  })
+  const boxDashedMat = new THREE.LineDashedMaterial({
+    color: 0xe2e8f0,
+    dashSize: 2.0,
+    gapSize: 1.4,
+    transparent: false,
+    opacity: 1,
+    depthTest: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  })
+  const boxDashedBehindMat = new THREE.LineDashedMaterial({
+    color: 0xe2e8f0,
+    dashSize: 2.0,
+    gapSize: 1.4,
+    transparent: true,
+    opacity: 0.28,
+    depthTest: true,
+    depthWrite: false,
+    depthFunc: THREE.GreaterDepth,
+  })
+  let dashedBoxEdgeGeo: THREE.EdgesGeometry<THREE.BoxGeometry> | null = null
+  let isDashed = false
+  let dashedBoxKey = ""
+  const boxLines = new THREE.LineSegments(boxEdgeGeo, boxSolidMat)
+  const boxLinesBehind = new THREE.LineSegments(boxEdgeGeo, boxSolidBehindMat)
   unitBox.dispose()
   boxLines.name = "transform-box"
   boxLines.renderOrder = 1002
@@ -691,8 +713,10 @@ export function createTransformBoxRig(): TransformBoxRig {
     cubeHitGeo,
     invisible,
     boxEdgeGeo,
-    boxLines.material,
-    boxLinesBehind.material
+    boxSolidMat,
+    boxSolidBehindMat,
+    boxDashedMat,
+    boxDashedBehindMat
   )
 
   const scaleHandles = scaleSlots().map((slot) => {
@@ -863,8 +887,31 @@ export function createTransformBoxRig(): TransformBoxRig {
     root.position.copy(worldCenter)
     root.quaternion.copy(frameQuat)
     root.scale.set(1, 1, 1)
-    boxLines.scale.set(hx * 2, hy * 2, hz * 2)
-    boxLinesBehind.scale.copy(boxLines.scale)
+    if (isDashed) {
+      const nextDashedKey = `${(hx * 2).toFixed(3)}:${(hy * 2).toFixed(3)}:${(hz * 2).toFixed(3)}`
+      if (!dashedBoxEdgeGeo || dashedBoxKey !== nextDashedKey) {
+        dashedBoxEdgeGeo?.dispose()
+        const sizedBox = new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2)
+        dashedBoxEdgeGeo = new THREE.EdgesGeometry(sizedBox)
+        sizedBox.dispose()
+        dashedBoxKey = nextDashedKey
+      }
+      boxLines.geometry = dashedBoxEdgeGeo
+      boxLinesBehind.geometry = dashedBoxEdgeGeo
+      boxLines.material = boxDashedMat
+      boxLinesBehind.material = boxDashedBehindMat
+      boxLines.scale.set(1, 1, 1)
+      boxLinesBehind.scale.set(1, 1, 1)
+      boxLines.computeLineDistances()
+      boxLinesBehind.computeLineDistances()
+    } else {
+      boxLines.geometry = boxEdgeGeo
+      boxLinesBehind.geometry = boxEdgeGeo
+      boxLines.material = boxSolidMat
+      boxLinesBehind.material = boxSolidBehindMat
+      boxLines.scale.set(hx * 2, hy * 2, hz * 2)
+      boxLinesBehind.scale.copy(boxLines.scale)
+    }
     boxKey = key
     hasFrame = true
     return true
@@ -874,6 +921,11 @@ export function createTransformBoxRig(): TransformBoxRig {
     root,
     setVisible: (visible) => {
       root.visible = visible
+    },
+    setDashed: (dashed) => {
+      if (isDashed === dashed) return
+      isDashed = dashed
+      boxKey = ""
     },
     setTargets: (meshes) => {
       targets.length = 0
@@ -1046,6 +1098,7 @@ export function createTransformBoxRig(): TransformBoxRig {
       paint(hs)
     },
     dispose: () => {
+      dashedBoxEdgeGeo?.dispose()
       for (const item of disposables) item.dispose()
       root.removeFromParent()
     },

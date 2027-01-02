@@ -106,20 +106,22 @@ describe("createPrimitiveGeometry manifoldness", () => {
 
   for (const kind of bevelKinds) {
     for (const mode of ["chamfer", "fillet"] as const) {
-      it(`${kind} (${mode}) is closed, manifold, and has no degenerate triangles`, () => {
-        const geom = createPrimitiveGeometry(kind, {
-          dimMm: { x: 20, y: 20, z: 20 },
-          sizeMm: 2.5,
-          mode,
+      for (const sizeMm of [0, 0.05, 2.5]) {
+        it(`${kind} (${mode}, size=${sizeMm}) is closed, manifold, and has no degenerate triangles`, () => {
+          const geom = createPrimitiveGeometry(kind, {
+            dimMm: { x: 20, y: 20, z: 20 },
+            sizeMm,
+            mode,
+          })
+          const stats = analyzeTopology(geom)
+          geom.dispose()
+          expect(stats.degenerateTriangles).toBe(0)
+          expect(stats.boundaryEdges).toBe(0)
+          expect(stats.nonManifoldEdges).toBe(0)
+          expect(stats.inconsistentWindingEdges).toBe(0)
+          expect(stats.signedVolume).toBeGreaterThan(0)
         })
-        const stats = analyzeTopology(geom)
-        geom.dispose()
-        expect(stats.degenerateTriangles).toBe(0)
-        expect(stats.boundaryEdges).toBe(0)
-        expect(stats.nonManifoldEdges).toBe(0)
-        expect(stats.inconsistentWindingEdges).toBe(0)
-        expect(stats.signedVolume).toBeGreaterThan(0)
-      })
+      }
     }
   }
 

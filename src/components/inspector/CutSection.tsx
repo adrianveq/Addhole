@@ -1,17 +1,23 @@
 import * as React from "react"
 import * as THREE from "three"
-import type {
-  ClippingPreviewState,
-  CutPlaneState,
-  CutToolMode,
-  LengthUnit,
-  LineCutState,
-  OrganicCutState,
-  SceneObject,
-  Vec3,
+import {
+  DEFAULT_CUT_CONNECTOR,
+  DEFAULT_PLANE_CUT_CONNECTOR_STATE,
+  type ClippingPreviewState,
+  type CutConnectorConfig,
+  type CutPlaneState,
+  type CutToolMode,
+  type LengthUnit,
+  type LineCutState,
+  type OrganicCutState,
+  type PlaneCutConnectorState,
+  type SceneObject,
+  type Vec3,
 } from "../../types/editor"
 import { cutPlaneQuaternion } from "../../three/cutPlaneOps"
+import { DEFAULT_MAGNET_DEPTH_MM } from "../../three/cutConnectors"
 import { hasActiveClipSection } from "../../three/clippingPreview"
+import { CutConnectorControls } from "./CutConnectorControls"
 import { lengthFromDisplay, lengthToDisplay } from "../../utils/dimUnits"
 import {
   ACCENT_GRADIENT,
@@ -44,6 +50,8 @@ export interface CutSectionProps {
   setCutToolMode?: (mode: CutToolMode) => void
   cutPlaneState: CutPlaneState
   setCutPlaneState: React.Dispatch<React.SetStateAction<CutPlaneState>>
+  planeCutConnectorState?: PlaneCutConnectorState
+  setPlaneCutConnectorState?: React.Dispatch<React.SetStateAction<PlaneCutConnectorState>>
   organicCutState?: OrganicCutState
   setOrganicCutState?: React.Dispatch<React.SetStateAction<OrganicCutState>>
   organicCutSelfIntersection?: boolean
@@ -80,6 +88,8 @@ export function CutSection({
   setCutToolMode,
   cutPlaneState,
   setCutPlaneState,
+  planeCutConnectorState,
+  setPlaneCutConnectorState,
   organicCutState,
   setOrganicCutState,
   organicCutSelfIntersection = false,
@@ -450,6 +460,37 @@ export function CutSection({
           ))}
         </div>
       </div>
+
+      {planeCutConnectorState && setPlaneCutConnectorState && (() => {
+        const cfg = planeCutConnectorState.config ?? DEFAULT_CUT_CONNECTOR
+        const autoSize = planeCutConnectorState.autoSizeMm ?? 6
+        const autoHeight =
+          cfg.type === "magnet"
+            ? DEFAULT_MAGNET_DEPTH_MM
+            : planeCutConnectorState.autoHeightMm ?? 4
+        const patchPlaneConnector = (patch: Partial<CutConnectorConfig>) => {
+          setPlaneCutConnectorState((prev) => {
+            const nextCfg = { ...(prev.config ?? DEFAULT_CUT_CONNECTOR), ...patch }
+            if (nextCfg.type === "none") {
+              return {
+                ...DEFAULT_PLANE_CUT_CONNECTOR_STATE,
+                config: nextCfg,
+              }
+            }
+            return { ...prev, config: nextCfg }
+          })
+        }
+        return (
+          <CutConnectorControls
+            connector={cfg}
+            onPatch={patchPlaneConnector}
+            autoSizeMm={autoSize}
+            autoHeightMm={autoHeight}
+            rSm={rSm}
+            accent={accent}
+          />
+        )
+      })()}
 
       {cutError && (
         <div style={{ fontSize: 11, color: "#F87171", lineHeight: 1.35 }}>

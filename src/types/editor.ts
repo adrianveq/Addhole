@@ -43,6 +43,30 @@ export const DEFAULT_CUT_CONNECTOR: CutConnectorConfig = {
   flipSide: false,
 }
 
+export interface CutConnectorPlacement {
+  id: string
+  /** Position along the cut plane local +X axis in mm (relative to plane origin). */
+  u: number
+  /** Position along the cut plane local +Y axis in mm (relative to plane origin). */
+  v: number
+}
+
+export interface PlaneCutConnectorState {
+  config: CutConnectorConfig
+  placements: CutConnectorPlacement[]
+  selectedId?: string | null
+  autoSizeMm?: number
+  autoHeightMm?: number
+}
+
+export const DEFAULT_PLANE_CUT_CONNECTOR_STATE: PlaneCutConnectorState = {
+  config: DEFAULT_CUT_CONNECTOR,
+  placements: [],
+  selectedId: null,
+  autoSizeMm: 6,
+  autoHeightMm: 4,
+}
+
 export interface LineCutPoint {
   /** Local-space (mm) front/back pair along the camera-projected cut blade. */
   front: Vec3

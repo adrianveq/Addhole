@@ -43,6 +43,7 @@ import {
   LineCutState,
   MeasureSubMode,
   OrganicCutState,
+  PlaneCutConnectorState,
   SavedMeasurement,
   Vec3,
   primitiveHasActiveEdgeBevel,
@@ -147,6 +148,7 @@ import {
 import { useViewportMeasure } from "./viewport/useViewportMeasure"
 import { useViewportOrganicCut } from "./viewport/useViewportOrganicCut"
 import { useViewportLineCut } from "./viewport/useViewportLineCut"
+import { useViewportPlaneCutConnectors } from "./viewport/useViewportPlaneCutConnectors"
 import { useViewportArrayPreview } from "./viewport/useViewportArrayPreview"
 import {
   type BevelDragOverlayState,
@@ -346,6 +348,8 @@ export interface ViewportCanvasProps {
   onArrayParamsChange?: React.Dispatch<React.SetStateAction<ArrayParams>>
   cutPlaneState?: CutPlaneState
   onCutPlaneChange?: (next: CutPlaneState) => void
+  planeCutConnectorState?: PlaneCutConnectorState
+  onPlaneCutConnectorStateChange?: React.Dispatch<React.SetStateAction<PlaneCutConnectorState>>
   organicCutState?: OrganicCutState
   onOrganicCutChange?: (
     updater: OrganicCutState | ((prev: OrganicCutState) => OrganicCutState)
@@ -482,6 +486,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     onArrayParamsChange,
     cutPlaneState,
     onCutPlaneChange,
+    planeCutConnectorState,
+    onPlaneCutConnectorStateChange,
     organicCutState,
     onOrganicCutChange,
     onOrganicCutSelfIntersectionChange,
@@ -871,6 +877,14 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
   const cutToolModeRef = React.useRef<CutToolMode>(cutToolMode)
   cutToolModeRef.current = cutToolMode
+  const isPlaneConnectorEditActive = Boolean(
+    toolMode === "cut" &&
+    cutToolMode === "plane" &&
+    planeCutConnectorState &&
+    planeCutConnectorState.config.type !== "none"
+  )
+  const planeConnectorEditActiveRef = React.useRef(isPlaneConnectorEditActive)
+  planeConnectorEditActiveRef.current = isPlaneConnectorEditActive
 
   useViewportOrganicCut({
     toolMode,
@@ -891,6 +905,18 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     cameraRef: measureCameraRef,
     requestViewportRender,
     accent: accentBorder,
+  })
+
+  useViewportPlaneCutConnectors({
+    toolMode,
+    cutToolMode,
+    selectedIds,
+    cutPlaneState,
+    connectorState: planeCutConnectorState,
+    onConnectorStateChange: onPlaneCutConnectorStateChange,
+    sceneRef,
+    cameraRef: measureCameraRef,
+    requestViewportRender,
   })
 
   useViewportLineCut({
@@ -2995,7 +3021,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
 
       if (
         sceneRef.current?.toolMode === "cut" &&
-        cutToolModeRef.current === "line" &&
+        (cutToolModeRef.current === "line" ||
+          (cutToolModeRef.current === "plane" && planeConnectorEditActiveRef.current)) &&
         curSelIds.length === 1
       ) {
         return
@@ -6885,7 +6912,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     if (toolMode === "transform") {
       st.gizmoCtrl.root.visible = false
       st.transformRig.setVisible(st.transformRig.hasTargets())
-    } else if (toolMode === "cut" && (cutToolMode === "curve" || cutToolMode === "line" || cutToolMode === "section")) {
+    } else if (
+      toolMode === "cut" &&
+      (cutToolMode === "curve" ||
+        cutToolMode === "line" ||
+        cutToolMode === "section" ||
+        planeConnectorEditActiveRef.current)
+    ) {
       st.transformRig.setHovered(null)
       st.transformRig.setVisible(false)
       st.gizmoCtrl.root.visible = false
@@ -6898,6 +6931,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   }, [
     toolMode,
     cutToolMode,
+    isPlaneConnectorEditActive,
     isTurntable,
     showScaleRef,
     marqueeSelectMode,
@@ -7460,6 +7494,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         }
       }
       if (primaryMesh) selectedMeshes.push(primaryMesh)
+      st.transformRig.setDashed(
+        activeSelected.length === 1 && Boolean(activeSelected[0].isAssembly)
+      )
       st.transformRig.setTargets(selectedMeshes)
       if (hasValid && !combinedBox.isEmpty()) {
         const showTransform = st.toolMode === "transform"
@@ -7486,7 +7523,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           !showTransform &&
           !isCutInvalidTarget &&
           st.toolMode !== "bevel" &&
-          !mirrorPreviewRef.current
+          !mirrorPreviewRef.current &&
+          !planeConnectorEditActiveRef.current
         st.transformRig.setVisible(showTransform)
       } else {
         st.gizmoCtrl.root.visible = false
@@ -7757,14 +7795,25 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       cutPlaneState.pos.z * 10
     )
 
-    // Keep the mode gizmo centered right on the cutting plane origin
+    const isConnectorEditActive = Boolean(
+      planeCutConnectorState && planeCutConnectorState.config.type !== "none"
+    )
+
+    // Keep the mode gizmo centered right on the cutting plane origin (hidden during connector placement)
     st.gizmoCtrl.root.position.copy(planeOrigin)
     st.gizmoCtrl.root.quaternion.copy(planeQuat)
-    st.gizmoCtrl.root.visible = true
+    st.gizmoCtrl.root.visible = !isConnectorEditActive
 
     // Size the visual cutting plane tightly to the actual plane-AABB cross-section (+5mm margin per side)
     const planeA = cutPlaneFromState(cutPlaneState)
     const planeB = planeA.clone().negate()
+    // Bias both clipping planes 0.03 mm toward +normal so a flat face lying right on
+    // the cut plane (e.g. the shoulder beneath key pegs after Delete Cut) is cleanly
+    // kept on Part B and cleanly culled from Part A — eliminating half-clipped z-fighting speckles.
+    const planeAClip = planeA.clone()
+    planeAClip.constant -= 0.03
+    const planeBClip = planeB.clone()
+    planeBClip.constant += 0.03
 
     const pxAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(planeQuat)
     const pyAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(planeQuat)
@@ -7828,9 +7877,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const cavityOverlay = mesh.getObjectByName("cavity_edges_overlay")
     if (cavityOverlay) cavityOverlay.visible = false
     const baseOpacity = obj?.opacity ?? 1
-    if (hasPartA) {
+    if (hasPartA && (!isConnectorEditActive || cutDeleteHover)) {
       mesh.visible = obj ? obj.visible : true
-      applyLiveClipPreview(mesh, [planeA])
+      applyLiveClipPreview(mesh, [planeAClip])
       if (cutDeleteHover) {
         matA.color.set(CUT_DELETE_HOVER_HEX)
         matA.transparent = true
@@ -7859,10 +7908,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     }
     const hasPartB = maxDistBelow > 0.05
 
-    // Part B: cloned preview mesh clipped to the opposite half-space (no duplicate stencil cap)
+    // Part B: cloned preview mesh clipped to the opposite half-space.
+    // While placing connectors, cap Part B directly so the cross-section is solid with the gray half & gizmo hidden.
     if (hasPartB) {
       const sideBMat = matA.clone()
-      sideBMat.clippingPlanes = [planeB.clone()]
+      sideBMat.clippingPlanes = [planeBClip.clone()]
       sideBMat.side = THREE.DoubleSide
       sideBMat.color.setHex(CUT_ACCENT_COLOR)
       sideBMat.transparent = baseOpacity < 1
@@ -7881,56 +7931,62 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       sideBMesh.matrix.copy(mesh.matrixWorld)
       sideBMesh.updateMatrixWorld(true)
       sideBMesh.raycast = () => {}
+      if (isConnectorEditActive && !cutDeleteHover) {
+        applyLiveClipPreview(sideBMesh, [planeBClip], false)
+      }
       st.scene.add(sideBMesh)
     }
 
-    // Visual cutting plane quad + border
-    const planeGroup = new THREE.Group()
-    planeGroup.name = "cut_plane_preview_group"
-    planeGroup.position.copy(planeOrigin)
-    planeGroup.quaternion.copy(planeQuat)
+    // Visual cutting plane quad + border (hidden while placing connectors for a clean cut face)
+    if (!isConnectorEditActive) {
+      const planeGroup = new THREE.Group()
+      planeGroup.name = "cut_plane_preview_group"
+      planeGroup.position.copy(planeOrigin)
+      planeGroup.quaternion.copy(planeQuat)
 
-    const quadGeo = new THREE.PlaneGeometry(planeW, planeH)
-    quadGeo.translate(offsetU, offsetV, 0)
-    const quadMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.14,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    })
-    const quad = new THREE.Mesh(quadGeo, quadMat)
-    quad.renderOrder = 1
-    quad.userData = { cutPlaneDrag: true }
-    planeGroup.add(quad)
+      const quadGeo = new THREE.PlaneGeometry(planeW, planeH)
+      quadGeo.translate(offsetU, offsetV, 0.03)
+      const quadMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
+      const quad = new THREE.Mesh(quadGeo, quadMat)
+      quad.renderOrder = 25
+      quad.userData = { cutPlaneDrag: true }
+      planeGroup.add(quad)
 
-    const hw = planeW / 2
-    const hh = planeH / 2
-    const borderGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(offsetU - hw, offsetV - hh, 0),
-      new THREE.Vector3(offsetU + hw, offsetV - hh, 0),
-      new THREE.Vector3(offsetU + hw, offsetV + hh, 0),
-      new THREE.Vector3(offsetU - hw, offsetV + hh, 0),
-    ])
-    const borderMat = new THREE.LineBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.85,
-    })
-    const border = new THREE.LineLoop(borderGeo, borderMat)
-    border.raycast = () => {}
-    planeGroup.add(border)
+      const hw = planeW / 2
+      const hh = planeH / 2
+      const borderGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(offsetU - hw, offsetV - hh, 0),
+        new THREE.Vector3(offsetU + hw, offsetV - hh, 0),
+        new THREE.Vector3(offsetU + hw, offsetV + hh, 0),
+        new THREE.Vector3(offsetU - hw, offsetV + hh, 0),
+      ])
+      const borderMat = new THREE.LineBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.85,
+      })
+      const border = new THREE.LineLoop(borderGeo, borderMat)
+      border.raycast = () => {}
+      planeGroup.add(border)
 
-    st.scene.add(planeGroup)
+      st.scene.add(planeGroup)
+    }
     requestViewportRender()
   }, [
     toolMode,
     cutToolMode,
     cutPlaneState,
     cutDeleteHover,
+    planeCutConnectorState?.config.type,
     selectedIds,
     objects,
     soloIds,

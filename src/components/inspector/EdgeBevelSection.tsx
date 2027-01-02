@@ -60,7 +60,7 @@ export function EdgeBevelSection({
   patchObject,
 }: EdgeBevelSectionProps) {
   const t = useT()
-  const minDisplay = lengthUnit === "mm" ? 0.5 : 0.05
+  const minDisplay = 0
   const maxDisplay = lengthToDisplay(
     Math.max(
       0.1,
