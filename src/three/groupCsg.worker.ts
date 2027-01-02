@@ -147,7 +147,8 @@ workerScope.onmessage = async (event) => {
           request.openTop,
           request.openBottom,
           request.openTopMm,
-          request.openBottomMm
+          request.openBottomMm,
+          { allowFastCore: request.tryFastCore }
         )
         if (result.error) {
           if (result.object.geometry !== unpacked) result.object.geometry.dispose()

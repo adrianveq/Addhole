@@ -128,6 +128,7 @@ export function ExportDrawingCard({
   )
   const [busy, setBusy] = React.useState(false)
   const [progressText, setProgressText] = React.useState("")
+  const [errorText, setErrorText] = React.useState("")
 
   const mountedRef = React.useRef(true)
   const activeCancelRef = React.useRef<(() => void) | null>(null)
@@ -246,6 +247,9 @@ export function ExportDrawingCard({
     const controller = new AbortController()
     abortControllerRef.current = controller
     const previewWin = window.open("", "_blank")
+    if (previewWin) {
+      try { previewWin.opener = null } catch { /* ignore */ }
+    }
     previewWinRef.current = previewWin
     const initialStatus = t("modal.drawing.progressPrepare", {
       current: 1,
@@ -258,6 +262,7 @@ export function ExportDrawingCard({
       t("modal.cancel"),
       handleCancelGeneration
     )
+    setErrorText("")
     setBusy(true)
     setProgressText(initialStatus)
     try {
@@ -272,20 +277,18 @@ export function ExportDrawingCard({
       if (previewWin && !previewWin.closed) {
         previewWin.location.href = url
       } else {
-        const a = document.createElement("a")
-        a.href = url
-        a.target = "_blank"
-        a.rel = "noopener noreferrer"
-        a.click()
+        downloadBlob(result.blob, result.filename)
       }
       window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000)
     } catch (err) {
       if (previewWin && !previewWin.closed) previewWin.close()
       if (err instanceof Error && err.name === "AbortError") return
       console.error(err)
-      alert(
-        err instanceof Error ? err.message : t("modal.drawing.renderError")
-      )
+      if (mountedRef.current) {
+        setErrorText(
+          err instanceof Error ? err.message : t("modal.drawing.renderError")
+        )
+      }
     } finally {
       if (previewWinRef.current === previewWin) previewWinRef.current = null
       if (abortControllerRef.current === controller) {
@@ -304,6 +307,7 @@ export function ExportDrawingCard({
     const controller = new AbortController()
     abortControllerRef.current = controller
     setBusy(true)
+    setErrorText("")
     setProgressText(
       t("modal.drawing.progressPrepare", {
         current: 1,
@@ -319,9 +323,11 @@ export function ExportDrawingCard({
       if (err instanceof Error && err.name === "AbortError") return
       trackAppError("export_fail")
       console.error(err)
-      alert(
-        err instanceof Error ? err.message : t("modal.drawing.renderError")
-      )
+      if (mountedRef.current) {
+        setErrorText(
+          err instanceof Error ? err.message : t("modal.drawing.renderError")
+        )
+      }
     } finally {
       if (abortControllerRef.current === controller) {
         abortControllerRef.current = null
@@ -451,6 +457,12 @@ export function ExportDrawingCard({
             </button>
           </div>
         </div>
+
+        {errorText && !busy && (
+          <div style={{ fontSize: 11.5, color: "#FCA5A5", lineHeight: 1.4 }}>
+            {errorText}
+          </div>
+        )}
 
         {busy && (
           <div

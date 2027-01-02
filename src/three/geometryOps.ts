@@ -100,21 +100,6 @@ export function simplifyBufferGeometry(
   return preserveWatertight(rawGeom, simplified)
 }
 
-function withNonIndexedGeometry<T>(
-  rawGeom: THREE.BufferGeometry,
-  fn: (geom: THREE.BufferGeometry) => T
-): T {
-  if (rawGeom.index) {
-    const geom = rawGeom.toNonIndexed()
-    try {
-      return fn(geom)
-    } finally {
-      geom.dispose()
-    }
-  }
-  return fn(rawGeom)
-}
-
 export function connectedComponentCount(rawGeom: THREE.BufferGeometry): number {
   return fastConnectedComponentCount(rawGeom)
 }
@@ -131,7 +116,9 @@ export function buildValidCsgBrush(rawGeom: THREE.BufferGeometry): Brush {
   for (const key of Object.keys(g.attributes)) {
     if (key !== "position") g.deleteAttribute(key)
   }
-  g = mergeVertices(g, 1e-5)
+  const merged = mergeVertices(g, 1e-5)
+  if (merged !== g) g.dispose()
+  g = merged
   g.computeVertexNormals()
   g.setAttribute(
     "uv",
@@ -208,8 +195,10 @@ export function createScaledEdgeGeometry(
 
 export function mergeBakedGeometries(geoms: THREE.BufferGeometry[]): THREE.BufferGeometry {
   let totalFloats = 0
+  const created: THREE.BufferGeometry[] = []
   const nonIndexed = geoms.map((g) => {
     const ni = g.index ? g.toNonIndexed() : g
+    if (ni !== g) created.push(ni)
     totalFloats += ni.attributes.position.count * 3
     return ni
   })
@@ -220,6 +209,7 @@ export function mergeBakedGeometries(geoms: THREE.BufferGeometry[]): THREE.Buffe
     merged.set(arr, offset)
     offset += arr.length
   }
+  for (const ni of created) ni.dispose()
   const out = new THREE.BufferGeometry()
   out.setAttribute("position", new THREE.BufferAttribute(merged, 3))
   out.computeVertexNormals()
@@ -369,21 +359,27 @@ function subtractHolesFromSolids(
           const fb = getFallback()
           let accBrush = buildValidCsgBrush(s.geometry)
           for (const hb of fb.holeBrushes) {
+            const prev = accBrush
             accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
+            if (prev !== accBrush) prev.geometry.dispose()
           }
           partGeom = accBrush.geometry.index
             ? accBrush.geometry.toNonIndexed()
             : accBrush.geometry
+          if (partGeom !== accBrush.geometry) accBrush.geometry.dispose()
         }
       } else {
         const fb = getFallback()
         let accBrush = buildValidCsgBrush(s.geometry)
         for (const hb of fb.holeBrushes) {
+          const prev = accBrush
           accBrush = fb.evaluator.evaluate(accBrush, hb, SUBTRACTION)
+          if (prev !== accBrush) prev.geometry.dispose()
         }
         partGeom = accBrush.geometry.index
           ? accBrush.geometry.toNonIndexed()
           : accBrush.geometry
+        if (partGeom !== accBrush.geometry) accBrush.geometry.dispose()
       }
       if ((partGeom.getAttribute("position")?.count ?? 0) === 0) {
         partGeom.dispose()
@@ -435,14 +431,16 @@ export function evaluateCsgGroup(
   try {
     let accBrush = buildValidCsgBrush(solids[0].geometry)
     for (let i = 1; i < solids.length; i++) {
-      accBrush = evaluator.evaluate(
-        accBrush,
-        buildValidCsgBrush(solids[i].geometry),
-        ADDITION
-      )
+      const solidBrush = buildValidCsgBrush(solids[i].geometry)
+      const prev = accBrush
+      accBrush = evaluator.evaluate(accBrush, solidBrush, ADDITION)
+      solidBrush.geometry.dispose()
+      if (prev !== accBrush) prev.geometry.dispose()
     }
     for (const hb of holeBrushes) {
+      const prev = accBrush
       accBrush = evaluator.evaluate(accBrush, hb, SUBTRACTION)
+      if (prev !== accBrush) prev.geometry.dispose()
     }
     accBrush.geometry.computeVertexNormals()
     return accBrush.geometry
@@ -533,72 +531,78 @@ function evaluateManifoldUnion(
     for (const key of Object.keys(g.attributes)) {
       if (key !== "position") g.deleteAttribute(key)
     }
-    g = mergeVertices(g, 1e-6)
-    const p = g.getAttribute("position")
-    const rawIx = g.index?.array
-    if (!p || !rawIx) throw new Error("Mesh is not a valid solid.")
+    const merged = mergeVertices(g, 1e-6)
+    if (merged !== g) g.dispose()
+    g = merged
+    try {
+      const p = g.getAttribute("position")
+      const rawIx = g.index?.array
+      if (!p || !rawIx) throw new Error("Mesh is not a valid solid.")
 
-    const cleanIndices: number[] = []
-    const va = new THREE.Vector3()
-    const vb = new THREE.Vector3()
-    const vc = new THREE.Vector3()
-    const ab = new THREE.Vector3()
-    const ac = new THREE.Vector3()
-    for (let i = 0; i + 2 < rawIx.length; i += 3) {
-      const ia = rawIx[i]
-      const ib = rawIx[i + 1]
-      const ic = rawIx[i + 2]
-      if (ia === ib || ib === ic || ic === ia) continue
-      va.fromBufferAttribute(p, ia)
-      vb.fromBufferAttribute(p, ib)
-      vc.fromBufferAttribute(p, ic)
-      if (ab.subVectors(vb, va).cross(ac.subVectors(vc, va)).lengthSq() <= 1e-20) {
-        continue
+      const cleanIndices: number[] = []
+      const va = new THREE.Vector3()
+      const vb = new THREE.Vector3()
+      const vc = new THREE.Vector3()
+      const ab = new THREE.Vector3()
+      const ac = new THREE.Vector3()
+      for (let i = 0; i + 2 < rawIx.length; i += 3) {
+        const ia = rawIx[i]
+        const ib = rawIx[i + 1]
+        const ic = rawIx[i + 2]
+        if (ia === ib || ib === ic || ic === ia) continue
+        va.fromBufferAttribute(p, ia)
+        vb.fromBufferAttribute(p, ib)
+        vc.fromBufferAttribute(p, ic)
+        if (ab.subVectors(vb, va).cross(ac.subVectors(vc, va)).lengthSq() <= 1e-20) {
+          continue
+        }
+        cleanIndices.push(ia, ib, ic)
       }
-      cleanIndices.push(ia, ib, ic)
-    }
-    if (!cleanIndices.length) throw new Error("Mesh is not a valid solid.")
+      if (!cleanIndices.length) throw new Error("Mesh is not a valid solid.")
 
-    const faceCount = cleanIndices.length / 3
-    const vertToFaces: number[][] = Array.from({ length: p.count }, () => [])
-    for (let f = 0; f < faceCount; f++) {
-      const o = f * 3
-      vertToFaces[cleanIndices[o]].push(f)
-      vertToFaces[cleanIndices[o + 1]].push(f)
-      vertToFaces[cleanIndices[o + 2]].push(f)
-    }
-    const visited = new Uint8Array(faceCount)
-    const components: number[][] = []
-    const queue: number[] = []
-    for (let start = 0; start < faceCount; start++) {
-      if (visited[start]) continue
-      visited[start] = 1
-      queue.push(start)
-      const compIndices: number[] = []
-      while (queue.length) {
-        const f = queue.pop()!
+      const faceCount = cleanIndices.length / 3
+      const vertToFaces: number[][] = Array.from({ length: p.count }, () => [])
+      for (let f = 0; f < faceCount; f++) {
         const o = f * 3
-        compIndices.push(cleanIndices[o], cleanIndices[o + 1], cleanIndices[o + 2])
-        for (let k = 0; k < 3; k++) {
-          for (const nb of vertToFaces[cleanIndices[o + k]]) {
-            if (!visited[nb]) {
-              visited[nb] = 1
-              queue.push(nb)
+        vertToFaces[cleanIndices[o]].push(f)
+        vertToFaces[cleanIndices[o + 1]].push(f)
+        vertToFaces[cleanIndices[o + 2]].push(f)
+      }
+      const visited = new Uint8Array(faceCount)
+      const components: number[][] = []
+      const queue: number[] = []
+      for (let start = 0; start < faceCount; start++) {
+        if (visited[start]) continue
+        visited[start] = 1
+        queue.push(start)
+        const compIndices: number[] = []
+        while (queue.length) {
+          const f = queue.pop()!
+          const o = f * 3
+          compIndices.push(cleanIndices[o], cleanIndices[o + 1], cleanIndices[o + 2])
+          for (let k = 0; k < 3; k++) {
+            for (const nb of vertToFaces[cleanIndices[o + k]]) {
+              if (!visited[nb]) {
+                visited[nb] = 1
+                queue.push(nb)
+              }
             }
           }
         }
+        components.push(compIndices)
       }
-      components.push(compIndices)
-    }
 
-    if (components.length === 1) {
-      return toManifoldFromComponent(p, components[0])
-    }
-    return track(
-      Manifold.union(
-        components.map((compIndices) => toManifoldFromComponent(p, compIndices))
+      if (components.length === 1) {
+        return toManifoldFromComponent(p, components[0])
+      }
+      return track(
+        Manifold.union(
+          components.map((compIndices) => toManifoldFromComponent(p, compIndices))
+        )
       )
-    )
+    } finally {
+      g.dispose()
+    }
   }
   try {
     let result = Manifold.union(solids.map((item) => toManifold(item.geometry)))
@@ -650,23 +654,24 @@ export function evaluateCsgUnion(
     let result = buildValidCsgBrush(solids[0].geometry)
 
     for (let i = 1; i < solids.length; i++) {
-      result = evaluator.evaluate(
-        result,
-        buildValidCsgBrush(solids[i].geometry),
-        ADDITION
-      )
+      const solidBrush = buildValidCsgBrush(solids[i].geometry)
+      const prev = result
+      result = evaluator.evaluate(result, solidBrush, ADDITION)
+      solidBrush.geometry.dispose()
+      if (prev !== result) prev.geometry.dispose()
     }
     for (const hole of holes) {
-      result = evaluator.evaluate(
-        result,
-        buildValidCsgBrush(hole.geometry),
-        SUBTRACTION
-      )
+      const holeBrush = buildValidCsgBrush(hole.geometry)
+      const prev = result
+      result = evaluator.evaluate(result, holeBrush, SUBTRACTION)
+      holeBrush.geometry.dispose()
+      if (prev !== result) prev.geometry.dispose()
     }
 
     const geometry = result.geometry.index
       ? result.geometry.toNonIndexed()
       : result.geometry
+    if (geometry !== result.geometry) result.geometry.dispose()
     geometry.computeVertexNormals()
     return geometry
   } catch (error) {
@@ -870,7 +875,10 @@ function booleanKeepingVoids(
         : SUBTRACTION
   for (const hole of holes) {
     const holeBrush = buildValidCsgBrush(hole.geometry)
+    const prev = accBrush
     accBrush = evaluator.evaluate(accBrush, holeBrush, op)
+    holeBrush.geometry.dispose()
+    if (prev !== accBrush) prev.geometry.dispose()
   }
   const out = accBrush.geometry
   const repaired = tryFastWatertightRepair(out, { manifoldApi: getManifoldApi() })
@@ -1199,23 +1207,27 @@ export function buildCleanSolidGeometry(
       }))
     const solids = children.filter((child) => !child.isHole)
     const holes = children.filter((child) => child.isHole)
-    if (!solids.length) {
-      geometry = null
-    } else if (!holes.length) {
-      geometry = mergeColoredGeometries(
-        solids.map((child) => ({
-          geometry: child.geometry,
-          color: meshDisplayColor(child),
-        }))
-      )
-    } else {
-      geometry = evaluateCsgGroup(
-        solids.map((child) => ({
-          geometry: child.geometry,
-          color: meshDisplayColor(child),
-        })),
-        holes.map((child) => ({ geometry: child.geometry }))
-      )
+    try {
+      if (!solids.length) {
+        geometry = null
+      } else if (!holes.length) {
+        geometry = mergeColoredGeometries(
+          solids.map((child) => ({
+            geometry: child.geometry,
+            color: meshDisplayColor(child),
+          }))
+        )
+      } else {
+        geometry = evaluateCsgGroup(
+          solids.map((child) => ({
+            geometry: child.geometry,
+            color: meshDisplayColor(child),
+          })),
+          holes.map((child) => ({ geometry: child.geometry }))
+        )
+      }
+    } finally {
+      for (const child of children) child.geometry.dispose()
     }
   } else {
     geometry = null
@@ -1373,97 +1385,6 @@ export function buildCleanSolidGeometry(
   }
 
   return buildClean()
-}
-
-function solveSymmetric3x3Pseudoinverse(
-  a00: number,
-  a01: number,
-  a02: number,
-  a11: number,
-  a12: number,
-  a22: number,
-  bx: number,
-  by: number,
-  bz: number
-): [number, number, number] {
-  const d = [
-    [a00, a01, a02],
-    [a01, a11, a12],
-    [a02, a12, a22],
-  ]
-  const v = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ]
-
-  for (let iter = 0; iter < 15; iter++) {
-    let p = 0
-    let q = 1
-    let maxOff = Math.abs(d[0][1])
-    if (Math.abs(d[0][2]) > maxOff) {
-      maxOff = Math.abs(d[0][2])
-      p = 0
-      q = 2
-    }
-    if (Math.abs(d[1][2]) > maxOff) {
-      maxOff = Math.abs(d[1][2])
-      p = 1
-      q = 2
-    }
-    if (maxOff < 1e-10) break
-
-    const app = d[p][p]
-    const aqq = d[q][q]
-    const apq = d[p][q]
-    const tau = (aqq - app) / (2 * apq)
-    const t =
-      tau >= 0
-        ? 1 / (tau + Math.sqrt(1 + tau * tau))
-        : -1 / (-tau + Math.sqrt(1 + tau * tau))
-    const c = 1 / Math.sqrt(1 + t * t)
-    const s = t * c
-
-    d[p][p] = app - t * apq
-    d[q][q] = aqq + t * apq
-    d[p][q] = 0
-    d[q][p] = 0
-
-    const r = 3 - p - q
-    const drp = d[r][p]
-    const drq = d[r][q]
-    d[r][p] = c * drp - s * drq
-    d[p][r] = d[r][p]
-    d[r][q] = s * drp + c * drq
-    d[q][r] = d[r][q]
-
-    for (let k = 0; k < 3; k++) {
-      const vkp = v[k][p]
-      const vkq = v[k][q]
-      v[k][p] = c * vkp - s * vkq
-      v[k][q] = s * vkp + c * vkq
-    }
-  }
-
-  const maxEig = Math.max(d[0][0], d[1][1], d[2][2])
-  if (maxEig <= 1e-10) return [0, 0, 0]
-  const tol = maxEig * 0.01
-
-  let rx = 0
-  let ry = 0
-  let rz = 0
-  for (let j = 0; j < 3; j++) {
-    const eig = d[j][j]
-    if (eig <= tol) continue
-    const ex = v[0][j]
-    const ey = v[1][j]
-    const ez = v[2][j]
-    const scale = (ex * bx + ey * by + ez * bz) / eig
-    rx += scale * ex
-    ry += scale * ey
-    rz += scale * ez
-  }
-  return [rx, ry, rz]
 }
 
 export {

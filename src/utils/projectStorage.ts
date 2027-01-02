@@ -247,22 +247,84 @@ function deserializeGeometryWithColors(
   return compactIndexedGeometry(g, true)
 }
 
-export function serializeProjectPayload(
-  objects: SceneObject[],
+function serializeObjectMeta(o: SceneObject) {
+  return {
+    id: o.id,
+    name: o.name,
+    color: o.color,
+    opacity: o.opacity ?? 1,
+    materialType: o.materialType,
+    isHole: Boolean(o.isHole),
+    partCount: o.partCount || 1,
+    visible: o.visible !== false,
+    scale: { ...o.scale },
+    pos: { ...o.pos },
+    rot: { ...o.rot },
+    transformHome: o.transformHome
+      ? {
+          ...o.transformHome,
+          scale: { ...o.transformHome.scale },
+          pos: { ...o.transformHome.pos },
+          rot: { ...o.transformHome.rot },
+        }
+      : undefined,
+    baseDim: { ...o.baseDim },
+    instanceGroupId: o.instanceGroupId,
+    primitiveKind: o.primitiveKind,
+    pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
+    torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
+    prismWalls: o.prismWalls,
+    primitiveParams: o.primitiveParams ? { ...o.primitiveParams } : undefined,
+    primitiveShapeApplied: o.primitiveShapeApplied ? true : undefined,
+    primitiveAppliedParams: o.primitiveAppliedParams
+      ? { ...o.primitiveAppliedParams }
+      : undefined,
+    primitiveEdgesApplied: o.primitiveEdgesApplied ? true : undefined,
+    vectorData: o.vectorData
+      ? {
+          ...o.vectorData,
+          points: o.vectorData.points.map((point) => ({ ...point })),
+        }
+      : undefined,
+    textData: o.textData ? { ...o.textData } : undefined,
+    edgeTreatment: o.edgeTreatment,
+    edgeSizeMm: o.edgeSizeMm,
+    boxEdgeTreatment: o.boxEdgeTreatment,
+    boxEdgeSizeMm: o.boxEdgeSizeMm,
+    cylinderEdgeTreatment: o.cylinderEdgeTreatment,
+    cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
+    inflateMm: o.inflateMm,
+    deform: o.deform ? { ...o.deform } : undefined,
+    hollowMm: o.hollowMm,
+    hollowOpenTop: o.hollowOpenTop,
+    hollowOpenBottom: o.hollowOpenBottom,
+    hollowOpenTopMm: o.hollowOpenTopMm,
+    hollowOpenBottomMm: o.hollowOpenBottomMm,
+    bevelModifiers:
+      o.bevelModifiers && o.bevelModifiers.length > 0
+        ? o.bevelModifiers.map((m) => ({
+            ...m,
+            edges: m.edges.map((e) => ({ ...e })),
+          }))
+        : undefined,
+    parentId: o.parentId ?? null,
+    isAssembly: o.isAssembly || undefined,
+    type: o.type,
+    groupOriginWorld: o.groupOriginWorld ? { ...o.groupOriginWorld } : undefined,
+  }
+}
+
+function serializePlateAndMeasurements(
   gridSizeCm: number,
   gridStepCm: number,
-  plateName = "Plate",
-  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
-  binary = false,
-  measurements: SavedMeasurement[] = [],
+  plateName: string,
+  plateAxes: PlateAxisVisibility,
+  measurements: SavedMeasurement[],
   gridDepthCm?: number,
   printerLabel?: string
 ) {
   const depthCm = gridDepthCm ?? gridSizeCm
   return {
-    format: "addhole-3d-project",
-    version: 2,
-    savedAt: new Date().toISOString(),
     plate: {
       name: plateName,
       gridSizeCm,
@@ -289,81 +351,59 @@ export function serializeProjectPayload(
         ? { localChainPoints: m.localChainPoints.map((p) => [...p] as [number, number, number]) }
         : {}),
     })),
+  }
+}
+
+export function serializeProjectPayload(
+  objects: SceneObject[],
+  gridSizeCm: number,
+  gridStepCm: number,
+  plateName = "Plate",
+  plateAxes: PlateAxisVisibility = { x: true, y: true, z: true },
+  binary = false,
+  measurements: SavedMeasurement[] = [],
+  gridDepthCm?: number,
+  printerLabel?: string
+) {
+  return {
+    format: "addhole-3d-project",
+    version: 2,
+    savedAt: new Date().toISOString(),
+    ...serializePlateAndMeasurements(
+      gridSizeCm,
+      gridStepCm,
+      plateName,
+      plateAxes,
+      measurements,
+      gridDepthCm,
+      printerLabel
+    ),
     objects: objects.map((o) => ({
-      id: o.id,
-      name: o.name,
-      color: o.color,
-      opacity: o.opacity ?? 1,
-      materialType: o.materialType,
-      isHole: Boolean(o.isHole),
-      partCount: o.partCount || 1,
-      visible: o.visible !== false,
-      scale: { ...o.scale },
-      pos: { ...o.pos },
-      rot: { ...o.rot },
-      transformHome: o.transformHome ? { ...o.transformHome, scale: { ...o.transformHome.scale }, pos: { ...o.transformHome.pos }, rot: { ...o.transformHome.rot } } : undefined,
-      baseDim: { ...o.baseDim },
-      instanceGroupId: o.instanceGroupId,
-      primitiveKind: o.primitiveKind,
-      pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
-      torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
-      prismWalls: o.prismWalls,
-      primitiveParams: o.primitiveParams ? { ...o.primitiveParams } : undefined,
-      vectorData: o.vectorData
-        ? {
-            ...o.vectorData,
-            points: o.vectorData.points.map((point) => ({ ...point })),
-          }
-        : undefined,
-      textData: o.textData ? { ...o.textData } : undefined,
-      edgeTreatment: o.edgeTreatment,
-      edgeSizeMm: o.edgeSizeMm,
-      boxEdgeTreatment: o.boxEdgeTreatment,
-      boxEdgeSizeMm: o.boxEdgeSizeMm,
-      cylinderEdgeTreatment: o.cylinderEdgeTreatment,
-      cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
-      inflateMm: o.inflateMm,
+      ...serializeObjectMeta(o),
       inflateBaseCoords: o.inflateBaseGeometry
         ? serializeGeometry(o.inflateBaseGeometry, binary)
         : undefined,
       inflateBaseVertexColors: o.inflateBaseGeometry
         ? serializeVertexColors(o.inflateBaseGeometry, binary)
         : undefined,
-      deform: o.deform ? { ...o.deform } : undefined,
       deformBaseCoords: o.deformBaseGeometry
         ? serializeGeometry(o.deformBaseGeometry, binary)
         : undefined,
       deformBaseVertexColors: o.deformBaseGeometry
         ? serializeVertexColors(o.deformBaseGeometry, binary)
         : undefined,
-      hollowMm: o.hollowMm,
-      hollowOpenTop: o.hollowOpenTop,
-      hollowOpenBottom: o.hollowOpenBottom,
-      hollowOpenTopMm: o.hollowOpenTopMm,
-      hollowOpenBottomMm: o.hollowOpenBottomMm,
       hollowBaseCoords: o.hollowBaseGeometry
         ? serializeGeometry(o.hollowBaseGeometry, binary)
         : undefined,
       hollowBaseVertexColors: o.hollowBaseGeometry
         ? serializeVertexColors(o.hollowBaseGeometry, binary)
         : undefined,
-      bevelModifiers:
-        o.bevelModifiers && o.bevelModifiers.length > 0
-          ? o.bevelModifiers.map((m) => ({
-              ...m,
-              edges: m.edges.map((e) => ({ ...e })),
-            }))
-          : undefined,
       bevelBaseCoords: o.bevelBaseGeometry
         ? serializeGeometry(o.bevelBaseGeometry, binary)
         : undefined,
       bevelBaseVertexColors: o.bevelBaseGeometry
         ? serializeVertexColors(o.bevelBaseGeometry, binary)
         : undefined,
-      parentId: o.parentId ?? null,
-      isAssembly: o.isAssembly || undefined,
-      type: o.type,
-      groupOriginWorld: o.groupOriginWorld ? { ...o.groupOriginWorld } : undefined,
       coords: serializeGeometry(o.geometry, binary),
       vertexColors: serializeVertexColors(o.geometry, binary),
       groupChildren: o.groupChildren
@@ -487,6 +527,11 @@ export function deserializeProjectPayload(data: any): {
         : undefined,
       prismWalls: raw.prismWalls,
       primitiveParams: raw.primitiveParams ? { ...raw.primitiveParams } : undefined,
+      primitiveShapeApplied: raw.primitiveShapeApplied ? true : undefined,
+      primitiveAppliedParams: raw.primitiveAppliedParams
+        ? { ...raw.primitiveAppliedParams }
+        : undefined,
+      primitiveEdgesApplied: raw.primitiveEdgesApplied ? true : undefined,
       vectorData: raw.vectorData
         ? {
             points: (raw.vectorData.points || []).map((point: { x: number; y: number; z: number }) => ({ ...point })),
@@ -510,7 +555,8 @@ export function deserializeProjectPayload(data: any): {
                 : "Text",
             fontId:
               typeof raw.textData.fontId === "string" &&
-              TEXT_FONT_IDS.has(raw.textData.fontId as TextFontId)
+              (TEXT_FONT_IDS.has(raw.textData.fontId as TextFontId) ||
+                raw.textData.fontId.startsWith("custom:"))
                 ? (raw.textData.fontId as TextFontId)
                 : "lato_bold",
             sizeMm: Number(raw.textData.sizeMm) || 20,
@@ -523,6 +569,9 @@ export function deserializeProjectPayload(data: any): {
               : {}),
             ...(Number.isFinite(Number(raw.textData.surfaceOffsetMm))
               ? { surfaceOffsetMm: Number(raw.textData.surfaceOffsetMm) }
+              : {}),
+            ...(Number.isFinite(Number(raw.textData.chamferMm))
+              ? { chamferMm: Number(raw.textData.chamferMm) }
               : {}),
           }
         : undefined,
@@ -601,6 +650,10 @@ export function deserializeProjectPayload(data: any): {
                 profile: m.profile === "fillet" ? ("fillet" as const) : ("chamfer" as const),
                 sizeMm: Math.max(0, Number(m.sizeMm)),
                 edges: m.edges,
+                ...(typeof m.name === "string" ? { name: m.name } : {}),
+                ...(typeof m.colorIndex === "number" && Number.isFinite(m.colorIndex)
+                  ? { colorIndex: m.colorIndex }
+                  : {}),
               }))
           : undefined,
       bevelBaseGeometry:
@@ -775,109 +828,33 @@ export function buildIncrementalAutosaveManifest(
     return geom.uuid
   }
 
-  const depthCm = gridDepthCm ?? gridSizeCm
   const manifest = {
     format: "addhole-3d-project",
     version: 2,
     incrementalGeometries: true,
     savedAt: new Date().toISOString(),
-    plate: {
-      name: plateName,
+    ...serializePlateAndMeasurements(
       gridSizeCm,
-      gridDepthCm: depthCm,
       gridStepCm,
-      axes: plateAxes,
-      ...(printerLabel ? { printerLabel } : {}),
-    },
-    measurements: measurements.map((m) => ({
-      id: m.id,
-      pointA: [...m.pointA],
-      pointB: [...m.pointB],
-      objectIdA: m.objectIdA,
-      localPointA: m.localPointA ? [...m.localPointA] : undefined,
-      objectIdB: m.objectIdB,
-      localPointB: m.localPointB ? [...m.localPointB] : undefined,
-      offset: [...m.offset],
-      axis: m.axis ?? null,
-      distanceCm: m.distanceCm,
-      visible: m.visible !== false,
-      label: m.label,
-      ...(m.kind ? { kind: m.kind } : {}),
-      ...(m.localChainPoints && m.localChainPoints.length >= 2
-        ? { localChainPoints: m.localChainPoints.map((p) => [...p] as [number, number, number]) }
-        : {}),
-    })),
+      plateName,
+      plateAxes,
+      measurements,
+      gridDepthCm,
+      printerLabel
+    ),
     objects: objects.map((o) => ({
-      id: o.id,
-      name: o.name,
-      color: o.color,
-      opacity: o.opacity ?? 1,
-      materialType: o.materialType,
-      isHole: Boolean(o.isHole),
-      partCount: o.partCount || 1,
-      visible: o.visible !== false,
-      scale: { ...o.scale },
-      pos: { ...o.pos },
-      rot: { ...o.rot },
-      transformHome: o.transformHome
-        ? {
-            ...o.transformHome,
-            scale: { ...o.transformHome.scale },
-            pos: { ...o.transformHome.pos },
-            rot: { ...o.transformHome.rot },
-          }
-        : undefined,
-      baseDim: { ...o.baseDim },
-      instanceGroupId: o.instanceGroupId,
-      primitiveKind: o.primitiveKind,
-      pipeDimensions: o.pipeDimensions ? { ...o.pipeDimensions } : undefined,
-      torusDimensions: o.torusDimensions ? { ...o.torusDimensions } : undefined,
-      prismWalls: o.prismWalls,
-      primitiveParams: o.primitiveParams ? { ...o.primitiveParams } : undefined,
-      vectorData: o.vectorData
-        ? {
-            ...o.vectorData,
-            points: o.vectorData.points.map((point) => ({ ...point })),
-          }
-        : undefined,
-      textData: o.textData ? { ...o.textData } : undefined,
-      edgeTreatment: o.edgeTreatment,
-      edgeSizeMm: o.edgeSizeMm,
-      boxEdgeTreatment: o.boxEdgeTreatment,
-      boxEdgeSizeMm: o.boxEdgeSizeMm,
-      cylinderEdgeTreatment: o.cylinderEdgeTreatment,
-      cylinderEdgeSizeMm: o.cylinderEdgeSizeMm,
-      inflateMm: o.inflateMm,
+      ...serializeObjectMeta(o),
       inflateBaseGeomRef: o.inflateBaseGeometry
         ? register(o.inflateBaseGeometry)
         : undefined,
-      deform: o.deform ? { ...o.deform } : undefined,
       deformBaseGeomRef: o.deformBaseGeometry
         ? register(o.deformBaseGeometry)
         : undefined,
-      hollowMm: o.hollowMm,
-      hollowOpenTop: o.hollowOpenTop,
-      hollowOpenBottom: o.hollowOpenBottom,
-      hollowOpenTopMm: o.hollowOpenTopMm,
-      hollowOpenBottomMm: o.hollowOpenBottomMm,
       hollowBaseGeomRef: o.hollowBaseGeometry
         ? register(o.hollowBaseGeometry)
         : undefined,
-      bevelModifiers:
-        o.bevelModifiers && o.bevelModifiers.length > 0
-          ? o.bevelModifiers.map((m) => ({
-              ...m,
-              edges: m.edges.map((e) => ({ ...e })),
-            }))
-          : undefined,
       bevelBaseGeomRef: o.bevelBaseGeometry
         ? register(o.bevelBaseGeometry)
-        : undefined,
-      parentId: o.parentId ?? null,
-      isAssembly: o.isAssembly || undefined,
-      type: o.type,
-      groupOriginWorld: o.groupOriginWorld
-        ? { ...o.groupOriginWorld }
         : undefined,
       geomRef: register(o.geometry),
       groupChildren: o.groupChildren

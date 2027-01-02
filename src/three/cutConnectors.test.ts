@@ -639,4 +639,68 @@ describe("cutConnectors", () => {
     cutterM.delete()
     cylM.delete()
   })
+
+  it("builds circular world-space dowel sockets under non-uniform object scale and respects flatnessPct on keys", () => {
+    const loop = makeCircleLoop(12, 15, 16)
+    const scaleMat = new THREE.Matrix4().makeScale(2, 1, 1)
+    const conn = buildCutConnectorGeometries(
+      loop,
+      {
+        type: "dowel",
+        sizeMm: 6,
+        heightMm: 4,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      },
+      0,
+      scaleMat
+    )
+    expect(conn).not.toBeNull()
+    // Transform socket back into world space and verify X and Y diameters match (circular)
+    const worldSock = conn!.cutFromSocketSide!.clone().applyMatrix4(scaleMat)
+    worldSock.computeBoundingBox()
+    const size = worldSock.boundingBox!.getSize(new THREE.Vector3())
+    expect(Math.abs(size.x - size.y)).toBeLessThan(0.25)
+    worldSock.dispose()
+    disposeCutConnectorGeometries(conn!)
+
+    // Warped loop with flatnessPct = 100 should build a flat key matching flatnessPct = 100
+    const warped = makeCircleLoop(12, 15, 16).map((p, i) => ({
+      ...p,
+      pos: { ...p.pos, z: p.pos.z + Math.sin((i / 16) * Math.PI * 4) * 3 },
+    }))
+    const flatKey = buildCutConnectorGeometries(
+      warped,
+      {
+        type: "key",
+        sizeMm: 6,
+        heightMm: 4,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      },
+      100
+    )
+    const curvedKey = buildCutConnectorGeometries(
+      warped,
+      {
+        type: "key",
+        sizeMm: 6,
+        heightMm: 4,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      },
+      0
+    )
+    expect(flatKey).not.toBeNull()
+    expect(curvedKey).not.toBeNull()
+    // Flattened key omits TPS base curvature subdivision, so it has fewer vertices
+    const flatVerts = flatKey!.addToPegSide!.getAttribute("position").count
+    const curvedVerts = curvedKey!.addToPegSide!.getAttribute("position").count
+    expect(flatVerts).toBeLessThan(curvedVerts)
+    disposeCutConnectorGeometries(flatKey!)
+    disposeCutConnectorGeometries(curvedKey!)
+  })
 })

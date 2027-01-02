@@ -242,7 +242,7 @@ export type QuantizedTriTopology = {
 
 /**
  * Builds vertex-incidence lists for all triangles quantized at `1e-3` (matching
- * AddHole's `Math.round(coord * 1000)` welding tolerance) without calling
+ * Addhole's `Math.round(coord * 1000)` welding tolerance) without calling
  * `.toNonIndexed()` or allocating per-vertex strings / JS arrays.
  */
 export function buildQuantizedTriTopology(

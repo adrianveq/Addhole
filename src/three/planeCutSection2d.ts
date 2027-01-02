@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import type { CutConnectorPlacement, CutConnectorType } from "../types/editor"
+import { DEFAULT_MAGNET_DEPTH_MM } from "./cutConnectors"
 
 export interface Segment2D {
   ax: number
@@ -273,7 +274,7 @@ export function computeAutoPlaneConnectorHeightMm(
   autoSizeMm: number,
   type: CutConnectorType
 ): number {
-  if (type === "magnet") return 2
+  if (type === "magnet") return DEFAULT_MAGNET_DEPTH_MM
   return roundHalfMm(autoSizeMm * 0.7, 2, 20)
 }
 

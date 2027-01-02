@@ -72,6 +72,11 @@ export function buildCornerBracketsGeometry(
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3))
+  // World-unit dash distances from each corner, so dash pattern stays stable while scaling.
+  const wl = [lx * sx, ly * sy, lz * sz]
+  const dists: number[] = []
+  for (let c = 0; c < 8; c++) for (const l of wl) dists.push(0, l)
+  g.setAttribute("lineDistance", new THREE.Float32BufferAttribute(dists, 1))
   return g
 }
 
@@ -765,6 +770,19 @@ export function createBuildPlate(
       printerLabelMaterial.map?.dispose()
       printerLabelMaterial.map = nextPrinterTex
       printerLabelMaterial.needsUpdate = true
+    },
+    dispose: () => {
+      gearMaterial.map?.dispose()
+      arrangeMaterial.map?.dispose()
+      nameMaterial.map?.dispose()
+      printerLabelMaterial.map?.dispose()
+      group.traverse((child) => {
+        if (child instanceof THREE.Mesh || child instanceof THREE.Line || child instanceof THREE.LineSegments) {
+          child.geometry?.dispose()
+          const mats = Array.isArray(child.material) ? child.material : [child.material]
+          for (const m of mats) m?.dispose()
+        }
+      })
     },
   }
 }

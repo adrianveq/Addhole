@@ -677,15 +677,35 @@ export async function parse3mfToParts(
   await yieldToMain()
 
   const models = new Map<string, Parsed3mfModel>()
-  const modelPaths = Array.from(zipByLower.keys()).filter((p) => /^3d\/.*\.model$/i.test(p))
-  for (let mi = 0; mi < modelPaths.length; mi++) {
+  const modelPathSet = new Set<string>(
+    Array.from(zipByLower.keys()).filter((p) => /^3d\/.*\.model$/i.test(p))
+  )
+  if (zipByLower.has(rootModelPath)) modelPathSet.add(rootModelPath)
+  const queue = Array.from(modelPathSet)
+  for (let mi = 0; mi < queue.length; mi++) {
     throwIfAborted(signal)
-    const p = modelPaths[mi]
+    const p = queue[mi]
+    if (models.has(p)) continue
     const bytes = zipByLower.get(p)
     if (!bytes) continue
-    models.set(p, parseModelXml(decoder.decode(bytes)))
-    onProgress?.(18 + Math.round(((mi + 1) / Math.max(1, modelPaths.length)) * 27), "Parsing 3MF model...")
-    if (modelPaths.length > 1 && mi + 1 < modelPaths.length) await yieldToMain()
+    const parsed = parseModelXml(decoder.decode(bytes))
+    models.set(p, parsed)
+    for (const obj of parsed.objects.values()) {
+      for (const comp of obj.components) {
+        if (comp.path && zipByLower.has(comp.path) && !modelPathSet.has(comp.path)) {
+          modelPathSet.add(comp.path)
+          queue.push(comp.path)
+        }
+      }
+    }
+    for (const item of parsed.buildItems) {
+      if (item.path && zipByLower.has(item.path) && !modelPathSet.has(item.path)) {
+        modelPathSet.add(item.path)
+        queue.push(item.path)
+      }
+    }
+    onProgress?.(18 + Math.round(((mi + 1) / Math.max(1, queue.length)) * 27), "Parsing 3MF model...")
+    if (queue.length > 1 && mi + 1 < queue.length) await yieldToMain()
   }
 
   const bambuMeta = parseBambuMetadata(zipByLower)

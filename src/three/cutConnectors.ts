@@ -24,7 +24,8 @@ import {
 } from "./snapConnector"
 
 export const FIXED_KEY_TAPER_DEG = 22
-export const DEFAULT_MAGNET_DEPTH_MM = 2
+export const DEFAULT_MAGNET_SIZE_MM = 6
+export const DEFAULT_MAGNET_DEPTH_MM = 3
 
 type ConnectorLiveListener = (
   config: CutConnectorConfig,
@@ -369,7 +370,12 @@ export function buildConnector(
   autoHeight: number,
   surfaceHeightFn: ((x: number, y: number) => number) | null = null
 ) {
-  const effectiveSizeMm = config.sizeMm > 0 ? config.sizeMm : autoSize
+  const effectiveSizeMm =
+    config.sizeMm > 0
+      ? config.sizeMm
+      : config.type === "magnet"
+        ? DEFAULT_MAGNET_SIZE_MM
+        : autoSize
   const effectiveHeightMm =
     config.heightMm > 0
       ? config.heightMm
@@ -603,70 +609,156 @@ export function buildConnector(
   }
 }
 
+function hasNonIdentityScale(m?: THREE.Matrix4): boolean {
+  if (!m) return false
+  const s = new THREE.Vector3()
+  m.decompose(new THREE.Vector3(), new THREE.Quaternion(), s)
+  return (
+    Math.abs(s.x - 1) > 1e-4 ||
+    Math.abs(s.y - 1) > 1e-4 ||
+    Math.abs(s.z - 1) > 1e-4
+  )
+}
+
+function mapOrganicPoints(
+  points: OrganicCutPoint[],
+  mat: THREE.Matrix4
+): OrganicCutPoint[] {
+  return points.map((p) => {
+    const v = new THREE.Vector3(p.pos.x, p.pos.y, p.pos.z).applyMatrix4(mat)
+    return { ...p, pos: { x: v.x, y: v.y, z: v.z } }
+  })
+}
+
+function mapLineState(state: LineCutState, mat: THREE.Matrix4): LineCutState {
+  const mv = (v: { x: number; y: number; z: number } | null) => {
+    if (!v) return null
+    const p = new THREE.Vector3(v.x, v.y, v.z).applyMatrix4(mat)
+    return { x: p.x, y: p.y, z: p.z }
+  }
+  return {
+    ...state,
+    frontA: mv(state.frontA),
+    frontB: mv(state.frontB),
+    backA: mv(state.backA),
+    backB: mv(state.backB),
+    points: state.points?.map((pt) => ({
+      ...pt,
+      front: mv(pt.front)!,
+      back: mv(pt.back)!,
+    })),
+  }
+}
+
+function transformFrame(frame: CutFrame, mat: THREE.Matrix4): CutFrame {
+  return {
+    origin: frame.origin.clone().applyMatrix4(mat),
+    u: frame.u.clone().transformDirection(mat).normalize(),
+    v: frame.v.clone().transformDirection(mat).normalize(),
+    normal: frame.normal.clone().transformDirection(mat).normalize(),
+  }
+}
+
+function buildOrganicScaled(
+  points: OrganicCutPoint[],
+  config: CutConnectorConfig,
+  flatnessPct: number,
+  objWorldMatrix?: THREE.Matrix4
+) {
+  if (config.type === "none" || points.length < 3) return null
+  const useWorld = hasNonIdentityScale(objWorldMatrix)
+  const pts = useWorld ? mapOrganicPoints(points, objWorldMatrix!) : points
+  const frame = canonicalizeFrame(computeBestFitFrame(pts))
+  const built = buildConnector(
+    frame,
+    config,
+    computeAutoConnectorSizeMm(pts),
+    computeAutoConnectorHeightMm(pts),
+    config.type === "key" ? createOrganicSurfaceHeightFn(pts, frame, flatnessPct) : null
+  )
+  return { built, inv: useWorld ? objWorldMatrix!.clone().invert() : null }
+}
+
+function buildLineScaled(
+  state: LineCutState,
+  config: CutConnectorConfig,
+  objWorldMatrix?: THREE.Matrix4
+) {
+  if (config.type === "none") return null
+  const useWorld = hasNonIdentityScale(objWorldMatrix)
+  const st = useWorld ? mapLineState(state, objWorldMatrix!) : state
+  const frame = computeLineCutFrame(st)
+  if (!frame) return null
+  const lineH = config.type === "key" ? createLineBladeHeightFn(st, frame) : null
+  const built = buildConnector(
+    frame,
+    config,
+    computeAutoLineConnectorSizeMm(st),
+    computeAutoLineConnectorHeightMm(st),
+    lineH ? (x) => lineH(x) : null
+  )
+  return { built, inv: useWorld ? objWorldMatrix!.clone().invert() : null }
+}
+
+function finalizePreview(
+  res: ReturnType<typeof buildOrganicScaled>,
+  showTolerance: boolean
+): CutConnectorPreview | null {
+  if (!res) return null
+  const preview = res.built.makePreview(showTolerance)
+  if (!res.inv) return preview
+  for (const g of preview.previewGeometries) g.applyMatrix4(res.inv)
+  for (const g of preview.toleranceGeometries) g.applyMatrix4(res.inv)
+  return { ...preview, frame: transformFrame(preview.frame, res.inv) }
+}
+
+function finalizeCsg(
+  res: ReturnType<typeof buildOrganicScaled>
+): CutConnectorGeometries | null {
+  if (!res) return null
+  const conn = res.built.makeCsg()
+  if (!res.inv) return conn
+  conn.addToPegSide?.applyMatrix4(res.inv)
+  conn.cutFromPegSide?.applyMatrix4(res.inv)
+  conn.cutFromSocketSide?.applyMatrix4(res.inv)
+  conn.previewGeometry.applyMatrix4(res.inv)
+  return { ...conn, frame: transformFrame(conn.frame, res.inv) }
+}
+
 export function buildCutConnectorPreview(
   points: OrganicCutPoint[],
   config: CutConnectorConfig,
-  showTolerance = false
+  showTolerance = false,
+  flatnessPct = 0,
+  objWorldMatrix?: THREE.Matrix4
 ): CutConnectorPreview | null {
-  if (config.type === "none" || points.length < 3) return null
-  const frame = canonicalizeFrame(computeBestFitFrame(points))
-  return buildConnector(
-    frame,
-    config,
-    computeAutoConnectorSizeMm(points),
-    computeAutoConnectorHeightMm(points),
-    config.type === "key" ? createOrganicSurfaceHeightFn(points, frame) : null
-  ).makePreview(showTolerance)
+  return finalizePreview(buildOrganicScaled(points, config, flatnessPct, objWorldMatrix), showTolerance)
 }
 
 export function buildLineCutConnectorPreview(
   state: LineCutState,
   config: CutConnectorConfig,
-  showTolerance = false
+  showTolerance = false,
+  objWorldMatrix?: THREE.Matrix4
 ): CutConnectorPreview | null {
-  if (config.type === "none") return null
-  const frame = computeLineCutFrame(state)
-  if (!frame) return null
-  const lineH = config.type === "key" ? createLineBladeHeightFn(state, frame) : null
-  return buildConnector(
-    frame,
-    config,
-    computeAutoLineConnectorSizeMm(state),
-    computeAutoLineConnectorHeightMm(state),
-    lineH ? (x) => lineH(x) : null
-  ).makePreview(showTolerance)
+  return finalizePreview(buildLineScaled(state, config, objWorldMatrix), showTolerance)
 }
 
 export function buildCutConnectorGeometries(
   points: OrganicCutPoint[],
-  config: CutConnectorConfig
+  config: CutConnectorConfig,
+  flatnessPct = 0,
+  objWorldMatrix?: THREE.Matrix4
 ): CutConnectorGeometries | null {
-  if (config.type === "none" || points.length < 3) return null
-  const frame = canonicalizeFrame(computeBestFitFrame(points))
-  return buildConnector(
-    frame,
-    config,
-    computeAutoConnectorSizeMm(points),
-    computeAutoConnectorHeightMm(points),
-    config.type === "key" ? createOrganicSurfaceHeightFn(points, frame) : null
-  ).makeCsg()
+  return finalizeCsg(buildOrganicScaled(points, config, flatnessPct, objWorldMatrix))
 }
 
 export function buildLineCutConnectorGeometries(
   state: LineCutState,
-  config: CutConnectorConfig
+  config: CutConnectorConfig,
+  objWorldMatrix?: THREE.Matrix4
 ): CutConnectorGeometries | null {
-  if (config.type === "none") return null
-  const frame = computeLineCutFrame(state)
-  if (!frame) return null
-  const lineH = config.type === "key" ? createLineBladeHeightFn(state, frame) : null
-  return buildConnector(
-    frame,
-    config,
-    computeAutoLineConnectorSizeMm(state),
-    computeAutoLineConnectorHeightMm(state),
-    lineH ? (x) => lineH(x) : null
-  ).makeCsg()
+  return finalizeCsg(buildLineScaled(state, config, objWorldMatrix))
 }
 
 export function disposeCutConnectorGeometries(conn: CutConnectorGeometries): void {
@@ -677,7 +769,7 @@ export function disposeCutConnectorGeometries(conn: CutConnectorGeometries): voi
   conn.previewGeometry.dispose()
 }
 
-function recenterPieceGeometry(piece: LocalCutPiece, updated: THREE.BufferGeometry): void {
+export function recenterCutPiece(piece: LocalCutPiece, updated: THREE.BufferGeometry): void {
   updated.computeBoundingBox()
   const bb = updated.boundingBox
   if (bb && !bb.isEmpty()) {
@@ -788,7 +880,7 @@ export async function applyCutConnectorToPieces(
           isPegSide && effectivePegAdd
             ? await unionFn(piece.geometry, local)
             : await subtractFn(piece.geometry, local)
-        recenterPieceGeometry(piece, updated)
+        recenterCutPiece(piece, updated)
       } finally {
         local.dispose()
       }

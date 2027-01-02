@@ -382,4 +382,17 @@ describe("magneticSnap", () => {
     expect(first.guides).toHaveLength(1)
     expect(second.guides).toBe(first.guides)
   })
+
+  it("re-aligns a cut half resting flush on top of its mate along X and Y", () => {
+    // Bottom half: [-10, -10, 0]..[10, 10, 10]
+    // Top half resting flush on Z=10, offset by (+0.8, +0.6) mm
+    const ctx = makeBoxContext([-9.2, -9.4, 10, 10.8, 10.6, 20], [
+      { id: "bottom", box: [-10, -10, 0, 10, 10, 10] },
+    ])
+    const res = resolveMagneticSnap(ctx, { x: 0, y: 0, z: 0 }, ["x", "y"])
+    expect(res.snappedAxes.x).toBe(true)
+    expect(res.snappedAxes.y).toBe(true)
+    expect(res.deltaMm.x).toBeCloseTo(-0.8, 5)
+    expect(res.deltaMm.y).toBeCloseTo(-0.6, 5)
+  })
 })

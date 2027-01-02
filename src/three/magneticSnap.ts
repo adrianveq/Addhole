@@ -975,16 +975,18 @@ export function resolveMagneticSnap(
     return { deltaMm, snappedAxes, guides: [] }
   }
 
-  const shiftedMin = new THREE.Vector3(
+  const preSnapMin = new THREE.Vector3(
     context.movingBox.min.x + rawDeltaMm.x,
     context.movingBox.min.y + rawDeltaMm.y,
     context.movingBox.min.z + rawDeltaMm.z
   )
-  const shiftedMax = new THREE.Vector3(
+  const preSnapMax = new THREE.Vector3(
     context.movingBox.max.x + rawDeltaMm.x,
     context.movingBox.max.y + rawDeltaMm.y,
     context.movingBox.max.z + rawDeltaMm.z
   )
+  const shiftedMin = preSnapMin.clone()
+  const shiftedMax = preSnapMax.clone()
   const hysteresisMm = Math.min(MAGNETIC_SNAP_RELEASE_HYSTERESIS_MM, thresholdMm * 0.35)
   const locks = context.activeLocks ?? (context.activeLocks = {})
   const winners: SnapCandidate[] = []
@@ -1022,12 +1024,71 @@ export function resolveMagneticSnap(
     const [p1, p2] = perpAxes(axis)
 
     for (const target of context.targets) {
-      // Only snap faces that genuinely overlap perpendicularly (guarantees visible contact).
       const ovMin1 = Math.max(shiftedMin[p1], target.box.min[p1])
       const ovMax1 = Math.min(shiftedMax[p1], target.box.max[p1])
       const ovMin2 = Math.max(shiftedMin[p2], target.box.min[p2])
       const ovMax2 = Math.min(shiftedMax[p2], target.box.max[p2])
-      if (ovMax1 <= ovMin1 + 0.05 || ovMax2 <= ovMin2 + 0.05) continue
+      const hasOv1 = ovMax1 > ovMin1 + 0.05
+      const hasOv2 = ovMax2 > ovMin2 + 0.05
+
+      // When two objects are already flush on a perpendicular axis BEFORE this
+      // snap pass (e.g. a cut half resting directly on its mate), allow
+      // re-aligning their shared edges (min↔min, max↔max) and centers
+      // (center↔center) while they overlap along the other perpendicular axis.
+      const FLUSH_EPS_MM = 0.25
+      const touchesP1 =
+        hasOv2 &&
+        (Math.abs(preSnapMin[p1] - target.box.max[p1]) <= FLUSH_EPS_MM ||
+          Math.abs(preSnapMax[p1] - target.box.min[p1]) <= FLUSH_EPS_MM)
+      const touchesP2 =
+        hasOv1 &&
+        (Math.abs(preSnapMin[p2] - target.box.max[p2]) <= FLUSH_EPS_MM ||
+          Math.abs(preSnapMax[p2] - target.box.min[p2]) <= FLUSH_EPS_MM)
+      if (touchesP1 || touchesP2) {
+        const tMin = target.box.min[axis]
+        const tMax = target.box.max[axis]
+        const mCenter = (shiftedMin[axis] + shiftedMax[axis]) * 0.5
+        const tCenter = (tMin + tMax) * 0.5
+        consider(
+          {
+            axis,
+            kind: "center",
+            lockKey: `${target.id}:center`,
+            errorMm: tCenter - mCenter,
+            score: 0,
+            targetPosMm: tCenter,
+            targetBox: target.box,
+          },
+          thresholdMm
+        )
+        consider(
+          {
+            axis,
+            kind: "edge",
+            lockKey: `${target.id}:minToMin`,
+            errorMm: tMin - shiftedMin[axis],
+            score: 0,
+            targetPosMm: tMin,
+            targetBox: target.box,
+          },
+          thresholdMm
+        )
+        consider(
+          {
+            axis,
+            kind: "edge",
+            lockKey: `${target.id}:maxToMax`,
+            errorMm: tMax - shiftedMax[axis],
+            score: 0,
+            targetPosMm: tMax,
+            targetBox: target.box,
+          },
+          thresholdMm
+        )
+      }
+
+      // Only snap faces that genuinely overlap perpendicularly (guarantees visible contact).
+      if (!hasOv1 || !hasOv2) continue
 
       const tMin = target.box.min[axis]
       const tMax = target.box.max[axis]
@@ -1062,6 +1123,8 @@ export function resolveMagneticSnap(
     if (best !== null) {
       const winner = best as SnapCandidate
       deltaMm[axis] = rawDeltaMm[axis] + winner.errorMm
+      shiftedMin[axis] += winner.errorMm
+      shiftedMax[axis] += winner.errorMm
       snappedAxes[axis] = true
       locks[axis] = { key: winner.lockKey, targetPosMm: winner.targetPosMm }
       winners.push(winner)

@@ -29,6 +29,8 @@ import { useMeasurements } from "./hooks/useMeasurements"
 import { useCutActions } from "./hooks/useCutActions"
 import { useBevelActions } from "./hooks/useBevelActions"
 import { useExportActions } from "./hooks/useExportActions"
+import { applyBakedMeshResult, useMeshOps } from "./hooks/useMeshOps"
+import { useMirrorAndSymmetrize } from "./hooks/useMirrorAndSymmetrize"
 import { ModeBanners } from "./components/app/ModeBanners"
 import { HighPolyBanner } from "./components/app/HighPolyBanner"
 import { AutosaveQuotaBanner } from "./components/app/AutosaveQuotaBanner"
@@ -75,7 +77,7 @@ import {
 import { hasActiveClipSection } from "./three/clippingPreview"
 import { downloadBlob, fmt, fmtTransform, uid } from "./utils/format"
 import { computePlateArrangement } from "./utils/plateArrange"
-import { loadTextFont, onTextFontLoaded } from "./three/textShape"
+import { onTextFontLoaded } from "./three/textShape"
 import { scheduleManifoldWarmup } from "./three/manifoldRuntime"
 import { TypewriterGreeting } from "./components/TypewriterGreeting"
 import type { ImageModalState } from "./components/ImageImportModal"
@@ -144,6 +146,9 @@ import {
   isScaleAwayFromHome,
 } from "./utils/transformHome"
 import { useAutosave } from "./hooks/useAutosave"
+import { useAssemblyCsgCache } from "./hooks/useAssemblyCsgCache"
+import { useGroupIsolation } from "./hooks/useGroupIsolation"
+import { useArrayState } from "./hooks/useArrayState"
 import { useUiTheme } from "./hooks/useUiTheme"
 import { useTaskProgress } from "./hooks/useTaskProgress"
 import { LoadingOverlay } from "./components/app/LoadingOverlay"
@@ -501,6 +506,18 @@ export function AddHoleModelViewer() {
   const [colorPopoverId, setColorPopoverId] = React.useState<string | null>(null)
   const [confirmDialog, setConfirmDialog] =
     React.useState<ConfirmDialogState | null>(null)
+  const showErrorDialog = React.useCallback(
+    (message: string) => {
+      setConfirmDialog({
+        title: t("app.err.title"),
+        message,
+        confirmLabel: t("modal.close"),
+        hideCancel: true,
+        onConfirm: () => setConfirmDialog(null),
+      })
+    },
+    [t]
+  )
   const [marqueeBox, setMarqueeBox] = React.useState<null | {
     x: number
     y: number
@@ -553,155 +570,27 @@ export function AddHoleModelViewer() {
     runCsgExportTask,
     cancelActiveTask,
   } = useTaskProgress()
-  const assemblyCsgCacheRef = React.useRef<
-    Map<
-      string,
-      { sig: string; geometry: THREE.BufferGeometry; partCount: number }
-    >
-  >(new Map())
-  const assemblyCsgFlightRef = React.useRef<
-    Map<
-      string,
-      {
-        sig: string
-        quiet: boolean
-        task: ReturnType<typeof createGroupCsgTask>
-      }
-    >
-  >(new Map())
-  const assemblyCsgWaitRef = React.useRef<
-    Map<string, { sig: string; quiet: boolean; timer: number }>
-  >(new Map())
-  const assemblyCsgNextRef = React.useRef<
-    Map<string, { sig: string; quiet: boolean }>
-  >(new Map())
-  const cancelledAssemblyCsgRef = React.useRef<Map<string, string>>(new Map())
-  const [assemblyCsgVersion, setAssemblyCsgVersion] = React.useState(0)
+  const objectsRef = React.useRef(objects)
+  objectsRef.current = objects
+  const revealClonedRootsRef = React.useRef<(ids: string[]) => void>(() => {})
+  const {
+    assemblyCsgCacheRef,
+    cancelledAssemblyCsgRef,
+    assemblyCsgVersion,
+    setAssemblyCsgVersion,
+    runAssemblyCsg,
+    requestAssemblyCsg,
+  } = useAssemblyCsgCache({
+    objectsRef,
+    sceneRef,
+    activeCsgTaskRef,
+    setCanCancelCsgTask,
+    setLoadingText,
+    advanceLoadingProgress,
+  })
   const [svgModal, setSvgModal] = React.useState<SvgModalState | null>(null)
   const [imageModal, setImageModal] = React.useState<ImageModalState | null>(null)
   const [savedBadge, setSavedBadge] = React.useState(false)
-
-  const shownAssemblyGeometry = (groupId: string) =>
-    (
-      sceneRef.current as {
-        csgPreviewMap?: Map<string, { mesh: THREE.Mesh }>
-      } | null
-    )?.csgPreviewMap?.get(groupId)?.mesh.geometry
-
-  const runAssemblyCsg = React.useCallback((groupId: string) => {
-    if (assemblyCsgFlightRef.current.has(groupId)) return
-    const currentObjects = objectsRef.current
-    const group = currentObjects.find((o) => o.id === groupId && o.isAssembly)
-    if (!group || !assemblyShowsUnifiedPreview(currentObjects, group)) return
-    const sig = assemblyCsgSignature(currentObjects, group)
-    if (assemblyCsgCacheRef.current.get(groupId)?.sig === sig) return
-    if (cancelledAssemblyCsgRef.current.get(groupId) === sig) return
-
-    const quiet =
-      assemblyCsgNextRef.current.get(groupId)?.quiet ??
-      assemblyCsgWaitRef.current.get(groupId)?.quiet ??
-      true
-    assemblyCsgNextRef.current.delete(groupId)
-    const task = createGroupCsgTask(
-      {
-        type: "assembly",
-        objects: [group, ...descendantsOf(currentObjects, groupId)].map(
-          packSceneObject
-        ),
-        groupId,
-      },
-      quiet ? undefined : advanceLoadingProgress
-    )
-    assemblyCsgFlightRef.current.set(groupId, { sig, quiet, task })
-    if (!quiet) {
-      activeCsgTaskRef.current = task
-      setCanCancelCsgTask(true)
-      setLoadingText("Updating group...")
-    }
-    task.promise
-      .then(({ geometry, partCount }) => {
-        const latestObjects = objectsRef.current
-        const latest = latestObjects.find(
-          (object) => object.id === groupId && object.isAssembly
-        )
-        const latestSig =
-          latest && assemblyShowsUnifiedPreview(latestObjects, latest)
-            ? assemblyCsgSignature(latestObjects, latest)
-            : null
-        if (latestSig !== sig) {
-          geometry.dispose()
-          if (latestSig) {
-            assemblyCsgNextRef.current.set(groupId, { sig: latestSig, quiet })
-          }
-          return
-        }
-        const prev = assemblyCsgCacheRef.current.get(groupId)
-        assemblyCsgCacheRef.current.set(groupId, { sig, geometry, partCount })
-        const shown = shownAssemblyGeometry(groupId)
-        if (
-          prev &&
-          prev.geometry !== geometry &&
-          prev.geometry !== shown
-        ) {
-          prev.geometry.dispose()
-        }
-        cancelledAssemblyCsgRef.current.delete(groupId)
-        setAssemblyCsgVersion((version) => version + 1)
-      })
-      .catch((error: unknown) => {
-        if (error instanceof Error && error.name === "AbortError") {
-          cancelledAssemblyCsgRef.current.set(groupId, sig)
-        } else {
-          console.error(error)
-        }
-      })
-      .finally(() => {
-        if (assemblyCsgFlightRef.current.get(groupId)?.sig === sig) {
-          assemblyCsgFlightRef.current.delete(groupId)
-        }
-        if (activeCsgTaskRef.current === task) {
-          activeCsgTaskRef.current = null
-          setCanCancelCsgTask(false)
-        }
-        if (!quiet) setLoadingText("")
-        if (assemblyCsgNextRef.current.has(groupId)) {
-          assemblyCsgNextRef.current.delete(groupId)
-          runAssemblyCsg(groupId)
-        }
-      })
-  }, [])
-
-  const requestAssemblyCsg = React.useCallback(
-    (groupId: string, options?: { quiet?: boolean }) => {
-      const quiet = Boolean(options?.quiet)
-      const currentObjects = objectsRef.current
-      const group = currentObjects.find(
-        (object) => object.id === groupId && object.isAssembly
-      )
-      if (!group || !assemblyShowsUnifiedPreview(currentObjects, group)) return
-      const sig = assemblyCsgSignature(currentObjects, group)
-      if (assemblyCsgCacheRef.current.get(groupId)?.sig === sig) return
-      if (cancelledAssemblyCsgRef.current.get(groupId) === sig) return
-
-      const flight = assemblyCsgFlightRef.current.get(groupId)
-      if (flight) {
-        if (flight.sig !== sig) {
-          assemblyCsgNextRef.current.set(groupId, { sig, quiet })
-        }
-        return
-      }
-
-      const waiting = assemblyCsgWaitRef.current.get(groupId)
-      if (waiting?.sig === sig) return
-      if (waiting) window.clearTimeout(waiting.timer)
-      const timer = window.setTimeout(() => {
-        assemblyCsgWaitRef.current.delete(groupId)
-        runAssemblyCsg(groupId)
-      }, 150)
-      assemblyCsgWaitRef.current.set(groupId, { sig, quiet, timer })
-    },
-    [runAssemblyCsg]
-  )
 
   const [showGrid, setShowGrid] = React.useState(true)
   const [showScaleRef, setShowScaleRef] = React.useState(false)
@@ -769,7 +658,6 @@ export function AddHoleModelViewer() {
     },
   })
 
-  const objectsRef = React.useRef(objects)
   const selectedIdsRef = React.useRef(selectedIds)
   React.useEffect(() => {
     setDiagnosticSceneStatsProvider(() => {
@@ -1009,7 +897,6 @@ export function AddHoleModelViewer() {
   )
 
   React.useEffect(() => {
-    void loadTextFont("lato_bold")
     return onTextFontLoaded((loadedFontId) => {
       commitObjects(
         (prev) =>
@@ -1035,249 +922,28 @@ export function AddHoleModelViewer() {
   // ========================================================================
   // GROUP ISOLATE MODE (NEVER TOUCHES CAMERA)
   // ========================================================================
-  const enterGroupIsolation = React.useCallback(
-    (groupId: string, initialChildIndex?: number) => {
-      if (editingGroupState) return
-      const grp = objects.find((o) => o.id === groupId)
-      const mesh = sceneRef.current?.meshMap.get(groupId)
-      if (!grp?.groupChildren?.length || !mesh) return
-
-      mesh.updateMatrixWorld(true)
-      const { cx, cy, minZ } = grp.groupOriginWorld || { cx: 0, cy: 0, minZ: 0 }
-      const toGroupLocal = new THREE.Matrix4().makeTranslation(-cx, -cy, -minZ)
-      const fullDelta = mesh.matrixWorld.clone().multiply(toGroupLocal)
-
-      const editableChildren: SceneObject[] = grp.groupChildren.map((c, idx) => {
-        const g = c.geometry.clone()
-        g.applyMatrix4(fullDelta)
-        g.computeBoundingBox()
-        const bb = g.boundingBox!
-        const pcx = (bb.min.x + bb.max.x) / 2
-        const pcy = (bb.min.y + bb.max.y) / 2
-        const pminZ = bb.min.z
-        g.translate(-pcx, -pcy, -pminZ)
-        g.computeBoundingBox()
-        const b2 = g.boundingBox!
-        return {
-          id: uid(`gchild_${idx}`),
-          name: c.name,
-          color: c.color,
-          opacity: c.opacity ?? 1,
-          isHole: Boolean(c.isHole),
-          partCount: connectedComponentCount(g),
-          visible: c.visible !== false,
-          isGroupMember: true,
-          geometry: g,
-          baseDim: {
-            x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
-            y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
-            z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
-          },
-          scale: { sx: 1, sy: 1, sz: 1 },
-          pos: {
-            x: Number((pcx / 10).toFixed(2)),
-            y: Number((pcy / 10).toFixed(2)),
-            z: Number((pminZ / 10).toFixed(2)),
-          },
-          rot: { x: 0, y: 0, z: 0 },
-        }
-      })
-
-      const others = objects.filter((o) => o.id !== groupId)
-      pushPast(makeSnapshot(objects, editingGroupState, selectedIds))
-      setEditingGroupState({
-        groupId: grp.id,
-        groupName: grp.name,
-        groupIndex: objects.findIndex((o) => o.id === grp.id),
-        isHole: Boolean(grp.isHole),
-        originalGroup: cloneSceneObject(grp),
-        children: editableChildren,
-        otherObjects: others,
-      })
-
-      setObjects([
-        ...editableChildren,
-        ...others.map((o) => ({ ...o, isGhostContext: true })),
-      ])
-      setSceneStructureRevision((revision) => revision + 1)
-      const targetChild =
-        editableChildren[initialChildIndex ?? 0] || editableChildren[0]
-      setSelectedIds(targetChild ? [targetChild.id] : [])
-    },
-    [editingGroupState, objects, selectedIds, pushPast]
-  )
-
-  const cancelGroupIsolation = React.useCallback(() => {
-    const state = editingGroupStateRef.current
-    if (!state) return
-    activeCsgTaskRef.current?.cancel()
-    const restored = [...state.otherObjects]
-    restored.splice(
-      Math.max(0, Math.min(state.groupIndex, restored.length)),
-      0,
-      state.originalGroup
-    )
-    pushPast(
-      makeSnapshot(
-        objectsRef.current,
-        state,
-        selectedIdsRef.current,
-        currentFolderIdRef.current
-      )
-    )
-    editingGroupStateRef.current = null
-    setEditingGroupState(null)
-    commitObjects(() => restored, false)
-    setSelectedIds([state.originalGroup.id])
-    setLoadingText("")
-  }, [commitObjects, pushPast])
-
-  const exitGroupIsolation = React.useCallback(
-    async (nextSelectedIdsAfterExit?: string[]) => {
-      if (!editingGroupState || !sceneRef.current) return
-      const { groupId, groupName, groupIndex, otherObjects } = editingGroupState
-      const currentMembers = objects.filter((o) => o.isGroupMember)
-      const activeMembers = currentMembers.filter((o) => o.visible)
-      const solids = activeMembers.filter((t) => !t.isHole)
-
-      const getBakedWorldGeom = (o: SceneObject) => {
-        const mesh = sceneRef.current?.meshMap.get(o.id)
-        if (mesh) {
-          mesh.updateMatrixWorld(true)
-          const g = o.geometry.clone()
-          g.applyMatrix4(mesh.matrixWorld)
-          return g
-        }
-        const g = o.geometry.clone()
-        g.scale(o.scale.sx, o.scale.sy, o.scale.sz)
-        g.applyQuaternion(
-          new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(
-              THREE.MathUtils.degToRad(o.rot.x),
-              THREE.MathUtils.degToRad(o.rot.y),
-              THREE.MathUtils.degToRad(o.rot.z),
-              "ZYX"
-            )
-          )
-        )
-        g.translate(o.pos.x * 10, o.pos.y * 10, o.pos.z * 10)
-        return g
-      }
-
-      const allBakedChildren = currentMembers.map((m) => ({
-        name: m.name,
-        color: m.color,
-        opacity: m.opacity ?? 1,
-        isHole: Boolean(m.isHole),
-        visible: m.visible,
-        geometry: getBakedWorldGeom(m),
-      }))
-
-      if (!solids.length) {
-        pushPast(
-          makeSnapshot(
-            objectsRef.current,
-            editingGroupStateRef.current,
-            selectedIdsRef.current
-          )
-        )
-        editingGroupStateRef.current = null
-        setEditingGroupState(null)
-        commitObjects(() => otherObjects, false)
-        setSelectedIds(
-          nextSelectedIdsAfterExit ||
-            (otherObjects[0] ? [otherObjects[0].id] : [])
-        )
-        return
-      }
-
-      setLoadingText("Updating group...")
-      await new Promise((r) => setTimeout(r, 20))
-      try {
-        const bakedSolids = allBakedChildren.filter((c) => c.visible && !c.isHole)
-        const bakedHoles = allBakedChildren.filter((c) => c.visible && c.isHole)
-        const { geometry: resultGeom, partCount } = await runCsgTask({
-          type: "update",
-          solids: bakedSolids.map((child) => ({
-            geometry: packGeometry(child.geometry),
-            color: child.color,
-          })),
-          holes: bakedHoles.map((child) => ({
-            geometry: packGeometry(child.geometry),
-          })),
-        })
-        if (!isGroupColorTransparent(bakedSolids[0].color)) {
-        resultGeom.deleteAttribute("color")
-      }
-      resultGeom.computeBoundingBox()
-        const bb = resultGeom.boundingBox!
-        if (!isFinite(bb.min.x)) throw new Error("Empty boolean result")
-
-        const cx = (bb.min.x + bb.max.x) / 2
-        const cy = (bb.min.y + bb.max.y) / 2
-        const minZ = bb.min.z
-        resultGeom.translate(-cx, -cy, -minZ)
-        if (!isGroupColorTransparent(bakedSolids[0].color)) {
-        resultGeom.deleteAttribute("color")
-      }
-      resultGeom.computeBoundingBox()
-        const b2 = resultGeom.boundingBox!
-
-        const updatedGroup: SceneObject = {
-          id: groupId,
-          name: groupName,
-          color: bakedSolids[0].color,
-          opacity: bakedSolids[0].opacity ?? 1,
-          isHole: editingGroupState.isHole,
-          partCount,
-          groupChildren: allBakedChildren,
-          groupOriginWorld: { cx, cy, minZ },
-          visible: true,
-          geometry: resultGeom,
-          baseDim: {
-            x: Math.max(0.01, (b2.max.x - b2.min.x) / 10),
-            y: Math.max(0.01, (b2.max.y - b2.min.y) / 10),
-            z: Math.max(0.01, (b2.max.z - b2.min.z) / 10),
-          },
-          scale: { sx: 1, sy: 1, sz: 1 },
-          pos: {
-            x: Number((cx / 10).toFixed(2)),
-            y: Number((cy / 10).toFixed(2)),
-            z: Number((minZ / 10).toFixed(2)),
-          },
-          rot: { x: 0, y: 0, z: 0 },
-        }
-
-        pushPast(
-          makeSnapshot(
-            objectsRef.current,
-            editingGroupStateRef.current,
-            selectedIdsRef.current
-          )
-        )
-        editingGroupStateRef.current = null
-        setEditingGroupState(null)
-        commitObjects(() => {
-          const next = [...otherObjects]
-          next.splice(
-            Math.max(0, Math.min(groupIndex, next.length)),
-            0,
-            updatedGroup
-          )
-          return next
-        }, false)
-        setSelectedIds(nextSelectedIdsAfterExit || [groupId])
-      } catch (err) {
-        if (!(err instanceof Error && err.name === "AbortError")) {
-          console.error(err)
-          alert(t("app.err.booleanFailed"))
-        }
-      } finally {
-        setLoadingText("")
-      }
-    },
-    [editingGroupState, objects, commitObjects, pushPast]
-  )
+  const { enterGroupIsolation, cancelGroupIsolation, exitGroupIsolation } =
+    useGroupIsolation({
+      objects,
+      objectsRef,
+      selectedIds,
+      selectedIdsRef,
+      setSelectedIds,
+      editingGroupState,
+      editingGroupStateRef,
+      setEditingGroupState,
+      currentFolderIdRef,
+      sceneRef,
+      setObjects,
+      setSceneStructureRevision,
+      commitObjects,
+      pushPast,
+      activeCsgTaskRef,
+      runCsgTask,
+      setLoadingText,
+      onError: showErrorDialog,
+      t,
+    })
 
   const primarySelectedId = selectedIds[selectedIds.length - 1] || null
   const selectedObj = React.useMemo(
@@ -1861,264 +1527,66 @@ export function AddHoleModelViewer() {
     }
   }, [editingTextId, selectedIds])
 
-  const arrayParamsRef = React.useRef<ArrayParams>(arrayParams)
-  arrayParamsRef.current = arrayParams
-  const arrayHistoryRef = React.useRef<{
-    past: Array<{ params: ArrayParams; ts: number }>
-    future: Array<{ params: ArrayParams; ts: number }>
-    lastEditTs: number
-  }>({ past: [], future: [], lastEditTs: 0 })
-  const [arrayHistFlags, setArrayHistFlags] = React.useState({
-    canUndo: false,
-    canRedo: false,
+  const {
+    arrayParamsRef,
+    setArrayParamsWithHistory,
+    arrayCopyInfo,
+    handleOpenArray,
+    handleToggleArray,
+    handleResetArray,
+    effectiveHandleUndo,
+    effectiveHandleRedo,
+    effectiveHistFlags,
+    handleApplyArray,
+  } = useArrayState({
+    arrayParams,
+    setArrayParams,
+    toolMode,
+    setToolMode,
+    objects,
+    selectedIds,
+    setSelectedIds,
+    editingGroupState,
+    currentFolderId,
+    setEditingTextId,
+    setInspectorCollapsed,
+    histFlags,
+    handleUndo,
+    handleRedo,
+    getLastPastTs,
+    getLastFutureTs,
+    commitObjects,
+    revealClonedRootsRef,
+    assemblyCsgCacheRef,
+    cancelledAssemblyCsgRef,
+    runCsgTask,
+    setLoadingText,
   })
-  const syncArrayHistFlags = React.useCallback(() => {
-    setArrayHistFlags({
-      canUndo: arrayHistoryRef.current.past.length > 0,
-      canRedo: arrayHistoryRef.current.future.length > 0,
-    })
-  }, [])
-  const clearArrayHistory = React.useCallback(() => {
-    if (
-      arrayHistoryRef.current.past.length === 0 &&
-      arrayHistoryRef.current.future.length === 0 &&
-      arrayHistoryRef.current.lastEditTs === 0
-    ) {
-      return
-    }
-    arrayHistoryRef.current = { past: [], future: [], lastEditTs: 0 }
-    setArrayHistFlags({ canUndo: false, canRedo: false })
-  }, [])
 
-  const lastArrayModeRef = React.useRef<Exclude<ArrayParams["mode"], "off">>("linear")
-  if (arrayParams.mode !== "off") {
-    lastArrayModeRef.current = arrayParams.mode
-  }
-  const prevSelectedIdsRef = React.useRef<string[]>(selectedIds)
-  const suspendedArrayRef = React.useRef<{
-    ids: string[]
-    params: ArrayParams
+  const cutPlaneUndoRef = React.useRef<{
+    undo: () => void
+    redo: () => void
+    getLastPastTs: () => number
+    getLastFutureTs: () => number
+    canUndo: boolean
+    canRedo: boolean
   } | null>(null)
-
-  React.useEffect(() => {
-    const prevIds = prevSelectedIdsRef.current
-    prevSelectedIdsRef.current = selectedIds
-
-    if (toolMode !== "move") {
-      suspendedArrayRef.current = null
-      clearArrayHistory()
-      setArrayParams((prev) => (prev.mode === "off" ? prev : { ...prev, mode: "off" }))
+  const appHandleUndo = React.useCallback(() => {
+    const cp = cutPlaneUndoRef.current
+    if (cp?.canUndo && cp.getLastPastTs() >= getLastPastTs()) {
+      cp.undo()
       return
     }
-
-    if (selectedIds.length === 0) {
-      if (prevIds.length > 0 && arrayParamsRef.current.mode !== "off") {
-        suspendedArrayRef.current = {
-          ids: prevIds,
-          params: arrayParamsRef.current,
-        }
-      }
-      clearArrayHistory()
-      setArrayParams((prev) => (prev.mode === "off" ? prev : { ...prev, mode: "off" }))
+    effectiveHandleUndo()
+  }, [effectiveHandleUndo, getLastPastTs])
+  const appHandleRedo = React.useCallback(() => {
+    const cp = cutPlaneUndoRef.current
+    if (cp?.canRedo && cp.getLastFutureTs() >= getLastFutureTs()) {
+      cp.redo()
       return
     }
-
-    if (prevIds.length === 0 && suspendedArrayRef.current) {
-      const suspended = suspendedArrayRef.current
-      suspendedArrayRef.current = null
-      const sameSelection =
-        suspended.ids.length === selectedIds.length &&
-        (() => {
-          const prevSet = new Set(suspended.ids)
-          return selectedIds.every((id) => prevSet.has(id))
-        })()
-      if (arrayParamsRef.current.mode === "off" && sameSelection) {
-        arrayParamsRef.current = suspended.params
-        setArrayParams(suspended.params)
-      }
-    }
-  }, [toolMode, selectedIds, clearArrayHistory])
-
-  React.useEffect(() => {
-    if (arrayParams.mode === "off") {
-      clearArrayHistory()
-    }
-  }, [arrayParams.mode, clearArrayHistory])
-
-  const setArrayParamsWithHistory = React.useCallback<
-    React.Dispatch<React.SetStateAction<ArrayParams>>
-  >(
-    (updater) => {
-      setArrayParams((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater
-        if (next === prev) return prev
-        if (next.mode === "off") {
-          suspendedArrayRef.current = null
-          arrayHistoryRef.current = { past: [], future: [], lastEditTs: 0 }
-          setTimeout(syncArrayHistFlags, 0)
-          arrayParamsRef.current = next
-          return next
-        }
-        if (prev.mode !== "off" && JSON.stringify(prev) !== JSON.stringify(next)) {
-          const now = Date.now()
-          if (
-            now - arrayHistoryRef.current.lastEditTs > 350 ||
-            prev.mode !== next.mode
-          ) {
-            arrayHistoryRef.current.past.push({ params: prev, ts: now })
-            if (arrayHistoryRef.current.past.length > 50) {
-              arrayHistoryRef.current.past.shift()
-            }
-            arrayHistoryRef.current.future = []
-            setTimeout(syncArrayHistFlags, 0)
-          }
-          arrayHistoryRef.current.lastEditTs = now
-        }
-        arrayParamsRef.current = next
-        return next
-      })
-    },
-    [syncArrayHistFlags]
-  )
-
-  const arrayCopyInfo = React.useMemo(() => {
-    if (toolMode !== "move" || arrayParams.mode === "off" || selectedIds.length === 0) {
-      return {
-        copies: 0,
-        total: 0,
-        capped: false,
-        effectiveRadiusMm: arrayParams.radialRadiusMm,
-        selectionSizeMm: undefined as Vec3 | undefined,
-      }
-    }
-    const roots = selectionRoots(objects, selectedIds).filter((r) => !r.isGhostContext)
-    if (!roots.length) {
-      return {
-        copies: 0,
-        total: 0,
-        capped: false,
-        effectiveRadiusMm: arrayParams.radialRadiusMm,
-        selectionSizeMm: undefined as Vec3 | undefined,
-      }
-    }
-    const bounds = computeSelectionBoundsMm(
-      objects,
-      roots.map((r) => r.id)
-    )
-    if (!bounds) {
-      return {
-        copies: 0,
-        total: 0,
-        capped: false,
-        effectiveRadiusMm: arrayParams.radialRadiusMm,
-        selectionSizeMm: undefined as Vec3 | undefined,
-      }
-    }
-    const res = computeArrayTransforms({
-      boundsCenterWorldMm: bounds.centerMm,
-      boundsSizeWorldMm: bounds.sizeMm,
-      localSizeMm: bounds.localSizeMm,
-      sourceWorldQuaternion: bounds.singleWorldQuat,
-      params: arrayParams,
-    })
-    return {
-      copies: res.copies.length,
-      total: res.totalRequestedCopies,
-      capped: res.capped,
-      effectiveRadiusMm: res.radiusMm ?? arrayParams.radialRadiusMm,
-      selectionSizeMm: {
-        x: bounds.sizeMm.x,
-        y: bounds.sizeMm.y,
-        z: bounds.sizeMm.z,
-      },
-    }
-  }, [toolMode, arrayParams, selectedIds, objects])
-
-  const handleOpenArray = React.useCallback(() => {
-    if (selectedIds.length === 0) return
-    setEditingTextId(null)
-    setToolMode("move")
-    setInspectorCollapsed(false)
-    setArrayParams((prev) =>
-      prev.mode === "off" ? { ...prev, mode: lastArrayModeRef.current } : prev
-    )
-  }, [selectedIds.length])
-
-  const handleToggleArray = React.useCallback(() => {
-    setArrayParams((prev) => {
-      if (prev.mode === "off") {
-        setInspectorCollapsed(false)
-        return { ...prev, mode: lastArrayModeRef.current }
-      }
-      suspendedArrayRef.current = null
-      return { ...prev, mode: "off" }
-    })
-  }, [])
-
-  const handleResetArray = React.useCallback(() => {
-    suspendedArrayRef.current = null
-    lastArrayModeRef.current = "linear"
-    arrayHistoryRef.current = { past: [], future: [], lastEditTs: 0 }
-    setArrayHistFlags({ canUndo: false, canRedo: false })
-    arrayParamsRef.current = DEFAULT_ARRAY_PARAMS
-    setArrayParams(DEFAULT_ARRAY_PARAMS)
-  }, [])
-
-  const effectiveHandleUndo = React.useCallback(() => {
-    const arrPast = arrayHistoryRef.current.past
-    if (
-      arrayParamsRef.current.mode !== "off" &&
-      arrPast.length > 0 &&
-      arrPast[arrPast.length - 1].ts >= getLastPastTs()
-    ) {
-      const entry = arrPast.pop()!
-      const next = entry.params
-      arrayHistoryRef.current.future.push({
-        params: arrayParamsRef.current,
-        ts: Date.now(),
-      })
-      arrayHistoryRef.current.lastEditTs = 0
-      arrayParamsRef.current = next
-      setArrayParams(next)
-      syncArrayHistFlags()
-      return
-    }
-    handleUndo()
-  }, [getLastPastTs, handleUndo, syncArrayHistFlags])
-
-  const effectiveHandleRedo = React.useCallback(() => {
-    const arrFuture = arrayHistoryRef.current.future
-    if (
-      arrayParamsRef.current.mode !== "off" &&
-      arrFuture.length > 0 &&
-      arrFuture[arrFuture.length - 1].ts >= getLastFutureTs()
-    ) {
-      const entry = arrFuture.pop()!
-      const next = entry.params
-      arrayHistoryRef.current.past.push({
-        params: arrayParamsRef.current,
-        ts: Date.now(),
-      })
-      arrayHistoryRef.current.lastEditTs = 0
-      arrayParamsRef.current = next
-      setArrayParams(next)
-      syncArrayHistFlags()
-      return
-    }
-    handleRedo()
-  }, [getLastFutureTs, handleRedo, syncArrayHistFlags])
-
-  const effectiveHistFlags = React.useMemo(
-    () => ({
-      canUndo:
-        histFlags.canUndo ||
-        (arrayParams.mode !== "off" && arrayHistFlags.canUndo),
-      canRedo:
-        histFlags.canRedo ||
-        (arrayParams.mode !== "off" && arrayHistFlags.canRedo),
-    }),
-    [histFlags.canUndo, histFlags.canRedo, arrayParams.mode, arrayHistFlags.canUndo, arrayHistFlags.canRedo]
-  )
+    effectiveHandleRedo()
+  }, [effectiveHandleRedo, getLastFutureTs])
 
   const acceptTransform = React.useCallback(
     (accept: (o: SceneObject) => SceneObject) => {
@@ -2275,37 +1743,7 @@ export function AddHoleModelViewer() {
     [commitObjects, editingGroupState]
   )
 
-  const handleSimplifySelected = async (percentOverride?: number, targetOverride?: SceneObject) => {
-    const target = targetOverride ?? selectedObj
-    if (!target) return
-    const targetId = target.id
-    const pct = typeof percentOverride === "number" ? percentOverride : simplifyPercent
-    trackToolUsed("simplify")
-    setLoadingText(`Simplifying mesh (${Math.round(pct)}%)...`)
-    await new Promise((r) => setTimeout(r, 20))
-    try {
-      const ratio = THREE.MathUtils.clamp(pct / 100, 0.05, 0.9)
-      const { geometry: simplifiedGeom, partCount } = await runCsgTask({
-        type: "simplify",
-        geometry: packGeometry(target.geometry),
-        ratio,
-      })
-      patchObject(targetId, (o) => ({
-        ...o,
-        geometry: simplifiedGeom,
-        partCount,
-      }))
-      setSimplifyOpen(false)
-    } catch (err) {
-      if (!(err instanceof Error && err.name === "AbortError")) {
-        console.error(err)
-        alert(t("app.err.simplifyFailed"))
-      }
-    } finally {
-      setLoadingText("")
-    }
-  }
-
+  const setBevelErrorRef = React.useRef<((msg: string | null) => void) | null>(null)
   const getUnbakedModifierNames = React.useCallback(
     (targets: SceneObject[]): string[] => {
       const names = new Set<string>()
@@ -2360,131 +1798,30 @@ export function AddHoleModelViewer() {
     [accent, getUnbakedModifierNames, t]
   )
 
-  const applyBakedMeshResult = (
-    o: SceneObject,
-    geometry: THREE.BufferGeometry,
-    partCount: number
-  ): SceneObject => ({
-    ...o,
-    geometry,
-    partCount,
-    isAssembly: false,
-    type: "mesh",
-    groupChildren: undefined,
-    groupOriginWorld: undefined,
-    inflateBaseGeometry: undefined,
-    inflateMm: undefined,
-    deformBaseGeometry: undefined,
-    deform: undefined,
-    hollowBaseGeometry: undefined,
-    hollowMm: undefined,
-    hollowOpenTop: undefined,
-    hollowOpenBottom: undefined,
-    hollowOpenTopMm: undefined,
-    hollowOpenBottomMm: undefined,
-    bevelBaseGeometry: undefined,
-    bevelModifiers: undefined,
-    baseDim: baseDimCmFromGeometry(geometry),
-    primitiveKind: undefined,
-    ...clearedPrimitiveEdgeFields(),
+  const {
+    handleSimplifySelected,
+    handleRemeshSelected,
+    handleAutoRepairMesh,
+    handleClayPolishSelected,
+    watertightIssue,
+    highPolyObj,
+    setDismissedHighPolyIds,
+  } = useMeshOps({
+    objects,
+    selectedIds,
+    selectedObj,
+    simplifyPercent,
+    repairingMesh,
+    setRepairingMesh,
+    setSimplifyOpen,
+    setLoadingText,
+    onClearBevelError: () => setBevelErrorRef.current?.(null),
+    patchObject,
+    confirmBakeModifiersIfNeeded,
+    runCsgTask,
+    onError: showErrorDialog,
+    t,
   })
-
-  const handleRemeshSelected = async (
-    targetObj: SceneObject,
-    targetTriangleLevel: number
-  ): Promise<boolean> => {
-    if (!(await confirmBakeModifiersIfNeeded([targetObj]))) return false
-    setLoadingText("Remeshing mesh...")
-    await new Promise((r) => setTimeout(r, 20))
-    try {
-      const { geometry, partCount } = await runCsgTask({
-        type: "remesh",
-        geometry: packGeometry(targetObj.geometry),
-        scale: { ...targetObj.scale },
-        targetTriangleLevel,
-        preserveHardEdges: false,
-      })
-      patchObject(targetObj.id, (o) => applyBakedMeshResult(o, geometry, partCount), true)
-      return true
-    } catch (err) {
-      if (!(err instanceof Error && err.name === "AbortError")) {
-        console.error(err)
-        alert(err instanceof Error ? err.message : "Remesh failed.")
-      }
-      return false
-    } finally {
-      setLoadingText("")
-    }
-  }
-
-  const watertightIssue = useWatertightCheck(
-    selectedIds.length === 1 ? selectedObj : null
-  )
-
-  const [dismissedHighPolyIds, setDismissedHighPolyIds] = React.useState<Set<string>>(
-    () => new Set()
-  )
-  const highPolyObj = React.useMemo(() => {
-    const ok = (o: SceneObject) =>
-      !o.isAssembly && !dismissedHighPolyIds.has(o.id) && getTriangleCount(o.geometry) > 400000
-    if (selectedObj && ok(selectedObj)) return selectedObj
-    if (selectedObj) return null
-    return objects.find(ok) ?? null
-  }, [objects, selectedObj, dismissedHighPolyIds])
-
-  const handleAutoRepairMesh = async (targetObj: SceneObject): Promise<boolean> => {
-    if (repairingMesh) return false
-    if (!(await confirmBakeModifiersIfNeeded([targetObj]))) return false
-    setRepairingMesh(true)
-    setLoadingText(t("watertight.repairing"))
-    await new Promise((r) => setTimeout(r, 20))
-    try {
-      const { geometry, partCount } = await runCsgTask({
-        type: "repairMesh",
-        geometry: packGeometry(targetObj.geometry),
-        scale: { ...targetObj.scale },
-      })
-      patchObject(targetObj.id, (o) => applyBakedMeshResult(o, geometry, partCount), true)
-      setBevelError(null)
-      return true
-    } catch (err) {
-      if (!(err instanceof Error && err.name === "AbortError")) {
-        console.error(err)
-        alert(err instanceof Error ? err.message : t("watertight.repairFailed"))
-      }
-      return false
-    } finally {
-      setRepairingMesh(false)
-      setLoadingText("")
-    }
-  }
-
-  const handleClayPolishSelected = async (
-    targetObj: SceneObject,
-    strength: number
-  ): Promise<boolean> => {
-    if (!(await confirmBakeModifiersIfNeeded([targetObj]))) return false
-    setLoadingText("Polishing mesh...")
-    await new Promise((r) => setTimeout(r, 20))
-    try {
-      const { geometry, partCount } = await runCsgTask({
-        type: "clayPolish",
-        geometry: packGeometry(targetObj.geometry),
-        scale: { ...targetObj.scale },
-        strength,
-      })
-      patchObject(targetObj.id, (o) => applyBakedMeshResult(o, geometry, partCount), true)
-      return true
-    } catch (err) {
-      if (!(err instanceof Error && err.name === "AbortError")) {
-        console.error(err)
-        alert(err instanceof Error ? err.message : "Clay Polish failed.")
-      }
-      return false
-    } finally {
-      setLoadingText("")
-    }
-  }
 
   const [unlinkPrompt, setUnlinkPrompt] = React.useState<{
     objectId: string
@@ -2627,6 +1964,7 @@ export function AddHoleModelViewer() {
       })
     })
   }, [])
+  revealClonedRootsRef.current = revealClonedRoots
 
   const commitClonedTree = React.useCallback(
     (
@@ -2861,272 +2199,6 @@ export function AddHoleModelViewer() {
     }
     cloneSelectionWithDelta()
   }, [cloneSelectionWithDelta, objects, selectedIds])
-
-  const handleApplyArray = React.useCallback(() => {
-    if (arrayParams.mode === "off" || !selectedIds.length) return
-    trackToolUsed("array")
-    const inGroup = Boolean(editingGroupState)
-
-    if (!inGroup) {
-      const roots = selectionRoots(objects, selectedIds).filter((r) => !r.isGhostContext)
-      if (!roots.length) return
-      const rootIds = roots.map((r) => r.id)
-      const bounds = computeSelectionBoundsMm(objects, rootIds)
-      if (!bounds) return
-      const result = computeArrayTransforms({
-        boundsCenterWorldMm: bounds.centerMm,
-        boundsSizeWorldMm: bounds.sizeMm,
-        localSizeMm: bounds.localSizeMm,
-        sourceWorldQuaternion: bounds.singleWorldQuat,
-        params: arrayParams,
-      })
-      if (!result.copies.length) return
-
-      const linkedIdBySourceId = new Map<string, string>()
-      if (arrayParams.linkInstances) {
-        for (const r of roots) {
-          linkedIdBySourceId.set(r.id, r.instanceGroupId ?? uid("inst"))
-        }
-      }
-
-      const updatedSources = objects.map((o) => {
-        const nextInst = linkedIdBySourceId.get(o.id)
-        if (!nextInst || o.instanceGroupId === nextInst) return o
-        return { ...o, instanceGroupId: nextInst }
-      })
-
-      const namePool: SceneObject[] = [...updatedSources]
-      const allClones: SceneObject[] = []
-      const allClonedRootIds: string[] = []
-      const allSourceIdByCloneId = new Map<string, string>()
-
-      for (const copy of result.copies) {
-        const { clones, rootCloneIds, sourceIdByCloneId } = duplicateSelectionTree(
-          updatedSources,
-          rootIds,
-          currentFolderId,
-          uid,
-          { x: 0, y: 0 },
-          namePool
-        )
-        const cloneRootSet = new Set(rootCloneIds)
-        const transformedClones = clones.map((clone) => {
-          const srcId = sourceIdByCloneId.get(clone.id)
-          if (srcId) allSourceIdByCloneId.set(clone.id, srcId)
-          if (!cloneRootSet.has(clone.id) || !srcId) return clone
-          const srcRoot = updatedSources.find((o) => o.id === srcId)
-          if (!srcRoot) return clone
-          const targetWorld = copy.deltaMatrix
-            .clone()
-            .multiply(worldMatrixOf(updatedSources, srcRoot))
-          const moved = applyWorldMatrixToObject(updatedSources, clone, targetWorld)
-          return {
-            ...moved,
-            instanceGroupId: arrayParams.linkInstances
-              ? linkedIdBySourceId.get(srcId)
-              : undefined,
-          }
-        })
-        allClones.push(...transformedClones)
-        allClonedRootIds.push(...rootCloneIds)
-        namePool.push(...transformedClones)
-      }
-
-      if (!allClones.length) return
-
-      const combinedObjects = [...updatedSources, ...allClones]
-      const allRootIds = [...rootIds, ...allClonedRootIds]
-      const shouldGroup =
-        arrayParams.groupResult &&
-        allRootIds.length >= 2 &&
-        canGroupSelection(combinedObjects, allRootIds, currentFolderId)
-
-      const groupId = shouldGroup ? uid("grp") : null
-      const groupName = shouldGroup ? nextGroupName(combinedObjects) : ""
-      const centerMm = shouldGroup
-        ? selectionBBoxCenterInParent(combinedObjects, allRootIds, currentFolderId)
-        : null
-      const finalPreviewObjects =
-        shouldGroup && groupId && centerMm
-          ? groupSelectionAtCenter(
-              combinedObjects,
-              allRootIds,
-              currentFolderId,
-              groupId,
-              groupName,
-              centerMm
-            )
-          : combinedObjects
-
-      const missingCsg: Array<{ asm: SceneObject; sig: string }> = []
-      for (const asm of allClones) {
-        if (!asm.isAssembly || !assemblyShowsUnifiedPreview(finalPreviewObjects, asm)) {
-          continue
-        }
-        const sig = assemblyCsgSignature(finalPreviewObjects, asm)
-        const srcId = allSourceIdByCloneId.get(asm.id)
-        const srcAsm = srcId ? updatedSources.find((o) => o.id === srcId && o.isAssembly) : undefined
-        const cached = srcId ? assemblyCsgCacheRef.current.get(srcId) : undefined
-        if (
-          cached &&
-          srcAsm &&
-          cached.sig === assemblyCsgSignature(updatedSources, srcAsm)
-        ) {
-          assemblyCsgCacheRef.current.set(asm.id, {
-            sig,
-            geometry: cached.geometry.clone(),
-            partCount: cached.partCount,
-          })
-          cancelledAssemblyCsgRef.current.delete(asm.id)
-        } else {
-          missingCsg.push({ asm, sig })
-        }
-      }
-
-      if (shouldGroup && groupId) {
-        const newGroup = finalPreviewObjects.find((o) => o.id === groupId)
-        if (newGroup && assemblyHasVisibleHole(finalPreviewObjects, groupId)) {
-          const hasVisibleSolids = descendantsOf(finalPreviewObjects, groupId).some(
-            (child) =>
-              !child.isAssembly &&
-              !child.isGhostContext &&
-              isVisibleWithinAssembly(finalPreviewObjects, child, groupId) &&
-              !isHoleWithinAssembly(finalPreviewObjects, child, groupId)
-          )
-          if (hasVisibleSolids) {
-            missingCsg.push({
-              asm: newGroup,
-              sig: assemblyCsgSignature(finalPreviewObjects, newGroup),
-            })
-          }
-        }
-      }
-
-      const finishCommit = () => {
-        commitObjects(() => finalPreviewObjects)
-        if (shouldGroup && groupId) {
-          setSelectedIds([groupId])
-        } else {
-          setSelectedIds(allRootIds)
-          revealClonedRoots(allClonedRootIds)
-        }
-        suspendedArrayRef.current = null
-        setArrayParams((prev) => ({ ...prev, mode: "off" }))
-      }
-
-      if (!missingCsg.length) {
-        finishCommit()
-        return
-      }
-
-      void (async () => {
-        setLoadingText("Updating group...")
-        try {
-          for (const { asm, sig } of missingCsg) {
-            const subset = [asm, ...descendantsOf(finalPreviewObjects, asm.id)]
-            const { geometry, partCount } = await runCsgTask({
-              type: "assembly",
-              objects: subset.map(packSceneObject),
-              groupId: asm.id,
-            })
-            assemblyCsgCacheRef.current.set(asm.id, {
-              sig,
-              geometry,
-              partCount,
-            })
-            cancelledAssemblyCsgRef.current.delete(asm.id)
-          }
-          finishCommit()
-        } catch (error) {
-          if (error instanceof Error && error.name === "AbortError") {
-            for (const clone of allClones) {
-              releaseSceneObjectGeometrySlots(clone)
-            }
-            return
-          }
-          console.error(error)
-          finishCommit()
-        } finally {
-          setLoadingText("")
-        }
-      })()
-      return
-    }
-
-    // Inside group isolation
-    const sources = objects.filter((o) => selectedIds.includes(o.id) && !o.isGhostContext)
-    if (!sources.length) return
-    const sourceIds = sources.map((o) => o.id)
-    const bounds = computeSelectionBoundsMm(objects, sourceIds)
-    if (!bounds) return
-    const result = computeArrayTransforms({
-      boundsCenterWorldMm: bounds.centerMm,
-      boundsSizeWorldMm: bounds.sizeMm,
-      localSizeMm: bounds.localSizeMm,
-      sourceWorldQuaternion: bounds.singleWorldQuat,
-      params: arrayParams,
-    })
-    if (!result.copies.length) return
-
-    const linkedIdBySourceId = new Map<string, string>()
-    if (arrayParams.linkInstances) {
-      for (const s of sources) {
-        linkedIdBySourceId.set(s.id, s.instanceGroupId ?? uid("inst"))
-      }
-    }
-    const updatedSources = objects.map((o) => {
-      const nextInst = linkedIdBySourceId.get(o.id)
-      if (!nextInst || o.instanceGroupId === nextInst) return o
-      return { ...o, instanceGroupId: nextInst }
-    })
-
-    const namePool = [...updatedSources]
-    const allClones: SceneObject[] = []
-    for (let cIdx = 0; cIdx < result.copies.length; cIdx++) {
-      const copy = result.copies[cIdx]
-      for (let i = 0; i < sources.length; i++) {
-        const src = sources[i]
-        const nextName = nextCopyName(src.name, namePool)
-        const baseClone: SceneObject = {
-          ...src,
-          id: uid(`arr_${cIdx}_${i}`),
-          name: nextName,
-          geometry: src.geometry.clone(),
-          scale: { ...src.scale },
-          pos: { ...src.pos },
-          rot: { ...src.rot },
-          baseDim: { ...src.baseDim },
-          isGroupMember: true,
-          isGhostContext: false,
-          groupChildren: undefined,
-          instanceGroupId: arrayParams.linkInstances
-            ? linkedIdBySourceId.get(src.id)
-            : undefined,
-        }
-        const targetWorld = copy.deltaMatrix
-          .clone()
-          .multiply(worldMatrixOf(updatedSources, src))
-        const moved = applyWorldMatrixToObject(updatedSources, baseClone, targetWorld)
-        allClones.push(moved)
-        namePool.push(moved)
-      }
-    }
-    if (!allClones.length) return
-    const cloneIds = allClones.map((c) => c.id)
-    commitObjects(() => [...updatedSources, ...allClones])
-    setSelectedIds([...sourceIds, ...cloneIds])
-    revealClonedRoots(cloneIds)
-    suspendedArrayRef.current = null
-    setArrayParams((prev) => ({ ...prev, mode: "off" }))
-  }, [
-    arrayParams,
-    selectedIds,
-    editingGroupState,
-    objects,
-    currentFolderId,
-    commitObjects,
-    revealClonedRoots,
-  ])
 
   const copySelected = React.useCallback(() => {
     if (!selectedIds.length) return
@@ -3517,8 +2589,8 @@ export function AddHoleModelViewer() {
     copySelected,
     cutSelected,
     pasteSelected,
-    handleUndo: effectiveHandleUndo,
-    handleRedo: effectiveHandleRedo,
+    handleUndo: appHandleUndo,
+    handleRedo: appHandleRedo,
     duplicateSelected,
     requestDeleteObjects,
     handleDropToPlate,
@@ -3585,7 +2657,7 @@ export function AddHoleModelViewer() {
   const handleImportRefModel = async (file: File) => {
     const ext = file.name.split(".").pop()?.toLowerCase() || ""
     if (!["stl", "3mf", "obj", "glb", "gltf", "step", "stp"].includes(ext)) {
-      alert(t("app.err.refFormats"))
+      showErrorDialog(t("app.err.refFormats"))
       return
     }
     setLoadingText(t("app.loading.ref", { name: file.name }))
@@ -3637,7 +2709,7 @@ export function AddHoleModelViewer() {
       trackImport("ref_model", file.size)
     } catch (err: any) {
       if (err?.name !== "AbortError") {
-        alert(err?.message || t("app.err.refImport"))
+        showErrorDialog(err?.message || t("app.err.refImport"))
       }
     } finally {
       if (activeImportAbortRef.current === abortController) {
@@ -3865,6 +2937,12 @@ export function AddHoleModelViewer() {
     setCutToolMode,
     cutPlaneState,
     setCutPlaneState,
+    setCutPlaneStateLive,
+    cutPlaneHistFlags,
+    handleUndoCutPlane,
+    handleRedoCutPlane,
+    getLastCutPlanePastTs,
+    getLastCutPlaneFutureTs,
     planeCutConnectorState,
     setPlaneCutConnectorState,
     organicCutState,
@@ -3900,6 +2978,21 @@ export function AddHoleModelViewer() {
     sceneRef,
     t,
   })
+  cutPlaneUndoRef.current = {
+    undo: handleUndoCutPlane,
+    redo: handleRedoCutPlane,
+    getLastPastTs: getLastCutPlanePastTs,
+    getLastFutureTs: getLastCutPlaneFutureTs,
+    canUndo: cutPlaneHistFlags.canUndo,
+    canRedo: cutPlaneHistFlags.canRedo,
+  }
+  const appHistFlags = React.useMemo(
+    () => ({
+      canUndo: effectiveHistFlags.canUndo || cutPlaneHistFlags.canUndo,
+      canRedo: effectiveHistFlags.canRedo || cutPlaneHistFlags.canRedo,
+    }),
+    [effectiveHistFlags, cutPlaneHistFlags]
+  )
 
   const {
     bevelObjectId,
@@ -3932,6 +3025,7 @@ export function AddHoleModelViewer() {
     handleBevelSelectEdgesForDrag,
     handleBakeBevel,
     handleResetBevel,
+    bevelProps,
   } = useBevelActions({
     objectsRef,
     selectedIds,
@@ -3942,6 +3036,7 @@ export function AddHoleModelViewer() {
     setConfirmDialog,
     t,
   })
+  setBevelErrorRef.current = setBevelError
 
   const handleSplitSelected = async () => {
     if (!selectedObj || !sceneRef.current) return
@@ -4071,7 +3166,7 @@ export function AddHoleModelViewer() {
           }
         }
       } catch (error) {
-        alert(error instanceof Error ? error.message : t("app.err.splitGroup"))
+        showErrorDialog(error instanceof Error ? error.message : t("app.err.splitGroup"))
         return
       }
 
@@ -4126,7 +3221,7 @@ export function AddHoleModelViewer() {
           )
           result.computeBoundingBox()
           if (!result.boundingBox || result.boundingBox.isEmpty()) {
-            alert(t("app.err.splitEmpty"))
+            showErrorDialog(t("app.err.splitEmpty"))
             return
           }
           newItems = makeSplitItems(splitGeometryIntoParts(result), {
@@ -4152,7 +3247,7 @@ export function AddHoleModelViewer() {
               )
             })
         } catch (error) {
-          alert(
+          showErrorDialog(
             error instanceof Error ? error.message : t("app.err.splitGroup")
           )
           return
@@ -4376,8 +3471,8 @@ export function AddHoleModelViewer() {
     } catch (error) {
       if (!(error instanceof Error && error.name === "AbortError")) {
         console.error(error)
-        alert(
-          `Unify failed Ă˘â‚¬â€ť ${error instanceof Error ? error.message : "ensure the solid and hole meshes are valid."}`
+        showErrorDialog(
+          `Unify failed - ${error instanceof Error ? error.message : "ensure the solid and hole meshes are valid."}`
         )
       }
     } finally {
@@ -4389,273 +3484,15 @@ export function AddHoleModelViewer() {
     if (selectedObj) void handleUnifyGroup(selectedObj.id)
   }
 
-  const handleMirrorAxis = async (
-    axis: "x" | "y" | "z",
-    space: "local" | "global" = "local"
-  ) => {
-    if (!selectedIds.length) return
-    const snapshot = objectsRef.current
-    const targetIds = [...selectedIds]
-    const targets = snapshot.filter((o) => targetIds.includes(o.id))
-    if (!(await confirmBakeModifiersIfNeeded(targets))) return
-    setLoadingText("Mirroring...")
-    await new Promise((r) => setTimeout(r, 20))
-    try {
-      if (space === "global") {
-        const axisIdx = axis === "x" ? 0 : axis === "y" ? 1 : 2
-        const nextObjects = snapshot.map((orig) => {
-          if (!targetIds.includes(orig.id) || orig.isAssembly || !orig.geometry?.attributes.position?.count) return orig
-          const g = orig.geometry.clone()
-          const rotQuat = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(
-              THREE.MathUtils.degToRad(orig.rot.x),
-              THREE.MathUtils.degToRad(orig.rot.y),
-              THREE.MathUtils.degToRad(orig.rot.z),
-              "ZYX"
-            )
-          )
-          const mat = new THREE.Matrix4().compose(
-            new THREE.Vector3(
-              axis === "x" ? orig.pos.x * 10 : 0,
-              axis === "y" ? orig.pos.y * 10 : 0,
-              axis === "z" ? orig.pos.z * 10 : 0
-            ),
-            rotQuat,
-            new THREE.Vector3(orig.scale.sx, orig.scale.sy, orig.scale.sz)
-          )
-          g.applyMatrix4(mat)
-          const gNonIdx = g.index ? g.toNonIndexed() : g.clone()
-          g.dispose()
-          if (!gNonIdx.getAttribute("normal")) gNonIdx.computeVertexNormals()
-          const posAttr = gNonIdx.getAttribute("position") as THREE.BufferAttribute
-          const normAttr = gNonIdx.getAttribute("normal") as THREE.BufferAttribute
-          for (let i = 0; i < posAttr.count; i++) {
-            posAttr.setComponent(i, axisIdx, -posAttr.getComponent(i, axisIdx))
-            normAttr.setComponent(i, axisIdx, -normAttr.getComponent(i, axisIdx))
-          }
-          for (let i = 0; i + 2 < posAttr.count; i += 3) {
-            const x1 = posAttr.getX(i + 1), y1 = posAttr.getY(i + 1), z1 = posAttr.getZ(i + 1)
-            const x2 = posAttr.getX(i + 2), y2 = posAttr.getY(i + 2), z2 = posAttr.getZ(i + 2)
-            posAttr.setXYZ(i + 1, x2, y2, z2)
-            posAttr.setXYZ(i + 2, x1, y1, z1)
-            const nx1 = normAttr.getX(i + 1), ny1 = normAttr.getY(i + 1), nz1 = normAttr.getZ(i + 1)
-            const nx2 = normAttr.getX(i + 2), ny2 = normAttr.getY(i + 2), nz2 = normAttr.getZ(i + 2)
-            normAttr.setXYZ(i + 1, nx2, ny2, nz2)
-            normAttr.setXYZ(i + 2, nx1, ny1, nz1)
-          }
-          posAttr.needsUpdate = true
-          normAttr.needsUpdate = true
-          gNonIdx.computeBoundingBox()
-          const bb = gNonIdx.boundingBox
-          const center = new THREE.Vector3()
-          const size = new THREE.Vector3()
-          if (bb && !bb.isEmpty()) {
-            bb.getCenter(center)
-            bb.getSize(size)
-            // Recenter geometry on the flipped axis so pos[axis] reflects cleanly
-            gNonIdx.translate(
-              axis === "x" ? -center.x : 0,
-              axis === "y" ? -center.y : 0,
-              axis === "z" ? -center.z : 0
-            )
-          }
-          return {
-            ...applyBakedMeshResult(orig, gNonIdx, orig.partCount ?? 1),
-            pos: { ...orig.pos, [axis]: center[axis] / 10 },
-            rot: { x: 0, y: 0, z: 0 },
-            scale: { sx: 1, sy: 1, sz: 1 },
-          }
-        })
-        commitObjects(() => nextObjects)
-        return
-      }
-      const mirrored = await mirrorSceneObjectsAsync(
-        snapshot,
-        targetIds,
-        axis,
-        async (geometry, ax, recenter) => {
-          const res = await runCsgTask({
-            type: "mirror",
-            geometry: packGeometry(geometry),
-            axis: ax,
-            recenter,
-          })
-          return res.geometry
-        }
-      )
-      commitObjects(() => mirrored)
-    } catch (err) {
-      if (!(err instanceof Error && err.name === "AbortError")) {
-        console.error(err)
-        alert(err instanceof Error ? err.message : "Mirror failed.")
-      }
-    } finally {
-      setLoadingText("")
-    }
-  }
-
-  const handleSymmetrizeAxis = async (
-    axis: "x" | "y" | "z",
-    space: "local" | "global" = "local"
-  ) => {
-    if (!selectedIds.length) return
-    const snapshot = objectsRef.current
-    const targetIds = [...selectedIds]
-    const targets = snapshot.filter((o) => targetIds.includes(o.id))
-    if (!(await confirmBakeModifiersIfNeeded(targets))) return
-    setLoadingText("Symmetrizing...")
-    await new Promise((r) => setTimeout(r, 20))
-    try {
-      if (space === "global") {
-        let changed = false
-        const nextObjects: SceneObject[] = []
-        for (const orig of snapshot) {
-          if (!targetIds.includes(orig.id) || orig.isAssembly || !orig.geometry?.attributes.position?.count) {
-            nextObjects.push(orig)
-            continue
-          }
-          const a = orig.geometry.clone()
-          const rotQuat = new THREE.Quaternion().setFromEuler(
-            new THREE.Euler(
-              THREE.MathUtils.degToRad(orig.rot.x),
-              THREE.MathUtils.degToRad(orig.rot.y),
-              THREE.MathUtils.degToRad(orig.rot.z),
-              "ZYX"
-            )
-          )
-          const mat = new THREE.Matrix4().compose(
-            new THREE.Vector3(
-              axis === "x" ? orig.pos.x * 10 : 0,
-              axis === "y" ? orig.pos.y * 10 : 0,
-              axis === "z" ? orig.pos.z * 10 : 0
-            ),
-            rotQuat,
-            new THREE.Vector3(orig.scale.sx, orig.scale.sy, orig.scale.sz)
-          )
-          a.applyMatrix4(mat)
-          const aNonIdx = a.index ? a.toNonIndexed() : a.clone()
-          a.dispose()
-          if (!aNonIdx.getAttribute("normal")) aNonIdx.computeVertexNormals()
-
-          let aHalf = aNonIdx
-          aHalf.computeBoundingBox()
-          const bb = aHalf.boundingBox
-          if (bb && !bb.isEmpty() && bb.min[axis] < -1e-4 && bb.max[axis] > 1e-4) {
-            const size = new THREE.Vector3()
-            bb.getSize(size)
-            const center = new THREE.Vector3()
-            bb.getCenter(center)
-            const margin = Math.max(size.x, size.y, size.z, 1) * 0.5 + 10
-            const keepNegative = false
-            const span = (keepNegative ? bb.max[axis] : -bb.min[axis]) + margin
-            const boxW = axis === "x" ? span : size.x + margin * 2
-            const boxH = axis === "y" ? span : size.y + margin * 2
-            const boxD = axis === "z" ? span : size.z + margin * 2
-            const cutBox = new THREE.BoxGeometry(boxW, boxH, boxD)
-            cutBox.translate(
-              axis === "x" ? (keepNegative ? span / 2 : -span / 2) : center.x,
-              axis === "y" ? (keepNegative ? span / 2 : -span / 2) : center.y,
-              axis === "z" ? (keepNegative ? span / 2 : -span / 2) : center.z
-            )
-            try {
-              const cutRes = await runCsgTask({
-                type: "update",
-                solids: [{ geometry: packGeometry(aHalf), color: orig.color }],
-                holes: [{ geometry: packGeometry(cutBox) }],
-              })
-              const nextHalf = cutRes.geometry.index
-                ? cutRes.geometry.toNonIndexed()
-                : cutRes.geometry
-              if (cutRes.geometry.index) cutRes.geometry.dispose()
-              if (!nextHalf.getAttribute("normal")) nextHalf.computeVertexNormals()
-              aHalf.dispose()
-              aHalf = nextHalf
-            } finally {
-              cutBox.dispose()
-            }
-          }
-
-          const bNonIdx = aHalf.clone()
-          const posAttr = bNonIdx.getAttribute("position") as THREE.BufferAttribute
-          const normAttr = bNonIdx.getAttribute("normal") as THREE.BufferAttribute
-          const axisIdx = axis === "x" ? 0 : axis === "y" ? 1 : 2
-          for (let i = 0; i < posAttr.count; i++) {
-            posAttr.setComponent(i, axisIdx, -posAttr.getComponent(i, axisIdx))
-            normAttr.setComponent(i, axisIdx, -normAttr.getComponent(i, axisIdx))
-          }
-          // Reverse triangle winding so mirrored faces point outward
-          for (let i = 0; i + 2 < posAttr.count; i += 3) {
-            const x1 = posAttr.getX(i + 1), y1 = posAttr.getY(i + 1), z1 = posAttr.getZ(i + 1)
-            const x2 = posAttr.getX(i + 2), y2 = posAttr.getY(i + 2), z2 = posAttr.getZ(i + 2)
-            posAttr.setXYZ(i + 1, x2, y2, z2)
-            posAttr.setXYZ(i + 2, x1, y1, z1)
-            const nx1 = normAttr.getX(i + 1), ny1 = normAttr.getY(i + 1), nz1 = normAttr.getZ(i + 1)
-            const nx2 = normAttr.getX(i + 2), ny2 = normAttr.getY(i + 2), nz2 = normAttr.getZ(i + 2)
-            normAttr.setXYZ(i + 1, nx2, ny2, nz2)
-            normAttr.setXYZ(i + 2, nx1, ny1, nz1)
-          }
-          posAttr.needsUpdate = true
-          normAttr.needsUpdate = true
-
-          let unified: THREE.BufferGeometry | null = null
-          try {
-            const res = await runCsgTask({
-              type: "update",
-              solids: [
-                { geometry: packGeometry(aHalf), color: orig.color },
-                { geometry: packGeometry(bNonIdx), color: orig.color },
-              ],
-              holes: [],
-            })
-            unified = res.geometry
-          } catch {
-            unified = mergeGeometries([aHalf, bNonIdx], false)
-          }
-          aHalf.dispose()
-          bNonIdx.dispose()
-          if (!unified) {
-            nextObjects.push(orig)
-            continue
-          }
-          unified.computeBoundingBox()
-          const mergedSize = new THREE.Vector3()
-          unified.boundingBox?.getSize(mergedSize)
-          changed = true
-          nextObjects.push({
-            ...applyBakedMeshResult(orig, unified, orig.partCount ?? 1),
-            pos: { ...orig.pos, [axis]: 0 },
-            rot: { x: 0, y: 0, z: 0 },
-            scale: { sx: 1, sy: 1, sz: 1 },
-          })
-        }
-        if (changed) {
-          commitObjects(() => nextObjects)
-        }
-        return
-      }
-      const nextObjects = await symmetrizeSceneObjectsAsync(
-        snapshot,
-        targetIds,
-        axis,
-        async (geometry, ax) => {
-          const res = await runCsgTask({
-            type: "symmetrize",
-            geometry: packGeometry(geometry),
-            axis: ax,
-          })
-          return res.geometry
-        }
-      )
-      commitObjects(() => nextObjects)
-    } catch (err) {
-      if (!(err instanceof Error && err.name === "AbortError")) {
-        console.error(err)
-        alert(err instanceof Error ? err.message : "Symmetrize failed.")
-      }
-    } finally {
-      setLoadingText("")
-    }
-  }
+  const { handleMirrorAxis, handleSymmetrizeAxis } = useMirrorAndSymmetrize({
+    objectsRef,
+    selectedIds,
+    confirmBakeModifiersIfNeeded,
+    runCsgTask,
+    commitObjects,
+    setLoadingText,
+    showErrorDialog,
+  })
 
   const positionInCurrentFolder = (position: {
     x: number
@@ -4910,7 +3747,7 @@ export function AddHoleModelViewer() {
 
     const ext = file.name.split(".").pop()?.toLowerCase() || ""
     if (!["stl", "3mf", "obj", "glb", "gltf", "step", "stp"].includes(ext)) {
-      alert(t("app.err.unsupportedFormat", { name: file.name }))
+      showErrorDialog(t("app.err.unsupportedFormat", { name: file.name }))
       return
     }
 
@@ -4957,7 +3794,7 @@ export function AddHoleModelViewer() {
       }))
     } catch (e: any) {
       if (e?.name !== "AbortError") {
-        alert(e?.message || t("app.err.loadFile", { name: file.name }))
+        showErrorDialog(e?.message || t("app.err.loadFile", { name: file.name }))
       }
     } finally {
       if (activeImportAbortRef.current === abortController) {
@@ -5000,7 +3837,7 @@ export function AddHoleModelViewer() {
           "json",
         ].includes(ext)
       ) {
-        alert(t("app.err.unsupportedFormat", { name: file.name }))
+        showErrorDialog(t("app.err.unsupportedFormat", { name: file.name }))
         continue
       }
       const importFormat =
@@ -5065,7 +3902,7 @@ export function AddHoleModelViewer() {
           setSelectedIds(restored.objects[0] ? [restored.objects[0].id] : [])
         } catch (e: any) {
           if (e?.name !== "AbortError") {
-            alert(e?.message || t("app.err.loadProject"))
+            showErrorDialog(e?.message || t("app.err.loadProject"))
           }
         } finally {
           if (activeImportAbortRef.current === abortController) {
@@ -5083,7 +3920,7 @@ export function AddHoleModelViewer() {
         buf = await file.arrayBuffer()
       } catch (e: any) {
         if (isMeshImport) setLoadingText("")
-        alert(e?.message || t("app.err.loadFile", { name: file.name }))
+        showErrorDialog(e?.message || t("app.err.loadFile", { name: file.name }))
         continue
       }
 
@@ -5093,7 +3930,7 @@ export function AddHoleModelViewer() {
           const image = await loadImageFromBuffer(buf, file.type || `image/${ext === "jpg" ? "jpeg" : ext}`)
           setImageModal({ fileName: file.name, image })
         } catch (e: any) {
-          alert(e?.message || t("app.err.loadImage"))
+          showErrorDialog(e?.message || t("app.err.loadImage"))
         }
         continue
       }
@@ -5113,7 +3950,7 @@ export function AddHoleModelViewer() {
             layers: an.layers,
           })
         } catch (e: any) {
-          alert(e?.message || t("app.err.parseSvg"))
+          showErrorDialog(e?.message || t("app.err.parseSvg"))
         }
         continue
       }
@@ -5194,7 +4031,7 @@ export function AddHoleModelViewer() {
         )
       } catch (e: any) {
         if (e?.name !== "AbortError") {
-          alert(e?.message || t("app.err.loadFile", { name: file.name }))
+          showErrorDialog(e?.message || t("app.err.loadFile", { name: file.name }))
         }
       } finally {
         if (activeImportAbortRef.current === abortController) {
@@ -5305,7 +4142,7 @@ export function AddHoleModelViewer() {
       } catch (error) {
         if (!(error instanceof Error && error.name === "AbortError")) {
           console.error(error)
-          alert(t("app.err.groupSvg"))
+          showErrorDialog(t("app.err.groupSvg"))
         }
         return
       } finally {
@@ -5334,6 +4171,7 @@ export function AddHoleModelViewer() {
     snapIncludePlate,
     snapIncludeBg,
     snapAction,
+    onError: showErrorDialog,
     t,
   })
 
@@ -5605,6 +4443,77 @@ export function AddHoleModelViewer() {
     [objects, selectedIds, bevelObjectId, bevelEntries]
   )
 
+  const finishVectorEditingRef = React.useRef(finishVectorEditing)
+  finishVectorEditingRef.current = finishVectorEditing
+  const vectorPreviousIsOrthoRef = React.useRef(vectorPreviousIsOrtho)
+  vectorPreviousIsOrthoRef.current = vectorPreviousIsOrtho
+
+  const handleVectorPenPoint = React.useCallback(
+    (point: VectorPoint, closeRequested: boolean) => {
+      if (closeRequested) {
+        finishVectorEditingRef.current()
+      } else {
+        setVectorDraftPoints((current) => [...current, point])
+      }
+    },
+    []
+  )
+  const handleVectorPointMove = React.useCallback(
+    (index: number, point: VectorPoint) => {
+      setVectorDraftPoints((current) =>
+        current.map((currentPoint, currentIndex) =>
+          currentIndex === index ? point : currentPoint
+        )
+      )
+    },
+    []
+  )
+  const handleVectorHandleMove = React.useCallback(
+    (index: number, handle: "inHandle" | "outHandle", point: Vec3) => {
+      setVectorDraftPoints((current) =>
+        current.map((currentPoint, currentIndex) =>
+          currentIndex === index
+            ? {
+                ...currentPoint,
+                [handle]: { x: point.x, y: point.y, z: point.z },
+              }
+            : currentPoint
+        )
+      )
+    },
+    []
+  )
+  const handleVectorCameraRotate = React.useCallback(() => {
+    setEditingVectorId(null)
+    setVectorDraftPoints([])
+    setVectorDraftClosed(false)
+    setPlacementPreview(null)
+    setToolMode("transform")
+    const prevOrtho = vectorPreviousIsOrthoRef.current
+    setIsOrtho(prevOrtho)
+    sceneRef.current?.setOrthoMode(prevOrtho)
+  }, [])
+
+  const handleSetCutToolMode = React.useCallback(
+    (mode: import("./types/editor").CutToolMode) => {
+      setCutToolMode(mode)
+      if (mode !== "section") {
+        setObjects((prev) =>
+          prev.some((o) => hasActiveClipSection(o.clipSection))
+            ? prev.map((o) =>
+                hasActiveClipSection(o.clipSection)
+                  ? { ...o, clipSection: { x: 0, y: 0, z: 0 } }
+                  : o
+              )
+            : prev
+        )
+      }
+      setCutError(null)
+      setCutDeleteHover(false)
+    },
+    [setCutToolMode, setCutError, setCutDeleteHover]
+  )
+
   return (
     <div
       onMouseMove={(event) => {
@@ -5748,45 +4657,10 @@ export function AddHoleModelViewer() {
         editingVectorId={editingVectorId}
         vectorDraftPoints={vectorDraftPoints}
         vectorDraftClosed={vectorDraftClosed}
-        onVectorPenPoint={(point, closeRequested) => {
-          if (closeRequested) {
-            finishVectorEditing()
-          } else {
-            setVectorDraftPoints((current) => [...current, point])
-          }
-        }}
-        onVectorPointMove={(index, point) => {
-          setVectorDraftPoints((current) =>
-            current.map((currentPoint, currentIndex) =>
-              currentIndex === index ? point : currentPoint
-            )
-          )
-        }}
-        onVectorHandleMove={(index, handle, point) => {
-          setVectorDraftPoints((current) =>
-            current.map((currentPoint, currentIndex) =>
-              currentIndex === index
-                ? {
-                    ...currentPoint,
-                    [handle]: {
-                      x: point.x,
-                      y: point.y,
-                      z: point.z,
-                    },
-                  }
-                : currentPoint
-            )
-          )
-        }}
-        onVectorCameraRotate={() => {
-          setEditingVectorId(null)
-          setVectorDraftPoints([])
-          setVectorDraftClosed(false)
-          setPlacementPreview(null)
-          setToolMode("transform")
-          setIsOrtho(vectorPreviousIsOrtho)
-          sceneRef.current?.setOrthoMode(vectorPreviousIsOrtho)
-        }}
+        onVectorPenPoint={handleVectorPenPoint}
+        onVectorPointMove={handleVectorPointMove}
+        onVectorHandleMove={handleVectorHandleMove}
+        onVectorCameraRotate={handleVectorCameraRotate}
         exitGroupIsolation={exitGroupIsolation}
         applyLayOnFace={applyLayOnFace}
         setPlateSettingsOpen={setPlateSettingsOpen}
@@ -5812,7 +4686,7 @@ export function AddHoleModelViewer() {
         onArrayParamsChange={setArrayParamsWithHistory}
         cutPlaneState={cutPlaneState}
         cutDeleteHover={cutDeleteHover}
-        onCutPlaneChange={setCutPlaneState}
+        onCutPlaneChange={setCutPlaneStateLive}
         planeCutConnectorState={planeCutConnectorState}
         onPlaneCutConnectorStateChange={setPlaneCutConnectorState}
         organicCutState={organicCutState}
@@ -6625,9 +5499,9 @@ export function AddHoleModelViewer() {
         canGroupSelected={canGroupSelected}
         editingGroupState={editingGroupState}
         exitGroupIsolation={exitGroupIsolation}
-        histFlags={effectiveHistFlags}
-        handleUndo={effectiveHandleUndo}
-        handleRedo={effectiveHandleRedo}
+        histFlags={appHistFlags}
+        handleUndo={appHandleUndo}
+        handleRedo={appHandleRedo}
         copySelected={copySelected}
         cutSelected={cutSelected}
         pasteSelected={pasteSelected}
@@ -6748,22 +5622,7 @@ export function AddHoleModelViewer() {
           clippingPreview={clippingPreview}
           setClippingPreview={setClippingPreview}
           cutToolMode={cutToolMode}
-          setCutToolMode={(mode) => {
-            setCutToolMode(mode)
-            if (mode !== "section") {
-              setObjects((prev) =>
-                prev.some((o) => hasActiveClipSection(o.clipSection))
-                  ? prev.map((o) =>
-                      hasActiveClipSection(o.clipSection)
-                        ? { ...o, clipSection: { x: 0, y: 0, z: 0 } }
-                        : o
-                    )
-                  : prev
-              )
-            }
-            setCutError(null)
-            setCutDeleteHover(false)
-          }}
+          setCutToolMode={handleSetCutToolMode}
           cutPlaneState={cutPlaneState}
           setCutPlaneState={setCutPlaneState}
           planeCutConnectorState={planeCutConnectorState}
@@ -6783,26 +5642,7 @@ export function AddHoleModelViewer() {
           onInvertCut={handleInvertCut}
           onDeleteCutHoverChange={setCutDeleteHover}
           cutError={cutError}
-          bevelProps={{
-            entries: bevelEntries,
-            activeEntryId: activeBevelEntryId,
-            setActiveEntryId: setActiveBevelEntryId,
-            selectionScope: bevelSelectionScope,
-            setSelectionScope: setBevelSelectionScope,
-            status: bevelStatus,
-            warnings: bevelDragLive ? bevelPreviewWarnings : bevelWarnings,
-            error: bevelError,
-            isBusy: bevelBusy,
-            onAddEntry: handleBevelAddEntry,
-            onUpdateEntry: handleBevelUpdateEntry,
-            onSizeDragStart: handleBevelSizeDragStart,
-            onSizeDragEnd: handleBevelSizeDragEnd,
-            onDeleteEntry: handleBevelDeleteEntry,
-            onToggleAllEnabled: handleBevelToggleAllEnabled,
-            onReorderEntries: handleBevelReorderEntries,
-            onBake: handleBakeBevel,
-            onReset: handleResetBevel,
-          }}
+          bevelProps={bevelProps}
           arrayParams={arrayParams}
           setArrayParams={setArrayParamsWithHistory}
           onApplyArray={handleApplyArray}

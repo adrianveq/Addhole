@@ -31,7 +31,7 @@ export function ensureManifoldReady(): Promise<ManifoldApi | null> {
       manifoldLoadError = err
       manifoldPromise = null
       if (typeof window !== "undefined") {
-        console.warn("AddHole: failed to initialize manifold-3d WASM:", err)
+        console.warn("Addhole: failed to initialize manifold-3d WASM:", err)
       }
       return null
     })

@@ -1,5 +1,5 @@
 /**
- * Dictionary of UI strings for AddHole (EN / PL).
+ * Dictionary of UI strings for Addhole (EN / PL).
  * Edit values below to customize translations.
  * Do not translate file formats (STL, 3MF, STEP, SVG, PNG, JPG, .aho) or units (mm, cm, deg).
  */
@@ -651,6 +651,7 @@ export const translations = {
 
     // App: Errors & Loading
     "app.err.booleanFailed": "Boolean update failed. Ensure solid and hole parts overlap properly.",
+    "app.err.title": "Error",
     "app.err.simplifyFailed": "Mesh simplification failed on this geometry.",
     "app.err.refFormats": "Supported scale reference formats: STL, 3MF, OBJ, GLB, STEP",
     "app.err.refImport": "Failed to import scale reference",
@@ -1419,6 +1420,7 @@ export const translations = {
 
     // Aplikacja: Błędy i ładowanie
     "app.err.booleanFailed": "Operacja logiczna nie powiodła się. Sprawdź, czy bryły i otwory nachodzą na siebie.",
+    "app.err.title": "Błąd",
     "app.err.simplifyFailed": "Uproszczenie siatki nie powiodło się dla tej geometrii.",
     "app.err.refFormats": "Obsługiwane formaty wzorca skali: STL, 3MF, OBJ, GLB, STEP",
     "app.err.refImport": "Nie udało się zaimportować wzorca skali",

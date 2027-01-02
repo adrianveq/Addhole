@@ -902,8 +902,18 @@ export function createTransformBoxRig(): TransformBoxRig {
       boxLinesBehind.material = boxDashedBehindMat
       boxLines.scale.set(1, 1, 1)
       boxLinesBehind.scale.set(1, 1, 1)
-      boxLines.computeLineDistances()
-      boxLinesBehind.computeLineDistances()
+      // Anchor dash phase to frame-space coordinates so dashes stay put while scaling.
+      const pos = dashedBoxEdgeGeo.getAttribute("position")
+      const dists = new Float32Array(pos.count)
+      const c = [frameCenter.x, frameCenter.y, frameCenter.z]
+      for (let i = 0; i < pos.count; i += 2) {
+        const dx = Math.abs(pos.getX(i) - pos.getX(i + 1))
+        const dy = Math.abs(pos.getY(i) - pos.getY(i + 1))
+        const ax = dx > dy && dx > Math.abs(pos.getZ(i) - pos.getZ(i + 1)) ? 0 : dy > dx ? 1 : 2
+        const get = [pos.getX, pos.getY, pos.getZ][ax]
+        for (const j of [i, i + 1]) dists[j] = 100000 + c[ax] + get.call(pos, j)
+      }
+      dashedBoxEdgeGeo.setAttribute("lineDistance", new THREE.BufferAttribute(dists, 1))
     } else {
       boxLines.geometry = boxEdgeGeo
       boxLinesBehind.geometry = boxEdgeGeo

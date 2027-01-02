@@ -92,6 +92,7 @@ export interface UseExportActionsOptions {
   snapIncludePlate: boolean
   snapIncludeBg: boolean
   snapAction: SnapAction
+  onError?: (message: string) => void
   t: (key: TranslationKey, vars?: Record<string, string | number>) => string
 }
 
@@ -108,6 +109,7 @@ export function useExportActions({
   snapIncludePlate,
   snapIncludeBg,
   snapAction,
+  onError,
   t,
 }: UseExportActionsOptions) {
   const getExportRoots = (hasSelection: boolean) => {
@@ -158,11 +160,11 @@ export function useExportActions({
       if (error instanceof Error && error.name === "AbortError") return
       trackAppError("export_fail")
       console.error(error)
-      alert(
+      const message =
         error instanceof Error
           ? t(cfg.errMsgKey, { msg: error.message })
           : t(cfg.errKey)
-      )
+      onError?.(message)
     } finally {
       setLoadingText("")
     }

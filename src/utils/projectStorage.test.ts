@@ -162,4 +162,60 @@ describe("projectStorage round-trip", () => {
     expect(fromLegacyJson.objects).toHaveLength(1)
     expect(fromLegacyJson.objects[0].id).toBe("gzip-1")
   })
+
+  it("preserves textData.chamferMm, custom fontId, bevelModifier name/colorIndex, and primitive applied flags", () => {
+    const geom = new THREE.BoxGeometry(10, 10, 10)
+    const obj: SceneObject = {
+      id: "meta-1",
+      name: "Meta Box",
+      color: "#E2E8F0",
+      opacity: 1,
+      isHole: false,
+      type: "mesh",
+      parentId: null,
+      partCount: 1,
+      visible: true,
+      geometry: geom,
+      baseDim: { x: 1, y: 1, z: 1 },
+      scale: { sx: 1, sy: 1, sz: 1 },
+      pos: { x: 0, y: 0, z: 0 },
+      rot: { x: 0, y: 0, z: 0 },
+      primitiveKind: "cylinder",
+      primitiveShapeApplied: true,
+      primitiveAppliedParams: { sides: true },
+      primitiveEdgesApplied: true,
+      textData: {
+        content: "Hi",
+        fontId: "custom:my_font",
+        sizeMm: 20,
+        heightMm: 5,
+        chamferMm: 0.6,
+      },
+      bevelModifiers: [
+        {
+          id: "bev-1",
+          name: "Top Edge",
+          colorIndex: 3,
+          enabled: true,
+          profile: "fillet",
+          sizeMm: 1.5,
+          edges: [],
+        },
+      ],
+    }
+
+    const payload = serializeProjectPayload([obj], 20, 1, "Plate")
+    const restored = deserializeProjectPayload(JSON.parse(JSON.stringify(payload)))
+    const r = restored.objects[0]
+
+    expect(r.primitiveShapeApplied).toBe(true)
+    expect(r.primitiveAppliedParams).toEqual({ sides: true })
+    expect(r.primitiveEdgesApplied).toBe(true)
+    expect(r.textData?.fontId).toBe("custom:my_font")
+    expect(r.textData?.chamferMm).toBe(0.6)
+    expect(r.bevelModifiers?.[0].name).toBe("Top Edge")
+    expect(r.bevelModifiers?.[0].colorIndex).toBe(3)
+    geom.dispose()
+    r.geometry.dispose()
+  })
 })

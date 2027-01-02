@@ -402,6 +402,8 @@ function transferables(request: GroupCsgRequest): Transferable[] {
             request.type === "subtractSplit" ||
             request.type === "intersect"
           ? [request.solid, request.hole]
+          : request.type === "union"
+            ? [request.solidA, request.solidB]
           : "objects" in request && Array.isArray(request.objects)
             ? request.objects.flatMap((object) => [
                 object.geometry,

@@ -292,11 +292,14 @@ export async function splitObjectByPlanePiecesAsync(
       pieces.push(pieceB)
       isPositive.push(false)
     }
-  } catch (err) {
-    if (isCancelledError(err)) throw err
-  } finally {
-    cutterA.dispose()
-  }
+    } catch (err) {
+      if (isCancelledError(err)) {
+        for (const p of pieces) p.geometry.dispose()
+        throw err
+      }
+    } finally {
+      cutterA.dispose()
+    }
 
   if (pieces.length === 0) return null
 
@@ -305,20 +308,25 @@ export async function splitObjectByPlanePiecesAsync(
     connector.config.type !== "none" &&
     connector.placements.length > 0
   ) {
-    await applyPlaneCutConnectorsToPieces(
-      pieces,
-      isPositive,
-      state,
-      connector.config,
-      connector.placements,
-      connector.autoSizeMm,
-      connector.autoHeightMm,
-      objWorldMatrixInv,
-      obj.geometry,
-      subtractFn,
-      connector.unionFn,
-      connector.intersectFn
-    )
+    try {
+      await applyPlaneCutConnectorsToPieces(
+        pieces,
+        isPositive,
+        state,
+        connector.config,
+        connector.placements,
+        connector.autoSizeMm,
+        connector.autoHeightMm,
+        objWorldMatrixInv,
+        obj.geometry,
+        subtractFn,
+        connector.unionFn,
+        connector.intersectFn
+      )
+    } catch (err) {
+      for (const p of pieces) p.geometry.dispose()
+      throw err
+    }
   }
 
   return pieces

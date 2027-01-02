@@ -1155,6 +1155,7 @@ export interface ConfirmDialogState {
   badges?: string[]
   confirmLabel: string
   confirmColor?: string
+  hideCancel?: boolean
   onConfirm: () => void
   onCancel?: () => void
 }
@@ -1172,6 +1173,7 @@ export interface SceneControllerHandle {
   selectedIds: string[]
   cutPlaneState?: CutPlaneState
   onCutPlaneChange?: (next: CutPlaneState) => void
+  onCutPlaneCommit?: (before: CutPlaneState) => void
   toolMode: ToolMode
   latestObjects: SceneObject[]
   isTurntable: boolean

@@ -1,6 +1,4 @@
 import * as React from "react"
-import changelogRaw from "../../../CHANGELOG.md?raw"
-import changelogPlRaw from "../../../CHANGELOG.pl.md?raw"
 import { APP_VERSION } from "../../constants/editorConfig"
 import { useLanguage } from "../../i18n/LanguageContext"
 import { ACCENT_GRADIENT, iconBtn, MODAL_WIDTH_LG, modalBackdrop } from "../../styles/uiStyles"
@@ -202,6 +200,24 @@ function ChangelogEntryBody({
   )
 }
 
+const changelogEntriesCache: Partial<Record<"en" | "pl", ChangelogEntry[]>> = {}
+
+async function loadChangelogEntries(lang: "en" | "pl"): Promise<ChangelogEntry[]> {
+  const cached = changelogEntriesCache[lang]
+  if (cached) return cached
+  const enRaw = (await import("../../../CHANGELOG.md?raw")).default
+  const enEntries = parseChangelog(enRaw)
+  changelogEntriesCache.en = enEntries
+  if (lang !== "pl") return enEntries
+  const plRaw = (await import("../../../CHANGELOG.pl.md?raw")).default
+  const plByVersion = new Map(
+    parseChangelog(plRaw).map((entry) => [entry.version, entry])
+  )
+  const merged = enEntries.map((entry) => plByVersion.get(entry.version) ?? entry)
+  changelogEntriesCache.pl = merged
+  return merged
+}
+
 export function ChangelogContent({
   rSm,
   accent,
@@ -214,14 +230,25 @@ export function ChangelogContent({
   paddingRight?: number
 }) {
   const { lang, t } = useLanguage()
-  const entries = React.useMemo(() => {
-    const enEntries = parseChangelog(changelogRaw)
-    if (lang !== "pl") return enEntries
-    const plByVersion = new Map(
-      parseChangelog(changelogPlRaw).map((entry) => [entry.version, entry])
-    )
-    return enEntries.map((entry) => plByVersion.get(entry.version) ?? entry)
-  }, [lang])
+  const activeLang: "en" | "pl" = lang === "pl" ? "pl" : "en"
+  const [entries, setEntries] = React.useState<ChangelogEntry[]>(
+    () => changelogEntriesCache[activeLang] ?? []
+  )
+
+  React.useEffect(() => {
+    const cached = changelogEntriesCache[activeLang]
+    if (cached) {
+      setEntries(cached)
+      return
+    }
+    let cancelled = false
+    void loadChangelogEntries(activeLang).then((loaded) => {
+      if (!cancelled) setEntries(loaded)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [activeLang])
 
   const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({})
 

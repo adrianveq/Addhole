@@ -75,7 +75,9 @@ function bufferGeometryToManifold(
   for (const key of Object.keys(g.attributes)) {
     if (key !== "position") g.deleteAttribute(key)
   }
-  g = mergeVertices(g, 1e-6)
+  const merged = mergeVertices(g, 1e-6)
+  if (merged !== g) g.dispose()
+  g = merged
   const p = g.getAttribute("position")
   const rawIx = g.index?.array
   if (!p || !rawIx) {
@@ -504,7 +506,8 @@ function hollowScaledBase(
   openTop: boolean,
   openBottom: boolean,
   openTopOffsetMm: number,
-  openBottomOffsetMm: number
+  openBottomOffsetMm: number,
+  allowFastCore = true
 ): { geometry: THREE.BufferGeometry; wallThicknessMm: number } {
   const requested = Math.min(
     HOLLOW_MAX_MM,
@@ -536,6 +539,7 @@ function hollowScaledBase(
 
   const triCount = getGeometryTriCount(scaled)
   const tryFastCore =
+    allowFastCore &&
     !hasCurvedDeform(obj.deform) &&
     (Boolean(obj.primitiveKind) ||
       (obj.bevelModifiers?.length ?? 0) > 0 ||
@@ -658,7 +662,8 @@ export function applyHollowModifier(
   openTop: boolean,
   openBottom: boolean,
   openTopMm = DEFAULT_OPEN_OFFSET_MM,
-  openBottomMm = DEFAULT_OPEN_OFFSET_MM
+  openBottomMm = DEFAULT_OPEN_OFFSET_MM,
+  options?: { allowFastCore?: boolean }
 ): { object: SceneObject; wallThicknessMm: number; error?: string } {
   if (obj.isAssembly || !obj.geometry) {
     return {
@@ -670,7 +675,6 @@ export function applyHollowModifier(
   const base = obj.hollowBaseGeometry ?? obj.geometry
   const rounded = Math.round(wallThicknessMm * 100) / 100
   if (rounded < 0.05) {
-    if (obj.geometry !== base) obj.geometry.dispose()
     return {
       wallThicknessMm: 0,
       object: {
@@ -696,9 +700,9 @@ export function applyHollowModifier(
       openTop,
       openBottom,
       topOffset,
-      bottomOffset
+      bottomOffset,
+      options?.allowFastCore ?? true
     )
-    if (obj.geometry !== base) obj.geometry.dispose()
     return {
       wallThicknessMm: hollowed.wallThicknessMm,
       object: {

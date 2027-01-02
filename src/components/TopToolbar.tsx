@@ -18,7 +18,7 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>
 }
 
-export function TopToolbar({
+export const TopToolbar = React.memo(function TopToolbar({
   topOffset,
   glass,
   radius,
@@ -860,4 +860,4 @@ export function TopToolbar({
       />
     </div>
   )
-}
+})

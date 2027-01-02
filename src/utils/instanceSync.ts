@@ -14,6 +14,7 @@ export const SHARED_INSTANCE_KEYS = [
   "torusDimensions",
   "prismWalls",
   "primitiveParams",
+  "primitiveAppliedParams",
   "vectorData",
   "textData",
   "boxEdgeTreatment",
@@ -72,6 +73,9 @@ export function copySharedInstanceFields(
     torusDimensions: source.torusDimensions,
     prismWalls: source.prismWalls,
     primitiveParams: source.primitiveParams ? { ...source.primitiveParams } : undefined,
+    primitiveAppliedParams: source.primitiveAppliedParams
+      ? { ...source.primitiveAppliedParams }
+      : undefined,
     vectorData: source.vectorData,
     textData: source.textData,
     boxEdgeTreatment: source.boxEdgeTreatment,

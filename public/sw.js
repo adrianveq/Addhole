@@ -65,11 +65,16 @@ self.addEventListener("fetch", (event) => {
         .then((response) => {
           if (response && response.ok) {
             const copy = response.clone()
-            caches.open(CACHE_NAME).then((cache) => cache.put("/", copy))
+            const key = url.pathname || "/"
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, copy))
           }
           return response
         })
-        .catch(() => caches.match("/"))
+        .catch(() =>
+          caches
+            .match(url.pathname || "/")
+            .then((cached) => cached || caches.match("/"))
+        )
     )
     return
   }

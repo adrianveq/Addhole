@@ -111,6 +111,11 @@ export function cloneSceneObject(o: SceneObject, retain = false): SceneObject {
     groupOriginWorld: o.groupOriginWorld
       ? { ...o.groupOriginWorld }
       : undefined,
+    prismWalls: o.prismWalls,
+    primitiveParams: o.primitiveParams ? { ...o.primitiveParams } : undefined,
+    primitiveAppliedParams: o.primitiveAppliedParams
+      ? { ...o.primitiveAppliedParams }
+      : undefined,
     vectorData: o.vectorData
       ? {
           ...o.vectorData,
@@ -185,6 +190,11 @@ function snapshotSceneObject(
     })),
     groupOriginWorld: o.groupOriginWorld
       ? { ...o.groupOriginWorld }
+      : undefined,
+    prismWalls: o.prismWalls,
+    primitiveParams: o.primitiveParams ? { ...o.primitiveParams } : undefined,
+    primitiveAppliedParams: o.primitiveAppliedParams
+      ? { ...o.primitiveAppliedParams }
       : undefined,
     vectorData: o.vectorData
       ? {

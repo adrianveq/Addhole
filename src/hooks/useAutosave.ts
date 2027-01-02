@@ -116,18 +116,12 @@ export function useAutosave({
         if (saved) {
           try {
             const restored = deserializeProjectPayload(saved)
-            const restoredGridSizeCm =
-              restored.gridSizeCm === 25 && !restored.printerLabel ? 20 : restored.gridSizeCm
-            const restoredGridDepthCm =
-              restored.gridDepthCm === 25 && !restored.printerLabel
-                ? restoredGridSizeCm
-                : restored.gridDepthCm
             setPlateAxes(restored.plateAxes)
-            setGridSizeCm(restoredGridSizeCm)
-            setGridDepthCm(restoredGridDepthCm)
+            setGridSizeCm(restored.gridSizeCm)
+            setGridDepthCm(restored.gridDepthCm)
             setGridStepCm(restored.gridStepCm)
-            setPlateSizeText(String(restoredGridSizeCm))
-            setPlateDepthText(String(restoredGridDepthCm))
+            setPlateSizeText(String(restored.gridSizeCm))
+            setPlateDepthText(String(restored.gridDepthCm))
             setPlateStepText(String(restored.gridStepCm))
             setPlatePrinterLabel(restored.printerLabel)
             setPlateName(restored.plateName)
@@ -164,6 +158,7 @@ export function useAutosave({
         restoredObjectsRef.current !== null
           ? objects === restoredObjectsRef.current
           : objects.length === 0
+      restoredObjectsRef.current = null
       if (isInitialUnchangedState) return
     }
     let idleHandle: number | null = null

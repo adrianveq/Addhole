@@ -9,8 +9,10 @@ import type { LocalCutPiece } from "./cutPlaneOps"
 import { cutPlaneQuaternion } from "./cutPlaneOps"
 import {
   DEFAULT_MAGNET_DEPTH_MM,
+  DEFAULT_MAGNET_SIZE_MM,
   buildChamferedDowelGeometry,
   buildConnector,
+  recenterCutPiece,
   type CutConnectorPreview,
 } from "./cutConnectors"
 import { signedMeshVolume, type CutFrame } from "./organicCutOps"
@@ -91,7 +93,12 @@ export function buildPlaneCutConnectorPreviews(
   showTolerance = false
 ): PlaneCutConnectorPreviewItem[] {
   if (config.type === "none" || placements.length === 0) return []
-  const effectiveSizeMm = config.sizeMm > 0 ? config.sizeMm : autoSizeMm
+  const effectiveSizeMm =
+    config.sizeMm > 0
+      ? config.sizeMm
+      : config.type === "magnet"
+        ? DEFAULT_MAGNET_SIZE_MM
+        : autoSizeMm
   const effHeight =
     config.heightMm > 0
       ? config.heightMm
@@ -113,27 +120,6 @@ export function buildPlaneCutConnectorPreviews(
       : { valid: true as const }
     return { id: p.id, preview, valid: validation.valid, reason: validation.reason }
   })
-}
-
-function recenterPiece(piece: LocalCutPiece, updated: THREE.BufferGeometry): void {
-  updated.computeBoundingBox()
-  const bb = updated.boundingBox
-  if (bb && !bb.isEmpty()) {
-    const cx = (bb.min.x + bb.max.x) / 2
-    const cy = (bb.min.y + bb.max.y) / 2
-    const minZ = bb.min.z
-    updated.translate(-cx, -cy, -minZ)
-    updated.computeVertexNormals()
-    updated.computeBoundingBox()
-    updated.computeBoundingSphere()
-    piece.localOffsetMm.x += cx
-    piece.localOffsetMm.y += cy
-    piece.localOffsetMm.z += minZ
-    piece.geometry.dispose()
-    piece.geometry = updated
-  } else {
-    updated.dispose()
-  }
 }
 
 /**
@@ -163,7 +149,12 @@ export async function applyPlaneCutConnectorsToPieces(
     planeState.pos.z * 10
   )
   const planeQuat = cutPlaneQuaternion(planeState.rot)
-  const effectiveSizeMm = config.sizeMm > 0 ? config.sizeMm : autoSizeMm
+  const effectiveSizeMm =
+    config.sizeMm > 0
+      ? config.sizeMm
+      : config.type === "magnet"
+        ? DEFAULT_MAGNET_SIZE_MM
+        : autoSizeMm
   const effectiveHeightMm =
     config.heightMm > 0
       ? config.heightMm
@@ -248,7 +239,7 @@ export async function applyPlaneCutConnectorsToPieces(
             isPegSide && effectivePegAdd
               ? await unionFn(piece.geometry, local)
               : await subtractFn(piece.geometry, local)
-          recenterPiece(piece, updated)
+          recenterCutPiece(piece, updated)
         } finally {
           local.dispose()
         }

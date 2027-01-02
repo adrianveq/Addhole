@@ -91,4 +91,16 @@ describe("hollowOps smoke tests", () => {
     }
     broken.dispose()
   })
+
+  it("honors allowFastCore: false on small meshes (<= 2000 tris)", () => {
+    const obj = makeBoxObject()
+    const res = applyHollowModifier(obj, 2, false, false, undefined, undefined, {
+      allowFastCore: false,
+    })
+    expect(res.error).toBeUndefined()
+    expect(res.object.hollowMm).toBe(2)
+    expect(res.object.geometry).not.toBe(obj.geometry)
+    res.object.geometry.dispose()
+    obj.geometry.dispose()
+  })
 })

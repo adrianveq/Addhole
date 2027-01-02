@@ -233,11 +233,13 @@ export function refitLineBladeDepth(
     }
     depths.sort((a, b) => a - b)
     // Group consecutive hits into solid intervals (even/odd pairs) and keep
-    // the full span of any interval overlapping or adjacent to [curMinD, curMaxD].
-    let lo = depths[0]
-    let hi = depths[depths.length - 1]
-    if (depths.length >= 2) {
-      hitIntervals.push({ lo, hi })
+    // each solid interval separately so hollow gaps are not bridged.
+    for (let k = 0; k + 1 < depths.length; k += 2) {
+      hitIntervals.push({ lo: depths[k], hi: depths[k + 1] })
+    }
+    if (depths.length % 2 === 1 && depths.length >= 3) {
+      const last = depths[depths.length - 1]
+      hitIntervals.push({ lo: depths[depths.length - 2], hi: last })
     }
   }
 
@@ -585,7 +587,8 @@ export async function splitObjectByLineAsync(
   unionFn?: (
     solidA: THREE.BufferGeometry,
     solidB: THREE.BufferGeometry
-  ) => Promise<THREE.BufferGeometry>
+  ) => Promise<THREE.BufferGeometry>,
+  objWorldMatrix?: THREE.Matrix4
 ): Promise<{ pieces: LocalCutPiece[] } | { status: "not_split" | "invalid" }> {
   if (obj.isAssembly || !obj.geometry || !hasLineBlade(state)) {
     return { status: "invalid" }
@@ -618,8 +621,19 @@ export async function splitObjectByLineAsync(
   }
   subtracted.dispose()
   if (mode === "both" || allRes.pieces.length < 2) {
+    // Classify before appending any dowel so count===2 midpoint split is preserved.
+    const preClass =
+      allRes.pieces.length >= 2
+        ? classifyCutPiecesByNormal(
+            allRes.pieces.map((p) => p.geometry),
+            getLineBladePlane(state)?.origin ?? new THREE.Vector3(),
+            getLineBladePlane(state)?.normal ?? new THREE.Vector3(0, 0, 1),
+            Boolean(state.invertDeleteSide),
+            allRes.pieces.map((p) => p.localOffsetMm)
+          )
+        : null
     if (state.connector && state.connector.type !== "none" && unionFn && allRes.pieces.length >= 2) {
-      const conn = buildLineCutConnectorGeometries(state, state.connector)
+      const conn = buildLineCutConnectorGeometries(state, state.connector, objWorldMatrix)
       if (conn) {
         try {
           await applyCutConnectorToPieces(
@@ -627,26 +641,26 @@ export async function splitObjectByLineAsync(
             conn,
             subtractFn,
             unionFn,
-            undefined,
+            preClass?.isPositive,
             obj.geometry,
             intersectFn
           )
+        } catch (err) {
+          for (const p of allRes.pieces) p.geometry.dispose()
+          throw err
         } finally {
           disposeCutConnectorGeometries(conn)
         }
       }
     }
     // Keep blue (non-discarded) pieces first so selection after cut matches Plane cut
-    if (allRes.pieces.length >= 2) {
-      const mask = classifyLineCutPieces(
-        allRes.pieces.map((p) => p.geometry),
-        state,
-        allRes.pieces.map((p) => p.localOffsetMm)
-      )
+    if (allRes.pieces.length >= 2 && preClass) {
       const blue: LocalCutPiece[] = []
       const gray: LocalCutPiece[] = []
       for (let i = 0; i < allRes.pieces.length; i++) {
-        if (allRes.pieces[i].suffix === " Dowel" || mask[i]) gray.push(allRes.pieces[i])
+        const isDowel = allRes.pieces[i].suffix === " Dowel"
+        const isGray = isDowel || (preClass.discardMask[i] ?? false)
+        if (isGray) gray.push(allRes.pieces[i])
         else blue.push(allRes.pieces[i])
       }
       if (blue.length > 0) return { pieces: [...blue, ...gray] }
@@ -671,7 +685,7 @@ export async function splitObjectByLineAsync(
     return { status: "not_split" }
   }
   if (state.connector && state.connector.type !== "none" && unionFn) {
-    const conn = buildLineCutConnectorGeometries(state, state.connector)
+    const conn = buildLineCutConnectorGeometries(state, state.connector, objWorldMatrix)
     if (conn) {
       try {
         await applyCutConnectorToPieces(
@@ -683,6 +697,9 @@ export async function splitObjectByLineAsync(
           obj.geometry,
           intersectFn
         )
+      } catch (err) {
+        for (const p of kept) p.geometry.dispose()
+        throw err
       } finally {
         disposeCutConnectorGeometries(conn)
       }

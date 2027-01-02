@@ -66,22 +66,24 @@ export function ConfirmModal({
           )}
         </p>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              height: 32,
-              padding: "0 12px",
-              borderRadius: rSm,
-              border: "1px solid rgba(255,255,255,0.2)",
-              background: "transparent",
-              color: "#CBD5E1",
-              fontSize: 12.5,
-              cursor: "pointer",
-            }}
-          >
-            {t("modal.cancel")}
-          </button>
+          {!confirmDialog.hideCancel && (
+            <button
+              type="button"
+              onClick={onClose}
+              style={{
+                height: 32,
+                padding: "0 12px",
+                borderRadius: rSm,
+                border: "1px solid rgba(255,255,255,0.2)",
+                background: "transparent",
+                color: "#CBD5E1",
+                fontSize: 12.5,
+                cursor: "pointer",
+              }}
+            >
+              {t("modal.cancel")}
+            </button>
+          )}
           <button
             type="button"
             onClick={confirmDialog.onConfirm}

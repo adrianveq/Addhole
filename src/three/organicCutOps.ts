@@ -1114,7 +1114,8 @@ export async function splitObjectByOrganicCurveAsync(
   unionFn?: (
     solidA: THREE.BufferGeometry,
     solidB: THREE.BufferGeometry
-  ) => Promise<THREE.BufferGeometry>
+  ) => Promise<THREE.BufferGeometry>,
+  objWorldMatrix?: THREE.Matrix4
 ): Promise<{ pieces: LocalCutPiece[] } | { status: "not_split" | "invalid" }> {
   if (obj.isAssembly || !obj.geometry || !state.closed || state.points.length < 3) {
     return { status: "invalid" }
@@ -1143,21 +1144,35 @@ export async function splitObjectByOrganicCurveAsync(
   const out = finalizeOrganicCutPieces(subtracted, beforeParts, state.points, mode, Boolean(state.invertDeleteSide))
   subtracted.dispose()
 
-  if (!("status" in out) && state.connector && state.connector.type !== "none" && unionFn) {
-    const conn = buildCutConnectorGeometries(state.points, state.connector)
+  const canAttachConnector =
+    !("status" in out) &&
+    state.connector &&
+    state.connector.type !== "none" &&
+    unionFn &&
+    (mode === "both" ? out.pieces.length >= 2 : out.pieces.length >= 1)
+  if (canAttachConnector) {
+    const conn = buildCutConnectorGeometries(
+      state.points,
+      state.connector!,
+      state.flatnessPct,
+      objWorldMatrix
+    )
     if (conn) {
       try {
         await applyCutConnectorToPieces(
           out.pieces,
           conn,
           subtractFn,
-          unionFn,
+          unionFn!,
           mode === "both"
             ? undefined
             : out.pieces.map(() => Boolean(state.invertDeleteSide)),
           obj.geometry,
           intersectFn
         )
+      } catch (err) {
+        for (const p of out.pieces) p.geometry.dispose()
+        throw err
       } finally {
         disposeCutConnectorGeometries(conn)
       }

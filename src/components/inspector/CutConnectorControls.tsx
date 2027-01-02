@@ -4,7 +4,11 @@ import {
   type CutConnectorConfig,
   type CutConnectorType,
 } from "../../types/editor"
-import { emitConnectorLivePreview } from "../../three/cutConnectors"
+import {
+  DEFAULT_MAGNET_DEPTH_MM,
+  DEFAULT_MAGNET_SIZE_MM,
+  emitConnectorLivePreview,
+} from "../../three/cutConnectors"
 import { neutralChipBtn } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { fmt } from "../../utils/format"
@@ -154,12 +158,15 @@ export function CutConnectorControls({
     }
   }, [flushRaf])
 
+  const isMagnet = draft.type === "magnet"
+  const baseSizeMm = isMagnet ? DEFAULT_MAGNET_SIZE_MM : autoSizeMm
+  const baseHeightMm = isMagnet ? DEFAULT_MAGNET_DEPTH_MM : autoHeightMm
   const maxSizeMm = Math.max(12, Math.floor(autoSizeMm * 2.5 * 10) / 10)
   const effectiveSizeMm = Math.min(
     maxSizeMm,
-    draft.sizeMm > 0 ? draft.sizeMm : autoSizeMm
+    draft.sizeMm > 0 ? draft.sizeMm : baseSizeMm
   )
-  const effectiveHeightMm = draft.heightMm > 0 ? draft.heightMm : autoHeightMm
+  const effectiveHeightMm = draft.heightMm > 0 ? draft.heightMm : baseHeightMm
 
   const labelFor = (mode: CutConnectorType) =>
     mode === "none"
@@ -226,17 +233,27 @@ export function CutConnectorControls({
               aria-label={label}
               aria-pressed={active}
               onClick={() => {
+                const cur = draftRef.current
+                if (cur.type === mode) return
                 if (mode === "none") {
                   applyImmediate({ type: mode })
                   return
                 }
-                // Lock current auto dimensions when enabling so sliding the cut plane
-                // or changing point count never resizes the connector unexpectedly.
-                const cur = draftRef.current
+                if (mode === "magnet") {
+                  applyImmediate({
+                    type: mode,
+                    sizeMm: 0,
+                    heightMm: 0,
+                  })
+                  return
+                }
+                // Lock current auto dimensions when enabling non-magnet connectors so
+                // sliding the cut plane or changing point count never resizes them unexpectedly.
+                const fromMagnet = cur.type === "magnet"
                 applyImmediate({
                   type: mode,
-                  sizeMm: cur.sizeMm > 0 ? cur.sizeMm : autoSizeMm,
-                  heightMm: cur.heightMm > 0 ? cur.heightMm : autoHeightMm,
+                  sizeMm: !fromMagnet && cur.sizeMm > 0 ? cur.sizeMm : autoSizeMm,
+                  heightMm: !fromMagnet && cur.heightMm > 0 ? cur.heightMm : autoHeightMm,
                 })
               }}
               style={{
@@ -265,7 +282,11 @@ export function CutConnectorControls({
             max={maxSizeMm}
             step={0.1}
             accent={accent}
-            canReset={draft.sizeMm > 0}
+            canReset={
+              isMagnet
+                ? Math.abs(effectiveSizeMm - DEFAULT_MAGNET_SIZE_MM) >= 0.05
+                : draft.sizeMm > 0
+            }
             resetTitle={t("inspector.cut.resetParam")}
             resetAriaLabel={t("inspector.cut.connectorSize")}
             onReset={() => applyImmediate({ sizeMm: 0 })}
@@ -284,7 +305,11 @@ export function CutConnectorControls({
             max={20}
             step={0.1}
             accent={accent}
-            canReset={draft.heightMm > 0}
+            canReset={
+              isMagnet
+                ? Math.abs(effectiveHeightMm - DEFAULT_MAGNET_DEPTH_MM) >= 0.05
+                : draft.heightMm > 0
+            }
             resetTitle={t("inspector.cut.resetParam")}
             resetAriaLabel={t("inspector.cut.connectorHeight")}
             onReset={() => applyImmediate({ heightMm: 0 })}

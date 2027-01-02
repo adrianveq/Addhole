@@ -85,7 +85,7 @@ describe("planeCutSection2d", () => {
   })
 
   it("computes auto connector height by type", () => {
-    expect(computeAutoPlaneConnectorHeightMm(10, "magnet")).toBe(2)
+    expect(computeAutoPlaneConnectorHeightMm(10, "magnet")).toBe(3)
     expect(computeAutoPlaneConnectorHeightMm(10, "key")).toBe(7)
     expect(computeAutoPlaneConnectorHeightMm(10, "snap")).toBe(7)
     expect(computeAutoPlaneConnectorHeightMm(10, "dowel")).toBe(7)

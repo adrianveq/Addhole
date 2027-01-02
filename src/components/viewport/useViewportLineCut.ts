@@ -316,7 +316,7 @@ export function useViewportLineCut({
       return
     }
 
-    const preview = buildLineCutConnectorPreview(cur, cfg, showTolerance)
+    const preview = buildLineCutConnectorPreview(cur, cfg, showTolerance, mesh.matrixWorld)
     if (!preview) {
       cGroup.visible = false
       requestViewportRender()

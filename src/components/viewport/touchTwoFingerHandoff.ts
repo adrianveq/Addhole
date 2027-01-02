@@ -199,6 +199,8 @@ export function createTouchTwoFingerHandoff(
         twoFingerActive = false
         firstPointerBlocked = false
         manualTwoFinger = false
+      } else if (manualTwoFinger && pointers.size >= 2) {
+        seedGesture()
       }
       return wasTwoFinger
     },

@@ -155,9 +155,124 @@ export function useCutActions({
   t,
 }: UseCutActionsOptions) {
   const [cutToolMode, setCutToolMode] = React.useState<CutToolMode>("plane")
-  const [cutPlaneState, setCutPlaneState] = React.useState<CutPlaneState>(
+  const [cutPlaneState, setCutPlaneStateRaw] = React.useState<CutPlaneState>(
     DEFAULT_CUT_PLANE_STATE
   )
+  const cutPlaneStateRef = React.useRef<CutPlaneState>(cutPlaneState)
+  cutPlaneStateRef.current = cutPlaneState
+  const cutPlaneHistoryRef = React.useRef<{
+    past: Array<{ state: CutPlaneState; ts: number }>
+    future: Array<{ state: CutPlaneState; ts: number }>
+    lastEditTs: number
+  }>({ past: [], future: [], lastEditTs: 0 })
+  const [cutPlaneHistFlags, setCutPlaneHistFlags] = React.useState({
+    canUndo: false,
+    canRedo: false,
+  })
+  const cloneCutPlane = (s: CutPlaneState): CutPlaneState => ({
+    pos: { ...s.pos },
+    rot: { ...s.rot },
+  })
+  const sameCutPlane = (a: CutPlaneState, b: CutPlaneState) =>
+    Math.abs(a.pos.x - b.pos.x) <= 1e-4 &&
+    Math.abs(a.pos.y - b.pos.y) <= 1e-4 &&
+    Math.abs(a.pos.z - b.pos.z) <= 1e-4 &&
+    Math.abs(a.rot.x - b.rot.x) <= 1e-4 &&
+    Math.abs(a.rot.y - b.rot.y) <= 1e-4 &&
+    Math.abs(a.rot.z - b.rot.z) <= 1e-4
+  const syncCutPlaneHistFlags = React.useCallback(() => {
+    setCutPlaneHistFlags({
+      canUndo: cutPlaneHistoryRef.current.past.length > 0,
+      canRedo: cutPlaneHistoryRef.current.future.length > 0,
+    })
+  }, [])
+  const clearCutPlaneHistory = React.useCallback(() => {
+    if (
+      cutPlaneHistoryRef.current.past.length === 0 &&
+      cutPlaneHistoryRef.current.future.length === 0 &&
+      cutPlaneHistoryRef.current.lastEditTs === 0
+    ) {
+      return
+    }
+    cutPlaneHistoryRef.current = { past: [], future: [], lastEditTs: 0 }
+    setCutPlaneHistFlags({ canUndo: false, canRedo: false })
+  }, [])
+  const recordCutPlaneHistory = React.useCallback(
+    (before: CutPlaneState) => {
+      const now = Date.now()
+      cutPlaneHistoryRef.current.past.push({ state: cloneCutPlane(before), ts: now })
+      if (cutPlaneHistoryRef.current.past.length > 40) {
+        cutPlaneHistoryRef.current.past.shift()
+      }
+      cutPlaneHistoryRef.current.future = []
+      cutPlaneHistoryRef.current.lastEditTs = now
+      syncCutPlaneHistFlags()
+    },
+    [syncCutPlaneHistFlags]
+  )
+  const setCutPlaneState = React.useCallback<
+    React.Dispatch<React.SetStateAction<CutPlaneState>>
+  >(
+    (updater) => {
+      setCutPlaneStateRaw((prev) => {
+        const next = typeof updater === "function" ? updater(prev) : updater
+        if (!sameCutPlane(prev, next)) {
+          const now = Date.now()
+          if (now - cutPlaneHistoryRef.current.lastEditTs > 350) {
+            cutPlaneHistoryRef.current.past.push({ state: cloneCutPlane(prev), ts: now })
+            if (cutPlaneHistoryRef.current.past.length > 40) {
+              cutPlaneHistoryRef.current.past.shift()
+            }
+          }
+          cutPlaneHistoryRef.current.future = []
+          cutPlaneHistoryRef.current.lastEditTs = now
+          syncCutPlaneHistFlags()
+        }
+        return next
+      })
+    },
+    [syncCutPlaneHistFlags]
+  )
+  const handleUndoCutPlane = React.useCallback(() => {
+    const entry = cutPlaneHistoryRef.current.past.pop()
+    if (!entry) return
+    cutPlaneHistoryRef.current.future.push({
+      state: cloneCutPlane(cutPlaneStateRef.current),
+      ts: Date.now(),
+    })
+    cutPlaneHistoryRef.current.lastEditTs = 0
+    setCutPlaneStateRaw(entry.state)
+    syncCutPlaneHistFlags()
+  }, [syncCutPlaneHistFlags])
+  const handleRedoCutPlane = React.useCallback(() => {
+    const entry = cutPlaneHistoryRef.current.future.pop()
+    if (!entry) return
+    cutPlaneHistoryRef.current.past.push({
+      state: cloneCutPlane(cutPlaneStateRef.current),
+      ts: Date.now(),
+    })
+    cutPlaneHistoryRef.current.lastEditTs = 0
+    setCutPlaneStateRaw(entry.state)
+    syncCutPlaneHistFlags()
+  }, [syncCutPlaneHistFlags])
+  const getLastCutPlanePastTs = React.useCallback(() => {
+    const p = cutPlaneHistoryRef.current.past
+    return p.length > 0 ? p[p.length - 1].ts : 0
+  }, [])
+  const getLastCutPlaneFutureTs = React.useCallback(() => {
+    const f = cutPlaneHistoryRef.current.future
+    return f.length > 0 ? f[f.length - 1].ts : 0
+  }, [])
+  React.useEffect(() => {
+    const st = sceneRef.current
+    if (!st) return
+    st.onCutPlaneCommit = recordCutPlaneHistory
+    return () => {
+      if (st.onCutPlaneCommit === recordCutPlaneHistory) {
+        st.onCutPlaneCommit = undefined
+      }
+    }
+  }, [sceneRef, recordCutPlaneHistory])
   const [planeCutConnectorState, setPlaneCutConnectorState] =
     React.useState<PlaneCutConnectorState>(DEFAULT_PLANE_CUT_CONNECTOR_STATE)
   const [organicCutState, setOrganicCutState] = React.useState<OrganicCutState>(
@@ -228,7 +343,7 @@ export function useCutActions({
       return
     }
     const center = bb.getCenter(new THREE.Vector3()).applyMatrix4(m)
-    setCutPlaneState({
+    setCutPlaneStateRaw({
       pos: {
         x: Number((center.x / 10).toFixed(2)),
         y: Number((center.y / 10).toFixed(2)),
@@ -246,11 +361,33 @@ export function useCutActions({
     planeState: CutPlaneState
     connectorState: PlaneCutConnectorState
   } | null>(null)
+  const lastCurveCutRef = React.useRef<{
+    objectId: string
+    beforeGeometry: THREE.BufferGeometry
+    state: OrganicCutState
+  } | null>(null)
+  const lastLineCutRef = React.useRef<{
+    objectId: string
+    beforeGeometry: THREE.BufferGeometry
+    state: LineCutState
+  } | null>(null)
   React.useEffect(() => {
+    if (objects.length === 0) {
+      lastPlaneCutRef.current = null
+      lastCurveCutRef.current = null
+      lastLineCutRef.current = null
+      return
+    }
     if (toolMode !== "cut") {
+      for (const ref of [lastPlaneCutRef, lastCurveCutRef, lastLineCutRef]) {
+        if (ref.current && !objects.some((o) => o.id === ref.current!.objectId)) {
+          ref.current = null
+        }
+      }
       lastCutObjectIdRef.current = null
       lastCutBoundsCenterRef.current = null
       setCutError(null)
+      clearCutPlaneHistory()
       return
     }
     const curId = selectedObj?.id ?? null
@@ -271,7 +408,7 @@ export function useCutActions({
       selectedObj.geometry === savedPlane.beforeGeometry
     ) {
       setCutToolMode("plane")
-      setCutPlaneState(savedPlane.planeState)
+      setCutPlaneStateRaw(savedPlane.planeState)
       setPlaneCutConnectorState(savedPlane.connectorState)
       setCutError(null)
       lastCutObjectIdRef.current = curId
@@ -282,6 +419,7 @@ export function useCutActions({
     if (curId !== lastCutObjectIdRef.current) {
       lastCutObjectIdRef.current = curId
       lastCutBoundsCenterRef.current = curCenter
+      clearCutPlaneHistory()
       resetCutPlaneToSelected()
       setPlaneCutConnectorState((prev) =>
         prev.placements.length === 0 && !prev.selectedId
@@ -294,7 +432,7 @@ export function useCutActions({
       const dz = curCenter.z - lastCutBoundsCenterRef.current.z
       if (Math.abs(dx) > 1e-4 || Math.abs(dy) > 1e-4 || Math.abs(dz) > 1e-4) {
         lastCutBoundsCenterRef.current = curCenter
-        setCutPlaneState((prev) => ({
+        setCutPlaneStateRaw((prev) => ({
           ...prev,
           pos: {
             x: Number((prev.pos.x + dx).toFixed(2)),
@@ -431,16 +569,6 @@ export function useCutActions({
   }, [performCut, setSelectedIds])
 
   const lastOrganicTargetRef = React.useRef<string | null>(null)
-  const lastCurveCutRef = React.useRef<{
-    objectId: string
-    beforeGeometry: THREE.BufferGeometry
-    state: OrganicCutState
-  } | null>(null)
-  const lastLineCutRef = React.useRef<{
-    objectId: string
-    beforeGeometry: THREE.BufferGeometry
-    state: LineCutState
-  } | null>(null)
   React.useEffect(() => {
     const nextTarget =
       toolMode === "cut" && selectedIds.length === 1 ? selectedIds[0] : null
@@ -517,7 +645,8 @@ export function useCutActions({
           subtractFn,
           effectiveMode,
           intersectFn,
-          unionFn
+          unionFn,
+          worldMatrixOf(objects, selectedObj)
         )
         if ("status" in result) {
           setCutError(
@@ -540,7 +669,7 @@ export function useCutActions({
             result.pieces,
             uid
           )
-          if (effectiveState.connector?.type === "dowel") {
+          if (mode === "both" && effectiveState.connector?.type === "dowel") {
             const grouped = wrapDowelCutResultsInGroup(
               nextObjects,
               selectedResultIds,
@@ -640,7 +769,8 @@ export function useCutActions({
           effectiveMode,
           intersectFn,
           worldScale,
-          unionFn
+          unionFn,
+          worldMatrixOf(objects, selectedObj)
         )
         if ("status" in result) {
           setCutError(
@@ -677,7 +807,7 @@ export function useCutActions({
             result.pieces,
             uid
           )
-          if (lineCutState.connector?.type === "dowel") {
+          if (mode === "both" && lineCutState.connector?.type === "dowel") {
             const grouped = wrapDowelCutResultsInGroup(
               nextObjects,
               selectedResultIds,
@@ -735,7 +865,8 @@ export function useCutActions({
       }))
       return
     }
-    setCutPlaneState((prev) => {
+    setCutPlaneStateRaw((prev) => {
+      recordCutPlaneHistory(prev)
       const deg2rad = Math.PI / 180
       const q = new THREE.Quaternion().setFromEuler(
         new THREE.Euler(
@@ -766,6 +897,12 @@ export function useCutActions({
     setCutToolMode,
     cutPlaneState,
     setCutPlaneState,
+    setCutPlaneStateLive: setCutPlaneStateRaw,
+    cutPlaneHistFlags,
+    handleUndoCutPlane,
+    handleRedoCutPlane,
+    getLastCutPlanePastTs,
+    getLastCutPlaneFutureTs,
     planeCutConnectorState,
     setPlaneCutConnectorState,
     organicCutState,

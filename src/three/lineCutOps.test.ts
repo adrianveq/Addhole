@@ -311,14 +311,6 @@ describe("lineCutOps", () => {
     const coneParts = coneDiff.decompose()
     coneGeom.computeBoundingBox()
     coneBlade.computeBoundingBox()
-    console.log("CONE TEST:", {
-      bladeStatus: coneBladeM.status(),
-      bladeVol: signedMeshVolume(coneBlade),
-      coneStatus: coneM.status(),
-      coneParts: coneParts.length,
-      coneBox: coneGeom.boundingBox,
-      bladeBox: coneBlade.boundingBox,
-    })
     expect(coneBladeM.status()).toBe("NoError")
     expect(coneParts.length).toBe(2)
 

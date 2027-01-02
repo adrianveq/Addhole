@@ -64,6 +64,9 @@ export interface UseViewportOrganicCutOptions {
   } | null>
   requestViewportRender: () => void
   accent: string
+  hitTestRef?: React.MutableRefObject<
+    ((clientX: number, clientY: number, isTouch: boolean) => boolean) | null
+  >
 }
 
 const CLICK_MOVE_TOL_PX = 5
@@ -188,6 +191,7 @@ export function useViewportOrganicCut({
   cameraRef,
   requestViewportRender,
   accent,
+  hitTestRef,
 }: UseViewportOrganicCutOptions) {
   const active =
     toolMode === "cut" && cutToolMode === "curve" && selectedIds.length === 1
@@ -380,7 +384,13 @@ export function useViewportOrganicCut({
       return
     }
 
-    const preview = buildCutConnectorPreview(cur.points, cfg, showTolerance)
+    const preview = buildCutConnectorPreview(
+      cur.points,
+      cfg,
+      showTolerance,
+      cur.flatnessPct,
+      mesh.matrixWorld
+    )
     if (!preview) {
       cGroup.visible = false
       requestViewportRender()
@@ -858,6 +868,7 @@ export function useViewportOrganicCut({
     active,
     organicCutState.points,
     organicCutState.closed,
+    organicCutState.flatnessPct,
     organicCutState.connector,
   ])
 
@@ -973,15 +984,26 @@ export function useViewportOrganicCut({
       }
     }
 
+    const sampledLoopCache = new WeakMap<OrganicCutPoint[], THREE.Vector3[]>()
+    const getSampledLoop = (pts: OrganicCutPoint[]): THREE.Vector3[] => {
+      let cached = sampledLoopCache.get(pts)
+      if (!cached) {
+        cached = resampleClosedLoop3D(pts, 36)
+        sampledLoopCache.set(pts, cached)
+      }
+      return cached
+    }
+
     const findNearestPointIdx = (
       clientX: number,
       clientY: number,
-      isTouch = false
+      isTouch = false,
+      cachedRect?: DOMRect
     ): number | null => {
       const mesh = getTargetMesh()
       const cam = cameraRef.current?.getCamera()
       if (!mesh || !cam) return null
-      const rect = dom.getBoundingClientRect()
+      const rect = cachedRect ?? dom.getBoundingClientRect()
       const sx = clientX - rect.left
       const sy = clientY - rect.top
       const worldV = new THREE.Vector3()
@@ -1003,11 +1025,15 @@ export function useViewportOrganicCut({
       return bestIdx
     }
 
-    const isOverCuttingPatch = (clientX: number, clientY: number): boolean => {
+    const isOverCuttingPatch = (
+      clientX: number,
+      clientY: number,
+      cachedRect?: DOMRect
+    ): boolean => {
       const patch = patchMeshRef.current
       const cam = cameraRef.current?.getCamera()
       if (!patch || !cam || !stateRef.current.closed) return false
-      const rect = dom.getBoundingClientRect()
+      const rect = cachedRect ?? dom.getBoundingClientRect()
       ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
       ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
       raycaster.setFromCamera(ndc, cam)
@@ -1018,17 +1044,18 @@ export function useViewportOrganicCut({
     const isNearSmoothedLoop = (
       clientX: number,
       clientY: number,
-      isTouch = false
+      isTouch = false,
+      cachedRect?: DOMRect
     ): boolean => {
       const mesh = getTargetMesh()
       const cam = cameraRef.current?.getCamera()
       const cur = stateRef.current
       if (!mesh || !cam || !cur.closed || cur.points.length < 3) return false
-      const rect = dom.getBoundingClientRect()
+      const rect = cachedRect ?? dom.getBoundingClientRect()
       const sx = clientX - rect.left
       const sy = clientY - rect.top
       const hitRadius = isTouch ? 24 : 14
-      const sampled = resampleClosedLoop3D(cur.points, 36)
+      const sampled = getSampledLoop(cur.points)
       for (let i = 0; i < sampled.length; i++) {
         const a = sampled[i].clone().applyMatrix4(mesh.matrixWorld)
         const b = sampled[(i + 1) % sampled.length]
@@ -1040,6 +1067,14 @@ export function useViewportOrganicCut({
         if (distToSegment2D(sx, sy, sa.x, sa.y, sb.x, sb.y) < hitRadius) return true
       }
       return false
+    }
+
+    if (hitTestRef) {
+      hitTestRef.current = (clientX: number, clientY: number, isTouch: boolean) => {
+        const rect = dom.getBoundingClientRect()
+        if (findNearestPointIdx(clientX, clientY, isTouch, rect) !== null) return true
+        return isNearSmoothedLoop(clientX, clientY, isTouch, rect)
+      }
     }
 
     const findNearestSegmentInsertIdx = (
@@ -1502,14 +1537,15 @@ export function useViewportOrganicCut({
       if (isTouch) return
       lastPointerClientRef.current = { x: e.clientX, y: e.clientY }
 
-      const hIdxForLoop = findNearestPointIdx(e.clientX, e.clientY)
+      const moveRect = dom.getBoundingClientRect()
+      const hIdx = findNearestPointIdx(e.clientX, e.clientY, false, moveRect)
       const hasPlacedLoop =
         stateRef.current.closed && stateRef.current.points.length >= 3
       if (
         e.altKey ||
         (stateRef.current.selectionMode === "loop" &&
           !hasPlacedLoop &&
-          hIdxForLoop === null)
+          hIdx === null)
       ) {
         if (snapHoverRef.current) snapHoverRef.current = null
         updateAutoLoopHover(e.clientX, e.clientY, false, e.shiftKey)
@@ -1521,13 +1557,12 @@ export function useViewportOrganicCut({
         rebuildVisuals()
       }
 
-      const hIdx = findNearestPointIdx(e.clientX, e.clientY)
       const overLoop =
         hIdx === null &&
         stateRef.current.closed &&
         stateRef.current.points.length >= 3 &&
-        (isOverCuttingPatch(e.clientX, e.clientY) ||
-          isNearSmoothedLoop(e.clientX, e.clientY))
+        (isOverCuttingPatch(e.clientX, e.clientY, moveRect) ||
+          isNearSmoothedLoop(e.clientX, e.clientY, false, moveRect))
       let needsRebuild = false
       const isFirstCloseable =
         hIdx === 0 &&

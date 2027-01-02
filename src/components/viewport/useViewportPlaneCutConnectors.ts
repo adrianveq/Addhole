@@ -13,6 +13,7 @@ import type {
 import { cutPlaneQuaternion } from "../../three/cutPlaneOps"
 import {
   DEFAULT_MAGNET_DEPTH_MM,
+  DEFAULT_MAGNET_SIZE_MM,
   subscribeConnectorLivePreview,
 } from "../../three/cutConnectors"
 import {
@@ -152,6 +153,8 @@ export function useViewportPlaneCutConnectors({
   enabledRef.current = enabled
 
   const groupRef = React.useRef<THREE.Group | null>(null)
+  const outlineGroupRef = React.useRef<THREE.Group | null>(null)
+  const outlineKeyRef = React.useRef<string>("")
   const staticGroupRef = React.useRef<THREE.Group | null>(null)
   const dynamicGroupRef = React.useRef<THREE.Group | null>(null)
   const sectionCacheRef = React.useRef<{ key: string; section: PlaneSection2D } | null>(null)
@@ -237,6 +240,13 @@ export function useViewportPlaneCutConnectors({
     } else if (root.parent !== st.scene) {
       st.scene.add(root)
     }
+    let outlineGroup = outlineGroupRef.current
+    if (!outlineGroup) {
+      outlineGroup = new THREE.Group()
+      outlineGroup.name = `${OVERLAY_NAME}_outline`
+      root.add(outlineGroup)
+      outlineGroupRef.current = outlineGroup
+    }
     let staticGroup = staticGroupRef.current
     if (!staticGroup) {
       staticGroup = new THREE.Group()
@@ -251,7 +261,7 @@ export function useViewportPlaneCutConnectors({
       root.add(dynamicGroup)
       dynamicGroupRef.current = dynamicGroup
     }
-    return { root, staticGroup, dynamicGroup }
+    return { root, outlineGroup, staticGroup, dynamicGroup }
   }, [sceneRef])
 
   const rebuildDynamic = React.useCallback(
@@ -277,7 +287,12 @@ export function useViewportPlaneCutConnectors({
         activeCfg.type === "magnet"
           ? DEFAULT_MAGNET_DEPTH_MM
           : computeAutoPlaneConnectorHeightMm(autoSizeMm, activeCfg.type)
-      const effectiveSizeMm = activeCfg.sizeMm > 0 ? activeCfg.sizeMm : autoSizeMm
+      const effectiveSizeMm =
+        activeCfg.sizeMm > 0
+          ? activeCfg.sizeMm
+          : activeCfg.type === "magnet"
+            ? DEFAULT_MAGNET_SIZE_MM
+            : autoSizeMm
       const { origin, quat, uAxis, vAxis, nAxis } = planeBasisOf(plane)
 
       // Subtle white ghost connector under cursor while placing on the cut face
@@ -351,12 +366,14 @@ export function useViewportPlaneCutConnectors({
     (overridePlacements?: CutConnectorPlacement[]) => {
       const groups = ensureGroups()
       if (!groups) return
-      const { root, staticGroup } = groups
+      const { root, outlineGroup, staticGroup } = groups
       disposeGroup(staticGroup)
 
       const plane = planeRef.current
       const state = connRef.current
       if (!enabledRef.current || !plane || !state || state.config.type === "none") {
+        disposeGroup(outlineGroup)
+        outlineKeyRef.current = ""
         root.visible = false
         requestViewportRender()
         return
@@ -373,42 +390,51 @@ export function useViewportPlaneCutConnectors({
           : computeAutoPlaneConnectorHeightMm(autoSizeMm, activeCfg.type)
       const { origin, quat, uAxis, vAxis, nAxis } = planeBasisOf(plane)
 
-      // Crisp white cut-face contour outline while connectors are active.
-      if (section && section.segments.length > 0) {
-        const pts = new Float32Array(section.segments.length * 6)
-        const lift = 0.08
-        const tmp = new THREE.Vector3()
-        for (let i = 0; i < section.segments.length; i++) {
-          const s = section.segments[i]
-          tmp
-            .copy(origin)
-            .addScaledVector(uAxis, s.ax)
-            .addScaledVector(vAxis, s.ay)
-            .addScaledVector(nAxis, lift)
-          pts[i * 6] = tmp.x
-          pts[i * 6 + 1] = tmp.y
-          pts[i * 6 + 2] = tmp.z
-          tmp
-            .copy(origin)
-            .addScaledVector(uAxis, s.bx)
-            .addScaledVector(vAxis, s.by)
-            .addScaledVector(nAxis, lift)
-          pts[i * 6 + 3] = tmp.x
-          pts[i * 6 + 4] = tmp.y
-          pts[i * 6 + 5] = tmp.z
+      // Crisp white cut-face contour outline while connectors are active (cached
+      // separately so dragging a pin never rebuilds the entire section geometry).
+      const outlineKey =
+        section && section.segments.length > 0
+          ? `${sectionCacheRef.current?.key ?? ""}|${origin.x.toFixed(2)},${origin.y.toFixed(2)},${origin.z.toFixed(2)}`
+          : ""
+      if (outlineKey !== outlineKeyRef.current) {
+        disposeGroup(outlineGroup)
+        outlineKeyRef.current = outlineKey
+        if (section && section.segments.length > 0) {
+          const pts = new Float32Array(section.segments.length * 6)
+          const lift = 0.08
+          const tmp = new THREE.Vector3()
+          for (let i = 0; i < section.segments.length; i++) {
+            const s = section.segments[i]
+            tmp
+              .copy(origin)
+              .addScaledVector(uAxis, s.ax)
+              .addScaledVector(vAxis, s.ay)
+              .addScaledVector(nAxis, lift)
+            pts[i * 6] = tmp.x
+            pts[i * 6 + 1] = tmp.y
+            pts[i * 6 + 2] = tmp.z
+            tmp
+              .copy(origin)
+              .addScaledVector(uAxis, s.bx)
+              .addScaledVector(vAxis, s.by)
+              .addScaledVector(nAxis, lift)
+            pts[i * 6 + 3] = tmp.x
+            pts[i * 6 + 4] = tmp.y
+            pts[i * 6 + 5] = tmp.z
+          }
+          const outlineGeo = new THREE.BufferGeometry()
+          outlineGeo.setAttribute("position", new THREE.BufferAttribute(pts, 3))
+          const outlineMat = new THREE.LineBasicMaterial({
+            color: 0xffffff,
+            depthTest: false,
+            transparent: true,
+            opacity: 0.95,
+          })
+          const outline = new THREE.LineSegments(outlineGeo, outlineMat)
+          outline.renderOrder = 54
+          outline.raycast = () => {}
+          outlineGroup.add(outline)
         }
-        const outlineGeo = new THREE.BufferGeometry()
-        outlineGeo.setAttribute("position", new THREE.BufferAttribute(pts, 3))
-        const outlineMat = new THREE.LineBasicMaterial({
-          color: 0xffffff,
-          depthTest: false,
-          transparent: true,
-          opacity: 0.95,
-        })
-        const outline = new THREE.LineSegments(outlineGeo, outlineMat)
-        outline.renderOrder = 54
-        outline.raycast = () => {}
-        staticGroup.add(outline)
       }
 
       const items = buildPlaneCutConnectorPreviews(

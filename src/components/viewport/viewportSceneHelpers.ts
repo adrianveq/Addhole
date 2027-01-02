@@ -13,6 +13,7 @@ import {
   buildCornerBracketsGeometry,
   resolveSceneObjectOpacity,
 } from "../../three/sceneHelpers"
+import { computeMeasureMeshBox } from "../../three/measureTool"
 import { ensureBoundingBox } from "../../three/meshBvh"
 import { createTransformBoxRig } from "../../three/transformBoxRig"
 import { fmt, fmtTransform } from "../../utils/format"
@@ -432,20 +433,13 @@ export function syncSelectionBracketsInScene({
             )
             bracketGeometryCache?.set(bracketKey, bracketGeometry)
           }
-          const avgScale = Math.max(
-            (Math.abs(bracketWorldScale.x) +
-              Math.abs(bracketWorldScale.y) +
-              Math.abs(bracketWorldScale.z)) /
-              3,
-            1e-4
-          )
           const groupBracketGeom = bracketGeometry.clone()
           brackets = new THREE.LineSegments(
             groupBracketGeom,
             new THREE.LineDashedMaterial({
               color: 0xe2e8f0,
-              dashSize: 2.0 / avgScale,
-              gapSize: 1.2 / avgScale,
+              dashSize: 2.0,
+              gapSize: 1.2,
               transparent: true,
               opacity: 0.92,
               depthTest: true,
@@ -455,7 +449,6 @@ export function syncSelectionBracketsInScene({
               polygonOffsetUnits: -2,
             })
           )
-          brackets.computeLineDistances()
           brackets.name = "sel_brackets"
           brackets.renderOrder = 1002
           brackets.userData.bracketKey = bracketKey
@@ -1285,4 +1278,49 @@ export function projectHandleCalloutLabel(
   }
 
   return { labelX, labelY, tipX: tipPt.x, tipY: tipPt.y }
+}
+
+const _measureBoxCache = new WeakMap<
+  THREE.Object3D,
+  { geomUuid: string; elements: Float32Array; box: THREE.Box3 }
+>()
+
+/**
+ * Cached wrapper around `computeMeasureMeshBox` keyed by `geometry.uuid` (for
+ * single Meshes) and `matrixWorld.elements`, avoiding full per-vertex scans
+ * every frame during camera orbit/damping when >= 2 objects are selected.
+ */
+export function getCachedMeasureMeshBox(
+  obj: THREE.Object3D,
+  target: THREE.Box3
+): THREE.Box3 {
+  if (!(obj instanceof THREE.Mesh) || !obj.geometry) {
+    return computeMeasureMeshBox(obj, target)
+  }
+  const el = obj.matrixWorld.elements
+  const uuid = obj.geometry.uuid
+  const cached = _measureBoxCache.get(obj)
+  if (cached && cached.geomUuid === uuid) {
+    let same = true
+    for (let i = 0; i < 16; i++) {
+      if (cached.elements[i] !== el[i]) {
+        same = false
+        break
+      }
+    }
+    if (same) return target.copy(cached.box)
+  }
+  const computed = computeMeasureMeshBox(obj, new THREE.Box3())
+  if (cached) {
+    cached.geomUuid = uuid
+    cached.elements.set(el)
+    cached.box.copy(computed)
+  } else {
+    _measureBoxCache.set(obj, {
+      geomUuid: uuid,
+      elements: new Float32Array(el),
+      box: computed.clone(),
+    })
+  }
+  return target.copy(computed)
 }

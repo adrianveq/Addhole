@@ -203,6 +203,37 @@ describe("organicCutOps", () => {
     const del = await splitObjectByOrganicCurveAsync(obj, state, fakeSubtract, "deleteSmallest")
     expect(del).toEqual({ status: "not_split" })
 
+    // With connector configured, an unsplit 1-piece result in "both" mode must NOT call union/subtract connector CSG
+    let connectorCsgCalls = 0
+    const spyUnion = async (a: THREE.BufferGeometry) => {
+      connectorCsgCalls++
+      return a.clone()
+    }
+    const withConn = await splitObjectByOrganicCurveAsync(
+      obj,
+      {
+        ...state,
+        connector: {
+          type: "key",
+          sizeMm: 6,
+          heightMm: 4,
+          taperDeg: 22,
+          toleranceMm: 0.2,
+          flipSide: false,
+        },
+      },
+      fakeSubtract,
+      "both",
+      undefined,
+      spyUnion
+    )
+    expect("pieces" in withConn).toBe(true)
+    expect(connectorCsgCalls).toBe(0)
+    if ("pieces" in withConn) {
+      expect(withConn.pieces).toHaveLength(1)
+      withConn.pieces[0].geometry.dispose()
+    }
+
     geom.dispose()
   })
 })

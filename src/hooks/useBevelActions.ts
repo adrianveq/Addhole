@@ -873,7 +873,53 @@ export function useBevelActions({
     executeResetBevel()
   }, [executeResetBevel, selectedObj, setConfirmDialog, t])
 
+  const bevelProps = React.useMemo(
+    () => ({
+      entries: bevelEntries,
+      activeEntryId: activeBevelEntryId,
+      setActiveEntryId: setActiveBevelEntryId,
+      selectionScope: bevelSelectionScope,
+      setSelectionScope: setBevelSelectionScope,
+      status: bevelStatus,
+      warnings: bevelDragLive ? bevelPreviewWarnings : bevelWarnings,
+      error: bevelError,
+      isBusy: bevelBusy,
+      onAddEntry: handleBevelAddEntry,
+      onUpdateEntry: handleBevelUpdateEntry,
+      onSizeDragStart: handleBevelSizeDragStart,
+      onSizeDragEnd: handleBevelSizeDragEnd,
+      onDeleteEntry: handleBevelDeleteEntry,
+      onToggleAllEnabled: handleBevelToggleAllEnabled,
+      onReorderEntries: handleBevelReorderEntries,
+      onBake: handleBakeBevel,
+      onReset: handleResetBevel,
+    }),
+    [
+      bevelEntries,
+      activeBevelEntryId,
+      setActiveBevelEntryId,
+      bevelSelectionScope,
+      setBevelSelectionScope,
+      bevelStatus,
+      bevelDragLive,
+      bevelPreviewWarnings,
+      bevelWarnings,
+      bevelError,
+      bevelBusy,
+      handleBevelAddEntry,
+      handleBevelUpdateEntry,
+      handleBevelSizeDragStart,
+      handleBevelSizeDragEnd,
+      handleBevelDeleteEntry,
+      handleBevelToggleAllEnabled,
+      handleBevelReorderEntries,
+      handleBakeBevel,
+      handleResetBevel,
+    ]
+  )
+
   return {
+    bevelProps,
     bevelObjectId,
     bevelEntries,
     activeBevelEntryId,

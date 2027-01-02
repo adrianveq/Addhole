@@ -3,7 +3,9 @@ import * as THREE from "three"
 import { disposeRefGroupChildren } from "./viewport/scaleRefHelpers"
 import { UI_COLORS, Z } from "../styles/uiStyles"
 import { resolveKeyboardAxisConfig } from "./viewport/keyboardAxisDrag"
+import { syncSceneMeshesAppearance } from "./viewport/viewportAppearance"
 import { resolveSoloVisibility, type SoloMode } from "../hooks/useSoloMode"
+import { HISTORY_CAP } from "../utils/appHelpers"
 import {
   setGlobalOverhangOverlay,
   setMaterialOverhangEligible,
@@ -131,6 +133,7 @@ interface InternalSceneHandle extends SceneControllerHandle {
   plateObj: ReturnType<typeof createBuildPlate>
   buildPlate: THREE.Group
   refGroup: THREE.Group
+  shadowLight: THREE.DirectionalLight
   gizmoCtrl: ReturnType<typeof buildModeGizmo>
   transformRig: TransformBoxRig
   faceHighlightMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
@@ -150,6 +153,14 @@ import { useViewportOrganicCut } from "./viewport/useViewportOrganicCut"
 import { useViewportLineCut } from "./viewport/useViewportLineCut"
 import { useViewportPlaneCutConnectors } from "./viewport/useViewportPlaneCutConnectors"
 import { useViewportArrayPreview } from "./viewport/useViewportArrayPreview"
+import { useViewportCutPlanePreview } from "./viewport/useViewportCutPlanePreview"
+import { syncSceneMeshesAndOverlays } from "./viewport/viewportSceneSync"
+import { updateViewportAlignRig } from "./viewport/viewportAlignRig"
+import { ViewportArrayOverlays } from "./viewport/ViewportArrayOverlays"
+import {
+  applyMeasureScaleByFactor,
+  startDragSavedMeasurementOffset,
+} from "./viewport/measureSavedInteractions"
 import {
   type BevelDragOverlayState,
   type BevelHandleLabelState,
@@ -232,6 +243,7 @@ import {
   applyRotationAxisDeltaToObject,
   snapObjectPosition,
   scaleObjectAboutAnchor,
+  getCachedMeasureMeshBox,
 } from './viewport/viewportSceneHelpers'
 import { TransformAxisValueLabel } from './viewport/TransformAxisValueLabel'
 
@@ -402,7 +414,7 @@ export interface ViewportCanvasProps {
   onBevelWarningsChange?: (warnings: BevelClampingWarning[]) => void
 }
 
-export function ViewportCanvas(props: ViewportCanvasProps) {
+export const ViewportCanvas = React.memo(function ViewportCanvas(props: ViewportCanvasProps) {
   const t = useT()
   const tRef = React.useRef(t)
   tRef.current = t
@@ -885,6 +897,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   )
   const planeConnectorEditActiveRef = React.useRef(isPlaneConnectorEditActive)
   planeConnectorEditActiveRef.current = isPlaneConnectorEditActive
+  const organicCutHitTestRef = React.useRef<
+    ((clientX: number, clientY: number, isTouch: boolean) => boolean) | null
+  >(null)
+  const wasPlaneCutPreviewActiveRef = React.useRef(false)
 
   useViewportOrganicCut({
     toolMode,
@@ -905,6 +921,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     cameraRef: measureCameraRef,
     requestViewportRender,
     accent: accentBorder,
+    hitTestRef: organicCutHitTestRef,
   })
 
   useViewportPlaneCutConnectors({
@@ -3025,6 +3042,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           (cutToolModeRef.current === "plane" && planeConnectorEditActiveRef.current)) &&
         curSelIds.length === 1
       ) {
+        clearTouchLongPressTracking()
+        touchLongPressFired = false
         return
       }
       if (
@@ -3040,12 +3059,25 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             raycaster.intersectObject(targetMesh, false)
           )
           targetMesh.visible = wasVis
-          if (selfHits.length > 0) return
+          if (selfHits.length > 0) {
+            clearTouchLongPressTracking()
+            touchLongPressFired = false
+            return
+          }
         }
         const overlay = scene.getObjectByName("__organicCutOverlay")
         if (overlay && overlay.visible) {
           const ovHits = raycaster.intersectObjects(overlay.children, false)
-          if (ovHits.length > 0) return
+          if (ovHits.length > 0) {
+            clearTouchLongPressTracking()
+            touchLongPressFired = false
+            return
+          }
+        }
+        if (organicCutHitTestRef.current?.(e.clientX, e.clientY, e.pointerType === "touch")) {
+          clearTouchLongPressTracking()
+          touchLongPressFired = false
+          return
         }
       }
 
@@ -3964,16 +3996,22 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             if (!st) return o
             const dxCm = magSnap?.snappedAxes.x
               ? magSnap.deltaMm.x / 10
-              : snapDragPositionCm(st.pos.x, deltaCm.x, posSnap.enabled, posSnap.stepCm) -
-                st.pos.x
+              : anyMagSnapped
+                ? deltaCm.x
+                : snapDragPositionCm(st.pos.x, deltaCm.x, posSnap.enabled, posSnap.stepCm) -
+                  st.pos.x
             const dyCm = magSnap?.snappedAxes.y
               ? magSnap.deltaMm.y / 10
-              : snapDragPositionCm(st.pos.y, deltaCm.y, posSnap.enabled, posSnap.stepCm) -
-                st.pos.y
+              : anyMagSnapped
+                ? deltaCm.y
+                : snapDragPositionCm(st.pos.y, deltaCm.y, posSnap.enabled, posSnap.stepCm) -
+                  st.pos.y
             const dzCm = magSnap?.snappedAxes.z
               ? magSnap.deltaMm.z / 10
-              : snapDragPositionCm(st.pos.z, deltaCm.z, posSnap.enabled, posSnap.stepCm) -
-                st.pos.z
+              : anyMagSnapped
+                ? deltaCm.z
+                : snapDragPositionCm(st.pos.z, deltaCm.z, posSnap.enabled, posSnap.stepCm) -
+                  st.pos.z
             if (!st.parentId) {
               return {
                 ...o,
@@ -4061,14 +4099,16 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
               nextZ = Math.max(wb.min.z / 10 - 0.05, Math.min(wb.max.z / 10 + 0.05, nextZ))
             }
           }
-          sceneRef.current.onCutPlaneChange({
+          const nextCutPlane = {
             pos: {
               x: Number(nextX.toFixed(2)),
               y: Number(nextY.toFixed(2)),
               z: Number(nextZ.toFixed(2)),
             },
             rot: activeDrag.startCutPlane.rot,
-          })
+          }
+          sceneRef.current.cutPlaneState = nextCutPlane
+          sceneRef.current.onCutPlaneChange(nextCutPlane)
           requestSceneRender()
           return
         }
@@ -4130,7 +4170,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           activeDrag.startCutPlane &&
           sceneRef.current?.onCutPlaneChange
         ) {
-          sceneRef.current.onCutPlaneChange({
+          const nextCutPlane = {
             pos: activeDrag.startCutPlane.pos,
             rot: {
               ...activeDrag.startCutPlane.rot,
@@ -4140,7 +4180,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 ).toFixed(1)
               ),
             },
-          })
+          }
+          sceneRef.current.cutPlaneState = nextCutPlane
+          sceneRef.current.onCutPlaneChange(nextCutPlane)
           requestSceneRender()
           return
         }
@@ -4196,8 +4238,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           false
         )
         historyRef.current.past.push(dragState.historyBefore)
-        evictPastOverCap(historyRef.current.past, 40)
+        evictPastOverCap(historyRef.current.past, HISTORY_CAP)
         disposeFutureStack(historyRef.current.future)
+        historyRef.current.future = []
         syncHistFlags()
         onTransformPreviewRef.current?.(null)
         controls.enabled = true
@@ -4511,27 +4554,44 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
 
       if (activeDrag) {
-        const moved =
-          hasPendingDragCommit ||
-          activeDrag.axis !== "mxy_direct" ||
-          Math.hypot(
-            (sceneRef.current?.latestObjects.find(
-              (o) => o.id === activeDrag!.ids[0]
-            )?.pos.x || 0) -
-              (activeDrag.startTransforms[activeDrag.ids[0]]?.pos.x || 0),
-            (sceneRef.current?.latestObjects.find(
-              (o) => o.id === activeDrag!.ids[0]
-            )?.pos.y || 0) -
-              (activeDrag.startTransforms[activeDrag.ids[0]]?.pos.y || 0)
-          ) > 0.01
-        if (moved) {
-          historyRef.current.past.push(activeDrag.snapshot)
-          evictPastOverCap(historyRef.current.past, 40)
-          disposeFutureStack(historyRef.current.future)
-          historyRef.current.future = []
-          syncHistFlags()
-        } else {
+        if (activeDrag.startCutPlane && sceneRef.current?.toolMode === "cut") {
           disposeEditorSnapshot(activeDrag.snapshot)
+          const before = activeDrag.startCutPlane
+          const after = sceneRef.current.cutPlaneState
+          const changed =
+            after &&
+            (Math.abs(after.pos.x - before.pos.x) > 1e-4 ||
+              Math.abs(after.pos.y - before.pos.y) > 1e-4 ||
+              Math.abs(after.pos.z - before.pos.z) > 1e-4 ||
+              Math.abs(after.rot.x - before.rot.x) > 1e-4 ||
+              Math.abs(after.rot.y - before.rot.y) > 1e-4 ||
+              Math.abs(after.rot.z - before.rot.z) > 1e-4)
+          if (changed) {
+            sceneRef.current.onCutPlaneCommit?.(before)
+          }
+        } else {
+          const moved =
+            hasPendingDragCommit ||
+            activeDrag.axis !== "mxy_direct" ||
+            Math.hypot(
+              (sceneRef.current?.latestObjects.find(
+                (o) => o.id === activeDrag!.ids[0]
+              )?.pos.x || 0) -
+                (activeDrag.startTransforms[activeDrag.ids[0]]?.pos.x || 0),
+              (sceneRef.current?.latestObjects.find(
+                (o) => o.id === activeDrag!.ids[0]
+              )?.pos.y || 0) -
+                (activeDrag.startTransforms[activeDrag.ids[0]]?.pos.y || 0)
+            ) > 0.01
+          if (moved) {
+            historyRef.current.past.push(activeDrag.snapshot)
+            evictPastOverCap(historyRef.current.past, HISTORY_CAP)
+            disposeFutureStack(historyRef.current.future)
+            historyRef.current.future = []
+            syncHistFlags()
+          } else {
+            disposeEditorSnapshot(activeDrag.snapshot)
+          }
         }
         if (cornerUiRef.current.proportionalDrag) {
           cornerUiRef.current.proportionalPin = true
@@ -4583,6 +4643,21 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const onPointerCancel = (e: PointerEvent) => {
       if (surfaceSnapDrag) {
         cancelSurfaceSnapDrag()
+      }
+      if (activeDrag) {
+        restoreActiveDragTransforms(activeDrag)
+        disposeEditorSnapshot(activeDrag.snapshot)
+        activeDrag = null
+        dragPreviewActiveRef.current = false
+        onTransformPreviewRef.current?.(null)
+        controls.enabled = true
+        renderer.domElement.style.cursor = ""
+        requestSceneRender()
+      }
+      if (marqueeState) {
+        marqueeState = null
+        setMarqueeBox(null)
+        controls.enabled = true
       }
       if (pendingGearTabClick && e.pointerId === pendingGearTabClick.pointerId) {
         pendingGearTabClick = null
@@ -5645,279 +5720,30 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       if (mirrorPrev && currentSelectedIds.length >= 1) {
         gizmoCtrl.root.visible = false
       }
-      const alignPrev = alignPreviewRef.current
-      const alignGhostKey =
-        alignPrev && currentSelectedIds.length >= 2
-          ? `${alignPrev.axis}:${alignPrev.mode}:${currentSelectedIds.join(",")}`
-          : ""
-      if (alignGhostKey !== lastAlignGhostKey) {
-        lastAlignGhostKey = alignGhostKey
-        alignGhostGroup.clear()
-        clearAlignGuides()
-        if (alignPrev && currentSelectedIds.length >= 2) {
-          const entries: Array<{ obj: THREE.Object3D; box: THREE.Box3 }> = []
-          const globalBox = new THREE.Box3()
-          for (const id of currentSelectedIds) {
-            const srcObj = objectMap.get(id) || meshMap.get(id)
-            if (!srcObj) continue
-            srcObj.updateMatrixWorld(true)
-            const box = computeMeasureMeshBox(srcObj, new THREE.Box3())
-            if (box.isEmpty()) continue
-            entries.push({ obj: srcObj, box })
-            globalBox.union(box)
-          }
-          if (entries.length >= 2) {
-            const { axis, mode } = alignPrev
-            const guideVerts: number[] = []
-            const addGhostForObj = (obj: THREE.Object3D, deltaMm: number) => {
-              obj.traverse((child) => {
-                if (child instanceof THREE.Mesh && child.geometry) {
-                  const ghostMesh = new THREE.Mesh(
-                    child.geometry,
-                    alignGhostMaterial
-                  )
-                  ghostMesh.position.setFromMatrixPosition(child.matrixWorld)
-                  ghostMesh.quaternion.setFromRotationMatrix(child.matrixWorld)
-                  ghostMesh.scale.setFromMatrixScale(child.matrixWorld)
-                  ghostMesh.position[axis] += deltaMm
-                  ghostMesh.renderOrder = 20
-                  alignGhostGroup.add(ghostMesh)
-                }
-              })
-            }
-
-            if (mode === "distribute") {
-              if (entries.length >= 3) {
-                const distEntries = entries
-                  .map(({ obj, box }) => ({
-                    obj,
-                    box,
-                    center: (box.min[axis] + box.max[axis]) / 2,
-                    size: box.max[axis] - box.min[axis],
-                  }))
-                  .sort((a, b) => a.center - b.center)
-                const firstMin = distEntries[0].box.min[axis]
-                const lastMax = distEntries[distEntries.length - 1].box.max[axis]
-                const sumSizes = distEntries.reduce((acc, e) => acc + e.size, 0)
-                const gap = (lastMax - firstMin - sumSizes) / (distEntries.length - 1)
-                let cursor = firstMin + distEntries[0].size + gap
-                const centerPt = new THREE.Vector3()
-                for (let i = 1; i < distEntries.length - 1; i++) {
-                  const e = distEntries[i]
-                  const deltaMm = cursor - e.box.min[axis]
-                  cursor += e.size + gap
-                  if (Math.abs(deltaMm) < 0.01) continue
-                  addGhostForObj(e.obj, deltaMm)
-                  e.box.getCenter(centerPt)
-                  const startPt = centerPt.clone()
-                  const endPt = centerPt.clone()
-                  endPt[axis] += deltaMm
-                  guideVerts.push(
-                    startPt.x, startPt.y, startPt.z,
-                    endPt.x, endPt.y, endPt.z
-                  )
-                }
-              }
-            } else {
-              const targetVal =
-                mode === "min"
-                  ? globalBox.min[axis]
-                  : mode === "max"
-                    ? globalBox.max[axis]
-                    : (globalBox.min[axis] + globalBox.max[axis]) / 2
-              const pad = 8
-              const guideZ = globalBox.min.z <= 0.2 ? 0.25 : globalBox.min.z
-              if (axis === "x") {
-                guideVerts.push(
-                  targetVal, globalBox.min.y - pad, guideZ,
-                  targetVal, globalBox.max.y + pad, guideZ
-                )
-              } else if (axis === "y") {
-                guideVerts.push(
-                  globalBox.min.x - pad, targetVal, guideZ,
-                  globalBox.max.x + pad, targetVal, guideZ
-                )
-              } else {
-                guideVerts.push(
-                  globalBox.min.x - pad, globalBox.min.y, targetVal,
-                  globalBox.max.x + pad, globalBox.min.y, targetVal
-                )
-              }
-              for (const { obj, box } of entries) {
-                const curVal =
-                  mode === "min"
-                    ? box.min[axis]
-                    : mode === "max"
-                      ? box.max[axis]
-                      : (box.min[axis] + box.max[axis]) / 2
-                const deltaMm = targetVal - curVal
-                if (Math.abs(deltaMm) < 0.01) continue
-                addGhostForObj(obj, deltaMm)
-              }
-            }
-            if (guideVerts.length > 0) {
-              const guideGeo = new THREE.BufferGeometry()
-              guideGeo.setAttribute(
-                "position",
-                new THREE.Float32BufferAttribute(guideVerts, 3)
-              )
-              alignGuideMat.color.setHex(
-                axis === "x" ? 0xeb9090 : axis === "y" ? 0x78d896 : 0x55b3f5
-              )
-              const guideLines = new THREE.LineSegments(guideGeo, alignGuideMat)
-              guideLines.computeLineDistances()
-              guideLines.renderOrder = 21
-              alignGuideGroup.add(guideLines)
-            }
-          }
-        }
-      }
-      if (currentSelectedIds.length >= 2) {
-        const boxes: THREE.Box3[] = []
-        const globalBox = new THREE.Box3()
-        for (const id of currentSelectedIds) {
-          const srcObj = objectMap.get(id) || meshMap.get(id)
-          if (!srcObj) continue
-          srcObj.updateMatrixWorld(true)
-          const box = computeMeasureMeshBox(srcObj, new THREE.Box3())
-          if (box.isEmpty()) continue
-          boxes.push(box)
-          globalBox.union(box)
-        }
-        if (boxes.length >= 2) {
-          const tick = 10
-          const baseZ = globalBox.min.z <= 0.2 ? 0.25 : globalBox.min.z
-          const xEdgeY = globalBox.min.y
-          const yEdgeX = globalBox.max.x
-          const zPoleX = globalBox.min.x
-          const zPoleY = globalBox.min.y
-          const zTickX = zPoleX - tick
-
-          const axes: Array<"x" | "y" | "z"> = ["x", "y", "z"]
-          const modes: Array<"min" | "center" | "max"> = ["min", "center", "max"]
-          const alignedMap: Record<"x" | "y" | "z", Record<"min" | "center" | "max", boolean>> = {
-            x: { min: false, center: false, max: false },
-            y: { min: false, center: false, max: false },
-            z: { min: false, center: false, max: false },
-          }
-          const targetMap: Record<"x" | "y" | "z", Record<"min" | "center" | "max", number>> = {
-            x: { min: 0, center: 0, max: 0 },
-            y: { min: 0, center: 0, max: 0 },
-            z: { min: 0, center: 0, max: 0 },
-          }
-          let alignMask = 0
-          let bit = 1
-          for (const ax of axes) {
-            for (const md of modes) {
-              const tv =
-                md === "min"
-                  ? globalBox.min[ax]
-                  : md === "max"
-                    ? globalBox.max[ax]
-                    : (globalBox.min[ax] + globalBox.max[ax]) / 2
-              targetMap[ax][md] = tv
-              const isAl = boxes.every((b) => {
-                const v =
-                  md === "min"
-                    ? b.min[ax]
-                    : md === "max"
-                      ? b.max[ax]
-                      : (b.min[ax] + b.max[ax]) / 2
-                return Math.abs(v - tv) < 0.05
-              })
-              alignedMap[ax][md] = isAl
-              if (isAl) alignMask |= bit
-              bit <<= 1
-            }
-          }
-
-          const rigKey = `${currentSelectedIds.join(",")}:${alignMask}:${globalBox.min.x.toFixed(2)},${globalBox.min.y.toFixed(2)},${globalBox.min.z.toFixed(2)},${globalBox.max.x.toFixed(2)},${globalBox.max.y.toFixed(2)},${globalBox.max.z.toFixed(2)}`
-          if (rigKey !== lastAlignRigKey) {
-            lastAlignRigKey = rigKey
-            clearAlignRig()
-            const { min, max } = globalBox
-
-            const addDot = (
-              ax: "x" | "y" | "z",
-              md: "min" | "center" | "max",
-              x: number,
-              y: number,
-              z: number
-            ) => {
-              const dot = new THREE.Mesh(alignDotGeo, alignDotMats[ax])
-              dot.position.set(x, y, z)
-              dot.renderOrder = 22
-              dot.userData = { alignAxis: ax, alignMode: md }
-              alignRigGroup.add(dot)
-              alignDotMeshes.push(dot)
-            }
-
-            if (!alignedMap.x.min || !alignedMap.x.center || !alignedMap.x.max) {
-              const xTickEndY = xEdgeY - tick
-              const verts: number[] = [min.x, xEdgeY, baseZ, max.x, xEdgeY, baseZ]
-              for (const md of modes) {
-                if (alignedMap.x[md]) continue
-                const vx = targetMap.x[md]
-                verts.push(vx, xEdgeY, baseZ, vx, xTickEndY, baseZ)
-                addDot("x", md, vx, xTickEndY, baseZ)
-              }
-              const xTickGeo = new THREE.BufferGeometry()
-              xTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
-              const xTicks = new THREE.LineSegments(xTickGeo, alignRigAxisMats.x)
-              xTicks.renderOrder = 22
-              alignRigGroup.add(xTicks)
-            }
-
-            if (!alignedMap.y.min || !alignedMap.y.center || !alignedMap.y.max) {
-              const yTickEndX = yEdgeX + tick
-              const verts: number[] = [yEdgeX, min.y, baseZ, yEdgeX, max.y, baseZ]
-              for (const md of modes) {
-                if (alignedMap.y[md]) continue
-                const vy = targetMap.y[md]
-                verts.push(yEdgeX, vy, baseZ, yTickEndX, vy, baseZ)
-                addDot("y", md, yTickEndX, vy, baseZ)
-              }
-              const yTickGeo = new THREE.BufferGeometry()
-              yTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
-              const yTicks = new THREE.LineSegments(yTickGeo, alignRigAxisMats.y)
-              yTicks.renderOrder = 22
-              alignRigGroup.add(yTicks)
-            }
-
-            if (!alignedMap.z.min || !alignedMap.z.center || !alignedMap.z.max) {
-              const verts: number[] = [zPoleX, zPoleY, min.z, zPoleX, zPoleY, max.z]
-              for (const md of modes) {
-                if (alignedMap.z[md]) continue
-                const vz = targetMap.z[md]
-                verts.push(zPoleX, zPoleY, vz, zTickX, zPoleY, vz)
-                addDot("z", md, zTickX, zPoleY, vz)
-              }
-              const zTickGeo = new THREE.BufferGeometry()
-              zTickGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3))
-              const zTicks = new THREE.LineSegments(zTickGeo, alignRigAxisMats.z)
-              zTicks.renderOrder = 22
-              alignRigGroup.add(zTicks)
-            }
-          }
-
-          const activePrev = alignPreviewRef.current
-          for (const dot of alignDotMeshes) {
-            const baseScale =
-              activeCam instanceof THREE.PerspectiveCamera
-                ? activeCam.position.distanceTo(dot.position) * 0.0045
-                : ((orthoCam.top - orthoCam.bottom) / orthoCam.zoom) * 0.0045
-            const isHovered =
-              activePrev?.axis === dot.userData.alignAxis &&
-              activePrev?.mode === dot.userData.alignMode
-            dot.scale.setScalar(isHovered ? baseScale * 1.35 : baseScale)
-          }
-        } else if (lastAlignRigKey) {
-          lastAlignRigKey = ""
-          clearAlignRig()
-        }
-      } else if (lastAlignRigKey) {
-        lastAlignRigKey = ""
-        clearAlignRig()
+      {
+        const nextAlign = updateViewportAlignRig({
+          alignPrev: alignPreviewRef.current,
+          currentSelectedIds,
+          objectMap,
+          meshMap,
+          alignGhostGroup,
+          alignGuideGroup,
+          alignRigGroup,
+          alignDotMeshes,
+          alignGhostMaterial,
+          alignGuideMat,
+          alignDotGeo,
+          alignDotMats,
+          alignRigAxisMats,
+          clearAlignGuides,
+          clearAlignRig,
+          activeCam,
+          orthoCam,
+          lastAlignGhostKey,
+          lastAlignRigKey,
+        })
+        lastAlignGhostKey = nextAlign.lastAlignGhostKey
+        lastAlignRigKey = nextAlign.lastAlignRigKey
       }
       const preview = placementPreviewRef.current
       if (preview) {
@@ -6006,7 +5832,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       }
       const snapPulseActive = magneticSnapVisual.tick()
       if (needsRender || snapPulseActive) {
-        if (sceneChanged || dragActive || placementActive || renderedRevision === -1) {
+        if (sceneChanged || renderedRevision === -1) {
           renderer.shadowMap.needsUpdate = true
         }
         renderer.render(scene, activeCam)
@@ -6033,6 +5859,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       plateObj,
       buildPlate: plateObj.group,
       refGroup,
+      shadowLight,
       gizmoCtrl,
       transformRig,
       faceHighlightMesh,
@@ -6783,6 +6610,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       dom.removeEventListener("webglcontextrestored", onWebglContextRestored)
       envTarget?.dispose()
       envTarget = null
+      plateObj.dispose()
       renderer.dispose()
     }
   }, [flushDragCommit])
@@ -6803,6 +6631,19 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     const bedShadowPlane = st.plateObj?.group.getObjectByName("bed_shadow_plane")
     if (bedShadowPlane) {
       bedShadowPlane.scale.set(gridSizeCm * 10, gridDepthCm * 10, 1)
+    }
+    if (st.shadowLight) {
+      const halfX = Math.max(220, gridSizeCm * 6)
+      const halfY = Math.max(220, gridDepthCm * 6)
+      const maxHalf = Math.max(halfX, halfY)
+      st.shadowLight.shadow.camera.left = -halfX
+      st.shadowLight.shadow.camera.right = halfX
+      st.shadowLight.shadow.camera.top = halfY
+      st.shadowLight.shadow.camera.bottom = -halfY
+      st.shadowLight.position.z = Math.max(400, maxHalf * 1.8)
+      st.shadowLight.shadow.camera.far = st.shadowLight.position.z * 2.5
+      st.shadowLight.shadow.camera.updateProjectionMatrix()
+      st.renderer.shadowMap.needsUpdate = true
     }
     st.plateObj?.setAxisVisibility(plateAxes)
     st.refGroup?.position.set(0, (gridDepthCm * 10) / 2 + 55, 0)
@@ -6956,6 +6797,13 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   ])
 
   React.useEffect(() => {
+    const st = sceneRef.current
+    if (!st) return
+    st.cutPlaneState = cutPlaneState
+    st.onCutPlaneChange = onCutPlaneChange
+  }, [cutPlaneState, onCutPlaneChange])
+
+  React.useEffect(() => {
     const st = sceneRef.current as InternalSceneHandle | null
     if (!st) return
     st.setOrthoMode(isOrtho)
@@ -6970,574 +6818,29 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
   React.useEffect(() => {
     const st = sceneRef.current as InternalSceneHandle | null
     if (!st) return
-    st.selectedIds = selectedIds
-    const propsObjects = objectsRef.current
-    const objectsToSync = pickObjectsForSceneSync(propsObjects, st.latestObjects)
-    st.latestObjects = objectsToSync
-
-    const activeIds = new Set(objectsToSync.map((o) => o.id))
-    const selSet = new Set(selectedIds)
-    const ghostIds = computeViewportGhostIds(
-      objectsToSync,
+    syncSceneMeshesAndOverlays({
+      st,
+      objectsRef,
+      selectedIds,
       currentFolderId,
-      editingVectorId
-    )
-    const { ghostIds: soloGhostIds, hiddenIds: soloHiddenIds } =
-      resolveSoloVisibility(objectsToSync, soloIds, soloMode)
-    if (soloGhostIds) {
-      for (const id of soloGhostIds) ghostIds.add(id)
-    }
-    const focusDimmedIds = computeToolFocusDimmedIds(
-      objectsToSync,
-      selectedIds,
+      editingVectorId,
+      soloIds,
+      soloMode,
+      showWireframe,
+      showQuads,
       toolMode,
-      ghostIds
-    )
-    const visualDimmedIds =
-      focusDimmedIds.size > 0
-        ? new Set([...ghostIds, ...focusDimmedIds])
-        : ghostIds
-
-    for (const [id, mesh] of st.meshMap.entries()) {
-      if (!activeIds.has(id)) {
-        applyLiveClipPreview(mesh, null)
-        mesh.parent?.remove(mesh)
-        const section = mesh.getObjectByName("clip_solid_section")
-        section?.traverse((child: THREE.Object3D) => {
-          if (child instanceof THREE.Mesh) {
-            const materials = Array.isArray(child.material)
-              ? child.material
-              : [child.material]
-            for (const material of materials) material?.dispose()
-            if (child.userData.ownsGeometry) child.geometry.dispose()
-          }
-        })
-        if (section) mesh.remove(section)
-        mesh.traverse((child: THREE.Object3D) => {
-          if (
-            child.name === "clip_solid_section" ||
-            child.parent?.name === "clip_solid_section"
-          ) {
-            return
-          }
-          const geomChild = child as THREE.Mesh
-          if (geomChild.geometry && geomChild.geometry !== mesh.geometry) {
-            geomChild.geometry.dispose()
-          }
-          if (child !== mesh && geomChild.material) {
-            const materials = Array.isArray(geomChild.material)
-              ? geomChild.material
-              : [geomChild.material]
-            for (const mat of materials) mat?.dispose()
-          }
-        })
-        releaseGeometry(
-          (mesh.userData?.retainedGeometry as THREE.BufferGeometry | undefined) ??
-            mesh.geometry
-        )
-        mesh.userData.retainedGeometry = null
-        if (mesh.material) {
-          const materials = Array.isArray(mesh.material)
-            ? mesh.material
-            : [mesh.material]
-          for (const material of materials) material?.dispose()
-        }
-        st.meshMap.delete(id)
-      }
-    }
-    for (const [id, node] of st.objectMap.entries()) {
-      if (!activeIds.has(id)) {
-        node.parent?.remove(node)
-        st.objectMap.delete(id)
-      }
-    }
-    for (const [id, entry] of st.csgPreviewMap.entries()) {
-      if (!activeIds.has(id)) {
-        entry.mesh.parent?.remove(entry.mesh)
-        entry.mesh.geometry.dispose()
-        const materials = Array.isArray(entry.mesh.material)
-          ? entry.mesh.material
-          : [entry.mesh.material]
-        for (const material of materials) material?.dispose()
-        st.csgPreviewMap.delete(id)
-      }
-    }
-
-    const isAncestorSelected = (o: SceneObject): boolean => {
-      let pid = o.parentId ?? null
-      const guard = new Set<string>()
-      while (pid && !guard.has(pid)) {
-        guard.add(pid)
-        if (selSet.has(pid)) return true
-        const p = objectsToSync.find((item) => item.id === pid)
-        pid = p?.parentId ?? null
-      }
-      return false
-    }
-
-    for (const obj of objectsToSync) {
-      if (obj.isAssembly) {
-        let groupNode = st.objectMap.get(obj.id)
-        if (!(groupNode instanceof THREE.Group)) {
-          if (groupNode) groupNode.parent?.remove(groupNode)
-          groupNode = new THREE.Group()
-          groupNode.userData = { objId: obj.id, isAssembly: true }
-          st.objectMap.set(obj.id, groupNode)
-        }
-        groupNode.visible = obj.visible && !soloHiddenIds?.has(obj.id)
-        groupNode.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
-        groupNode.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
-        groupNode.rotation.set(
-          THREE.MathUtils.degToRad(obj.rot.x),
-          THREE.MathUtils.degToRad(obj.rot.y),
-          THREE.MathUtils.degToRad(obj.rot.z),
-          "ZYX"
-        )
-        continue
-      }
-
-      const hasVertexColors = Boolean(obj.geometry.attributes?.color)
-      let mesh: THREE.Mesh | undefined = st.meshMap.get(obj.id)
-      if (!mesh) {
-        mesh = new THREE.Mesh(
-          obj.geometry,
-          new THREE.MeshStandardMaterial({
-            color: hasVertexColors
-              ? new THREE.Color("#FFFFFF")
-              : new THREE.Color(obj.color),
-            vertexColors: hasVertexColors,
-            roughness: 0.52,
-            metalness: 0.04,
-            side: THREE.DoubleSide,
-            flatShading: true,
-          })
-        )
-        retainGeometry(obj.geometry)
-        mesh.userData = {
-          objId: obj.id,
-          lastTransformSig: "",
-          retainedGeometry: obj.geometry,
-        }
-        st.meshMap.set(obj.id, mesh)
-        st.objectMap.set(obj.id, mesh)
-      } else if (mesh.geometry !== obj.geometry) {
-        releaseGeometry(
-          (mesh.userData?.retainedGeometry as THREE.BufferGeometry | undefined) ??
-            mesh.geometry
-        )
-        retainGeometry(obj.geometry)
-        mesh.geometry = obj.geometry
-        mesh.userData.retainedGeometry = obj.geometry
-        mesh.userData.lastTransformSig = ""
-        for (const childName of [
-          "sel_brackets",
-          "bed_contact",
-          "wireframe_overlay",
-          "cavity_edges_overlay",
-        ]) {
-          const oldChild = mesh.getObjectByName(childName)
-          if (oldChild) {
-            mesh.remove(oldChild)
-            const oldGeometry = (oldChild as THREE.Mesh).geometry
-            if (oldGeometry) oldGeometry.dispose()
-            for (const [key, geometry] of bracketGeometryCache.current.entries()) {
-              if (geometry === oldGeometry) bracketGeometryCache.current.delete(key)
-            }
-            if ((oldChild as THREE.Mesh).material) {
-              const materials = Array.isArray((oldChild as THREE.Mesh).material)
-                ? (oldChild as THREE.Mesh).material as THREE.Material[]
-                : [(oldChild as THREE.Mesh).material as THREE.Material]
-              for (const material of materials) material.dispose()
-            }
-          }
-        }
-      }
-
-      mesh.visible = mesh.userData.__hiddenByOrganicCut
-        ? false
-        : obj.visible && !soloHiddenIds?.has(obj.id)
-      mesh.scale.set(obj.scale.sx, obj.scale.sy, obj.scale.sz)
-      mesh.position.set(obj.pos.x * 10, obj.pos.y * 10, obj.pos.z * 10)
-      mesh.rotation.set(
-        THREE.MathUtils.degToRad(obj.rot.x),
-        THREE.MathUtils.degToRad(obj.rot.y),
-        THREE.MathUtils.degToRad(obj.rot.z),
-        "ZYX"
-      )
-
-      const mat = mesh.material as THREE.MeshStandardMaterial
-      if (mat.vertexColors !== hasVertexColors) {
-        mat.vertexColors = hasVertexColors
-        mat.needsUpdate = true
-      }
-
-      const isGhosted = Boolean(obj.isGhostContext) || ghostIds.has(obj.id)
-      const isFocusDimmed = focusDimmedIds.has(obj.id)
-      const isDimmed = isGhosted || isFocusDimmed
-      const isSel = !isDimmed && selSet.has(obj.id)
-
-      if (isDimmed) {
-        mat.color.set("#64748B")
-        mat.vertexColors = false
-        mat.transparent = true
-        mat.opacity = 0.22
-        mat.depthWrite = false
-        mesh.renderOrder = 1
-      } else if (obj.isHole) {
-        mat.color.set("#F87171")
-        mat.transparent = true
-        mat.opacity = 0.44
-        mat.depthWrite = false
-        mesh.renderOrder = 2
-      } else if (mat instanceof THREE.MeshStandardMaterial) {
-        applySceneObjectMeshAppearance(
-          mat,
-          mesh.geometry,
-          obj,
-          objectsToSync,
-          selectedIds
-        )
-        mesh.renderOrder =
-          resolveSceneObjectOpacity(objectsToSync, obj) < 0.99 ? 2 : 0
-      }
-
-      if (mat instanceof THREE.MeshStandardMaterial) {
-        mat.emissive.set(
-          obj.isHole
-            ? isSel
-              ? "#EF4444"
-              : "#7F1D1D"
-            : "#000000"
-        )
-        mat.emissiveIntensity = obj.isHole ? (isSel ? 0.16 : 0.12) : 0
-      }
-
-      let cavityOverlay = mesh.getObjectByName("cavity_edges_overlay") as
-        | THREE.LineSegments
-        | undefined
-      const showCavity =
-        obj.visible &&
-        !isDimmed &&
-        !obj.isHole &&
-        !isTextSceneObject(obj)
-      if (showCavity) {
-        if (!cavityOverlay) {
-          const edgesGeo = buildCavityEdgesGeometry(
-            mesh.geometry,
-            20,
-            isTextSceneObject(obj)
-          )
-          const edgesMat = new THREE.LineBasicMaterial({
-            color: 0xffffff,
-            transparent: true,
-            opacity: 0.15,
-            depthWrite: false,
-          })
-          cavityOverlay = new THREE.LineSegments(edgesGeo, edgesMat)
-          cavityOverlay.name = "cavity_edges_overlay"
-          cavityOverlay.renderOrder = 1
-          cavityOverlay.onBeforeRender = () => {
-            const parentMat = mesh.material as THREE.MeshStandardMaterial
-            edgesMat.clippingPlanes = parentMat.clippingPlanes ?? null
-            edgesMat.opacity = parentMat.transparent
-              ? Math.min(0.15, parentMat.opacity * 0.25)
-              : 0.15
-          }
-          mesh.add(cavityOverlay)
-        }
-        cavityOverlay.visible = true
-      } else if (cavityOverlay) {
-        cavityOverlay.visible = false
-      }
-
-      let wireOverlay = mesh.getObjectByName("wireframe_overlay") as
-        | THREE.LineSegments
-        | undefined
-      const topologyMode = showWireframe ? "tri" : showQuads ? "quad" : null
-      if (topologyMode && obj.visible && !isGhosted) {
-        if (!wireOverlay) {
-          wireOverlay = new THREE.LineSegments(
-            topologyMode === "tri"
-              ? new THREE.WireframeGeometry(obj.geometry)
-              : buildQuadWireframeGeometry(obj.geometry),
-            new THREE.LineBasicMaterial({
-              color: isSel ? 0x14b8a6 : 0x475569,
-              transparent: true,
-              opacity: isSel ? 0.85 : 0.55,
-            })
-          )
-          wireOverlay.name = "wireframe_overlay"
-          wireOverlay.renderOrder = 1
-          wireOverlay.userData.topologyMode = topologyMode
-          wireOverlay.userData.geometryVersion = obj.geometry.uuid
-          mesh.add(wireOverlay)
-        } else {
-          if (wireOverlay.userData.topologyMode !== topologyMode || wireOverlay.userData.geometryVersion !== obj.geometry.uuid) {
-            wireOverlay.geometry.dispose()
-            wireOverlay.geometry =
-              topologyMode === "tri"
-                ? new THREE.WireframeGeometry(obj.geometry)
-                : buildQuadWireframeGeometry(obj.geometry)
-            wireOverlay.userData.topologyMode = topologyMode
-            wireOverlay.userData.geometryVersion = obj.geometry.uuid
-          }
-          const wireMat = wireOverlay.material as THREE.LineBasicMaterial
-          wireMat.color.setHex(isSel ? 0x14b8a6 : 0x475569)
-          wireMat.opacity = isSel ? 0.85 : 0.55
-        }
-        wireOverlay.visible = true
-      } else if (wireOverlay) {
-        wireOverlay.visible = false
-      }
-
-      const transformSig = `${obj.pos.x}_${obj.pos.y}_${obj.pos.z}_${obj.rot.x}_${obj.rot.y}_${obj.rot.z}_${obj.scale.sx}_${obj.scale.sy}_${obj.scale.sz}`
-      if (mesh.userData.lastTransformSig !== transformSig) {
-        mesh.userData.lastTransformSig = transformSig
-        mesh.updateMatrixWorld(true)
-        const minWorldZ = computeMinWorldZForGeometry(
-          mesh.geometry,
-          mesh.matrixWorld
-        )
-        mesh.userData.minWorldZ = minWorldZ
-        mesh.userData.isTouchingBed =
-          !obj.isHole && !isGhosted && Math.abs(minWorldZ) <= 0.18
-      }
-      mesh.castShadow =
-        !obj.isHole &&
-        !isDimmed &&
-        !mesh.userData.isTouchingBed
-
-      const isTouchingBed = Boolean(mesh.visible && mesh.userData.isTouchingBed)
-      let bedContact = mesh.getObjectByName("bed_contact") as THREE.Mesh | undefined
-      if (isTouchingBed) {
-        const e = mesh.matrixWorld.elements
-        const contactSig = `${e[0].toFixed(4)}_${e[1].toFixed(4)}_${e[2].toFixed(4)}_${e[4].toFixed(4)}_${e[5].toFixed(4)}_${e[6].toFixed(4)}_${e[8].toFixed(4)}_${e[9].toFixed(4)}_${e[10].toFixed(4)}`
-        if (!bedContact) {
-          bedContact = new THREE.Mesh(
-            buildBottomContactGeometry(
-              obj.geometry,
-              mesh.matrixWorld,
-              mesh.userData.minWorldZ
-            ),
-            new THREE.MeshBasicMaterial({
-              color: new THREE.Color(themeColorsRef.current.accentBorder),
-              transparent: true,
-              opacity: 0.42,
-              side: THREE.DoubleSide,
-              polygonOffset: true,
-              polygonOffsetFactor: -1,
-              polygonOffsetUnits: -1,
-            })
-          )
-          bedContact.name = "bed_contact"
-          bedContact.userData.contactSig = contactSig
-          mesh.add(bedContact)
-        } else if (bedContact.userData.contactSig !== contactSig) {
-          const oldGeom = bedContact.geometry
-          bedContact.geometry = buildBottomContactGeometry(
-            obj.geometry,
-            mesh.matrixWorld,
-            mesh.userData.minWorldZ
-          )
-          bedContact.userData.contactSig = contactSig
-          oldGeom.dispose()
-        }
-        bedContact.visible = true
-      } else if (bedContact) {
-        bedContact.visible = false
-      }
-    }
-
-    for (const obj of objectsToSync) {
-      const node: THREE.Object3D | undefined = st.objectMap.get(obj.id)
-      if (!node) continue
-      const expectedParent: THREE.Object3D =
-        (obj.parentId && st.objectMap.get(obj.parentId)) || st.scene
-      if (node.parent !== expectedParent) {
-        expectedParent.add(node)
-      }
-    }
-
-    st.scene.updateMatrixWorld(true)
-
-    for (const obj of objectsToSync) {
-      if (!obj.isAssembly) continue
-      const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
-      if (!groupNode) continue
-      const isAncestorOfCurrent =
-        currentFolderId !== null &&
-        (obj.id === currentFolderId ||
-          isDescendantOfFolder(objectsToSync, currentFolderId, obj.id))
-      const hasVisibleChild = objectsToSync.some(
-        (child) =>
-          child.parentId === obj.id &&
-          !child.isGhostContext &&
-          child.visible &&
-          !soloHiddenIds?.has(child.id)
-      )
-
-      if (!soloHiddenIds?.has(obj.id) && obj.visible && !isAncestorOfCurrent && hasVisibleChild) {
-        refreshAssemblyAppearanceInScene(obj.id, objectsToSync, {
-          meshMap: st.meshMap,
-          objectMap: st.objectMap,
-          csgPreviewMap: st.csgPreviewMap,
-          assemblyCsgCacheRef,
-          selectedIds,
-          ghostIds: visualDimmedIds,
-          hiddenIds: soloHiddenIds ?? undefined,
-          onRequestAssemblyCsg: (groupId, options) =>
-            onRequestAssemblyCsg(groupId, options),
-        })
-      } else {
-        const entry = st.csgPreviewMap.get(obj.id)
-        if (entry) entry.mesh.visible = false
-      }
-    }
-
-    reconcileNestedAssemblyPreviews(
-      objectsToSync,
-      st.meshMap,
-      st.csgPreviewMap
-    )
-
-    st.scene.updateMatrixWorld(true)
-
-    for (const obj of objectsToSync) {
-      if (!obj.isAssembly) continue
-      const groupNode = st.objectMap.get(obj.id) as THREE.Group | undefined
-      if (!groupNode) continue
-      const csgPreviewMesh = st.csgPreviewMap.get(obj.id)?.mesh
-      if (csgPreviewMesh) {
-        let cavityOverlay = csgPreviewMesh.getObjectByName(
-          "cavity_edges_overlay"
-        ) as THREE.LineSegments | undefined
-        if (
-          cavityOverlay &&
-          cavityOverlay.userData?.sourceGeometry !== csgPreviewMesh.geometry
-        ) {
-          csgPreviewMesh.remove(cavityOverlay)
-          cavityOverlay.geometry.dispose()
-          ;(cavityOverlay.material as THREE.Material).dispose()
-          cavityOverlay = undefined
-        }
-        const showCavity =
-          csgPreviewMesh.visible &&
-          obj.visible &&
-          !obj.isGhostContext &&
-          !visualDimmedIds.has(obj.id)
-        if (showCavity) {
-          if (!cavityOverlay) {
-            const edgesGeo = buildCavityEdgesGeometry(csgPreviewMesh.geometry, 20)
-            const edgesMat = new THREE.LineBasicMaterial({
-              color: 0xffffff,
-              transparent: true,
-              opacity: 0.15,
-              depthWrite: false,
-            })
-            cavityOverlay = new THREE.LineSegments(edgesGeo, edgesMat)
-            cavityOverlay.name = "cavity_edges_overlay"
-            cavityOverlay.userData.sourceGeometry = csgPreviewMesh.geometry
-            cavityOverlay.renderOrder = 1
-            cavityOverlay.onBeforeRender = () => {
-              const parentMat = (
-                Array.isArray(csgPreviewMesh.material)
-                  ? csgPreviewMesh.material[0]
-                  : csgPreviewMesh.material
-              ) as THREE.MeshStandardMaterial
-              edgesMat.clippingPlanes = parentMat?.clippingPlanes ?? null
-              edgesMat.opacity = parentMat?.transparent
-                ? Math.min(0.15, parentMat.opacity * 0.25)
-                : 0.15
-            }
-            csgPreviewMesh.add(cavityOverlay)
-          }
-          cavityOverlay.visible = true
-        } else if (cavityOverlay) {
-          cavityOverlay.visible = false
-        }
-      }
-    }
-
-    syncSelectionBracketsInScene({
-      objects: objectsToSync,
-      selectedIds,
-      toolMode,
-      meshMap: st.meshMap,
-      objectMap: st.objectMap,
-      csgPreviewMap: st.csgPreviewMap,
-      bracketGeometryCache: bracketGeometryCache.current,
-      ghostIds,
+      cutToolMode,
+      accentBorder,
+      bracketGeometryCache,
+      assemblyCsgCacheRef,
+      mirrorPreviewRef,
+      planeConnectorEditActiveRef,
+      syncBevelOverlayMatrix: () => bevelHandlersRef.current.syncBevelOverlayMatrix(),
+      syncArrayPreview: () => arraySyncRef.current(),
+      onRequestAssemblyCsg,
+      requestViewportRender,
+      cutPlaneState,
     })
-
-    const activeSelected = objectsToSync.filter(
-      (o) =>
-        selSet.has(o.id) &&
-        o.visible &&
-        !o.isGhostContext &&
-        !ghostIds.has(o.id) &&
-        !soloHiddenIds?.has(o.id)
-    )
-    if (activeSelected.length > 0) {
-      const combinedBox = new THREE.Box3()
-      const selectedMeshes: THREE.Object3D[] = []
-      const primaryId = selectedIds[selectedIds.length - 1]
-      let primaryMesh: THREE.Object3D | null = null
-      let hasValid = false
-      for (const item of activeSelected) {
-        const m = st.objectMap.get(item.id) || st.meshMap.get(item.id)
-        if (m) {
-          m.updateMatrixWorld(true)
-          combinedBox.expandByObject(m)
-          if (item.id === primaryId) primaryMesh = m
-          else selectedMeshes.push(m)
-          hasValid = true
-        }
-      }
-      if (primaryMesh) selectedMeshes.push(primaryMesh)
-      st.transformRig.setDashed(
-        activeSelected.length === 1 && Boolean(activeSelected[0].isAssembly)
-      )
-      st.transformRig.setTargets(selectedMeshes)
-      if (hasValid && !combinedBox.isEmpty()) {
-        const showTransform = st.toolMode === "transform"
-        const isCutInvalidTarget =
-          st.toolMode === "cut" &&
-          (cutToolMode === "section" ||
-            cutToolMode === "curve" ||
-            cutToolMode === "line" ||
-            activeSelected.length !== 1 ||
-            Boolean(activeSelected[0]?.isAssembly))
-        if (st.toolMode === "cut" && st.cutPlaneState && !isCutInvalidTarget) {
-          st.gizmoCtrl.root.position.set(
-            st.cutPlaneState.pos.x * 10,
-            st.cutPlaneState.pos.y * 10,
-            st.cutPlaneState.pos.z * 10
-          )
-          st.gizmoCtrl.root.quaternion.copy(cutPlaneQuaternion(st.cutPlaneState.rot))
-        } else if (st.toolMode !== "cut") {
-          const frame = st.transformRig.getFrame()
-          st.gizmoCtrl.root.position.copy(frame.center)
-          st.gizmoCtrl.root.quaternion.copy(frame.quaternion)
-        }
-        st.gizmoCtrl.root.visible =
-          !showTransform &&
-          !isCutInvalidTarget &&
-          st.toolMode !== "bevel" &&
-          !mirrorPreviewRef.current &&
-          !planeConnectorEditActiveRef.current
-        st.transformRig.setVisible(showTransform)
-      } else {
-        st.gizmoCtrl.root.visible = false
-        st.transformRig.setVisible(false)
-      }
-    } else {
-      st.gizmoCtrl.root.visible = false
-      st.transformRig.setTargets([])
-      st.transformRig.setVisible(false)
-    }
-    bevelHandlersRef.current.syncBevelOverlayMatrix()
-    arraySyncRef.current()
-    requestViewportRender()
   }, [
     sceneStructureRevision,
     objectsRef,
@@ -7639,361 +6942,22 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
     requestViewportRender,
   ])
 
-  React.useEffect(() => {
-    const st = sceneRef.current as InternalSceneHandle | null
-    if (!st) return
-
-    const existingGroup = st.scene.getObjectByName("cut_plane_preview_group")
-    if (existingGroup) {
-      st.scene.remove(existingGroup)
-      existingGroup.traverse((child) => {
-        if (child instanceof THREE.Mesh || child instanceof THREE.LineLoop) {
-          child.geometry.dispose()
-          const mats = Array.isArray(child.material) ? child.material : [child.material]
-          for (const m of mats) m?.dispose()
-        }
-      })
-    }
-
-    const existingSideB = st.scene.getObjectByName("cut_preview_side_b")
-    if (existingSideB) {
-      if (existingSideB instanceof THREE.Mesh) {
-        applyLiveClipPreview(existingSideB, null)
-        const mats = Array.isArray(existingSideB.material)
-          ? existingSideB.material
-          : [existingSideB.material]
-        for (const m of mats) m?.dispose()
-      }
-      st.scene.remove(existingSideB)
-    }
-
-    if (
-      toolMode !== "cut" ||
-      cutToolMode === "section" ||
-      cutToolMode === "curve" ||
-      cutToolMode === "line" ||
-      !cutPlaneState ||
-      selectedIds.length !== 1
-    ) {
-      const isOtherCutMode = toolMode === "cut" && cutToolMode !== "section"
-      const { ghostIds: soloGhostIds, hiddenIds: soloHiddenIds } =
-        resolveSoloVisibility(objects, soloIds, soloMode)
-      const focusDimmedIds = computeToolFocusDimmedIds(
-        objects,
-        selectedIds,
-        toolMode
-      )
-      for (const obj of objects) {
-        const m = st.meshMap.get(obj.id)
-        if (!m) continue
-        const isSoloHidden = Boolean(soloHiddenIds?.has(obj.id))
-        const isSoloGhosted = Boolean(soloGhostIds?.has(obj.id))
-        m.visible = m.userData.__hiddenByOrganicCut
-          ? false
-          : obj.visible !== false && !isSoloHidden
-        const hideClipForCut = isOtherCutMode && selectedIds.includes(obj.id)
-        if (hideClipForCut || !hasActiveClipSection(obj.clipSection)) {
-          applyLiveClipPreview(m, null)
-        }
-        const mat = m.material
-        const isFocusDimmed = focusDimmedIds.has(obj.id)
-        const isDimmed = Boolean(obj.isGhostContext) || isFocusDimmed || isSoloGhosted
-        if (mat instanceof THREE.MeshStandardMaterial) {
-          if (isDimmed) {
-            mat.color.set("#64748B")
-            mat.vertexColors = false
-            mat.transparent = true
-            mat.opacity = 0.22
-            mat.depthWrite = false
-            m.renderOrder = 1
-          } else {
-            applySceneObjectMeshAppearance(mat, m.geometry, obj, objects, selectedIds)
-          }
-          mat.emissive.set(
-            obj.isHole && !isDimmed
-              ? selectedIds.includes(obj.id)
-                ? "#EF4444"
-                : "#7F1D1D"
-              : "#000000"
-          )
-          mat.emissiveIntensity =
-            obj.isHole && !isDimmed
-              ? selectedIds.includes(obj.id)
-                ? 0.16
-                : 0.12
-              : 0
-          mat.needsUpdate = true
-        }
-        const cavityOverlay = m.getObjectByName("cavity_edges_overlay")
-        if (cavityOverlay) {
-          cavityOverlay.visible =
-            obj.visible !== false &&
-            !isSoloHidden &&
-            !isDimmed &&
-            !obj.isHole &&
-            !isTextSceneObject(obj)
-        }
-      }
-      if (toolMode === "cut" && (cutToolMode === "section" || cutToolMode === "curve" || cutToolMode === "line")) {
-        st.gizmoCtrl.root.visible = false
-      }
-      reconcileNestedAssemblyPreviews(objects, st.meshMap, st.csgPreviewMap)
-      requestViewportRender()
-      return
-    }
-
-    const targetId = selectedIds[0]
-    const targetObj = objects.find((o) => o.id === targetId)
-    const mesh = st.meshMap.get(targetId)
-    if (!mesh) {
-      requestViewportRender()
-      return
-    }
-
-    const ancestorIds = new Set<string>()
-    let pid = targetObj?.parentId ?? null
-    while (pid && !ancestorIds.has(pid)) {
-      ancestorIds.add(pid)
-      pid = objects.find((o) => o.id === pid)?.parentId ?? null
-    }
-    if (ancestorIds.size > 0) {
-      for (const aid of ancestorIds) {
-        const entry = st.csgPreviewMap.get(aid)
-        if (entry) entry.mesh.visible = false
-      }
-      for (const o of objects) {
-        if (o.isAssembly || o.id === targetId || !o.visible || o.isGhostContext) continue
-        let curPid = o.parentId ?? null
-        let underAncestor = false
-        while (curPid) {
-          if (ancestorIds.has(curPid)) {
-            underAncestor = true
-            break
-          }
-          curPid = objects.find((p) => p.id === curPid)?.parentId ?? null
-        }
-        if (!underAncestor) continue
-        const siblingMesh = st.meshMap.get(o.id)
-        if (siblingMesh) {
-          const siblingHidden = Boolean(
-            resolveSoloVisibility(objects, soloIds, soloMode).hiddenIds?.has(o.id)
-          )
-          siblingMesh.visible = !siblingHidden
-        }
-      }
-    }
-
-    mesh.updateMatrixWorld(true)
-    mesh.geometry.computeBoundingBox()
-    const meshBox = mesh.geometry.boundingBox
-      ? mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld)
-      : new THREE.Box3().setFromObject(mesh)
-    const planeQuat = cutPlaneQuaternion(cutPlaneState.rot)
-    const planeOrigin = new THREE.Vector3(
-      cutPlaneState.pos.x * 10,
-      cutPlaneState.pos.y * 10,
-      cutPlaneState.pos.z * 10
-    )
-
-    const isConnectorEditActive = Boolean(
-      planeCutConnectorState && planeCutConnectorState.config.type !== "none"
-    )
-
-    // Keep the mode gizmo centered right on the cutting plane origin (hidden during connector placement)
-    st.gizmoCtrl.root.position.copy(planeOrigin)
-    st.gizmoCtrl.root.quaternion.copy(planeQuat)
-    st.gizmoCtrl.root.visible = !isConnectorEditActive
-
-    // Size the visual cutting plane tightly to the actual plane-AABB cross-section (+5mm margin per side)
-    const planeA = cutPlaneFromState(cutPlaneState)
-    const planeB = planeA.clone().negate()
-    // Bias both clipping planes 0.03 mm toward +normal so a flat face lying right on
-    // the cut plane (e.g. the shoulder beneath key pegs after Delete Cut) is cleanly
-    // kept on Part B and cleanly culled from Part A — eliminating half-clipped z-fighting speckles.
-    const planeAClip = planeA.clone()
-    planeAClip.constant -= 0.03
-    const planeBClip = planeB.clone()
-    planeBClip.constant += 0.03
-
-    const pxAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(planeQuat)
-    const pyAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(planeQuat)
-    const bMin = meshBox.min
-    const bMax = meshBox.max
-    const boxCorners = [
-      new THREE.Vector3(bMin.x, bMin.y, bMin.z),
-      new THREE.Vector3(bMax.x, bMin.y, bMin.z),
-      new THREE.Vector3(bMax.x, bMax.y, bMin.z),
-      new THREE.Vector3(bMin.x, bMax.y, bMin.z),
-      new THREE.Vector3(bMin.x, bMin.y, bMax.z),
-      new THREE.Vector3(bMax.x, bMin.y, bMax.z),
-      new THREE.Vector3(bMax.x, bMax.y, bMax.z),
-      new THREE.Vector3(bMin.x, bMax.y, bMax.z),
-    ]
-    const boxEdges: Array<[number, number]> = [
-      [0, 1], [1, 2], [2, 3], [3, 0],
-      [4, 5], [5, 6], [6, 7], [7, 4],
-      [0, 4], [1, 5], [2, 6], [3, 7],
-    ]
-    let minPx = Infinity
-    let maxPx = -Infinity
-    let minPy = Infinity
-    let maxPy = -Infinity
-    const tmpLine = new THREE.Line3()
-    const hitPt = new THREE.Vector3()
-    let hasIntersect = false
-    for (const [i, j] of boxEdges) {
-      const da = planeA.distanceToPoint(boxCorners[i])
-      const db = planeA.distanceToPoint(boxCorners[j])
-      if ((da >= 0 && db <= 0) || (da <= 0 && db >= 0)) {
-        tmpLine.set(boxCorners[i], boxCorners[j])
-        if (planeA.intersectLine(tmpLine, hitPt)) {
-          hasIntersect = true
-          hitPt.sub(planeOrigin)
-          const u = hitPt.dot(pxAxis)
-          const v = hitPt.dot(pyAxis)
-          if (u < minPx) minPx = u
-          if (u > maxPx) maxPx = u
-          if (v < minPy) minPy = v
-          if (v > maxPy) maxPy = v
-        }
-      }
-    }
-    const margin = 10
-    const planeW = hasIntersect ? Math.max(16, maxPx - minPx + margin) : 40
-    const planeH = hasIntersect ? Math.max(16, maxPy - minPy + margin) : 40
-    const offsetU = hasIntersect ? (minPx + maxPx) / 2 : 0
-    const offsetV = hasIntersect ? (minPy + maxPy) / 2 : 0
-
-    let maxDistAbove = -Infinity
-    for (const c of boxCorners) {
-      const d = planeA.distanceToPoint(c)
-      if (d > maxDistAbove) maxDistAbove = d
-    }
-    const hasPartA = maxDistAbove > 0.05
-
-    // Part A: live clip on the primary mesh (hide completely if nothing lies above planeA)
-    const matA = mesh.material as THREE.MeshStandardMaterial
-    const obj = objects.find((o) => o.id === targetId)
-    const cavityOverlay = mesh.getObjectByName("cavity_edges_overlay")
-    if (cavityOverlay) cavityOverlay.visible = false
-    const baseOpacity = obj?.opacity ?? 1
-    if (hasPartA && (!isConnectorEditActive || cutDeleteHover)) {
-      mesh.visible = obj ? obj.visible : true
-      applyLiveClipPreview(mesh, [planeAClip])
-      if (cutDeleteHover) {
-        matA.color.set(CUT_DELETE_HOVER_HEX)
-        matA.transparent = true
-        matA.opacity = 0.44
-        matA.depthWrite = false
-        matA.emissive.set(CUT_DELETE_EMISSIVE_HEX)
-        matA.emissiveIntensity = 0.12
-      } else {
-        if (obj?.color) matA.color.set(obj.color)
-        matA.transparent = true
-        matA.opacity = Math.min(baseOpacity, CUT_DISCARD_PREVIEW_OPACITY)
-        matA.depthWrite = false
-        matA.emissive.set("#000000")
-        matA.emissiveIntensity = 0
-      }
-      matA.needsUpdate = true
-    } else {
-      applyLiveClipPreview(mesh, null)
-      mesh.visible = false
-    }
-
-    let maxDistBelow = -Infinity
-    for (const c of boxCorners) {
-      const d = planeB.distanceToPoint(c)
-      if (d > maxDistBelow) maxDistBelow = d
-    }
-    const hasPartB = maxDistBelow > 0.05
-
-    // Part B: cloned preview mesh clipped to the opposite half-space.
-    // While placing connectors, cap Part B directly so the cross-section is solid with the gray half & gizmo hidden.
-    if (hasPartB) {
-      const sideBMat = matA.clone()
-      sideBMat.clippingPlanes = [planeBClip.clone()]
-      sideBMat.side = THREE.DoubleSide
-      sideBMat.color.setHex(CUT_ACCENT_COLOR)
-      sideBMat.transparent = baseOpacity < 1
-      sideBMat.opacity = baseOpacity
-      sideBMat.depthWrite = baseOpacity >= 1
-      sideBMat.emissive.set("#000000")
-      sideBMat.emissiveIntensity = 0
-      sideBMat.polygonOffset = true
-      sideBMat.polygonOffsetFactor = 2
-      sideBMat.polygonOffsetUnits = 2
-      sideBMat.needsUpdate = true
-      const sideBMesh = new THREE.Mesh(mesh.geometry, sideBMat)
-      sideBMesh.name = "cut_preview_side_b"
-      sideBMesh.renderOrder = 0
-      sideBMesh.matrixAutoUpdate = false
-      sideBMesh.matrix.copy(mesh.matrixWorld)
-      sideBMesh.updateMatrixWorld(true)
-      sideBMesh.raycast = () => {}
-      if (isConnectorEditActive && !cutDeleteHover) {
-        applyLiveClipPreview(sideBMesh, [planeBClip], false)
-      }
-      st.scene.add(sideBMesh)
-    }
-
-    // Visual cutting plane quad + border (hidden while placing connectors for a clean cut face)
-    if (!isConnectorEditActive) {
-      const planeGroup = new THREE.Group()
-      planeGroup.name = "cut_plane_preview_group"
-      planeGroup.position.copy(planeOrigin)
-      planeGroup.quaternion.copy(planeQuat)
-
-      const quadGeo = new THREE.PlaneGeometry(planeW, planeH)
-      quadGeo.translate(offsetU, offsetV, 0.03)
-      const quadMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.14,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -4,
-        polygonOffsetUnits: -4,
-      })
-      const quad = new THREE.Mesh(quadGeo, quadMat)
-      quad.renderOrder = 25
-      quad.userData = { cutPlaneDrag: true }
-      planeGroup.add(quad)
-
-      const hw = planeW / 2
-      const hh = planeH / 2
-      const borderGeo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(offsetU - hw, offsetV - hh, 0),
-        new THREE.Vector3(offsetU + hw, offsetV - hh, 0),
-        new THREE.Vector3(offsetU + hw, offsetV + hh, 0),
-        new THREE.Vector3(offsetU - hw, offsetV + hh, 0),
-      ])
-      const borderMat = new THREE.LineBasicMaterial({
-        color: 0x38bdf8,
-        transparent: true,
-        opacity: 0.85,
-      })
-      const border = new THREE.LineLoop(borderGeo, borderMat)
-      border.raycast = () => {}
-      planeGroup.add(border)
-
-      st.scene.add(planeGroup)
-    }
-    requestViewportRender()
-  }, [
+  useViewportCutPlanePreview({
+    sceneRef,
+    wasPlaneCutPreviewActiveRef,
     toolMode,
     cutToolMode,
     cutPlaneState,
     cutDeleteHover,
-    planeCutConnectorState?.config.type,
+    planeCutConnectorState,
     selectedIds,
     objects,
     soloIds,
     soloMode,
-    sceneRef,
+    currentFolderId,
+    editingVectorId,
     requestViewportRender,
-  ])
+  })
 
   React.useEffect(() => {
     cornerUiRef.current.pinnedId = null
@@ -8918,152 +7882,15 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           />
         )
       )}
-      {toolMode === "move" &&
-        arrayParams &&
-        arrayParams.mode !== "off" &&
-        onArrayParamsChange &&
-        arrayHandlePills.map((pill) => {
-          const stepCount = (delta: number) => {
-            onArrayParamsChange((prev) => {
-              if (pill.kind === "radial" && prev.mode === "radial") {
-                return {
-                  ...prev,
-                  radialCount: Math.max(pill.min, Math.min(pill.max, prev.radialCount + delta)),
-                }
-              }
-              if (pill.kind === "linear" && prev.mode === "linear") {
-                return {
-                  ...prev,
-                  linearCount: Math.max(pill.min, Math.min(pill.max, prev.linearCount + delta)),
-                }
-              }
-              if (pill.kind === "grid" && prev.mode === "grid" && pill.axis) {
-                const cur =
-                  pill.axis === "x"
-                    ? prev.countX
-                    : pill.axis === "y"
-                      ? prev.countY
-                      : prev.countZ
-                const next = Math.max(pill.min, Math.min(pill.max, cur + delta))
-                if (pill.axis === "x") return { ...prev, countX: next }
-                if (pill.axis === "y") return { ...prev, countY: next }
-                return { ...prev, countZ: next }
-              }
-              return prev
-            })
-          }
-          const btnStyle: React.CSSProperties = {
-            width: 22,
-            height: 24,
-            border: "none",
-            background: "transparent",
-            color: "#CBD5E1",
-            fontSize: 13,
-            lineHeight: 1,
-            padding: 0,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            cursor: "pointer",
-          }
-          return (
-            <div
-              key={pill.id}
-              ref={(el) => {
-                arrayPillRefs.current[pill.id] = el
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => e.stopPropagation()}
-              onWheel={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                stepCount(e.deltaY < 0 ? 1 : -1)
-              }}
-              style={{
-                position: "absolute",
-                left: pill.x,
-                top: pill.y,
-                transform: "translate(-50%, 0)",
-                zIndex: 6,
-                height: 24,
-                borderRadius: 6,
-                backgroundColor: UI_COLORS.pillBg,
-                border: `1px solid ${pill.color}`,
-                boxShadow: `0 0 0 1px ${pill.color}, 0 4px 14px rgba(0,0,0,0.4)`,
-                display: "inline-flex",
-                alignItems: "center",
-                overflow: "hidden",
-                userSelect: "none",
-              }}
-            >
-              <button
-                type="button"
-                aria-label="Decrease count"
-                disabled={pill.count <= pill.min}
-                onClick={() => stepCount(-1)}
-                style={{
-                  ...btnStyle,
-                  opacity: pill.count <= pill.min ? 0.35 : 1,
-                  cursor: pill.count <= pill.min ? "default" : "pointer",
-                }}
-              >
-                −
-              </button>
-              <span
-                style={{
-                  padding: "0 6px",
-                  fontSize: 12,
-                  fontWeight: 700,
-                  color: UI_COLORS.text,
-                  fontVariantNumeric: "tabular-nums",
-                  whiteSpace: "nowrap",
-                  lineHeight: 1,
-                }}
-              >
-                {`${pill.count}`}
-              </span>
-              <button
-                type="button"
-                aria-label="Increase count"
-                disabled={pill.count >= pill.max}
-                onClick={() => stepCount(1)}
-                style={{
-                  ...btnStyle,
-                  opacity: pill.count >= pill.max ? 0.35 : 1,
-                  cursor: pill.count >= pill.max ? "default" : "pointer",
-                }}
-              >
-                +
-              </button>
-            </div>
-          )
-        })}
-      {arrayDragOverlay.visible && (
-        <div
-          style={{
-            position: "absolute",
-            left: arrayDragOverlay.x + 14,
-            top: arrayDragOverlay.y - 28,
-            pointerEvents: "none",
-            zIndex: 6,
-            height: 24,
-            padding: "0 8px",
-            display: "inline-flex",
-            alignItems: "center",
-            borderRadius: 6,
-            backgroundColor: UI_COLORS.pillBg,
-            border: `1px solid ${arrayDragOverlay.color || accentBorder}`,
-            boxShadow: `0 0 0 1px ${arrayDragOverlay.color || accentBorder}, 0 4px 14px rgba(0,0,0,0.4)`,
-            color: UI_COLORS.text,
-            fontSize: 12,
-            fontWeight: 700,
-            fontVariantNumeric: "tabular-nums",
-            whiteSpace: "nowrap",
-          }}
-        >
-          {arrayDragOverlay.label}
-        </div>
-      )}
+      <ViewportArrayOverlays
+        toolMode={toolMode}
+        arrayParams={arrayParams}
+        onArrayParamsChange={onArrayParamsChange}
+        arrayHandlePills={arrayHandlePills}
+        arrayPillRefs={arrayPillRefs}
+        arrayDragOverlay={arrayDragOverlay}
+        accentBorder={accentBorder}
+      />
       {toolMode === "bevel" &&
         (bevelHandleLabel.visible || bevelDragOverlay.visible) &&
         onBevelUpdateEntry && (
@@ -9108,221 +7935,27 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
         onScaleSavedMeasurement={(id, factor) => {
           onScaleMeasurement?.(id, factor)
         }}
-        onStartDragSavedMeasurementOffset={(id, startEvt) => {
-          const item = measurements.find((m) => m.id === id)
-          const mc = sceneRef.current
-          const cam = measureCameraRef.current?.getCamera()
-          const controls = measureCameraRef.current?.controls
-          const dom = mc?.renderer?.domElement
-          if (!item || !cam || !dom) return
-          let a = new THREE.Vector3(...item.pointA)
-          let b = new THREE.Vector3(...item.pointB)
-          if (item.objectIdA && item.localPointA) {
-            const meshA = mc?.objectMap?.get(item.objectIdA) || mc?.meshMap?.get(item.objectIdA)
-            if (meshA) {
-              meshA.updateMatrixWorld(true)
-              a = new THREE.Vector3(...item.localPointA).applyMatrix4(meshA.matrixWorld)
-            }
-          }
-          if (item.objectIdB && item.localPointB) {
-            const meshB = mc?.objectMap?.get(item.objectIdB) || mc?.meshMap?.get(item.objectIdB)
-            if (meshB) {
-              meshB.updateMatrixWorld(true)
-              b = new THREE.Vector3(...item.localPointB).applyMatrix4(meshB.matrixWorld)
-            }
-          }
-          const dir = new THREE.Vector3().subVectors(b, a)
-          if (dir.lengthSq() < 1e-8) return
-          dir.normalize()
-          const mid = new THREE.Vector3().addVectors(a, b).multiplyScalar(0.5)
-          const startOffset = new THREE.Vector3(...item.offset)
-          const rect = dom.getBoundingClientRect()
-          if (controls) controls.enabled = false
-
-          const axisVec: Record<"x" | "y" | "z", THREE.Vector3> = {
-            x: new THREE.Vector3(1, 0, 0),
-            y: new THREE.Vector3(0, 1, 0),
-            z: new THREE.Vector3(0, 0, 1),
-          }
-          const camDir = new THREE.Vector3()
-          cam.getWorldDirection(camDir)
-          const midNdc = mid.clone().project(cam)
-          const midScreenX = ((midNdc.x + 1) * 0.5) * rect.width
-          const midScreenY = ((-midNdc.y + 1) * 0.5) * rect.height
-          const fixedAxis: "x" | "y" | "z" | null = item.axis ?? null
-
-          const projectOntoAxis = (cx: number, cy: number, axisDir: THREE.Vector3): number | null => {
-            const planeNorm = new THREE.Vector3()
-              .crossVectors(axisDir, camDir)
-              .cross(axisDir)
-              .normalize()
-            const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(
-              planeNorm.lengthSq() > 1e-6 ? planeNorm : camDir,
-              mid
-            )
-            const rc = new THREE.Raycaster()
-            const ndc = new THREE.Vector2(
-              ((cx - rect.left) / rect.width) * 2 - 1,
-              -((cy - rect.top) / rect.height) * 2 + 1
-            )
-            rc.setFromCamera(ndc, cam)
-            const hit = new THREE.Vector3()
-            if (!rc.ray.intersectPlane(plane, hit)) return null
-            return hit.sub(mid).dot(axisDir)
-          }
-
-          const pickBestPerpAxis = (cx: number, cy: number): THREE.Vector3 | null => {
-            const vx = cx - rect.left - midScreenX
-            const vy = cy - rect.top - midScreenY
-            const vLen = Math.hypot(vx, vy)
-            let best: THREE.Vector3 | null = null
-            let bestAlign = -1
-            for (const k of ["x", "y", "z"] as const) {
-              if (fixedAxis && k === fixedAxis) continue
-              const ax = axisVec[k]
-              if (!fixedAxis && Math.abs(ax.dot(dir)) >= 0.92) continue
-              const perp = fixedAxis
-                ? ax.clone()
-                : ax.clone().addScaledVector(dir, -ax.dot(dir))
-              if (perp.lengthSq() < 1e-6) continue
-              perp.normalize()
-              if (vLen <= 1e-3) {
-                best = perp
-                break
-              }
-              const tipNdc = mid.clone().add(perp).project(cam)
-              const sx = ((tipNdc.x + 1) * 0.5) * rect.width - midScreenX
-              const sy = ((-tipNdc.y + 1) * 0.5) * rect.height - midScreenY
-              const sLen = Math.hypot(sx, sy)
-              const align = sLen > 1e-3 ? Math.abs((vx * sx + vy * sy) / (vLen * sLen)) : 0
-              if (align > bestAlign) {
-                bestAlign = align
-                best = perp
-              }
-            }
-            return best
-          }
-
-          // For axis-locked measurements, keep dragging along the existing perpendicular axis.
-          // For circle/arc/edge/free measurements, snap cleanly to whichever perpendicular world axis
-          // (X, Y, or Z) aligns best with the cursor so extension lines always stay orthogonal.
-          const lockedAxisDir =
-            fixedAxis && startOffset.lengthSq() > 1e-6
-              ? startOffset.clone().normalize()
-              : null
-
-          const onMove = (ev: PointerEvent) => {
-            const axisDir = lockedAxisDir ?? pickBestPerpAxis(ev.clientX, ev.clientY)
-            if (!axisDir) return
-            const distAlong = projectOntoAxis(ev.clientX, ev.clientY, axisDir)
-            if (distAlong === null) return
-            const offset = axisDir.clone().multiplyScalar(distAlong)
-            onUpdateMeasurementOffset?.(id, [offset.x, offset.y, offset.z], fixedAxis, item.distanceCm)
-          }
-          const onUp = () => {
-            if (controls) controls.enabled = true
-            window.removeEventListener("pointermove", onMove, true)
-            window.removeEventListener("pointerup", onUp, true)
-            window.removeEventListener("pointercancel", onUp, true)
-          }
-          window.addEventListener("pointermove", onMove, true)
-          window.addEventListener("pointerup", onUp, true)
-          window.addEventListener("pointercancel", onUp, true)
-        }}
+        onStartDragSavedMeasurementOffset={(id) =>
+          startDragSavedMeasurementOffset({
+            id,
+            measurements,
+            sceneRef,
+            camera: measureCameraRef.current?.getCamera(),
+            controls: measureCameraRef.current?.controls,
+            onUpdateMeasurementOffset,
+          })
+        }
         onScaleByFactor={(factor) => {
           const ms = measureStateRef.current
-          if (
-            ms.pointA?.objectId &&
-            ms.pointB?.objectId &&
-            ms.pointA.objectId !== ms.pointB.objectId
-          ) {
-            const moveWorld = ms.pointB.point
-              .clone()
-              .sub(ms.pointA.point)
-              .multiplyScalar(factor - 1)
-            const idA = ms.pointA.objectId
-            const idB = ms.pointB.objectId
-            commitObjects(
-              (prev) => {
-                const byId = new Map(prev.map((o) => [o.id, o]))
-                const folderId =
-                  sceneRef.current?.currentFolderId ?? currentFolderId ?? null
-                const rootA = findScopedRootAssembly(idA, folderId, byId)
-                const rootB = findScopedRootAssembly(idB, folderId, byId)
-                if (rootA && rootA === rootB) {
-                  return prev.map((obj) =>
-                    obj.id === rootA
-                      ? {
-                          ...obj,
-                          scale: {
-                            sx: obj.scale.sx * factor,
-                            sy: obj.scale.sy * factor,
-                            sz: obj.scale.sz * factor,
-                          },
-                        }
-                      : obj
-                  )
-                }
-                const sel = new Set(selectedIds)
-                const aSelected = sel.has(idA) || (rootA ? sel.has(rootA) : false)
-                const bSelected = sel.has(idB) || (rootB ? sel.has(rootB) : false)
-                const moveA = aSelected && !bSelected
-                const targetId = moveA ? (rootA ?? idA) : (rootB ?? idB)
-                const signedMove = moveA ? moveWorld.clone().negate() : moveWorld
-                return prev.map((obj) => {
-                  if (obj.id !== targetId) return obj
-                  let moveLocal = signedMove
-                  if (obj.parentId) {
-                    const parentNode =
-                      sceneRef.current?.objectMap?.get(obj.parentId) ||
-                      sceneRef.current?.meshMap?.get(obj.parentId)
-                    if (parentNode) {
-                      const inv = new THREE.Matrix4().copy(parentNode.matrixWorld).invert()
-                      const origin = new THREE.Vector3(0, 0, 0).applyMatrix4(inv)
-                      moveLocal = signedMove.clone().applyMatrix4(inv).sub(origin)
-                    }
-                  }
-                  return {
-                    ...obj,
-                    pos: {
-                      x: obj.pos.x + moveLocal.x / 10,
-                      y: obj.pos.y + moveLocal.y / 10,
-                      z: obj.pos.z + moveLocal.z / 10,
-                    },
-                  }
-                })
-              },
-              true
-            )
-            ms.pointA = null
-            ms.pointB = null
-            updateMeasureOverlayAndRig()
-            return
-          }
-          const targetIds =
-            ms.pointA?.objectId &&
-            ms.pointB?.objectId &&
-            ms.pointA.objectId === ms.pointB.objectId
-              ? [ms.pointA.objectId]
-              : selectedIds
-          if (targetIds.length === 0) return
-          const targetSet = new Set(targetIds)
-          commitObjects(
-            (prev) =>
-              prev.map((obj) =>
-                targetSet.has(obj.id)
-                  ? {
-                      ...obj,
-                      scale: {
-                        sx: obj.scale.sx * factor,
-                        sy: obj.scale.sy * factor,
-                        sz: obj.scale.sz * factor,
-                      },
-                    }
-                  : obj
-              ),
-            true
-          )
+          applyMeasureScaleByFactor({
+            factor,
+            pointA: ms.pointA,
+            pointB: ms.pointB,
+            selectedIds,
+            sceneRef,
+            currentFolderId,
+            commitObjects,
+          })
           ms.pointA = null
           ms.pointB = null
           updateMeasureOverlayAndRig()
@@ -9330,4 +7963,4 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
       />
     </div>
   )
-}
+})

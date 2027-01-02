@@ -11,6 +11,7 @@ import {
   releaseGeometry,
 } from "./geometryLifecycle"
 import { duplicateSelectionTree } from "./objectGroups"
+import { applyHollowModifier } from "../three/hollowOps"
 
 function makeTestObject(id: string, geometry: THREE.BufferGeometry): SceneObject {
   return {
@@ -143,5 +144,25 @@ describe("geometryLifecycle", () => {
     for (const spy of spies) {
       expect(spy).toHaveBeenCalledTimes(1)
     }
+  })
+
+  it("does not prematurely dispose refcounted geometry when applyHollowModifier resets hollow", () => {
+    const base = new THREE.BoxGeometry(20, 20, 20)
+    const active = new THREE.BoxGeometry(20, 20, 20)
+    const activeDispose = vi.spyOn(active, "dispose")
+
+    const obj = makeTestObject("hollowed", active)
+    obj.hollowBaseGeometry = base
+    obj.hollowMm = 2
+
+    const snap = createEditorSnapshot([obj], null, ["hollowed"], null)
+    const res = applyHollowModifier(obj, 0, false, false)
+
+    expect(res.object.geometry).toBe(base)
+    expect(activeDispose).not.toHaveBeenCalled()
+
+    disposeEditorSnapshot(snap)
+    expect(activeDispose).toHaveBeenCalledTimes(1)
+    base.dispose()
   })
 })

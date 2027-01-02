@@ -317,4 +317,27 @@ describe("threemfFormat round-trip & Bambu/Orca compatibility", () => {
 
     for (const p of parts) p.geometry.dispose()
   })
+
+  it("parses a 3MF whose _rels/.rels root model lives outside the 3D/ directory", async () => {
+    const modelXml = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <resources>
+    ${buildBoxXml("1", "OutsideBox", 10, 10, 10)}
+  </resources>
+  <build>
+    <item objectid="1"/>
+  </build>
+</model>`
+    const archive = zipSync({
+      "_rels/.rels": strToU8(
+        `<?xml version="1.0" encoding="UTF-8"?><Relationships><Relationship Target="/models/custom.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`
+      ),
+      "models/custom.model": strToU8(modelXml),
+    })
+    const ab = archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength) as ArrayBuffer
+    const { parts } = await parse3mfToParts(ab)
+    expect(parts).toHaveLength(1)
+    expect(parts[0].name).toBe("OutsideBox")
+    parts[0].geometry.dispose()
+  })
 })

@@ -19,7 +19,7 @@ function addholeSwPrecachePlugin(): Plugin {
       if (!existsSync(swPath) || !existsSync(assetsDir)) return
 
       const assets = readdirSync(assetsDir)
-        .filter((file) => /\.(js|css|wasm)$/i.test(file))
+        .filter((file) => /^(index|vendor-react|vendor-three)-.+\.(js|css)$/i.test(file))
         .sort()
         .map((file) => `/assets/${file}`)
 
