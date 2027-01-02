@@ -25,6 +25,7 @@ import {
   refitLineBladeDepth,
   sampleLineBladeStrip,
 } from "../../three/lineCutOps"
+import { sampleOpenMixedCurve } from "../../three/curveSampling"
 import {
   disposePreviewGeometries,
   FAST_CUT_PREVIEW_MIN_TRIS,
@@ -191,7 +192,7 @@ function bladeSignature(state: LineCutState, meshUuid: string | null): string {
   const f = (v: { x: number; y: number; z: number }) =>
     `${v.x.toFixed(2)},${v.y.toFixed(2)},${v.z.toFixed(2)}`
   const pairsSig = getLineControlPairs(state)
-    .map((p) => `${f(p.front)}/${f(p.back)}`)
+    .map((p) => `${f(p.front)}/${f(p.back)}/${p.sharp ? 1 : 0}`)
     .join(";")
   return `${meshUuid}|${state.marginMm.toFixed(2)}|${state.kerfMm.toFixed(3)}|${pairsSig}`
 }
@@ -254,6 +255,10 @@ export function useViewportLineCut({
     startHitWorld: THREE.Vector3
     startFrontWorld: THREE.Vector3
     startBackWorld: THREE.Vector3
+    startX: number
+    startY: number
+    isTouch: boolean
+    hasDragged: boolean
   } | null>(null)
   const hoveredHandleIdxRef = React.useRef<number | null>(null)
   const ghostInsertWorldRef = React.useRef<THREE.Vector3 | null>(null)
@@ -400,8 +405,8 @@ export function useViewportLineCut({
           side: THREE.DoubleSide,
           depthWrite: false,
           polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -4,
         })
         const quadMesh = new THREE.Mesh(quad, quadMat)
         quadMesh.renderOrder = 52
@@ -471,7 +476,9 @@ export function useViewportLineCut({
         if (centerPts.length >= 2) {
           const linePts =
             centerPts.length >= 3
-              ? new THREE.CatmullRomCurve3(centerPts, false, "centripetal").getPoints(
+              ? sampleOpenMixedCurve(
+                  centerPts,
+                  pairs.map((p) => Boolean(p.sharp)),
                   Math.min(72, Math.max(12, (centerPts.length - 1) * 12))
                 )
               : centerPts
@@ -489,17 +496,22 @@ export function useViewportLineCut({
         }
         for (let i = 0; i < centerPts.length; i++) {
           const isEndpoint = i === 0 || i === centerPts.length - 1
+          const isSharp = !isEndpoint && Boolean(pairs[i]?.sharp)
           const isHovered = hoveredHandleIdxRef.current === i
           const hColor = isDeleteHover
             ? 0xf87171
             : isHovered
               ? 0xfacc15
-              : isEndpoint
-                ? 0x38bdf8
-                : 0x22d3ee
-          const hPx = isHovered ? 7 : isEndpoint ? 6 : 5
+              : isSharp
+                ? 0xf59e0b
+                : isEndpoint
+                  ? 0x38bdf8
+                  : 0x22d3ee
+          const hPx = isHovered ? 7 : isEndpoint ? 6 : isSharp ? 5.5 : 5
           const hr = computePixelWorldRadius(centerPts[i], cam, vh, hPx)
-          const hGeo = new THREE.SphereGeometry(hr, 12, 10)
+          const hGeo = isSharp
+            ? new THREE.OctahedronGeometry(hr * 1.25, 0)
+            : new THREE.SphereGeometry(hr, 12, 10)
           const hMat = new THREE.MeshBasicMaterial({
             color: hColor,
             depthTest: false,
@@ -931,6 +943,10 @@ export function useViewportLineCut({
         startHitWorld,
         startFrontWorld,
         startBackWorld,
+        startX: e.clientX,
+        startY: e.clientY,
+        isTouch: e.pointerType === "touch",
+        hasDragged: false,
       }
       if (controls) controls.enabled = false
       ghostInsertWorldRef.current = null
@@ -1072,6 +1088,10 @@ export function useViewportLineCut({
           return
         }
         const drag = draggingPointRef.current
+        const dragTol = drag.isTouch ? 8 : 4
+        if (!drag.hasDragged && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > dragTol) {
+          drag.hasDragged = true
+        }
         const mesh = getTargetMesh()
         if (!mesh) return
         const hitWorld = intersectViewPlane(e.clientX, e.clientY, drag.dragPlane)
@@ -1084,6 +1104,7 @@ export function useViewportLineCut({
           const pairs = getLineControlPairs(prev).slice()
           if (drag.pointIdx < 0 || drag.pointIdx >= pairs.length) return prev
           pairs[drag.pointIdx] = {
+            ...pairs[drag.pointIdx],
             front: { x: nf.x, y: nf.y, z: nf.z },
             back: { x: nb.x, y: nb.y, z: nb.z },
           }
@@ -1142,10 +1163,29 @@ export function useViewportLineCut({
         return
       }
       if (draggingPointRef.current && e.pointerId === draggingPointRef.current.pointerId) {
+        const drag = draggingPointRef.current
+        const moved = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY)
+        const clickTol = drag.isTouch ? 12 : 5
+        const pairs = getLineControlPairs(stateRef.current)
+        const isInteriorClick =
+          !drag.hasDragged &&
+          moved <= clickTol &&
+          drag.pointIdx > 0 &&
+          drag.pointIdx < pairs.length - 1
         releaseControls()
-        const mesh = getTargetMesh()
-        if (mesh) {
-          onChangeRef.current?.((prev) => refitLineBladeDepth(prev, mesh))
+        if (isInteriorClick) {
+          // Click on interior control point toggles between smooth curve and sharp corner
+          onChangeRef.current?.((prev) => {
+            const pts = getLineControlPairs(prev).map((p, idx) =>
+              idx === drag.pointIdx ? { ...p, sharp: !p.sharp } : p
+            )
+            return { ...prev, points: pts }
+          })
+        } else {
+          const mesh = getTargetMesh()
+          if (mesh) {
+            onChangeRef.current?.((prev) => refitLineBladeDepth(prev, mesh))
+          }
         }
         setPreviewNonce((n) => n + 1)
         rebuildVisuals()

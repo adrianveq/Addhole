@@ -16,6 +16,7 @@ import {
   canonicalizeCutNormal,
   classifyCutPiecesByNormal,
 } from "./cutClassification"
+import { buildMixedClosedCurve } from "./curveSampling"
 
 export interface CutFrame {
   origin: THREE.Vector3
@@ -110,13 +111,9 @@ export function resampleClosedLoop3D(
 ): THREE.Vector3[] {
   if (points.length < 3) return points.map((p) => toVec3(p.pos))
   const control = points.map((p) => toVec3(p.pos))
-  const curve = new THREE.CatmullRomCurve3(control, true, "centripetal", 0.5)
+  const sharp = points.map((p) => Boolean(p.sharp))
   const count = Math.max(3, Math.min(128, Math.round(samples)))
-  const out: THREE.Vector3[] = []
-  for (let i = 0; i < count; i++) {
-    out.push(curve.getPoint(i / count))
-  }
-  return out
+  return buildMixedClosedCurve(control, sharp).sample(count)
 }
 
 function signedArea2D(contour: THREE.Vector2[]): number {
@@ -229,32 +226,6 @@ interface LoopSample2D {
   u: number
   v: number
   h: number
-}
-
-function interpolateHeightIDW(
-  u: number,
-  v: number,
-  samples: LoopSample2D[],
-  flatness: number,
-  epsSq: number
-): number {
-  if (flatness >= 0.999 || samples.length === 0) return 0
-  let num = 0
-  let den = 0
-  for (let i = 0; i < samples.length; i++) {
-    const s = samples[i]
-    const du = u - s.u
-    const dv = v - s.v
-    const dSq = du * du + dv * dv
-    if (dSq < 1e-8) {
-      return s.h * (1 - flatness)
-    }
-    const w = 1 / (dSq + epsSq)
-    num += w * s.h
-    den += w
-  }
-  const h = den > 1e-12 ? num / den : 0
-  return h * (1 - flatness)
 }
 
 /**
@@ -476,50 +447,138 @@ function optimizeInteriorTriangulation2D(
 }
 
 /**
- * Relaxes interior vertex heights toward a smooth soap-film membrane while
- * keeping every boundary vertex strictly pinned to the cutting curve.
+ * Fits a 2D Thin-Plate Spline (minimum bending energy) through evenly
+ * subsampled boundary loop points so curved troughs/arches flow naturally
+ * across the interior instead of flattening toward a high soap-film average.
  */
-function relaxInteriorHeights(
-  heights: number[],
-  tris: number[][],
-  boundarySet: Set<number>,
-  iterations: number
-): void {
-  const n = heights.length
-  if (iterations <= 0 || n < 4) return
+function fitThinPlateSpline2D(
+  samples: LoopSample2D[],
+  maxRadiusSq: number
+): ((u: number, v: number) => number) | null {
+  if (samples.length < 4) return null
+  const maxCtrl = 36
+  const ctrl: LoopSample2D[] =
+    samples.length <= maxCtrl
+      ? samples
+      : Array.from({ length: maxCtrl }, (_, i) =>
+          samples[Math.floor((i * samples.length) / maxCtrl)]
+        )
+  const n = ctrl.length
+  const dim = n + 3
+  const scale = Math.max(1e-3, Math.sqrt(maxRadiusSq))
+  const invScale = 1 / scale
+  const reg = 1e-4
 
-  const adj: Set<number>[] = Array.from({ length: n }, () => new Set<number>())
-  for (let i = 0; i < tris.length; i++) {
-    const [a, b, c] = tris[i]
-    adj[a].add(b).add(c)
-    adj[b].add(a).add(c)
-    adj[c].add(a).add(b)
-  }
+  const xs = ctrl.map((p) => p.u * invScale)
+  const ys = ctrl.map((p) => p.v * invScale)
 
-  let cur = heights
-  let next = heights.slice()
-  for (let iter = 0; iter < iterations; iter++) {
-    for (let v = 0; v < n; v++) {
-      if (boundarySet.has(v)) {
-        next[v] = cur[v]
-        continue
-      }
-      const nbrs = adj[v]
-      if (nbrs.size === 0) {
-        next[v] = cur[v]
-        continue
-      }
-      let sum = 0
-      for (const nb of nbrs) sum += cur[nb]
-      next[v] = sum / nbrs.size
+  const mat = Array.from({ length: dim }, () => new Float64Array(dim + 1))
+  const phi = (r2: number) => (r2 > 1e-12 ? r2 * Math.log(r2) * 0.5 : 0)
+
+  for (let i = 0; i < n; i++) {
+    for (let j = i; j < n; j++) {
+      const dx = xs[i] - xs[j]
+      const dy = ys[i] - ys[j]
+      const val = phi(dx * dx + dy * dy) + (i === j ? reg : 0)
+      mat[i][j] = val
+      mat[j][i] = val
     }
-    const tmp = cur
-    cur = next
-    next = tmp
+    mat[i][n] = 1
+    mat[i][n + 1] = xs[i]
+    mat[i][n + 2] = ys[i]
+    mat[n][i] = 1
+    mat[n + 1][i] = xs[i]
+    mat[n + 2][i] = ys[i]
+    mat[i][dim] = ctrl[i].h
   }
-  if (cur !== heights) {
-    for (let v = 0; v < n; v++) heights[v] = cur[v]
+
+  // Gaussian elimination with partial pivoting
+  for (let col = 0; col < dim; col++) {
+    let piv = col
+    let maxAbs = Math.abs(mat[col][col])
+    for (let r = col + 1; r < dim; r++) {
+      const a = Math.abs(mat[r][col])
+      if (a > maxAbs) {
+        maxAbs = a
+        piv = r
+      }
+    }
+    if (maxAbs < 1e-10) return null
+    if (piv !== col) {
+      const tmp = mat[col]
+      mat[col] = mat[piv]
+      mat[piv] = tmp
+    }
+    const diag = mat[col][col]
+    for (let c = col; c <= dim; c++) mat[col][c] /= diag
+    for (let r = 0; r < dim; r++) {
+      if (r === col) continue
+      const f = mat[r][col]
+      if (f === 0) continue
+      for (let c = col; c <= dim; c++) mat[r][c] -= f * mat[col][c]
+    }
   }
+
+  const w = new Float64Array(dim)
+  for (let i = 0; i < dim; i++) {
+    const val = mat[i][dim]
+    if (!Number.isFinite(val)) return null
+    w[i] = val
+  }
+
+  let minH = Infinity
+  let maxH = -Infinity
+  for (const s of samples) {
+    if (s.h < minH) minH = s.h
+    if (s.h > maxH) maxH = s.h
+  }
+  const pad = Math.max(0.25, (maxH - minH) * 0.1)
+  const clampLo = minH - pad
+  const clampHi = maxH + pad
+
+  return (u: number, v: number): number => {
+    const sx = u * invScale
+    const sy = v * invScale
+    let sum = w[n] + w[n + 1] * sx + w[n + 2] * sy
+    for (let i = 0; i < n; i++) {
+      const dx = sx - xs[i]
+      const dy = sy - ys[i]
+      sum += w[i] * phi(dx * dx + dy * dy)
+    }
+    if (!Number.isFinite(sum)) return (minH + maxH) * 0.5
+    return Math.max(clampLo, Math.min(clampHi, sum))
+  }
+}
+
+/**
+ * Returns the Thin-Plate Spline height offset (mm along `frame.normal`) for any
+ * `(u, v)` point inside a closed Curve Cut loop. Shared by both the cut surface
+ * and conformal key connectors so they match with zero gap.
+ */
+export function createOrganicSurfaceHeightFn(
+  points: OrganicCutPoint[],
+  frame: CutFrame,
+  flatnessPct = 0
+): ((u: number, v: number) => number) | null {
+  const flatness = Math.max(0, Math.min(1, flatnessPct / 100))
+  if (points.length < 3 || flatness >= 0.999) return null
+  const sampled = resampleClosedLoop3D(points, 36)
+  const rel = new THREE.Vector3()
+  const samples: LoopSample2D[] = []
+  let maxRadiusSq = 0
+  let maxAbsH = 0
+  for (const p of sampled) {
+    rel.copy(p).sub(frame.origin)
+    const u = rel.dot(frame.u)
+    const v = rel.dot(frame.v)
+    const h = rel.dot(frame.normal) * (1 - flatness)
+    samples.push({ u, v, h })
+    const rSq = u * u + v * v
+    if (rSq > maxRadiusSq) maxRadiusSq = rSq
+    if (Math.abs(h) > maxAbsH) maxAbsH = Math.abs(h)
+  }
+  if (maxAbsH < 0.02) return null
+  return fitThinPlateSpline2D(samples, maxRadiusSq)
 }
 
 function buildOrganicPatchData(
@@ -538,11 +597,9 @@ function buildOrganicPatchData(
   const frame = computeBestFitFrame(points)
   const curveSamples = options.curveSamples ?? 64
   const control3D = points.map((p) => toVec3(p.pos))
-  const curve3D = new THREE.CatmullRomCurve3(control3D, true, "centripetal", 0.5)
-  const smoothed3D: THREE.Vector3[] = []
-  for (let i = 0; i < curveSamples; i++) {
-    smoothed3D.push(curve3D.getPoint(i / curveSamples))
-  }
+  const sharpFlags = points.map((p) => Boolean(p.sharp))
+  const curve3D = buildMixedClosedCurve(control3D, sharpFlags)
+  const smoothed3D = curve3D.sample(curveSamples)
 
   const rel = new THREE.Vector3()
   const raw2D: THREE.Vector2[] = []
@@ -569,7 +626,6 @@ function buildOrganicPatchData(
   const marginMm = Math.max(0, options.marginMm)
   const edgeBendMm = options.edgeBendMm ?? 0
   const flatness = Math.max(0, Math.min(1, options.flatnessPct / 100))
-  const epsSq = Math.max(0.25, maxRadiusSq * 0.02)
 
   // Subdivide the inner cap cleanly (even when marginMm > 0) so the cut surface
   // has dense, uniform, near-equilateral geometry across curved loops.
@@ -594,7 +650,7 @@ function buildOrganicPatchData(
       ? (i / bCount) * curveSamples
       : curveSamples - 1 - (i / bCount) * curveSamples
     const t = (((idxF / curveSamples) % 1) + 1) % 1
-    rel.copy(curve3D.getPoint(t)).sub(frame.origin)
+    rel.copy(curve3D.evaluate(t)).sub(frame.origin)
     const u = rel.dot(frame.u)
     const v = rel.dot(frame.v)
     const h = rel.dot(frame.normal) * (1 - flatness)
@@ -609,19 +665,10 @@ function buildOrganicPatchData(
     optimizeInteriorTriangulation2D(innerPts2D, innerTris, innerBoundaryLoop, bSet, 2)
   }
 
-  // Initialize interior vertices with smooth IDW, then relax to a minimal surface
+  const tpsFn = flatness < 0.999 ? fitThinPlateSpline2D(boundarySamples, maxRadiusSq) : null
   for (let i = 0; i < innerPts2D.length; i++) {
     if (innerHeights[i] !== undefined) continue
-    innerHeights[i] = interpolateHeightIDW(
-      innerPts2D[i].x,
-      innerPts2D[i].y,
-      boundarySamples,
-      0,
-      epsSq
-    )
-  }
-  if (flatness < 0.999 && subPasses > 0) {
-    relaxInteriorHeights(innerHeights, innerTris, bSet, 12)
+    innerHeights[i] = tpsFn ? tpsFn(innerPts2D[i].x, innerPts2D[i].y) : 0
   }
 
   if (marginMm > 1e-4) {
@@ -1075,7 +1122,7 @@ export async function splitObjectByOrganicCurveAsync(
 
   // Always use the local thin ribbon cutter (never extrude a half-volume through the
   // whole object bbox, which creates a phantom second cut on rings/donuts/U-shapes).
-  void intersectFn
+  // `intersectFn` is reserved for clipping key connectors to the original solid.
 
   const built = buildOrganicCutterGeometry(state.points, {
     marginMm: state.marginMm,
@@ -1100,7 +1147,17 @@ export async function splitObjectByOrganicCurveAsync(
     const conn = buildCutConnectorGeometries(state.points, state.connector)
     if (conn) {
       try {
-        await applyCutConnectorToPieces(out.pieces, conn, subtractFn, unionFn)
+        await applyCutConnectorToPieces(
+          out.pieces,
+          conn,
+          subtractFn,
+          unionFn,
+          mode === "both"
+            ? undefined
+            : out.pieces.map(() => Boolean(state.invertDeleteSide)),
+          obj.geometry,
+          intersectFn
+        )
       } finally {
         disposeCutConnectorGeometries(conn)
       }

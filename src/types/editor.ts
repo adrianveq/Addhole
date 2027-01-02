@@ -47,6 +47,8 @@ export interface LineCutPoint {
   /** Local-space (mm) front/back pair along the camera-projected cut blade. */
   front: Vec3
   back: Vec3
+  /** When true, creates a sharp corner at this control point instead of a smooth curve. */
+  sharp?: boolean
 }
 
 export interface LineCutState {
@@ -83,6 +85,8 @@ export interface OrganicCutPoint {
   pos: Vec3
   /** Surface normal in the target object's local geometry space (unit vector). */
   normal: Vec3
+  /** When true, creates a sharp corner at this control point instead of a smooth curve. */
+  sharp?: boolean
 }
 
 export interface OrganicCutState {

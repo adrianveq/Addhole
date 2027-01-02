@@ -381,4 +381,140 @@ describe("cutConnectors", () => {
     cutterM.delete()
     cylM.delete()
   })
+
+  it("conforms key connector to curved line cuts and clips peg to original solid on thin parts", async () => {
+    const { applyCutConnectorToPieces } = await import("./cutConnectors")
+    const wasmPath = path.resolve(process.cwd(), "node_modules/manifold-3d/manifold.wasm")
+    const api = await Module({ locateFile: () => wasmPath })
+    api.setup()
+    const { Manifold, Mesh } = api
+
+    const toM = (g: THREE.BufferGeometry) => {
+      const pos = g.getAttribute("position") as THREE.BufferAttribute
+      const idx = g.getIndex()
+      const triVerts = idx
+        ? Uint32Array.from(idx.array as Uint16Array | Uint32Array)
+        : Uint32Array.from({ length: pos.count }, (_, i) => i)
+      const mesh = new Mesh({
+        numProp: 3,
+        vertProperties: new Float32Array(pos.array as Float32Array),
+        triVerts,
+      })
+      mesh.merge()
+      return new Manifold(mesh)
+    }
+    const fromM = (m: any) => {
+      const out = m.getMesh()
+      const g = new THREE.BufferGeometry()
+      const pos = new Float32Array(out.numVert * 3)
+      for (let i = 0; i < out.numVert; i++) {
+        pos[i * 3] = out.vertProperties[i * out.numProp]
+        pos[i * 3 + 1] = out.vertProperties[i * out.numProp + 1]
+        pos[i * 3 + 2] = out.vertProperties[i * out.numProp + 2]
+      }
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3))
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(out.triVerts), 1))
+      g.computeVertexNormals()
+      g.computeBoundingBox()
+      return g
+    }
+
+    // 1. Curved V-shaped LineCut preview & CSG are watertight positive-volume meshes
+    const curvedState = {
+      frontA: { x: -12, y: -12, z: 6 },
+      backA: { x: -12, y: 12, z: 6 },
+      frontB: { x: 12, y: -12, z: 6 },
+      backB: { x: 12, y: 12, z: 6 },
+      points: [
+        { front: { x: -12, y: -12, z: 6 }, back: { x: -12, y: 12, z: 6 } },
+        { front: { x: 0, y: -12, z: 1.5 }, back: { x: 0, y: 12, z: 1.5 } },
+        { front: { x: 12, y: -12, z: 6 }, back: { x: 12, y: 12, z: 6 } },
+      ],
+      marginMm: 2,
+      kerfMm: 0.04,
+      invertDeleteSide: false,
+    }
+    const keyCfg = {
+      type: "key" as const,
+      sizeMm: 8,
+      heightMm: 4,
+      taperDeg: 22,
+      toleranceMm: 0.2,
+      flipSide: false,
+    }
+    const prev = buildLineCutConnectorPreview(curvedState, keyCfg, true)!
+    expect(countUnpairedDirectedEdges(prev.previewGeometries[0])).toBe(0)
+    expect(signedMeshVolume(prev.previewGeometries[0])).toBeGreaterThan(0)
+    expect(countUnpairedDirectedEdges(prev.toleranceGeometries[0])).toBe(0)
+    for (const g of [...prev.previewGeometries, ...prev.toleranceGeometries]) g.dispose()
+
+    const csg = buildLineCutConnectorGeometries(curvedState, keyCfg)!
+    expect(countUnpairedDirectedEdges(csg.addToPegSide!)).toBe(0)
+    expect(signedMeshVolume(csg.addToPegSide!)).toBeGreaterThan(0)
+    expect(countUnpairedDirectedEdges(csg.cutFromSocketSide!)).toBe(0)
+    expect(signedMeshVolume(csg.cutFromSocketSide!)).toBeGreaterThan(0)
+    disposeCutConnectorGeometries(csg)
+
+    // 2. Thin bottom slice (0.5 mm thick, z in [0, 0.5]) must NOT protrude below z = 0
+    // when clipped against original box (z in [0, 20]), and knownIsPositive forces union
+    // even when passing a single piece (Delete Cut mode).
+    const origBox = new THREE.BoxGeometry(24, 24, 20)
+    origBox.translate(0, 0, 10)
+    const thinSlice = new THREE.BoxGeometry(24, 24, 0.5)
+    thinSlice.translate(0, 0, 0.25)
+
+    const flatState = {
+      frontA: { x: -12, y: -12, z: 0.52 },
+      backA: { x: -12, y: 12, z: 0.52 },
+      frontB: { x: 12, y: -12, z: 0.52 },
+      backB: { x: 12, y: 12, z: 0.52 },
+      marginMm: 2,
+      kerfMm: 0.04,
+      invertDeleteSide: false,
+    }
+    const flatConn = buildLineCutConnectorGeometries(flatState, keyCfg)!
+    const pieces = [{ geometry: thinSlice, localOffsetMm: new THREE.Vector3(), suffix: "" }]
+    let unions = 0
+    let subs = 0
+    await applyCutConnectorToPieces(
+      pieces,
+      flatConn,
+      async (s, h) => {
+        subs++
+        const sm = toM(s), hm = toM(h)
+        const r = sm.subtract(hm)
+        const g = fromM(r)
+        sm.delete(); hm.delete(); r.delete()
+        return g
+      },
+      async (a, b) => {
+        unions++
+        const am = toM(a), bm = toM(b)
+        const r = am.add(bm)
+        const g = fromM(r)
+        am.delete(); bm.delete(); r.delete()
+        return g
+      },
+      [false],
+      origBox,
+      async (s, h) => {
+        const sm = toM(s), hm = toM(h)
+        const r = sm.intersect(hm)
+        const g = fromM(r)
+        sm.delete(); hm.delete(); r.delete()
+        return g
+      }
+    )
+    expect(unions).toBe(1)
+    expect(subs).toBe(0)
+    pieces[0].geometry.computeBoundingBox()
+    const bb = pieces[0].geometry.boundingBox!
+    // world minZ = localOffsetMm.z + bb.min.z; must stay flush at z = 0 (no spike below!)
+    expect(pieces[0].localOffsetMm.z + bb.min.z).toBeGreaterThanOrEqual(-0.01)
+    expect(pieces[0].localOffsetMm.z + bb.max.z).toBeGreaterThan(3.5)
+
+    pieces[0].geometry.dispose()
+    origBox.dispose()
+    disposeCutConnectorGeometries(flatConn)
+  })
 })

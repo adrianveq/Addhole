@@ -346,9 +346,27 @@ export function useCutActions({
     beforeGeometry: THREE.BufferGeometry
     state: OrganicCutState
   } | null>(null)
+  const lastLineCutRef = React.useRef<{
+    objectId: string
+    beforeGeometry: THREE.BufferGeometry
+    state: LineCutState
+  } | null>(null)
   React.useEffect(() => {
     const nextTarget =
       toolMode === "cut" && selectedIds.length === 1 ? selectedIds[0] : null
+    const savedLine = lastLineCutRef.current
+    if (
+      savedLine &&
+      nextTarget === savedLine.objectId &&
+      selectedObj?.geometry === savedLine.beforeGeometry
+    ) {
+      setCutToolMode("line")
+      setLineCutState(savedLine.state)
+      setCutError(null)
+      lastOrganicTargetRef.current = nextTarget
+      lastLineCutRef.current = null
+      return
+    }
     const saved = lastCurveCutRef.current
     if (
       saved &&
@@ -420,6 +438,18 @@ export function useCutActions({
         return res.geometry
       }
 
+      const intersectFn = async (
+        solid: THREE.BufferGeometry,
+        hole: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "intersect",
+          solid: packGeometry(solid),
+          hole: packGeometry(hole),
+        })
+        return res.geometry
+      }
+
       try {
         const effectiveMode =
           mode === "deleteSmallest" && effectiveState.invertDeleteSide
@@ -430,7 +460,7 @@ export function useCutActions({
           effectiveState,
           subtractFn,
           effectiveMode,
-          undefined,
+          intersectFn,
           unionFn
         )
         if ("status" in result) {
@@ -558,6 +588,18 @@ export function useCutActions({
         return res.geometry
       }
 
+      const intersectFn = async (
+        solid: THREE.BufferGeometry,
+        hole: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "intersect",
+          solid: packGeometry(solid),
+          hole: packGeometry(hole),
+        })
+        return res.geometry
+      }
+
       try {
         const s = new THREE.Vector3()
         worldMatrixOf(objects, selectedObj).decompose(
@@ -574,7 +616,7 @@ export function useCutActions({
           lineCutState,
           subtractFn,
           effectiveMode,
-          undefined,
+          intersectFn,
           worldScale,
           unionFn
         )
@@ -585,6 +627,25 @@ export function useCutActions({
               : t("inspector.cut.lineNotSplit")
           )
           return
+        }
+        lastLineCutRef.current = {
+          objectId: selectedObj.id,
+          beforeGeometry: selectedObj.geometry,
+          state: {
+            ...lineCutState,
+            frontA: lineCutState.frontA ? { ...lineCutState.frontA } : null,
+            frontB: lineCutState.frontB ? { ...lineCutState.frontB } : null,
+            backA: lineCutState.backA ? { ...lineCutState.backA } : null,
+            backB: lineCutState.backB ? { ...lineCutState.backB } : null,
+            points: lineCutState.points?.map((p) => ({
+              ...p,
+              front: { ...p.front },
+              back: { ...p.back },
+            })),
+            connector: lineCutState.connector
+              ? { ...lineCutState.connector }
+              : undefined,
+          },
         }
         let nextSelectedIds: string[] = []
         commitObjects((prev) => {

@@ -109,7 +109,7 @@ function loopSignature(state: OrganicCutState, meshUuid: string | null): string 
   const ptsSig = state.points
     .map(
       (p) =>
-        `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)}`
+        `${p.pos.x.toFixed(2)},${p.pos.y.toFixed(2)},${p.pos.z.toFixed(2)},${p.sharp ? 1 : 0}`
     )
     .join(";")
   return `${meshUuid}|${state.marginMm.toFixed(2)}|${state.flatnessPct.toFixed(1)}|${(state.edgeBendMm ?? 0).toFixed(2)}|${state.kerfMm.toFixed(3)}|${ptsSig}`
@@ -248,6 +248,11 @@ export function useViewportOrganicCut({
     pointerId: number
     pointIdx: number
     wasControlsEnabled: boolean
+    startX: number
+    startY: number
+    isTouch: boolean
+    hasDragged: boolean
+    lastLocalPos: THREE.Vector3
   } | null>(null)
   const loopMovingRef = React.useRef<{
     pointerId: number
@@ -478,6 +483,7 @@ export function useViewportOrganicCut({
       for (let i = 0; i < pts.length; i++) {
         const worldPos = toWorld(pts[i].pos)
         const isFirstCloseable = i === 0 && !cur.closed && pts.length >= 3
+        const isSharp = Boolean(pts[i].sharp)
         const isHovered = hoveredPointIdxRef.current === i
         const color = isDeleteHover
           ? "#F87171"
@@ -485,11 +491,15 @@ export function useViewportOrganicCut({
             ? "#4ADE80"
             : isHovered
               ? "#FACC15"
-              : "#22D3EE"
-        const px = isHovered ? 6 : isFirstCloseable ? 5.5 : 4.5
+              : isSharp
+                ? "#F59E0B"
+                : "#22D3EE"
+        const px = isHovered ? 6 : isFirstCloseable ? 5.5 : isSharp ? 5 : 4.5
         const r = computePixelWorldRadius(worldPos, cam, vh, px)
 
-        const frontGeo = new THREE.SphereGeometry(r, 12, 10)
+        const frontGeo = isSharp
+          ? new THREE.OctahedronGeometry(r * 1.25, 0)
+          : new THREE.SphereGeometry(r, 12, 10)
         const frontMat = new THREE.MeshBasicMaterial({
           color,
           depthTest: true,
@@ -499,7 +509,9 @@ export function useViewportOrganicCut({
         front.renderOrder = 60
         group.add(front)
 
-        const backGeo = new THREE.SphereGeometry(r * 0.85, 8, 6)
+        const backGeo = isSharp
+          ? new THREE.OctahedronGeometry(r * 1.05, 0)
+          : new THREE.SphereGeometry(r * 0.85, 8, 6)
         const backMat = new THREE.MeshBasicMaterial({
           color,
           depthTest: false,
@@ -561,12 +573,12 @@ export function useViewportOrganicCut({
           const patchMat = new THREE.MeshBasicMaterial({
             color: isDeleteHover || hasSelf ? "#EF4444" : "#38BDF8",
             transparent: true,
-            opacity: exact ? 0.24 : cur.closed ? (hasSelf ? 0.42 : 0.30) : 0.16,
+            opacity: exact ? 0.14 : cur.closed ? (hasSelf ? 0.42 : 0.30) : 0.16,
             side: THREE.DoubleSide,
             depthWrite: false,
             polygonOffset: true,
-            polygonOffsetFactor: -1,
-            polygonOffsetUnits: -1,
+            polygonOffsetFactor: -4,
+            polygonOffsetUnits: -4,
           })
           const patchMesh = new THREE.Mesh(preview.geometry, patchMat)
           patchMesh.userData = { organicPatchDrag: true }
@@ -876,7 +888,8 @@ export function useViewportOrganicCut({
     const raycastTarget = (
       clientX: number,
       clientY: number,
-      enableEdgeSnap = true
+      enableEdgeSnap = true,
+      referenceLocalPos?: THREE.Vector3
     ) => {
       const mesh = getTargetMesh()
       const cam = cameraRef.current?.getCamera()
@@ -885,15 +898,39 @@ export function useViewportOrganicCut({
       ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
       ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
       raycaster.setFromCamera(ndc, cam)
+      const invWorld = mesh.matrixWorld.clone().invert()
       const wasVis = mesh.visible
       mesh.visible = true
-      const hits = withFirstHitOnly(raycaster, () =>
-        raycaster.intersectObject(mesh, false)
-      )
-      mesh.visible = wasVis
-      if (!hits.length) return null
-      const hit = hits[0]
-      const invWorld = mesh.matrixWorld.clone().invert()
+      let hit: THREE.Intersection | null = null
+      if (referenceLocalPos) {
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+        const prevSides = mats.map((m) => m.side)
+        for (const m of mats) m.side = THREE.DoubleSide
+        let hits: THREE.Intersection[] = []
+        try {
+          hits = raycaster.intersectObject(mesh, false)
+        } finally {
+          for (let i = 0; i < mats.length; i++) mats[i].side = prevSides[i]
+          mesh.visible = wasVis
+        }
+        let bestDistSq = Infinity
+        const tmpLocal = new THREE.Vector3()
+        for (let i = 0; i < hits.length; i++) {
+          tmpLocal.copy(hits[i].point).applyMatrix4(invWorld)
+          const dSq = tmpLocal.distanceToSquared(referenceLocalPos)
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq
+            hit = hits[i]
+          }
+        }
+      } else {
+        const hits = withFirstHitOnly(raycaster, () =>
+          raycaster.intersectObject(mesh, false)
+        )
+        mesh.visible = wasVis
+        hit = hits[0] ?? null
+      }
+      if (!hit) return null
       let localPos = hit.point.clone().applyMatrix4(invWorld)
       const normalMat = new THREE.Matrix3().getNormalMatrix(invWorld)
       const localNormal = (hit.face?.normal ?? new THREE.Vector3(0, 0, 1))
@@ -1191,6 +1228,7 @@ export function useViewportOrganicCut({
     const pushHistory = (prev: OrganicCutState) => {
       pointHistoryRef.current.push({
         points: prev.points.map((p) => ({
+          ...p,
           pos: { ...p.pos },
           normal: { ...p.normal },
         })),
@@ -1264,10 +1302,16 @@ export function useViewportOrganicCut({
         const hitIdx = findNearestPointIdx(e.clientX, e.clientY, isTouch)
         if (hitIdx !== null) {
           const controls = cameraRef.current?.controls
+          const startPt = stateRef.current.points[hitIdx]
           draggingRef.current = {
             pointerId: e.pointerId,
             pointIdx: hitIdx,
             wasControlsEnabled: controls ? controls.enabled : true,
+            startX: e.clientX,
+            startY: e.clientY,
+            isTouch,
+            hasDragged: false,
+            lastLocalPos: new THREE.Vector3(startPt.pos.x, startPt.pos.y, startPt.pos.z),
           }
           pushHistory(stateRef.current)
           if (controls) controls.enabled = false
@@ -1427,13 +1471,20 @@ export function useViewportOrganicCut({
 
       if (draggingRef.current) {
         if (e.pointerId !== draggingRef.current.pointerId) return
-        const hit = raycastTarget(e.clientX, e.clientY, false)
+        const drag = draggingRef.current
+        const dragTol = drag.isTouch ? 8 : 4
+        if (!drag.hasDragged && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > dragTol) {
+          drag.hasDragged = true
+        }
+        const hit = raycastTarget(e.clientX, e.clientY, true, drag.lastLocalPos)
         if (hit) {
-          const idx = draggingRef.current.pointIdx
+          drag.lastLocalPos.copy(hit.localPos)
+          const idx = drag.pointIdx
           onChangeRef.current?.((prev) => {
             if (idx < 0 || idx >= prev.points.length) return prev
             const nextPts = prev.points.slice()
             nextPts[idx] = {
+              ...nextPts[idx],
               pos: { x: hit.localPos.x, y: hit.localPos.y, z: hit.localPos.z },
               normal: {
                 x: hit.localNormal.x,
@@ -1557,9 +1608,11 @@ export function useViewportOrganicCut({
       if (draggingRef.current) {
         if (e.pointerId !== draggingRef.current.pointerId) return
         const draggedIdx = draggingRef.current.pointIdx
+        const hasDragged = draggingRef.current.hasDragged
         releaseControls()
         if (
           wasClick &&
+          !hasDragged &&
           draggedIdx === 0 &&
           !stateRef.current.closed &&
           stateRef.current.points.length >= 3
@@ -1573,6 +1626,15 @@ export function useViewportOrganicCut({
             closed: true,
             ...(autoMargin !== null ? { marginMm: autoMargin } : {}),
           }))
+        } else if (wasClick && !hasDragged && stateRef.current.points.length >= 3) {
+          // Click on a control point toggles between smooth curve and sharp corner
+          onChangeRef.current?.((prev) => {
+            pushHistory(prev)
+            const nextPts = prev.points.map((p, idx) =>
+              idx === draggedIdx ? { ...p, sharp: !p.sharp } : p
+            )
+            return { ...prev, points: nextPts }
+          })
         }
         setPreviewNonce((n) => n + 1)
         rebuildVisuals()

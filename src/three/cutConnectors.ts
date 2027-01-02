@@ -8,6 +8,7 @@ import type {
 import type { LocalCutPiece } from "./cutPlaneOps"
 import {
   computeBestFitFrame,
+  createOrganicSurfaceHeightFn,
   resampleClosedLoop3D,
   signedMeshVolume,
   type CutFrame,
@@ -48,6 +49,8 @@ export interface CutConnectorPreview {
   toleranceGeometries: THREE.BufferGeometry[]
   frame: CutFrame
   pegDir: 1 | -1
+  /** True when the connector extends into both cut halves (magnet pockets, dowel). */
+  twoSided?: boolean
 }
 
 export interface CutConnectorGeometries {
@@ -185,8 +188,64 @@ const circleProfile = (r: number, segs = 24) =>
     return { x: Math.cos(a) * r, y: Math.sin(a) * r }
   })
 
+function subdivideProfile(
+  poly: Array<{ x: number; y: number }>,
+  steps: number
+): Array<{ x: number; y: number }> {
+  if (steps <= 1) return poly
+  const out: Array<{ x: number; y: number }> = []
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]
+    const b = poly[(i + 1) % poly.length]
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+    }
+  }
+  return out
+}
+
+function createLineBladeHeightFn(
+  state: LineCutState,
+  frame: CutFrame
+): ((x: number) => number) | null {
+  const strip = sampleLineBladeStrip(state, 1)
+  if (!strip || strip.fronts.length < 3) return null
+  const tmp = new THREE.Vector3()
+  const samples: Array<{ u: number; h: number }> = []
+  for (let i = 0; i < strip.fronts.length; i++) {
+    tmp.copy(strip.fronts[i]).add(strip.backs[i]).multiplyScalar(0.5).sub(frame.origin)
+    samples.push({ u: tmp.dot(frame.u), h: tmp.dot(frame.normal) })
+  }
+  samples.sort((a, b) => a.u - b.u)
+  let maxAbsH = 0
+  for (const s of samples) {
+    if (Math.abs(s.h) > maxAbsH) maxAbsH = Math.abs(s.h)
+  }
+  if (maxAbsH < 0.02) return null
+  return (x: number): number => {
+    if (x <= samples[0].u) return samples[0].h
+    const last = samples[samples.length - 1]
+    if (x >= last.u) return last.h
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i]
+      const b = samples[i + 1]
+      if (x >= a.u && x <= b.u) {
+        const span = b.u - a.u
+        const t = span > 1e-6 ? (x - a.u) / span : 0
+        return a.h + (b.h - a.h) * t
+      }
+    }
+    return 0
+  }
+}
+
 function buildLoftedPrism(
-  sections: Array<{ z: number; poly: Array<{ x: number; y: number }> }>,
+  sections: Array<{
+    z: number
+    poly: Array<{ x: number; y: number }>
+    zFn?: (x: number, y: number) => number
+  }>,
   frame: CutFrame,
   pegDir: 1 | -1
 ): THREE.BufferGeometry {
@@ -207,11 +266,16 @@ function buildLoftedPrism(
     positions[idx * 3 + 2] = tmp.z
   }
   for (let s = 0; s < sCount; s++) {
-    const { z, poly } = sections[s]
-    for (let i = 0; i < pCount; i++) write(s * pCount + i, poly[i].x, poly[i].y, z)
+    const { z, poly, zFn } = sections[s]
+    for (let i = 0; i < pCount; i++) {
+      const p = poly[i]
+      write(s * pCount + i, p.x, p.y, zFn ? zFn(p.x, p.y) : z)
+    }
   }
-  write(botC, 0, 0, sections[0].z)
-  write(topC, 0, 0, sections[sCount - 1].z)
+  const s0 = sections[0]
+  const sLast = sections[sCount - 1]
+  write(botC, 0, 0, s0.zFn ? s0.zFn(0, 0) : s0.z)
+  write(topC, 0, 0, sLast.zFn ? sLast.zFn(0, 0) : sLast.z)
 
   const indices: number[] = []
   for (let i = 0; i < pCount; i++) indices.push(botC, (i + 1) % pCount, i)
@@ -260,7 +324,8 @@ function buildConnector(
   frame: CutFrame,
   config: CutConnectorConfig,
   autoSize: number,
-  autoHeight: number
+  autoHeight: number,
+  surfaceHeightFn: ((x: number, y: number) => number) | null = null
 ) {
   const effectiveSizeMm = config.sizeMm > 0 ? config.sizeMm : autoSize
   const effectiveHeightMm =
@@ -337,7 +402,7 @@ function buildConnector(
                 ),
               ]
             : []
-        return { previewGeometries, toleranceGeometries, frame, pegDir }
+        return { previewGeometries, toleranceGeometries, frame, pegDir, twoSided: true }
       },
     }
   }
@@ -348,21 +413,46 @@ function buildConnector(
     halfBase - height * Math.tan(THREE.MathUtils.degToRad(FIXED_KEY_TAPER_DEG))
   )
   const embedMm = THREE.MathUtils.clamp(Math.min(height * 0.4, 2.0), 0.8, 2.0)
-  const previewEmbedMm = Math.min(embedMm, 1.2)
-  const pegBase = squareProfile(halfBase)
-  const pegTop = squareProfile(halfTop)
-  const sockBase = squareProfile(halfBase + tol)
-  const sockTop = squareProfile(halfTop + tol)
+  const curveSubdiv = surfaceHeightFn ? 4 : 1
+  const pegBase = subdivideProfile(squareProfile(halfBase), curveSubdiv)
+  const pegTop = subdivideProfile(squareProfile(halfTop), curveSubdiv)
+  const sockBase = subdivideProfile(squareProfile(halfBase + tol), curveSubdiv)
+  const sockTop = subdivideProfile(squareProfile(halfTop + tol), curveSubdiv)
+
+  const baseZFn = surfaceHeightFn
+    ? (x: number, y: number) => surfaceHeightFn(x, y) * pegDir
+    : undefined
+  const embedZFn = baseZFn
+    ? (x: number, y: number) => baseZFn(x, y) - embedMm
+    : undefined
+  let maxBaseZ = 0
+  if (baseZFn) {
+    for (const p of pegBase) maxBaseZ = Math.max(maxBaseZ, baseZFn(p.x, p.y))
+    maxBaseZ = Math.max(maxBaseZ, baseZFn(0, 0))
+  }
+  const topZ = Math.max(height, maxBaseZ + 0.6)
 
   // CSG-only gentle corner & top chamfer so the printed key slides smoothly into the socket
   const cornerCh = THREE.MathUtils.clamp(effectiveSizeMm * 0.04, 0.15, 0.45)
   const topCh = Math.min(cornerCh * 0.7, height * 0.12, Math.max(0.1, halfTop * 0.2))
-  const pegChBase = chamferedSquareProfile(halfBase, cornerCh)
-  const pegChTopShoulder = chamferedSquareProfile(Math.max(0.5, halfTop), cornerCh)
-  const pegChTop = chamferedSquareProfile(Math.max(0.35, halfTop - topCh), cornerCh)
-  const sockChBase = chamferedSquareProfile(halfBase + tol, cornerCh)
-  const sockChTopShoulder = chamferedSquareProfile(Math.max(0.5, halfTop) + tol, cornerCh)
-  const sockChTop = chamferedSquareProfile(Math.max(0.35, halfTop - topCh) + tol, cornerCh)
+  const pegChBase = subdivideProfile(chamferedSquareProfile(halfBase, cornerCh), curveSubdiv)
+  const pegChTopShoulder = subdivideProfile(
+    chamferedSquareProfile(Math.max(0.5, halfTop), cornerCh),
+    curveSubdiv
+  )
+  const pegChTop = subdivideProfile(
+    chamferedSquareProfile(Math.max(0.35, halfTop - topCh), cornerCh),
+    curveSubdiv
+  )
+  const sockChBase = subdivideProfile(chamferedSquareProfile(halfBase + tol, cornerCh), curveSubdiv)
+  const sockChTopShoulder = subdivideProfile(
+    chamferedSquareProfile(Math.max(0.5, halfTop) + tol, cornerCh),
+    curveSubdiv
+  )
+  const sockChTop = subdivideProfile(
+    chamferedSquareProfile(Math.max(0.35, halfTop - topCh) + tol, cornerCh),
+    curveSubdiv
+  )
 
   return {
     effectiveSizeMm,
@@ -374,10 +464,10 @@ function buildConnector(
     makeCsg: (): CutConnectorGeometries => ({
       addToPegSide: buildLoftedPrism(
         [
-          { z: -embedMm, poly: pegChBase },
-          { z: 0, poly: pegChBase },
-          { z: height - topCh, poly: pegChTopShoulder },
-          { z: height, poly: pegChTop },
+          { z: -embedMm, poly: pegChBase, zFn: embedZFn },
+          { z: 0, poly: pegChBase, zFn: baseZFn },
+          { z: topZ - topCh, poly: pegChTopShoulder },
+          { z: topZ, poly: pegChTop },
         ],
         frame,
         pegDir
@@ -385,17 +475,17 @@ function buildConnector(
       cutFromPegSide: null,
       cutFromSocketSide: buildLoftedPrism(
         [
-          { z: -embedMm, poly: sockChBase },
-          { z: 0, poly: sockChBase },
-          { z: height - topCh, poly: sockChTopShoulder },
-          { z: height + tol, poly: sockChTop },
+          { z: -embedMm, poly: sockChBase, zFn: embedZFn },
+          { z: 0, poly: sockChBase, zFn: baseZFn },
+          { z: topZ - topCh, poly: sockChTopShoulder },
+          { z: topZ + tol, poly: sockChTop },
         ],
         frame,
         pegDir
       ),
       separatePart: null,
       previewGeometry: buildLoftedPrism(
-        [{ z: 0, poly: pegBase }, { z: height, poly: pegTop }],
+        [{ z: 0, poly: pegBase, zFn: baseZFn }, { z: topZ, poly: pegTop }],
         frame,
         pegDir
       ),
@@ -407,19 +497,24 @@ function buildConnector(
     makePreview: (showTol: boolean): CutConnectorPreview => ({
       previewGeometries: [
         buildLoftedPrism(
-          pegDir === 1
-            ? [{ z: -previewEmbedMm, poly: pegBase }, { z: 0, poly: pegBase }, { z: height, poly: pegTop }]
-            : [{ z: 0, poly: pegBase }, { z: height, poly: pegTop }],
+          [{ z: 0, poly: pegBase, zFn: baseZFn }, { z: topZ, poly: pegTop }],
           frame,
           pegDir
         ),
       ],
       toleranceGeometries:
         showTol && tol > 0.01
-          ? [buildLoftedPrism([{ z: 0, poly: sockBase }, { z: height + tol, poly: sockTop }], frame, pegDir)]
+          ? [
+              buildLoftedPrism(
+                [{ z: 0, poly: sockBase, zFn: baseZFn }, { z: topZ + tol, poly: sockTop }],
+                frame,
+                pegDir
+              ),
+            ]
           : [],
       frame,
       pegDir,
+      twoSided: false,
     }),
   }
 }
@@ -430,11 +525,13 @@ export function buildCutConnectorPreview(
   showTolerance = false
 ): CutConnectorPreview | null {
   if (config.type === "none" || points.length < 3) return null
+  const frame = canonicalizeFrame(computeBestFitFrame(points))
   return buildConnector(
-    canonicalizeFrame(computeBestFitFrame(points)),
+    frame,
     config,
     computeAutoConnectorSizeMm(points),
-    computeAutoConnectorHeightMm(points)
+    computeAutoConnectorHeightMm(points),
+    config.type === "key" ? createOrganicSurfaceHeightFn(points, frame) : null
   ).makePreview(showTolerance)
 }
 
@@ -446,11 +543,13 @@ export function buildLineCutConnectorPreview(
   if (config.type === "none") return null
   const frame = computeLineCutFrame(state)
   if (!frame) return null
+  const lineH = config.type === "key" ? createLineBladeHeightFn(state, frame) : null
   return buildConnector(
     frame,
     config,
     computeAutoLineConnectorSizeMm(state),
-    computeAutoLineConnectorHeightMm(state)
+    computeAutoLineConnectorHeightMm(state),
+    lineH ? (x) => lineH(x) : null
   ).makePreview(showTolerance)
 }
 
@@ -459,11 +558,13 @@ export function buildCutConnectorGeometries(
   config: CutConnectorConfig
 ): CutConnectorGeometries | null {
   if (config.type === "none" || points.length < 3) return null
+  const frame = canonicalizeFrame(computeBestFitFrame(points))
   return buildConnector(
-    canonicalizeFrame(computeBestFitFrame(points)),
+    frame,
     config,
     computeAutoConnectorSizeMm(points),
-    computeAutoConnectorHeightMm(points)
+    computeAutoConnectorHeightMm(points),
+    config.type === "key" ? createOrganicSurfaceHeightFn(points, frame) : null
   ).makeCsg()
 }
 
@@ -474,11 +575,13 @@ export function buildLineCutConnectorGeometries(
   if (config.type === "none") return null
   const frame = computeLineCutFrame(state)
   if (!frame) return null
+  const lineH = config.type === "key" ? createLineBladeHeightFn(state, frame) : null
   return buildConnector(
     frame,
     config,
     computeAutoLineConnectorSizeMm(state),
-    computeAutoLineConnectorHeightMm(state)
+    computeAutoLineConnectorHeightMm(state),
+    lineH ? (x) => lineH(x) : null
   ).makeCsg()
 }
 
@@ -521,10 +624,36 @@ export async function applyCutConnectorToPieces(
   unionFn: (
     solidA: THREE.BufferGeometry,
     solidB: THREE.BufferGeometry
+  ) => Promise<THREE.BufferGeometry>,
+  knownIsPositive?: boolean[],
+  originalSolid?: THREE.BufferGeometry,
+  intersectFn?: (
+    solid: THREE.BufferGeometry,
+    mask: THREE.BufferGeometry
   ) => Promise<THREE.BufferGeometry>
 ): Promise<void> {
-  const pegAddBox = conn.addToPegSide
-    ? (conn.addToPegSide.computeBoundingBox(), conn.addToPegSide.boundingBox?.clone().expandByScalar(1) ?? null)
+  // Clip the key peg against the pre-cut solid so it never protrudes outside
+  // thin parts, curved cuts, or near model edges while staying fused across kerf.
+  let clippedPegAdd: THREE.BufferGeometry | null = null
+  if (conn.addToPegSide && originalSolid && intersectFn) {
+    try {
+      const inter = await intersectFn(conn.addToPegSide, originalSolid)
+      const count = inter.index
+        ? inter.index.count
+        : inter.getAttribute("position")?.count ?? 0
+      if (count >= 12 && Math.abs(signedMeshVolume(inter)) > 1e-4) {
+        clippedPegAdd = inter
+      } else {
+        inter.dispose()
+      }
+    } catch {
+      clippedPegAdd = null
+    }
+  }
+  const effectivePegAdd = clippedPegAdd ?? conn.addToPegSide
+
+  const pegAddBox = effectivePegAdd
+    ? (effectivePegAdd.computeBoundingBox(), effectivePegAdd.boundingBox?.clone().expandByScalar(1) ?? null)
     : null
   const pegCutBox = conn.cutFromPegSide
     ? (conn.cutFromPegSide.computeBoundingBox(), conn.cutFromPegSide.boundingBox?.clone().expandByScalar(1) ?? null)
@@ -533,48 +662,55 @@ export async function applyCutConnectorToPieces(
     ? (conn.cutFromSocketSide.computeBoundingBox(), conn.cutFromSocketSide.boundingBox?.clone().expandByScalar(1) ?? null)
     : null
 
-  const { isPositive } = classifyCutPiecesByNormal(
-    pieces.map((p) => p.geometry),
-    conn.frame.origin,
-    conn.frame.normal,
-    false,
-    pieces.map((p) => p.localOffsetMm)
-  )
+  const isPositive =
+    knownIsPositive && knownIsPositive.length === pieces.length
+      ? knownIsPositive
+      : classifyCutPiecesByNormal(
+          pieces.map((p) => p.geometry),
+          conn.frame.origin,
+          conn.frame.normal,
+          false,
+          pieces.map((p) => p.localOffsetMm)
+        ).isPositive
   const pieceBox = new THREE.Box3()
   let maxX = -Infinity
   let minY = 0
   let minZ = 0
 
-  for (let i = 0; i < pieces.length; i++) {
-    const piece = pieces[i]
-    piece.geometry.computeBoundingBox()
-    if (!piece.geometry.boundingBox || piece.geometry.boundingBox.isEmpty()) continue
-    pieceBox.copy(piece.geometry.boundingBox).translate(piece.localOffsetMm)
-    if (pieceBox.max.x > maxX) {
-      maxX = pieceBox.max.x
-      minY = (pieceBox.min.y + pieceBox.max.y) * 0.5
-      minZ = pieceBox.min.z
-    }
-    const sideSign = isPositive[i] ? 1 : -1
-    const isPegSide = sideSign === -conn.pegDir
+  try {
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i]
+      piece.geometry.computeBoundingBox()
+      if (!piece.geometry.boundingBox || piece.geometry.boundingBox.isEmpty()) continue
+      pieceBox.copy(piece.geometry.boundingBox).translate(piece.localOffsetMm)
+      if (pieceBox.max.x > maxX) {
+        maxX = pieceBox.max.x
+        minY = (pieceBox.min.y + pieceBox.max.y) * 0.5
+        minZ = pieceBox.min.z
+      }
+      const sideSign = isPositive[i] ? 1 : -1
+      const isPegSide = sideSign === -conn.pegDir
 
-    const targetGeom = isPegSide
-      ? conn.addToPegSide ?? conn.cutFromPegSide
-      : conn.cutFromSocketSide
-    const targetBox = isPegSide ? (conn.addToPegSide ? pegAddBox : pegCutBox) : sockBox
-    if (!targetGeom || !targetBox || !pieceBox.intersectsBox(targetBox)) continue
+      const targetGeom = isPegSide
+        ? effectivePegAdd ?? conn.cutFromPegSide
+        : conn.cutFromSocketSide
+      const targetBox = isPegSide ? (effectivePegAdd ? pegAddBox : pegCutBox) : sockBox
+      if (!targetGeom || !targetBox || !pieceBox.intersectsBox(targetBox)) continue
 
-    const local = targetGeom.clone()
-    local.translate(-piece.localOffsetMm.x, -piece.localOffsetMm.y, -piece.localOffsetMm.z)
-    try {
-      const updated =
-        isPegSide && conn.addToPegSide
-          ? await unionFn(piece.geometry, local)
-          : await subtractFn(piece.geometry, local)
-      recenterPieceGeometry(piece, updated)
-    } finally {
-      local.dispose()
+      const local = targetGeom.clone()
+      local.translate(-piece.localOffsetMm.x, -piece.localOffsetMm.y, -piece.localOffsetMm.z)
+      try {
+        const updated =
+          isPegSide && effectivePegAdd
+            ? await unionFn(piece.geometry, local)
+            : await subtractFn(piece.geometry, local)
+        recenterPieceGeometry(piece, updated)
+      } finally {
+        local.dispose()
+      }
     }
+  } finally {
+    clippedPegAdd?.dispose()
   }
 
   if (conn.separatePart) {

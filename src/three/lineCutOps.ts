@@ -15,6 +15,7 @@ import {
   canonicalizeCutNormal,
   classifyCutPiecesByNormal,
 } from "./cutClassification"
+import { sampleOpenMixedCurve } from "./curveSampling"
 
 function toVec3(v: Vec3): THREE.Vector3 {
   return new THREE.Vector3(v.x, v.y, v.z)
@@ -193,18 +194,11 @@ export function refitLineBladeDepth(
     if (db > curMaxD) curMaxD = db
   }
 
-  const samples =
-    curMidPts.length >= 3
-      ? new THREE.CatmullRomCurve3(curMidPts, false, "centripetal").getPoints(
-          Math.min(48, Math.max(16, (curMidPts.length - 1) * 12))
-        )
-      : (() => {
-          const out: THREE.Vector3[] = []
-          for (let i = 0; i <= 16; i++) {
-            out.push(curMidPts[0].clone().lerp(curMidPts[1], i / 16))
-          }
-          return out
-        })()
+  const samples = sampleOpenMixedCurve(
+    curMidPts,
+    pairs.map((p) => Boolean(p.sharp)),
+    Math.min(48, Math.max(16, (curMidPts.length - 1) * 12))
+  )
 
   // Compute generous ray start/end distance in local space
   const bbSize = new THREE.Vector3()
@@ -269,6 +263,7 @@ export function refitLineBladeDepth(
     const midD = mid.clone().sub(f0).dot(depthDir)
     const base = mid.clone().addScaledVector(depthDir, -midD)
     return {
+      ...p,
       front: fromVec3(base.clone().addScaledVector(depthDir, newMinD)),
       back: fromVec3(base.clone().addScaledVector(depthDir, newMaxD)),
     }
@@ -320,19 +315,10 @@ export function sampleLineBladeStrip(
   let fronts: THREE.Vector3[]
   let backs: THREE.Vector3[]
   if (rawPairs.length >= 3) {
-    const fCurve = new THREE.CatmullRomCurve3(
-      rawPairs.map((p) => toVec3(p.front)),
-      false,
-      "centripetal"
-    )
-    const bCurve = new THREE.CatmullRomCurve3(
-      rawPairs.map((p) => toVec3(p.back)),
-      false,
-      "centripetal"
-    )
+    const sharpFlags = rawPairs.map((p) => Boolean(p.sharp))
     const segs = Math.min(96, Math.max(12, (rawPairs.length - 1) * 12))
-    fronts = fCurve.getPoints(segs)
-    backs = bCurve.getPoints(segs)
+    fronts = sampleOpenMixedCurve(rawPairs.map((p) => toVec3(p.front)), sharpFlags, segs)
+    backs = sampleOpenMixedCurve(rawPairs.map((p) => toVec3(p.back)), sharpFlags, segs)
   } else {
     fronts = [toVec3(rawPairs[0].front), toVec3(rawPairs[1].front)]
     backs = [toVec3(rawPairs[0].back), toVec3(rawPairs[1].back)]
@@ -607,7 +593,7 @@ export async function splitObjectByLineAsync(
 
   // Always use the local bounded blade wedge (never extrude a half-box through the
   // whole object bbox, which would accidentally cut the opposite side of rings/arches).
-  void intersectFn
+  // `intersectFn` is reserved for clipping key connectors to the original solid.
 
   const blade = buildLineCutterGeometry(state, worldScale)
   if (!blade) return { status: "invalid" }
@@ -636,7 +622,15 @@ export async function splitObjectByLineAsync(
       const conn = buildLineCutConnectorGeometries(state, state.connector)
       if (conn) {
         try {
-          await applyCutConnectorToPieces(allRes.pieces, conn, subtractFn, unionFn)
+          await applyCutConnectorToPieces(
+            allRes.pieces,
+            conn,
+            subtractFn,
+            unionFn,
+            undefined,
+            obj.geometry,
+            intersectFn
+          )
         } finally {
           disposeCutConnectorGeometries(conn)
         }
@@ -680,7 +674,15 @@ export async function splitObjectByLineAsync(
     const conn = buildLineCutConnectorGeometries(state, state.connector)
     if (conn) {
       try {
-        await applyCutConnectorToPieces(kept, conn, subtractFn, unionFn)
+        await applyCutConnectorToPieces(
+          kept,
+          conn,
+          subtractFn,
+          unionFn,
+          kept.map(() => Boolean(state.invertDeleteSide)),
+          obj.geometry,
+          intersectFn
+        )
       } finally {
         disposeCutConnectorGeometries(conn)
       }

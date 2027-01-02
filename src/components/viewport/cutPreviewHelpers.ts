@@ -26,7 +26,9 @@ export function addSplitPreviewPartsToGroup(
     const isDiscardSide = Boolean(discardMask[i])
     const partMat = sourceMat.clone()
     partMat.clippingPlanes = null
-    partMat.side = THREE.DoubleSide
+    // FrontSide culls the discarded half's back-facing inner cap so it never
+    // z-fights with the kept half's cut surface across Line/Curve Cut previews.
+    partMat.side = THREE.FrontSide
     partMat.vertexColors = false
     if (isDiscardSide) {
       if (isDeleteHover) {
@@ -121,10 +123,11 @@ export function addConnectorPreviewToGroup(
 ): void {
   const originLocal = preview.frame.origin
   const normalLocal = preview.frame.normal
-  // Default (+1) protrudes into the semi-transparent gray half so depthTest clips
-  // cleanly along the curved blue seam; flipped (-1) protrudes into the opaque
-  // blue half so we disable depthTest to keep it visible.
-  const useDepthTest = preview.pegDir === 1
+  // One-sided key with default pegDir (+1) protrudes into the semi-transparent
+  // gray half, so depthTest clips its embedded base cleanly along the curved blue
+  // seam. Two-sided connectors (magnet pockets, dowel) and flipped keys (-1)
+  // extend into the opaque blue half, so disable depthTest to keep them visible.
+  const useDepthTest = !preview.twoSided && preview.pegDir === 1
 
   const solidMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
