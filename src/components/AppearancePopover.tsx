@@ -10,7 +10,7 @@ import {
   SceneObject,
 } from "../types/editor"
 import { Icon, SolidCheckerIcon } from "./Icon"
-import { Z } from "../styles/uiStyles"
+import { UI_COLORS, Z } from "../styles/uiStyles"
 import { neutralChipBtn, rangePctStyle } from "../styles/uiStyles"
 import {
   MATERIAL_PRESETS,
@@ -54,7 +54,7 @@ export function appearanceInspectorColorPopoverStyle(
     maxHeight: "calc(100dvh - 28px)",
     overflowY: "auto",
     fontFamily: "Inter, system-ui, sans-serif",
-    color: "#F8FAFC",
+    color: UI_COLORS.text,
     userSelect: "none",
   }
 }
@@ -73,7 +73,7 @@ export function appearanceObjectsListColorPopoverStyle(
     overflowY: "auto",
     overscrollBehavior: "contain",
     fontFamily: "Inter, system-ui, sans-serif",
-    color: "#F8FAFC",
+    color: UI_COLORS.text,
     userSelect: "none",
   }
 }

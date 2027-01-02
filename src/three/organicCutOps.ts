@@ -7,6 +7,15 @@ import {
   subtractKeepingVoids,
 } from "./geometryOps"
 import { tryFastWatertightRepair } from "./meshWatertight"
+import {
+  applyCutConnectorToPieces,
+  buildCutConnectorGeometries,
+  disposeCutConnectorGeometries,
+} from "./cutConnectors"
+import {
+  canonicalizeCutNormal,
+  classifyCutPiecesByNormal,
+} from "./cutClassification"
 
 export interface CutFrame {
   origin: THREE.Vector3
@@ -944,50 +953,26 @@ export function classifyOrganicCutPieces(
 ): boolean[] {
   const count = parts.length
   if (count === 0) return []
-  if (count < 2 || points.length < 3) {
+  if (points.length < 3) {
     return parts.map((_, i) => (invertDeleteSide ? i === 0 : i === count - 1))
   }
-
   const frame = computeBestFitFrame(points)
-  const normal = frame.normal.clone().normalize()
-  if (Math.abs(normal.z) > 0.25) {
-    if (normal.z < 0) normal.negate()
-  } else if (Math.abs(normal.y) > 0.25) {
-    if (normal.y < 0) normal.negate()
-  } else if (normal.x < 0) {
-    normal.negate()
-  }
-
-  const center = new THREE.Vector3()
-  const isPos: boolean[] = []
-  let hasPos = false
-  let hasNeg = false
-  for (let i = 0; i < count; i++) {
-    const g = parts[i]
-    g.computeBoundingBox()
-    const bb = g.boundingBox
-    if (bb && !bb.isEmpty()) bb.getCenter(center)
-    else center.set(0, 0, 0)
-    if (offsets && offsets[i]) center.add(offsets[i])
-    const side = center.sub(frame.origin).dot(normal) >= 0
-    isPos.push(side)
-    if (side) hasPos = true
-    else hasNeg = true
-  }
-
-  if (!hasPos || !hasNeg) {
-    return parts.map((_, i) => (invertDeleteSide ? i === 0 : i === count - 1))
-  }
-
-  const discardPos = !invertDeleteSide
-  return isPos.map((s) => (discardPos ? s : !s))
+  const normal = canonicalizeCutNormal(frame.normal)
+  return classifyCutPiecesByNormal(
+    parts,
+    frame.origin,
+    normal,
+    invertDeleteSide,
+    offsets
+  ).discardMask
 }
 
 function finalizeOrganicCutPieces(
   subtracted: THREE.BufferGeometry,
   beforeParts: number,
   points: OrganicCutPoint[],
-  mode: "both" | "deleteSmallest" | "deleteLargest"
+  mode: "both" | "deleteSmallest" | "deleteLargest",
+  invertPreview = false
 ): { pieces: LocalCutPiece[] } | { status: "not_split" } {
   const allRes = toLocalCutPieces(subtracted, beforeParts, "both")
   if ("status" in allRes) {
@@ -995,6 +980,21 @@ function finalizeOrganicCutPieces(
     return toSingleLocalCutPiece(subtracted)
   }
   if (mode === "both" || allRes.pieces.length < 2) {
+    if (allRes.pieces.length >= 2) {
+      const mask = classifyOrganicCutPieces(
+        allRes.pieces.map((p) => p.geometry),
+        points,
+        invertPreview,
+        allRes.pieces.map((p) => p.localOffsetMm)
+      )
+      const blue: LocalCutPiece[] = []
+      const gray: LocalCutPiece[] = []
+      for (let i = 0; i < allRes.pieces.length; i++) {
+        if (mask[i]) gray.push(allRes.pieces[i])
+        else blue.push(allRes.pieces[i])
+      }
+      if (blue.length > 0) return { pieces: [...blue, ...gray] }
+    }
     return allRes
   }
   const invert = mode === "deleteLargest"
@@ -1039,7 +1039,7 @@ export function splitGeometryByOrganicCurve(
     built.geometry.dispose()
   }
 
-  const out = finalizeOrganicCutPieces(subtracted, beforeParts, state.points, mode)
+  const out = finalizeOrganicCutPieces(subtracted, beforeParts, state.points, mode, Boolean(state.invertDeleteSide))
   subtracted.dispose()
   return out
 }
@@ -1063,6 +1063,10 @@ export async function splitObjectByOrganicCurveAsync(
   intersectFn?: (
     solid: THREE.BufferGeometry,
     mask: THREE.BufferGeometry
+  ) => Promise<THREE.BufferGeometry>,
+  unionFn?: (
+    solidA: THREE.BufferGeometry,
+    solidB: THREE.BufferGeometry
   ) => Promise<THREE.BufferGeometry>
 ): Promise<{ pieces: LocalCutPiece[] } | { status: "not_split" | "invalid" }> {
   if (obj.isAssembly || !obj.geometry || !state.closed || state.points.length < 3) {
@@ -1089,7 +1093,19 @@ export async function splitObjectByOrganicCurveAsync(
     built.geometry.dispose()
   }
 
-  const out = finalizeOrganicCutPieces(subtracted, beforeParts, state.points, mode)
+  const out = finalizeOrganicCutPieces(subtracted, beforeParts, state.points, mode, Boolean(state.invertDeleteSide))
   subtracted.dispose()
+
+  if (!("status" in out) && state.connector && state.connector.type !== "none" && unionFn) {
+    const conn = buildCutConnectorGeometries(state.points, state.connector)
+    if (conn) {
+      try {
+        await applyCutConnectorToPieces(out.pieces, conn, subtractFn, unionFn)
+      } finally {
+        disposeCutConnectorGeometries(conn)
+      }
+    }
+  }
+
   return out
 }

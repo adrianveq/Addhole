@@ -4,7 +4,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import { LengthUnit } from "../types/editor"
 import { fmt } from "../utils/format"
 import { lengthFromDisplay, lengthToDisplay } from "../utils/dimUnits"
-import { ACCENT_GRADIENT, iconBtn, inp, lbl, MODAL_WIDTH_LG, modalBackdrop, rangePctStyle } from "../styles/uiStyles"
+import { ACCENT_GRADIENT, iconBtn, inp, lbl, MODAL_WIDTH_LG, modalBackdrop, rangePctStyle, UI_COLORS } from "../styles/uiStyles"
 import {
   buildLithophaneGeometry,
   buildShapeFromImageData,
@@ -624,7 +624,7 @@ export function ImageImportModal({
                 borderRadius: rSm,
                 border: mode === tab.id ? `1px solid ${accentBorder}` : "1px solid rgba(255,255,255,0.12)",
                 background: mode === tab.id ? "rgba(13,148,136,0.22)" : "rgba(255,255,255,0.04)",
-                color: "#F8FAFC",
+                color: UI_COLORS.text,
                 fontSize: 12.5,
                 fontWeight: 600,
                 cursor: "pointer",
@@ -673,7 +673,7 @@ export function ImageImportModal({
                   border: `1px solid ${accentBorder}`,
                   background: "rgba(15, 23, 42, 0.82)",
                   backdropFilter: "blur(6px)",
-                  color: "#F8FAFC",
+                  color: UI_COLORS.text,
                   fontSize: 11,
                   fontWeight: 700,
                   cursor: "pointer",

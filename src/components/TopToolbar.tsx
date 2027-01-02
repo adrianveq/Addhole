@@ -7,7 +7,7 @@ import {
   SceneControllerHandle,
   SceneObject,
 } from "../types/editor"
-import { UiTheme, Z } from "../styles/uiStyles"
+import { UI_COLORS, UiTheme, Z } from "../styles/uiStyles"
 import { Icon } from "./Icon"
 import { ObjectsTreePanel } from "./toolbar/ObjectsTreePanel"
 import { useLanguage } from "../i18n/LanguageContext"
@@ -320,7 +320,7 @@ export function TopToolbar({
         borderRadius: Math.min(5, rSm),
         border: "none",
         background: "transparent",
-        color: "#F8FAFC",
+        color: UI_COLORS.text,
         fontSize: 12.5,
         fontWeight: 600,
         display: "flex",
@@ -626,7 +626,7 @@ export function TopToolbar({
                   padding: "7px 10px",
                   borderRadius: rSm,
                   backgroundColor: "transparent",
-                  color: "#F8FAFC",
+                  color: UI_COLORS.text,
                   fontSize: 12.5,
                   fontWeight: 600,
                   textDecoration: "none",
@@ -660,7 +660,7 @@ export function TopToolbar({
                   gap: 6,
                   padding: "0 10px 4px",
                   fontSize: 10.5,
-                  color: "#64748B",
+                  color: UI_COLORS.textMuted,
                   fontWeight: 600,
                 }}
               >
@@ -678,7 +678,7 @@ export function TopToolbar({
                     margin: 0,
                     cursor: "pointer",
                     fontSize: 10.5,
-                    color: "#64748B",
+                    color: UI_COLORS.textMuted,
                     fontWeight: 600,
                   }}
                 >

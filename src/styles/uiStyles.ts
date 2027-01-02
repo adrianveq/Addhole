@@ -27,6 +27,24 @@ export const MODAL_WIDTH_SM = 340
 export const MODAL_WIDTH_MD = 420
 export const MODAL_WIDTH_LG = 500
 
+export const DEFAULT_UI_THEME = {
+  accent: "#10727F",
+  background: "#181E26",
+  surface: "#10161F",
+}
+
+/** Centralized neutral & semantic UI color tokens (see :root in src/styles.css). */
+export const UI_COLORS = {
+  text: "var(--addhole-text, #E2E8F0)",
+  textSecondary: "var(--addhole-text-secondary, #CBD5E1)",
+  textMuted: "var(--addhole-text-muted, #94A3B8)",
+  bg: "var(--addhole-bg, #181E26)",
+  pillBg: "var(--addhole-bg-pill, rgba(24, 30, 38, 0.94))",
+  pillBgSoft: "var(--addhole-bg-pill-soft, rgba(24, 30, 38, 0.85))",
+  overlayBg: "var(--addhole-bg-overlay, rgba(24, 30, 38, 0.92))",
+  surface: "var(--addhole-surface, #10161F)",
+} as const
+
 export const modalBackdrop: React.CSSProperties = {
   position: "absolute",
   inset: 0,
@@ -51,7 +69,7 @@ export const neutralChipBtn = (active: boolean): React.CSSProperties => ({
   backgroundColor: active
     ? "var(--addhole-accent-soft, rgba(13,148,136,0.22))"
     : "rgba(255,255,255,0.06)",
-  color: active ? "#F8FAFC" : "#CBD5E1",
+  color: active ? UI_COLORS.text : UI_COLORS.textSecondary,
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
@@ -76,7 +94,7 @@ export const lbl: React.CSSProperties = {
   gap: 4,
   fontSize: 11.5,
   fontWeight: 600,
-  color: "#94A3B8",
+  color: UI_COLORS.textMuted,
   textAlign: "center",
 }
 
@@ -86,19 +104,13 @@ export const inp: React.CSSProperties = {
   borderRadius: 5,
   border: "1px solid rgba(255,255,255,0.16)",
   backgroundColor: "rgba(255,255,255,0.07)",
-  color: "#F8FAFC",
+  color: UI_COLORS.text,
   padding: "0 4px",
   fontSize: 12.5,
   fontWeight: 700,
   textAlign: "center",
   outline: "none",
   boxSizing: "border-box",
-}
-
-export const DEFAULT_UI_THEME = {
-  accent: "#10727F",
-  background: "#1A2028",
-  surface: "#121923",
 }
 
 export const DEFAULT_SURFACE_OPACITY = 0.7
@@ -121,7 +133,7 @@ function expandHex(hex: string): string | null {
 
 export function hexToRgba(hex: string, alpha: number): string {
   const full = expandHex(hex)
-  if (!full) return `rgba(26, 32, 40, ${alpha})`
+  if (!full) return `rgba(24, 30, 38, ${alpha})`
   const r = parseInt(full.slice(0, 2), 16)
   const g = parseInt(full.slice(2, 4), 16)
   const b = parseInt(full.slice(4, 6), 16)
@@ -183,7 +195,7 @@ export function createThemeHelpers(
     backdropFilter: "blur(8px)",
     border: "1px solid rgba(255,255,255,0.08)",
     boxShadow: "0 8px 24px rgba(0,0,0,0.18)",
-    color: "#F8FAFC",
+    color: UI_COLORS.text,
   }
 
   const sqToolBtn = (active = false): React.CSSProperties => ({
@@ -242,7 +254,7 @@ export function createThemeHelpers(
     borderRadius: Math.min(5, rSm),
     border: "none",
     background: "transparent",
-    color: "#F8FAFC",
+    color: UI_COLORS.text,
     fontSize: 12.5,
     fontWeight: 600,
     display: "flex",

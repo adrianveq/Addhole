@@ -6,6 +6,7 @@ import { ACCEPT_GREEN, RESET_ORANGE, miniChip, sectionHead, sectionTitle } from 
 
 export interface InspectorSliderRowProps {
   label: string
+  labelTitle?: string
   valueLabel: string
   value: number
   min: number
@@ -17,10 +18,12 @@ export interface InspectorSliderRowProps {
   resetAriaLabel: string
   onReset: () => void
   onChange: (value: number) => void
+  onCommit?: () => void
 }
 
 export function InspectorSliderRow({
   label,
+  labelTitle,
   valueLabel,
   value,
   min,
@@ -32,13 +35,16 @@ export function InspectorSliderRow({
   resetAriaLabel,
   onReset,
   onChange,
+  onCommit,
 }: InspectorSliderRowProps) {
   const clamped = Math.max(min, Math.min(max, value))
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
       <div style={sectionHead}>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <span style={sectionTitle}>{label}</span>
+          <span style={sectionTitle} title={labelTitle}>
+            {label}
+          </span>
           <button
             type="button"
             disabled={!canReset}
@@ -68,6 +74,7 @@ export function InspectorSliderRow({
       </div>
       <input
         type="range"
+        title={labelTitle}
         min={min}
         max={max}
         step={step}
@@ -76,6 +83,9 @@ export function InspectorSliderRow({
           const v = Number(e.target.value)
           if (Number.isFinite(v)) onChange(v)
         }}
+        onPointerUp={onCommit}
+        onKeyUp={onCommit}
+        onBlur={onCommit}
         style={{
           width: "100%",
           accentColor: accent,

@@ -68,6 +68,11 @@ export type GroupCsgRequest =
       hole: GeometryData
     }
   | {
+      type: "union"
+      solidA: GeometryData
+      solidB: GeometryData
+    }
+  | {
       type: "remesh"
       geometry: GeometryData
       scale: { sx: number; sy: number; sz: number }

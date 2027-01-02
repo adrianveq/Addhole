@@ -2,6 +2,7 @@ import * as React from "react"
 import * as THREE from "three"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import type {
+  CutConnectorConfig,
   CutToolMode,
   OrganicCutPoint,
   OrganicCutState,
@@ -10,7 +11,10 @@ import type {
 } from "../../types/editor"
 import { withFirstHitOnly } from "../../three/meshBvh"
 import { applyLiveClipPreview } from "../../three/clippingPreview"
-import { addSplitPreviewPartsToGroup } from "./cutPreviewHelpers"
+import {
+  addConnectorPreviewToGroup,
+  addSplitPreviewPartsToGroup,
+} from "./cutPreviewHelpers"
 import { createGroupCsgSplitTask, packGeometry } from "../../three/groupCsgWorker"
 import {
   buildOrganicCutterGeometry,
@@ -27,6 +31,10 @@ import {
 } from "../../three/fastCutPreview"
 import { computeCurveAutoMarginMm } from "../../three/cutAutoMargin"
 import {
+  buildCutConnectorPreview,
+  subscribeConnectorLivePreview,
+} from "../../three/cutConnectors"
+import {
   detectAutoLoopOnMesh,
   sliceMeshLoopClosestToPoint,
   type AutoLoopResult,
@@ -37,6 +45,7 @@ import {
   resampleAndSnapClosedLoop,
   resampleSlicePolyline,
 } from "../../three/curveSurfaceSnap"
+import { createTouchTwoFingerHandoff } from "./touchTwoFingerHandoff"
 
 export interface UseViewportOrganicCutOptions {
   toolMode: ToolMode
@@ -196,6 +205,7 @@ export function useViewportOrganicCut({
   accentRef.current = accent
 
   const groupRef = React.useRef<THREE.Group | null>(null)
+  const connectorGroupRef = React.useRef<THREE.Group | null>(null)
   const snapDotRef = React.useRef<THREE.Mesh | null>(null)
   const patchMeshRef = React.useRef<THREE.Mesh | null>(null)
   const hiddenMeshRef = React.useRef<THREE.Mesh | null>(null)
@@ -254,7 +264,6 @@ export function useViewportOrganicCut({
     altKey: boolean
     isTouch: boolean
   } | null>(null)
-  const activeTouchPointersRef = React.useRef<Set<number>>(new Set())
 
   const getTargetMesh = React.useCallback((): THREE.Mesh | null => {
     if (!selectedId) return null
@@ -327,6 +336,57 @@ export function useViewportOrganicCut({
       hiddenMeshRef.current = null
     }
   }, [])
+
+  const rebuildConnectorPreview = React.useCallback(
+    (overrideConnector?: CutConnectorConfig, showTolerance = false) => {
+    const st = sceneRef.current
+    if (!st?.scene) return
+
+    let cGroup = connectorGroupRef.current
+    if (!cGroup) {
+      cGroup = new THREE.Group()
+      cGroup.name = "__organicCutConnectorOverlay"
+      cGroup.renderOrder = 55
+      st.scene.add(cGroup)
+      connectorGroupRef.current = cGroup
+    } else if (cGroup.parent !== st.scene) {
+      st.scene.add(cGroup)
+    }
+
+    disposeGroupChildren(cGroup)
+
+    const cur = stateRef.current
+    const cfg = overrideConnector ?? cur.connector
+    const mesh = active ? getTargetMesh() : null
+    const hideForAutoLoop = Boolean(
+      autoLoopPreviewRef.current && autoLoopPreviewRef.current.rawLoop.length >= 3
+    )
+    if (
+      !active ||
+      !mesh ||
+      !cur.closed ||
+      cur.points.length < 3 ||
+      !cfg ||
+      cfg.type === "none" ||
+      hideForAutoLoop
+    ) {
+      cGroup.visible = false
+      requestViewportRender()
+      return
+    }
+
+    const preview = buildCutConnectorPreview(cur.points, cfg, showTolerance)
+    if (!preview) {
+      cGroup.visible = false
+      requestViewportRender()
+      return
+    }
+
+    addConnectorPreviewToGroup(cGroup, preview, mesh.matrixWorld)
+
+    cGroup.visible = true
+    requestViewportRender()
+  }, [active, getTargetMesh, requestViewportRender, sceneRef])
 
   const rebuildVisuals = React.useCallback(() => {
     const st = sceneRef.current
@@ -479,7 +539,7 @@ export function useViewportOrganicCut({
           color: lineColor,
           depthTest: false,
           transparent: true,
-          opacity: 0.3,
+          opacity: 0.55,
         })
         const lineBack = new THREE.Line(lineBackGeo, lineBackMat)
         lineBack.renderOrder = 50
@@ -501,15 +561,34 @@ export function useViewportOrganicCut({
           const patchMat = new THREE.MeshBasicMaterial({
             color: isDeleteHover || hasSelf ? "#EF4444" : "#38BDF8",
             transparent: true,
-            opacity: exact ? 0.12 : cur.closed ? (hasSelf ? 0.4 : 0.26) : 0.14,
+            opacity: exact ? 0.24 : cur.closed ? (hasSelf ? 0.42 : 0.30) : 0.16,
             side: THREE.DoubleSide,
             depthWrite: false,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -1,
           })
           const patchMesh = new THREE.Mesh(preview.geometry, patchMat)
           patchMesh.userData = { organicPatchDrag: true }
           patchMesh.renderOrder = 52
           group.add(patchMesh)
           patchMeshRef.current = patchMesh
+
+          if (cur.closed && !hasSelf) {
+            const patchXrayMat = new THREE.MeshBasicMaterial({
+              color: isDeleteHover ? "#EF4444" : "#38BDF8",
+              transparent: true,
+              opacity: 0.14,
+              side: THREE.DoubleSide,
+              depthTest: false,
+              depthWrite: false,
+            })
+            const patchXrayMesh = new THREE.Mesh(preview.geometry, patchXrayMat)
+            patchXrayMesh.userData = { sharedGeometry: true }
+            patchXrayMesh.renderOrder = 51
+            patchXrayMesh.raycast = () => {}
+            group.add(patchXrayMesh)
+          }
 
           if (cur.closed || isDeleteHover) {
             const rimPts = [
@@ -576,8 +655,9 @@ export function useViewportOrganicCut({
     }
 
     updateSnapDot()
+    rebuildConnectorPreview()
     requestViewportRender()
-  }, [active, cameraRef, getTargetMesh, requestViewportRender, restoreHiddenMesh, sceneRef, updateSnapDot])
+  }, [active, cameraRef, getTargetMesh, rebuildConnectorPreview, requestViewportRender, restoreHiddenMesh, sceneRef, updateSnapDot])
 
   // Debounced background Manifold CSG preview whenever loop shape/margin/edgeBend changes
   const currentMeshUuid = active ? getTargetMesh()?.geometry.uuid ?? null : null
@@ -746,7 +826,35 @@ export function useViewportOrganicCut({
       pointHistoryRef.current = []
     }
     rebuildVisuals()
-  }, [rebuildVisuals, organicCutState, cutDeleteHover, accent])
+  }, [
+    rebuildVisuals,
+    organicCutState.points,
+    organicCutState.closed,
+    organicCutState.marginMm,
+    organicCutState.flatnessPct,
+    organicCutState.kerfMm,
+    organicCutState.edgeBendMm,
+    organicCutState.invertDeleteSide,
+    cutDeleteHover,
+    accent,
+  ])
+
+  React.useEffect(() => {
+    rebuildConnectorPreview()
+  }, [
+    rebuildConnectorPreview,
+    active,
+    organicCutState.points,
+    organicCutState.closed,
+    organicCutState.connector,
+  ])
+
+  React.useEffect(() => {
+    if (!active) return
+    return subscribeConnectorLivePreview((cfg, showTolerance) =>
+      rebuildConnectorPreview(cfg, showTolerance)
+    )
+  }, [active, rebuildConnectorPreview])
 
   React.useEffect(() => {
     if (!active) {
@@ -870,7 +978,11 @@ export function useViewportOrganicCut({
       return hits.length > 0
     }
 
-    const isNearSmoothedLoop = (clientX: number, clientY: number): boolean => {
+    const isNearSmoothedLoop = (
+      clientX: number,
+      clientY: number,
+      isTouch = false
+    ): boolean => {
       const mesh = getTargetMesh()
       const cam = cameraRef.current?.getCamera()
       const cur = stateRef.current
@@ -878,6 +990,7 @@ export function useViewportOrganicCut({
       const rect = dom.getBoundingClientRect()
       const sx = clientX - rect.left
       const sy = clientY - rect.top
+      const hitRadius = isTouch ? 24 : 14
       const sampled = resampleClosedLoop3D(cur.points, 36)
       for (let i = 0; i < sampled.length; i++) {
         const a = sampled[i].clone().applyMatrix4(mesh.matrixWorld)
@@ -887,7 +1000,7 @@ export function useViewportOrganicCut({
         const sa = projectToScreen(a, cam, rect)
         const sb = projectToScreen(b, cam, rect)
         if (!sa || !sb) continue
-        if (distToSegment2D(sx, sy, sa.x, sa.y, sb.x, sb.y) < 14) return true
+        if (distToSegment2D(sx, sy, sa.x, sa.y, sb.x, sb.y) < hitRadius) return true
       }
       return false
     }
@@ -1113,19 +1226,25 @@ export function useViewportOrganicCut({
       return true
     }
 
-    const activeTouchPointers = activeTouchPointersRef.current
-    activeTouchPointers.clear()
+    const touchHandoff = createTouchTwoFingerHandoff(dom, () => ({
+      camera: cameraRef.current?.getCamera(),
+      controls: cameraRef.current?.controls,
+    }))
 
     const onPointerDown = (e: PointerEvent) => {
       const isTouch = e.pointerType === "touch"
-      if (isTouch) {
-        activeTouchPointers.add(e.pointerId)
-        if (activeTouchPointers.size >= 2) {
-          // Two-finger pinch/zoom/pan: release cut interaction so OrbitControls works
-          pointerDownRef.current = null
-          releaseControls()
-          return
+      if (touchHandoff.onPointerDown(e)) {
+        // Two-finger pinch/zoom/pan: release cut interaction and keep pan/zoom smooth
+        pointerDownRef.current = null
+        releaseControls()
+        if (touchHandoff.startTwoFinger()) {
+          e.stopPropagation()
         }
+        return
+      }
+      if (isTouch && touchHandoff.isTwoFingerActive()) {
+        if (touchHandoff.isManualTwoFinger()) e.stopPropagation()
+        return
       }
 
       const isPrimaryBtn = isTouch || e.button === 0
@@ -1152,6 +1271,7 @@ export function useViewportOrganicCut({
           }
           pushHistory(stateRef.current)
           if (controls) controls.enabled = false
+          if (isTouch) touchHandoff.markFirstPointerBlocked()
           e.stopPropagation()
           return
         }
@@ -1167,7 +1287,7 @@ export function useViewportOrganicCut({
       ) {
         const hitLoop =
           isOverCuttingPatch(e.clientX, e.clientY) ||
-          isNearSmoothedLoop(e.clientX, e.clientY)
+          isNearSmoothedLoop(e.clientX, e.clientY, isTouch)
         const mesh = getTargetMesh()
         if (hitLoop && mesh) {
           const controls = cameraRef.current?.controls
@@ -1182,6 +1302,7 @@ export function useViewportOrganicCut({
             initialPerimeter: computeClosedPerimeter(curPts),
           }
           if (controls) controls.enabled = false
+          if (isTouch) touchHandoff.markFirstPointerBlocked()
           dom.style.cursor = "move"
           e.stopPropagation()
           return
@@ -1210,6 +1331,7 @@ export function useViewportOrganicCut({
             setPreviewNonce((n) => n + 1)
             rebuildVisuals()
           }
+          if (isTouch) touchHandoff.markFirstPointerBlocked()
           e.stopPropagation()
         }
       }
@@ -1217,8 +1339,8 @@ export function useViewportOrganicCut({
 
     const onPointerMove = (e: PointerEvent) => {
       const isTouch = e.pointerType === "touch"
-      if (isTouch && activeTouchPointers.size >= 2) {
-        releaseControls()
+      touchHandoff.onPointerMove(e)
+      if (isTouch && touchHandoff.isTwoFingerActive()) {
         return
       }
       if (
@@ -1407,8 +1529,10 @@ export function useViewportOrganicCut({
 
     const onPointerUp = (e: PointerEvent) => {
       const isTouch = e.pointerType === "touch"
-      if (isTouch) {
-        activeTouchPointers.delete(e.pointerId)
+      if (touchHandoff.onPointerEnd(e)) {
+        pointerDownRef.current = null
+        releaseControls()
+        return
       }
       const down = pointerDownRef.current
       if (down && down.pointerId === e.pointerId) {
@@ -1462,6 +1586,7 @@ export function useViewportOrganicCut({
         const hitIdx = findNearestPointIdx(e.clientX, e.clientY, isTouch)
         if (hitIdx !== null) {
           suppressContextMenuRef.current = true
+          dom.dataset.suppressContextMenu = "1"
           onChangeRef.current?.((prev) => {
             pushHistory(prev)
             const nextPts = prev.points.filter((_, i) => i !== hitIdx)
@@ -1634,12 +1759,20 @@ export function useViewportOrganicCut({
     }
 
     const onPointerCancel = (e: PointerEvent) => {
-      if (e.pointerType === "touch") {
-        activeTouchPointers.delete(e.pointerId)
+      if (touchHandoff.onPointerEnd(e)) {
+        pointerDownRef.current = null
+        releaseControls()
+        return
       }
       if (pointerDownRef.current?.pointerId === e.pointerId) {
         pointerDownRef.current = null
       }
+      releaseControls()
+    }
+
+    const onBlur = () => {
+      touchHandoff.reset()
+      pointerDownRef.current = null
       releaseControls()
     }
 
@@ -1648,14 +1781,14 @@ export function useViewportOrganicCut({
     window.addEventListener("pointermove", onPointerMove)
     window.addEventListener("pointerup", onPointerUp)
     window.addEventListener("pointercancel", onPointerCancel)
-    window.addEventListener("blur", releaseControls)
+    window.addEventListener("blur", onBlur)
     dom.addEventListener("contextmenu", onContextMenu, true)
     dom.addEventListener("wheel", onWheel, { capture: true, passive: false })
     window.addEventListener("keydown", onKeyDown, true)
     window.addEventListener("keyup", onKeyUp)
 
     return () => {
-      activeTouchPointers.clear()
+      touchHandoff.reset()
       releaseControls()
       if (zoomRafRef.current !== null) {
         cancelAnimationFrame(zoomRafRef.current)
@@ -1671,7 +1804,7 @@ export function useViewportOrganicCut({
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", onPointerUp)
       window.removeEventListener("pointercancel", onPointerCancel)
-      window.removeEventListener("blur", releaseControls)
+      window.removeEventListener("blur", onBlur)
       dom.removeEventListener("contextmenu", onContextMenu, true)
       dom.removeEventListener("wheel", onWheel, true)
       window.removeEventListener("keydown", onKeyDown, true)
@@ -1700,6 +1833,11 @@ export function useViewportOrganicCut({
         ;(snapDotRef.current.material as THREE.Material).dispose()
         st?.scene?.remove(snapDotRef.current)
         snapDotRef.current = null
+      }
+      if (connectorGroupRef.current) {
+        disposeGroupChildren(connectorGroupRef.current)
+        st?.scene?.remove(connectorGroupRef.current)
+        connectorGroupRef.current = null
       }
       if (groupRef.current) {
         disposeGroupChildren(groupRef.current)

@@ -18,18 +18,53 @@ export const DEFAULT_CUT_PLANE_STATE: CutPlaneState = {
 
 export type CutToolMode = "plane" | "section" | "curve" | "line"
 
+export type CutConnectorType = "none" | "key" | "magnet" | "dowel"
+
+export interface CutConnectorConfig {
+  type: CutConnectorType
+  /** Key base diameter in mm (0 = auto-fit from loop cross-section). */
+  sizeMm: number
+  /** Protrusion height along cut normal in mm (0 = auto-fit from loop cross-section). */
+  heightMm: number
+  /** Draft/taper angle in degrees (unused when fixed taper is active). */
+  taperDeg: number
+  /** Clearance added radially and axially to the socket (mm). */
+  toleranceMm: number
+  /** Flip which side receives the peg vs socket. */
+  flipSide: boolean
+}
+
+export const DEFAULT_CUT_CONNECTOR: CutConnectorConfig = {
+  type: "none",
+  sizeMm: 0,
+  heightMm: 0,
+  taperDeg: 22,
+  toleranceMm: 0.2,
+  flipSide: false,
+}
+
+export interface LineCutPoint {
+  /** Local-space (mm) front/back pair along the camera-projected cut blade. */
+  front: Vec3
+  back: Vec3
+}
+
 export interface LineCutState {
   /** Local-space (mm) front/back endpoints of the camera-projected cut blade. */
   frontA: Vec3 | null
   frontB: Vec3 | null
   backA: Vec3 | null
   backB: Vec3 | null
+  /** Optional polyline control pairs from A to B (supports bending the line). */
+  points?: LineCutPoint[]
   /** Outward extension beyond endpoints A and B along the cut line (mm). */
   marginMm: number
   /** Thickness of the watertight cutting blade (mm). */
   kerfMm: number
   /** When true, Delete Cut removes the larger side instead of the smaller side. */
   invertDeleteSide?: boolean
+  /** Optional connector (key, magnet pockets, or dowel) placed at the center of the cut. */
+  connector?: CutConnectorConfig
 }
 
 export const DEFAULT_LINE_CUT_STATE: LineCutState = {
@@ -40,6 +75,7 @@ export const DEFAULT_LINE_CUT_STATE: LineCutState = {
   marginMm: 5,
   kerfMm: 0.04,
   invertDeleteSide: false,
+  connector: DEFAULT_CUT_CONNECTOR,
 }
 
 export interface OrganicCutPoint {
@@ -66,6 +102,8 @@ export interface OrganicCutState {
   selectionMode?: "point" | "loop"
   /** Vertical bend of the outer margin skirt along loop normal (mm). Negative curves downward, positive upward. */
   edgeBendMm?: number
+  /** Optional connector (e.g. D-key peg + socket) placed at the center of the cut cross-section. */
+  connector?: CutConnectorConfig
 }
 
 export const DEFAULT_ORGANIC_CUT_STATE: OrganicCutState = {
@@ -78,6 +116,7 @@ export const DEFAULT_ORGANIC_CUT_STATE: OrganicCutState = {
   invertDeleteSide: false,
   selectionMode: "point",
   edgeBendMm: 0,
+  connector: DEFAULT_CUT_CONNECTOR,
 }
 export type DeformAxis = "x" | "y" | "z"
 export type DeformMode = "top" | "bottom" | "middle" | "both"

@@ -43,13 +43,17 @@ export function useUiTheme({
   const surfaceHex = uiTheme.surface
 
   React.useEffect(() => {
-    document.documentElement.style.setProperty("--addhole-accent", accent)
-    document.documentElement.style.setProperty("--addhole-accent-border", accentBorder)
-    document.documentElement.style.setProperty(
-      "--addhole-accent-soft",
-      hexToRgba(accent, 0.22)
-    )
-  }, [accent, accentBorder])
+    const root = document.documentElement.style
+    root.setProperty("--addhole-accent", accent)
+    root.setProperty("--addhole-accent-border", accentBorder)
+    root.setProperty("--addhole-accent-soft", hexToRgba(accent, 0.22))
+    root.setProperty("--addhole-bg", bgHex)
+    root.setProperty("--addhole-bg-pill", hexToRgba(bgHex, 0.94))
+    root.setProperty("--addhole-bg-pill-soft", hexToRgba(bgHex, 0.85))
+    root.setProperty("--addhole-bg-overlay", hexToRgba(bgHex, 0.92))
+    root.setProperty("--addhole-bg-track", hexToRgba(bgHex, 0.35))
+    root.setProperty("--addhole-surface", surfaceHex)
+  }, [accent, accentBorder, bgHex, surfaceHex])
 
   React.useEffect(
     () => () => {

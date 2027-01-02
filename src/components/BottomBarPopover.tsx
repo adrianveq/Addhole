@@ -1,6 +1,6 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
-import { Z } from "../styles/uiStyles"
+import { UI_COLORS, Z } from "../styles/uiStyles"
 
 export interface BottomBarPopoverProps {
   anchorRef: React.RefObject<HTMLElement | null>
@@ -87,7 +87,7 @@ export function BottomBarPopover({
         gap: 10,
         boxShadow: "0 8px 24px rgba(0,0,0,0.35)",
         fontFamily: "Inter, system-ui, sans-serif",
-        color: "#F8FAFC",
+        color: UI_COLORS.text,
       }}
     >
       {children}

@@ -1,7 +1,7 @@
 import * as React from "react"
 import * as THREE from "three"
 import { disposeRefGroupChildren } from "./viewport/scaleRefHelpers"
-import { Z } from "../styles/uiStyles"
+import { UI_COLORS, Z } from "../styles/uiStyles"
 import { resolveKeyboardAxisConfig } from "./viewport/keyboardAxisDrag"
 import { resolveSoloVisibility, type SoloMode } from "../hooks/useSoloMode"
 import {
@@ -4451,7 +4451,11 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
           e.clientY - rightPointerDown.y
         )
         rightPointerDown = null
-        if (rDist < 5) {
+        if (dom.dataset.suppressContextMenu === "1") {
+          delete dom.dataset.suppressContextMenu
+          return
+        }
+        if (rDist < 5 && !e.defaultPrevented) {
           openContextMenuAt(e.clientX, e.clientY)
           return
         }
@@ -8458,9 +8462,9 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             alignItems: "center",
             justifyContent: "center",
             gap: 12,
-            background: "rgba(26, 32, 40, 0.92)",
+            background: UI_COLORS.overlayBg,
             backdropFilter: "blur(6px)",
-            color: "#F8FAFC",
+            color: UI_COLORS.text,
             padding: 24,
             textAlign: "center",
           }}
@@ -8739,8 +8743,8 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             padding: "0 6px",
             border: `1px solid ${accentBorder}`,
             borderRadius: 3,
-            background: "#1A2028",
-            color: "#F8FAFC",
+            background: UI_COLORS.bg,
+            color: UI_COLORS.text,
             fontSize: 13,
             outline: "none",
             zIndex: Z.popover,
@@ -8927,7 +8931,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                 zIndex: 6,
                 height: 24,
                 borderRadius: 6,
-                backgroundColor: "rgba(26, 32, 40, 0.94)",
+                backgroundColor: UI_COLORS.pillBg,
                 border: `1px solid ${pill.color}`,
                 boxShadow: `0 0 0 1px ${pill.color}, 0 4px 14px rgba(0,0,0,0.4)`,
                 display: "inline-flex",
@@ -8954,7 +8958,7 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
                   padding: "0 6px",
                   fontSize: 12,
                   fontWeight: 700,
-                  color: "#F8FAFC",
+                  color: UI_COLORS.text,
                   fontVariantNumeric: "tabular-nums",
                   whiteSpace: "nowrap",
                   lineHeight: 1,
@@ -8991,10 +8995,10 @@ export function ViewportCanvas(props: ViewportCanvasProps) {
             display: "inline-flex",
             alignItems: "center",
             borderRadius: 6,
-            backgroundColor: "rgba(26, 32, 40, 0.94)",
+            backgroundColor: UI_COLORS.pillBg,
             border: `1px solid ${arrayDragOverlay.color || accentBorder}`,
             boxShadow: `0 0 0 1px ${arrayDragOverlay.color || accentBorder}, 0 4px 14px rgba(0,0,0,0.4)`,
-            color: "#F8FAFC",
+            color: UI_COLORS.text,
             fontSize: 12,
             fontWeight: 700,
             fontVariantNumeric: "tabular-nums",

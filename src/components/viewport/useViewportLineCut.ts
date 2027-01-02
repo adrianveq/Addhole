@@ -2,20 +2,28 @@ import * as React from "react"
 import * as THREE from "three"
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js"
 import type {
+  CutConnectorConfig,
   CutToolMode,
+  LineCutPoint,
   LineCutState,
   SceneControllerHandle,
   ToolMode,
 } from "../../types/editor"
 import { applyLiveClipPreview } from "../../three/clippingPreview"
-import { addSplitPreviewPartsToGroup } from "./cutPreviewHelpers"
+import {
+  addConnectorPreviewToGroup,
+  addSplitPreviewPartsToGroup,
+} from "./cutPreviewHelpers"
 import { createGroupCsgSplitTask, packGeometry } from "../../three/groupCsgWorker"
 import {
   buildLineCutterGeometry,
   buildLinePreviewQuadGeometry,
   classifyLineCutPieces,
   computeCameraBladeEndpoints,
+  getLineControlPairs,
   hasLineBlade,
+  refitLineBladeDepth,
+  sampleLineBladeStrip,
 } from "../../three/lineCutOps"
 import {
   disposePreviewGeometries,
@@ -23,6 +31,11 @@ import {
   previewSplitDenseMeshBySurface,
 } from "../../three/fastCutPreview"
 import { computeLineAutoMarginMm } from "../../three/cutAutoMargin"
+import {
+  buildLineCutConnectorPreview,
+  subscribeConnectorLivePreview,
+} from "../../three/cutConnectors"
+import { createTouchTwoFingerHandoff } from "./touchTwoFingerHandoff"
 
 export interface UseViewportLineCutOptions {
   toolMode: ToolMode
@@ -64,6 +77,79 @@ function snapLineEnd(
 }
 
 const PREVIEW_DEBOUNCE_MS = 50
+const HANDLE_PICK_RADIUS_PX = 12
+const HANDLE_PICK_RADIUS_TOUCH_PX = 24
+const SEGMENT_PICK_RADIUS_PX = 9
+const SEGMENT_PICK_RADIUS_TOUCH_PX = 18
+
+function projectToScreen(
+  worldPt: THREE.Vector3,
+  cam: THREE.Camera,
+  rect: DOMRect
+): { x: number; y: number } | null {
+  const p = worldPt.clone().project(cam)
+  if (p.z < -1 || p.z > 1) return null
+  return {
+    x: (p.x + 1) * 0.5 * rect.width,
+    y: (-p.y + 1) * 0.5 * rect.height,
+  }
+}
+
+function closestPointOnSegment2D(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number
+): { dist: number; t: number } {
+  const abx = bx - ax
+  const aby = by - ay
+  const lenSq = abx * abx + aby * aby
+  if (lenSq < 1e-6) {
+    return { dist: Math.hypot(px - ax, py - ay), t: 0 }
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq))
+  return { dist: Math.hypot(px - (ax + t * abx), py - (ay + t * aby)), t }
+}
+
+function computePixelWorldRadius(
+  worldPt: THREE.Vector3,
+  cam: THREE.Camera | null,
+  viewportHeightPx: number,
+  targetPx: number
+): number {
+  const h = Math.max(200, viewportHeightPx)
+  if (!cam) return 0.35
+  if (cam instanceof THREE.PerspectiveCamera) {
+    const dist = cam.position.distanceTo(worldPt)
+    const worldPerPx =
+      (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5)) / h
+    return Math.max(0.05, worldPerPx * targetPx)
+  }
+  if (cam instanceof THREE.OrthographicCamera) {
+    const worldPerPx = (cam.top - cam.bottom) / (cam.zoom * h)
+    return Math.max(0.05, worldPerPx * targetPx)
+  }
+  return 0.35
+}
+
+function syncLineStateFromPairs(
+  prev: LineCutState,
+  pairs: LineCutPoint[]
+): LineCutState {
+  if (pairs.length < 2) return prev
+  const first = pairs[0]
+  const last = pairs[pairs.length - 1]
+  return {
+    ...prev,
+    frontA: first.front,
+    backA: first.back,
+    frontB: last.front,
+    backB: last.back,
+    points: pairs,
+  }
+}
 
 function disposeGroupChildren(group: THREE.Group): void {
   while (group.children.length > 0) {
@@ -104,7 +190,10 @@ function bladeSignature(state: LineCutState, meshUuid: string | null): string {
   if (!meshUuid || !hasLineBlade(state)) return ""
   const f = (v: { x: number; y: number; z: number }) =>
     `${v.x.toFixed(2)},${v.y.toFixed(2)},${v.z.toFixed(2)}`
-  return `${meshUuid}|${state.marginMm.toFixed(2)}|${state.kerfMm.toFixed(3)}|${f(state.frontA!)}|${f(state.frontB!)}|${f(state.backA!)}|${f(state.backB!)}`
+  const pairsSig = getLineControlPairs(state)
+    .map((p) => `${f(p.front)}/${f(p.back)}`)
+    .join(";")
+  return `${meshUuid}|${state.marginMm.toFixed(2)}|${state.kerfMm.toFixed(3)}|${pairsSig}`
 }
 
 export function useViewportLineCut({
@@ -136,6 +225,7 @@ export function useViewportLineCut({
   accentRef.current = accent
 
   const groupRef = React.useRef<THREE.Group | null>(null)
+  const connectorGroupRef = React.useRef<THREE.Group | null>(null)
   const hiddenMeshRef = React.useRef<THREE.Mesh | null>(null)
   const dragLineElRef = React.useRef<SVGLineElement | null>(null)
   const dragDotARef = React.useRef<SVGCircleElement | null>(null)
@@ -156,7 +246,18 @@ export function useViewportLineCut({
     isTouch: boolean
     wasControlsEnabled: boolean
   } | null>(null)
-  const activeTouchPointersRef = React.useRef<Set<number>>(new Set())
+  const draggingPointRef = React.useRef<{
+    pointerId: number
+    pointIdx: number
+    wasControlsEnabled: boolean
+    dragPlane: THREE.Plane
+    startHitWorld: THREE.Vector3
+    startFrontWorld: THREE.Vector3
+    startBackWorld: THREE.Vector3
+  } | null>(null)
+  const hoveredHandleIdxRef = React.useRef<number | null>(null)
+  const ghostInsertWorldRef = React.useRef<THREE.Vector3 | null>(null)
+  const [previewNonce, setPreviewNonce] = React.useState(0)
 
   const getTargetMesh = React.useCallback((): THREE.Mesh | null => {
     if (!selectedId) return null
@@ -176,6 +277,52 @@ export function useViewportLineCut({
       hiddenMeshRef.current = null
     }
   }, [])
+
+  const rebuildConnectorPreview = React.useCallback(
+    (overrideConnector?: CutConnectorConfig, showTolerance = false) => {
+    const st = sceneRef.current
+    if (!st?.scene) return
+
+    let cGroup = connectorGroupRef.current
+    if (!cGroup) {
+      cGroup = new THREE.Group()
+      cGroup.name = "__lineCutConnectorOverlay"
+      cGroup.renderOrder = 55
+      st.scene.add(cGroup)
+      connectorGroupRef.current = cGroup
+    } else if (cGroup.parent !== st.scene) {
+      st.scene.add(cGroup)
+    }
+
+    disposeGroupChildren(cGroup)
+
+    const cur = stateRef.current
+    const cfg = overrideConnector ?? cur.connector
+    const mesh = active ? getTargetMesh() : null
+    if (
+      !active ||
+      !mesh ||
+      !hasLineBlade(cur) ||
+      !cfg ||
+      cfg.type === "none"
+    ) {
+      cGroup.visible = false
+      requestViewportRender()
+      return
+    }
+
+    const preview = buildLineCutConnectorPreview(cur, cfg, showTolerance)
+    if (!preview) {
+      cGroup.visible = false
+      requestViewportRender()
+      return
+    }
+
+    addConnectorPreviewToGroup(cGroup, preview, mesh.matrixWorld)
+
+    cGroup.visible = true
+    requestViewportRender()
+  }, [active, getTargetMesh, requestViewportRender, sceneRef])
 
   const rebuildVisuals = React.useCallback(() => {
     const st = sceneRef.current
@@ -218,6 +365,7 @@ export function useViewportLineCut({
     const curSig = bladeSignature(cur, mesh.geometry.uuid)
     const exact =
       !drawingRef.current &&
+      !draggingPointRef.current &&
       curSig !== "" &&
       exactPreviewRef.current?.sig === curSig &&
       exactPreviewRef.current.parts.length >= 2
@@ -261,57 +409,148 @@ export function useViewportLineCut({
         group.add(quadMesh)
 
         const qPos = quad.getAttribute("position")
-        const corners = [
-          new THREE.Vector3().fromBufferAttribute(qPos, 0),
-          new THREE.Vector3().fromBufferAttribute(qPos, 1),
-          new THREE.Vector3().fromBufferAttribute(qPos, 2),
-          new THREE.Vector3().fromBufferAttribute(qPos, 3),
-        ]
+        const stripN = Math.max(2, (quad.userData.stripCount as number) || Math.floor(qPos.count / 2))
         const edgeColor = isDeleteHover ? 0xfca5a5 : 0x38bdf8
-        // Crisp thick blue border bars (WebGL LineBasicMaterial ignores linewidth > 1 on Windows/ANGLE)
         const cam = cameraRef.current?.getCamera() ?? null
         const vh = st.renderer?.domElement?.clientHeight || 800
-        const mid = corners[0]
-          .clone()
-          .add(corners[1])
-          .add(corners[2])
-          .add(corners[3])
-          .multiplyScalar(0.25)
-        let edgeRadius = 0.28
-        if (cam instanceof THREE.PerspectiveCamera) {
-          const dist = cam.position.distanceTo(mid)
-          const worldPerPx = (2 * dist * Math.tan(THREE.MathUtils.degToRad(cam.fov) * 0.5)) / Math.max(200, vh)
-          edgeRadius = Math.max(0.08, worldPerPx * 1.15)
-        } else if (cam instanceof THREE.OrthographicCamera) {
-          const worldPerPx = (cam.top - cam.bottom) / (cam.zoom * Math.max(200, vh))
-          edgeRadius = Math.max(0.08, worldPerPx * 1.15)
-        }
-        const borderMat = new THREE.MeshBasicMaterial({
-          color: edgeColor,
-          transparent: true,
-          opacity: 0.9,
-          depthTest: false,
-        })
         const upAxis = new THREE.Vector3(0, 1, 0)
-        for (let i = 0; i < 4; i++) {
-          const a = corners[i]
-          const b = corners[(i + 1) % 4]
+        const addEdgeBar = (a: THREE.Vector3, b: THREE.Vector3, r: number, color: number) => {
           const dir = b.clone().sub(a)
           const len = dir.length()
-          if (len < 1e-4) continue
-          const cylGeo = new THREE.CylinderGeometry(edgeRadius, edgeRadius, len, 6)
-          const cyl = new THREE.Mesh(cylGeo, borderMat)
+          if (len < 1e-4) return
+          const cylGeo = new THREE.CylinderGeometry(r, r, len, 6)
+          const cylMat = new THREE.MeshBasicMaterial({
+            color,
+            transparent: true,
+            opacity: 0.9,
+            depthTest: false,
+          })
+          const cyl = new THREE.Mesh(cylGeo, cylMat)
           cyl.position.copy(a).addScaledVector(dir, 0.5)
           cyl.quaternion.setFromUnitVectors(upAxis, dir.normalize())
           cyl.renderOrder = 58
           cyl.raycast = () => {}
-          group.add(cyl)
+          group!.add(cyl)
+        }
+
+        const fStart = new THREE.Vector3().fromBufferAttribute(qPos, 0)
+        const bStart = new THREE.Vector3().fromBufferAttribute(qPos, 1)
+        const fEnd = new THREE.Vector3().fromBufferAttribute(qPos, (stripN - 1) * 2)
+        const bEnd = new THREE.Vector3().fromBufferAttribute(qPos, (stripN - 1) * 2 + 1)
+        const midCenter = fStart.clone().add(bStart).add(fEnd).add(bEnd).multiplyScalar(0.25)
+        const edgeRadius = computePixelWorldRadius(midCenter, cam, vh, 1.15)
+
+        // Start & end caps
+        addEdgeBar(fStart, bStart, edgeRadius, edgeColor)
+        addEdgeBar(fEnd, bEnd, edgeRadius, edgeColor)
+        // Front & back curves
+        for (let i = 0; i < stripN - 1; i++) {
+          const f0 = new THREE.Vector3().fromBufferAttribute(qPos, i * 2)
+          const b0 = new THREE.Vector3().fromBufferAttribute(qPos, i * 2 + 1)
+          const f1 = new THREE.Vector3().fromBufferAttribute(qPos, (i + 1) * 2)
+          const b1 = new THREE.Vector3().fromBufferAttribute(qPos, (i + 1) * 2 + 1)
+          addEdgeBar(f0, f1, edgeRadius, edgeColor)
+          addEdgeBar(b0, b1, edgeRadius, edgeColor)
+        }
+
+        // Crisp draggable control handles along the center of the blade.
+        // Endpoints sit exactly on the visible start/end border edges (including marginMm).
+        const pairs = getLineControlPairs(cur)
+        const centerPts: THREE.Vector3[] = []
+        for (let i = 0; i < pairs.length; i++) {
+          if (i === 0) {
+            centerPts.push(fStart.clone().add(bStart).multiplyScalar(0.5))
+          } else if (i === pairs.length - 1) {
+            centerPts.push(fEnd.clone().add(bEnd).multiplyScalar(0.5))
+          } else {
+            const pf = new THREE.Vector3(pairs[i].front.x, pairs[i].front.y, pairs[i].front.z).applyMatrix4(matW)
+            const pb = new THREE.Vector3(pairs[i].back.x, pairs[i].back.y, pairs[i].back.z).applyMatrix4(matW)
+            centerPts.push(pf.add(pb).multiplyScalar(0.5))
+          }
+        }
+        if (centerPts.length >= 2) {
+          const linePts =
+            centerPts.length >= 3
+              ? new THREE.CatmullRomCurve3(centerPts, false, "centripetal").getPoints(
+                  Math.min(72, Math.max(12, (centerPts.length - 1) * 12))
+                )
+              : centerPts
+          const cGeo = new THREE.BufferGeometry().setFromPoints(linePts)
+          const cMat = new THREE.LineBasicMaterial({
+            color: isDeleteHover ? 0xfca5a5 : 0x7dd3fc,
+            depthTest: false,
+            transparent: true,
+            opacity: 0.9,
+          })
+          const cLine = new THREE.Line(cGeo, cMat)
+          cLine.renderOrder = 60
+          cLine.raycast = () => {}
+          group.add(cLine)
+        }
+        for (let i = 0; i < centerPts.length; i++) {
+          const isEndpoint = i === 0 || i === centerPts.length - 1
+          const isHovered = hoveredHandleIdxRef.current === i
+          const hColor = isDeleteHover
+            ? 0xf87171
+            : isHovered
+              ? 0xfacc15
+              : isEndpoint
+                ? 0x38bdf8
+                : 0x22d3ee
+          const hPx = isHovered ? 7 : isEndpoint ? 6 : 5
+          const hr = computePixelWorldRadius(centerPts[i], cam, vh, hPx)
+          const hGeo = new THREE.SphereGeometry(hr, 12, 10)
+          const hMat = new THREE.MeshBasicMaterial({
+            color: hColor,
+            depthTest: false,
+            transparent: true,
+            opacity: 0.95,
+          })
+          const hMesh = new THREE.Mesh(hGeo, hMat)
+          hMesh.position.copy(centerPts[i])
+          hMesh.renderOrder = 62
+          hMesh.raycast = () => {}
+          group.add(hMesh)
+        }
+
+        // Ghost preview sphere where clicking on a line segment will insert a new point
+        if (ghostInsertWorldRef.current && !drawingRef.current && !draggingPointRef.current) {
+          const gPos = ghostInsertWorldRef.current
+          const gr = computePixelWorldRadius(gPos, cam, vh, 5.5)
+          const gGeo = new THREE.SphereGeometry(gr, 12, 10)
+          const gMat = new THREE.MeshBasicMaterial({
+            color: 0xfacc15,
+            depthTest: false,
+            transparent: true,
+            opacity: 0.65,
+          })
+          const gMesh = new THREE.Mesh(gGeo, gMat)
+          gMesh.position.copy(gPos)
+          gMesh.renderOrder = 64
+          gMesh.raycast = () => {}
+          group.add(gMesh)
+
+          const ringGeo = new THREE.RingGeometry(gr * 1.15, gr * 1.45, 20)
+          const ringMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            depthTest: false,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.7,
+          })
+          const ringMesh = new THREE.Mesh(ringGeo, ringMat)
+          ringMesh.position.copy(gPos)
+          if (cam) ringMesh.quaternion.copy(cam.quaternion)
+          ringMesh.renderOrder = 65
+          ringMesh.raycast = () => {}
+          group.add(ringMesh)
         }
       }
     }
 
+    rebuildConnectorPreview()
     requestViewportRender()
-  }, [active, cameraRef, getTargetMesh, requestViewportRender, restoreHiddenMesh, sceneRef])
+  }, [active, cameraRef, getTargetMesh, rebuildConnectorPreview, requestViewportRender, restoreHiddenMesh, sceneRef])
 
   const currentMeshUuid = active ? getTargetMesh()?.geometry.uuid ?? null : null
   const currentSig = active ? bladeSignature(lineCutState, currentMeshUuid) : ""
@@ -357,7 +596,7 @@ export function useViewportLineCut({
     const debounceMs = useFastPreview ? 40 : PREVIEW_DEBOUNCE_MS
 
     const runWorkerPreview = (targetSig: string) => {
-      if (drawingRef.current) return
+      if (drawingRef.current || draggingPointRef.current) return
       const mesh = getTargetMesh()
       const cur = stateRef.current
       if (!mesh || !hasLineBlade(cur)) return
@@ -411,7 +650,7 @@ export function useViewportLineCut({
 
     previewTimerRef.current = window.setTimeout(() => {
       previewTimerRef.current = null
-      if (drawingRef.current) return
+      if (drawingRef.current || draggingPointRef.current) return
       const mesh = getTargetMesh()
       const cur = stateRef.current
       if (!mesh || !hasLineBlade(cur)) return
@@ -448,11 +687,43 @@ export function useViewportLineCut({
         previewTimerRef.current = null
       }
     }
-  }, [active, currentSig, getTargetMesh, rebuildVisuals, restoreHiddenMesh])
+  }, [active, currentSig, getTargetMesh, previewNonce, rebuildVisuals, restoreHiddenMesh])
 
   React.useEffect(() => {
     rebuildVisuals()
-  }, [rebuildVisuals, lineCutState, cutDeleteHover, accent])
+  }, [
+    rebuildVisuals,
+    lineCutState.frontA,
+    lineCutState.frontB,
+    lineCutState.backA,
+    lineCutState.backB,
+    lineCutState.points,
+    lineCutState.marginMm,
+    lineCutState.kerfMm,
+    lineCutState.invertDeleteSide,
+    cutDeleteHover,
+    accent,
+  ])
+
+  React.useEffect(() => {
+    rebuildConnectorPreview()
+  }, [
+    rebuildConnectorPreview,
+    active,
+    lineCutState.frontA,
+    lineCutState.frontB,
+    lineCutState.backA,
+    lineCutState.backB,
+    lineCutState.points,
+    lineCutState.connector,
+  ])
+
+  React.useEffect(() => {
+    if (!active) return
+    return subscribeConnectorLivePreview((cfg, showTolerance) =>
+      rebuildConnectorPreview(cfg, showTolerance)
+    )
+  }, [active, rebuildConnectorPreview])
 
   React.useEffect(() => {
     if (!active) return
@@ -517,39 +788,251 @@ export function useViewportLineCut({
       }
     }
 
+    const raycaster = new THREE.Raycaster()
+    const ndc = new THREE.Vector2()
+    const suppressContextMenuRef = { current: false }
+    let zoomRaf: number | null = null
+
+    const getHandleWorldPoints = (mesh: THREE.Mesh, state: LineCutState): THREE.Vector3[] => {
+      const pairs = getLineControlPairs(state)
+      if (pairs.length < 2) return []
+      const strip = sampleLineBladeStrip(state, avgWorldScale(mesh.matrixWorld))
+      const pts: THREE.Vector3[] = []
+      for (let i = 0; i < pairs.length; i++) {
+        if (strip && i === 0) {
+          const f = strip.fronts[0].clone().applyMatrix4(mesh.matrixWorld)
+          const b = strip.backs[0].clone().applyMatrix4(mesh.matrixWorld)
+          pts.push(f.add(b).multiplyScalar(0.5))
+        } else if (strip && i === pairs.length - 1) {
+          const last = strip.fronts.length - 1
+          const f = strip.fronts[last].clone().applyMatrix4(mesh.matrixWorld)
+          const b = strip.backs[last].clone().applyMatrix4(mesh.matrixWorld)
+          pts.push(f.add(b).multiplyScalar(0.5))
+        } else {
+          const f = new THREE.Vector3(pairs[i].front.x, pairs[i].front.y, pairs[i].front.z).applyMatrix4(mesh.matrixWorld)
+          const b = new THREE.Vector3(pairs[i].back.x, pairs[i].back.y, pairs[i].back.z).applyMatrix4(mesh.matrixWorld)
+          pts.push(f.add(b).multiplyScalar(0.5))
+        }
+      }
+      return pts
+    }
+
+    const findNearestHandleIdx = (
+      clientX: number,
+      clientY: number,
+      isTouch: boolean
+    ): number | null => {
+      const mesh = getTargetMesh()
+      const cam = cameraRef.current?.getCamera()
+      if (!mesh || !cam) return null
+      const pts = getHandleWorldPoints(mesh, stateRef.current)
+      if (pts.length < 2) return null
+      const rect = dom.getBoundingClientRect()
+      const sx = clientX - rect.left
+      const sy = clientY - rect.top
+      let bestIdx: number | null = null
+      let bestDist = isTouch ? HANDLE_PICK_RADIUS_TOUCH_PX : HANDLE_PICK_RADIUS_PX
+      for (let i = 0; i < pts.length; i++) {
+        const sp = projectToScreen(pts[i], cam, rect)
+        if (!sp) continue
+        const d = Math.hypot(sx - sp.x, sy - sp.y)
+        if (d < bestDist) {
+          bestDist = d
+          bestIdx = i
+        }
+      }
+      return bestIdx
+    }
+
+    const findNearestSegmentInsert = (
+      clientX: number,
+      clientY: number,
+      isTouch: boolean
+    ): { insertIdx: number; pair: LineCutPoint; worldMid: THREE.Vector3 } | null => {
+      const mesh = getTargetMesh()
+      const cam = cameraRef.current?.getCamera()
+      if (!mesh || !cam) return null
+      const pairs = getLineControlPairs(stateRef.current)
+      const handlePts = getHandleWorldPoints(mesh, stateRef.current)
+      if (pairs.length < 2 || handlePts.length < 2) return null
+      const rect = dom.getBoundingClientRect()
+      const sx = clientX - rect.left
+      const sy = clientY - rect.top
+      let bestDist = isTouch ? SEGMENT_PICK_RADIUS_TOUCH_PX : SEGMENT_PICK_RADIUS_PX
+      let best: { insertIdx: number; pair: LineCutPoint; worldMid: THREE.Vector3 } | null = null
+      for (let i = 0; i < pairs.length - 1; i++) {
+        const wa = handlePts[i]
+        const wb = handlePts[i + 1]
+        const sa = projectToScreen(wa, cam, rect)
+        const sb = projectToScreen(wb, cam, rect)
+        if (!sa || !sb) continue
+        const { dist, t } = closestPointOnSegment2D(sx, sy, sa.x, sa.y, sb.x, sb.y)
+        if (dist < bestDist && t > 0.05 && t < 0.95) {
+          bestDist = dist
+          const a = pairs[i]
+          const b = pairs[i + 1]
+          best = {
+            insertIdx: i + 1,
+            worldMid: wa.clone().lerp(wb, t),
+            pair: {
+              front: {
+                x: a.front.x + (b.front.x - a.front.x) * t,
+                y: a.front.y + (b.front.y - a.front.y) * t,
+                z: a.front.z + (b.front.z - a.front.z) * t,
+              },
+              back: {
+                x: a.back.x + (b.back.x - a.back.x) * t,
+                y: a.back.y + (b.back.y - a.back.y) * t,
+                z: a.back.z + (b.back.z - a.back.z) * t,
+              },
+            },
+          }
+        }
+      }
+      return best
+    }
+
+    const intersectViewPlane = (
+      clientX: number,
+      clientY: number,
+      plane: THREE.Plane
+    ): THREE.Vector3 | null => {
+      const cam = cameraRef.current?.getCamera()
+      if (!cam) return null
+      const rect = dom.getBoundingClientRect()
+      ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1
+      ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1
+      raycaster.setFromCamera(ndc, cam)
+      const out = new THREE.Vector3()
+      return raycaster.ray.intersectPlane(plane, out)
+    }
+
+    const beginPointDrag = (
+      e: PointerEvent,
+      mesh: THREE.Mesh,
+      pointIdx: number,
+      pair: LineCutPoint
+    ) => {
+      const cam = cameraRef.current?.getCamera()
+      const controls = cameraRef.current?.controls
+      if (!cam) return false
+      const viewDir = new THREE.Vector3()
+      cam.getWorldDirection(viewDir).normalize()
+      const startFrontWorld = new THREE.Vector3(pair.front.x, pair.front.y, pair.front.z).applyMatrix4(mesh.matrixWorld)
+      const startBackWorld = new THREE.Vector3(pair.back.x, pair.back.y, pair.back.z).applyMatrix4(mesh.matrixWorld)
+      const midWorld = startFrontWorld.clone().add(startBackWorld).multiplyScalar(0.5)
+      const dragPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(viewDir, midWorld)
+      const startHitWorld = intersectViewPlane(e.clientX, e.clientY, dragPlane) ?? midWorld
+      draggingPointRef.current = {
+        pointerId: e.pointerId,
+        pointIdx,
+        wasControlsEnabled: controls ? controls.enabled : true,
+        dragPlane,
+        startHitWorld,
+        startFrontWorld,
+        startBackWorld,
+      }
+      if (controls) controls.enabled = false
+      ghostInsertWorldRef.current = null
+      dom.style.cursor = "move"
+      if (e.pointerType === "touch") {
+        touchHandoff.markFirstPointerBlocked()
+      }
+      e.stopPropagation()
+      return true
+    }
+
     const releaseControls = () => {
       const controls = cameraRef.current?.controls
       if (drawingRef.current) {
         if (controls) controls.enabled = drawingRef.current.wasControlsEnabled
         drawingRef.current = null
       }
+      if (draggingPointRef.current) {
+        if (controls) controls.enabled = draggingPointRef.current.wasControlsEnabled
+        draggingPointRef.current = null
+      }
       hideDragOverlay()
       dom.style.cursor = "crosshair"
     }
 
-    const activeTouchPointers = activeTouchPointersRef.current
-    activeTouchPointers.clear()
+    const touchHandoff = createTouchTwoFingerHandoff(dom, () => ({
+      camera: cameraRef.current?.getCamera(),
+      controls: cameraRef.current?.controls,
+    }))
 
     const onPointerDown = (e: PointerEvent) => {
-      if (e.pointerType === "touch") {
-        activeTouchPointers.add(e.pointerId)
-        if (activeTouchPointers.size >= 2) {
-          // Allow two-finger pinch/zoom/pan to pass through to OrbitControls
-          releaseControls()
-          return
+      const isTouch = e.pointerType === "touch"
+      if (touchHandoff.onPointerDown(e)) {
+        // Allow two-finger pinch/zoom/pan without losing the first finger
+        releaseControls()
+        if (touchHandoff.startTwoFinger()) {
+          e.stopPropagation()
         }
-      }
-      if (drawingRef.current && drawingRef.current.pointerId !== e.pointerId) {
         return
       }
-      if (e.pointerType !== "touch" && e.button !== 0) return
+      if (isTouch && touchHandoff.isTwoFingerActive()) {
+        if (touchHandoff.isManualTwoFinger()) e.stopPropagation()
+        return
+      }
+      if (
+        (drawingRef.current && drawingRef.current.pointerId !== e.pointerId) ||
+        (draggingPointRef.current && draggingPointRef.current.pointerId !== e.pointerId)
+      ) {
+        return
+      }
+      if (!isTouch && e.button === 2) {
+        const hitIdx = findNearestHandleIdx(e.clientX, e.clientY, false)
+        const pairs = getLineControlPairs(stateRef.current)
+        if (hitIdx !== null && hitIdx > 0 && hitIdx < pairs.length - 1) {
+          suppressContextMenuRef.current = true
+          dom.dataset.suppressContextMenu = "1"
+          onChangeRef.current?.((prev) => {
+            const nextPairs = getLineControlPairs(prev).filter((_, i) => i !== hitIdx)
+            return syncLineStateFromPairs(prev, nextPairs)
+          })
+          setPreviewNonce((n) => n + 1)
+          e.preventDefault()
+          e.stopPropagation()
+        }
+        return
+      }
+      if (!isTouch && e.button !== 0) return
       if (e.altKey) return
+
+      const mesh = getTargetMesh()
+      if (mesh && hasLineBlade(stateRef.current)) {
+        // 1) Grab existing start/end or mid handle
+        const handleIdx = findNearestHandleIdx(e.clientX, e.clientY, isTouch)
+        if (handleIdx !== null) {
+          const pairs = getLineControlPairs(stateRef.current)
+          if (beginPointDrag(e, mesh, handleIdx, pairs[handleIdx])) {
+            rebuildVisuals()
+            return
+          }
+        }
+        // 2) Tap/click on the line segment to insert a new point and immediately drag it
+        const segHit = findNearestSegmentInsert(e.clientX, e.clientY, isTouch)
+        if (segHit) {
+          onChangeRef.current?.((prev) => {
+            const nextPairs = getLineControlPairs(prev).slice()
+            nextPairs.splice(segHit.insertIdx, 0, segHit.pair)
+            return syncLineStateFromPairs(prev, nextPairs)
+          })
+          if (beginPointDrag(e, mesh, segHit.insertIdx, segHit.pair)) {
+            rebuildVisuals()
+            return
+          }
+        }
+      }
+
+      // 3) Draw a new line from scratch
       const controls = cameraRef.current?.controls
       drawingRef.current = {
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
-        isTouch: e.pointerType === "touch",
+        isTouch,
         wasControlsEnabled: controls ? controls.enabled : true,
       }
       ensureDragOverlay()
@@ -569,17 +1052,67 @@ export function useViewportLineCut({
         dragDotBRef.current.setAttribute("cy", String(p0.y))
       }
       if (controls) controls.enabled = false
+      ghostInsertWorldRef.current = null
+      if (isTouch) {
+        touchHandoff.markFirstPointerBlocked()
+      }
       e.stopPropagation()
     }
 
     const onPointerMove = (e: PointerEvent) => {
-      if (!drawingRef.current || e.pointerId !== drawingRef.current.pointerId) return
-      if (e.pointerType === "touch" && activeTouchPointers.size >= 2) {
-        releaseControls()
+      const isTouch = e.pointerType === "touch"
+      touchHandoff.onPointerMove(e)
+      if (isTouch && touchHandoff.isTwoFingerActive()) {
+        return
+      }
+      if (draggingPointRef.current && e.pointerId === draggingPointRef.current.pointerId) {
+        if (!isTouch && e.buttons === 0) {
+          releaseControls()
+          setPreviewNonce((n) => n + 1)
+          return
+        }
+        const drag = draggingPointRef.current
+        const mesh = getTargetMesh()
+        if (!mesh) return
+        const hitWorld = intersectViewPlane(e.clientX, e.clientY, drag.dragPlane)
+        if (!hitWorld) return
+        const deltaWorld = hitWorld.sub(drag.startHitWorld)
+        const invWorld = mesh.matrixWorld.clone().invert()
+        const nf = drag.startFrontWorld.clone().add(deltaWorld).applyMatrix4(invWorld)
+        const nb = drag.startBackWorld.clone().add(deltaWorld).applyMatrix4(invWorld)
+        onChangeRef.current?.((prev) => {
+          const pairs = getLineControlPairs(prev).slice()
+          if (drag.pointIdx < 0 || drag.pointIdx >= pairs.length) return prev
+          pairs[drag.pointIdx] = {
+            front: { x: nf.x, y: nf.y, z: nf.z },
+            back: { x: nb.x, y: nb.y, z: nb.z },
+          }
+          return syncLineStateFromPairs(prev, pairs)
+        })
+        e.stopPropagation()
+        return
+      }
+      if (!drawingRef.current || e.pointerId !== drawingRef.current.pointerId) {
+        if (!isTouch && !drawingRef.current && !draggingPointRef.current && hasLineBlade(stateRef.current)) {
+          const hIdx = findNearestHandleIdx(e.clientX, e.clientY, false)
+          const segHit = hIdx === null ? findNearestSegmentInsert(e.clientX, e.clientY, false) : null
+          const desired = hIdx !== null ? "move" : segHit ? "pointer" : "crosshair"
+          if (dom.style.cursor !== desired) dom.style.cursor = desired
+          const prevGhost = ghostInsertWorldRef.current
+          const nextGhost = segHit ? segHit.worldMid : null
+          const ghostChanged =
+            Boolean(prevGhost) !== Boolean(nextGhost) ||
+            Boolean(prevGhost && nextGhost && prevGhost.distanceToSquared(nextGhost) > 1e-4)
+          if (hoveredHandleIdxRef.current !== hIdx || ghostChanged) {
+            hoveredHandleIdxRef.current = hIdx
+            ghostInsertWorldRef.current = nextGhost
+            rebuildVisuals()
+          }
+        }
         return
       }
       // Mobile browsers often report e.buttons === 0 during touch pointermove
-      if (e.pointerType !== "touch" && e.buttons === 0) {
+      if (!isTouch && e.buttons === 0) {
         releaseControls()
         return
       }
@@ -604,8 +1137,20 @@ export function useViewportLineCut({
     }
 
     const onPointerUp = (e: PointerEvent) => {
-      if (e.pointerType === "touch") {
-        activeTouchPointers.delete(e.pointerId)
+      if (touchHandoff.onPointerEnd(e)) {
+        releaseControls()
+        return
+      }
+      if (draggingPointRef.current && e.pointerId === draggingPointRef.current.pointerId) {
+        releaseControls()
+        const mesh = getTargetMesh()
+        if (mesh) {
+          onChangeRef.current?.((prev) => refitLineBladeDepth(prev, mesh))
+        }
+        setPreviewNonce((n) => n + 1)
+        rebuildVisuals()
+        e.stopPropagation()
+        return
       }
       if (!drawingRef.current || e.pointerId !== drawingRef.current.pointerId) return
       const start = { x: drawingRef.current.startX, y: drawingRef.current.startY }
@@ -630,6 +1175,10 @@ export function useViewportLineCut({
           onChangeRef.current?.((prev) => ({
             ...prev,
             ...blade,
+            points: [
+              { front: blade.frontA, back: blade.backA },
+              { front: blade.frontB, back: blade.backB },
+            ],
             marginMm: autoMargin,
           }))
         }
@@ -638,12 +1187,9 @@ export function useViewportLineCut({
         const st = sceneRef.current
         if (st && onSelectObjectRef.current) {
           const rect = dom.getBoundingClientRect()
-          const ndc = new THREE.Vector2(
-            ((e.clientX - rect.left) / rect.width) * 2 - 1,
-            -((e.clientY - rect.top) / rect.height) * 2 + 1
-          )
-          const rc = new THREE.Raycaster()
-          rc.setFromCamera(ndc, cam)
+          ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
+          ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
+          raycaster.setFromCamera(ndc, cam)
           const candidates: THREE.Object3D[] = []
           const meshToId = new Map<THREE.Object3D, string>()
           const targetMesh = selectedId ? st.meshMap.get(selectedId) : undefined
@@ -655,7 +1201,7 @@ export function useViewportLineCut({
               meshToId.set(m, id)
             }
           }
-          const hits = rc.intersectObjects(candidates, false)
+          const hits = raycaster.intersectObjects(candidates, false)
           if (targetMesh) targetMesh.visible = targetWasVis
           const hitId = hits[0] ? meshToId.get(hits[0].object) : undefined
           if (hitId && hitId !== selectedId) {
@@ -669,13 +1215,40 @@ export function useViewportLineCut({
       e.stopPropagation()
     }
 
-    const onPointerCancel = (e: PointerEvent) => {
-      if (e.pointerType === "touch") {
-        activeTouchPointers.delete(e.pointerId)
+    const onContextMenu = (e: MouseEvent) => {
+      if (suppressContextMenuRef.current) {
+        suppressContextMenuRef.current = false
+        e.preventDefault()
+        e.stopPropagation()
       }
-      if (!drawingRef.current || e.pointerId === drawingRef.current.pointerId) {
+    }
+
+    const onWheel = () => {
+      if (hasLineBlade(stateRef.current) && zoomRaf === null) {
+        zoomRaf = requestAnimationFrame(() => {
+          zoomRaf = null
+          rebuildVisuals()
+        })
+      }
+    }
+
+    const onPointerCancel = (e: PointerEvent) => {
+      if (touchHandoff.onPointerEnd(e)) {
+        releaseControls()
+        return
+      }
+      if (
+        !drawingRef.current ||
+        e.pointerId === drawingRef.current.pointerId ||
+        e.pointerId === draggingPointRef.current?.pointerId
+      ) {
         releaseControls()
       }
+    }
+
+    const onBlur = () => {
+      touchHandoff.reset()
+      releaseControls()
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -687,6 +1260,7 @@ export function useViewportLineCut({
           frontB: null,
           backA: null,
           backB: null,
+          points: undefined,
         }))
       }
     }
@@ -696,18 +1270,28 @@ export function useViewportLineCut({
     window.addEventListener("pointermove", onPointerMove)
     window.addEventListener("pointerup", onPointerUp)
     window.addEventListener("pointercancel", onPointerCancel)
-    window.addEventListener("blur", releaseControls)
+    window.addEventListener("blur", onBlur)
+    dom.addEventListener("contextmenu", onContextMenu, true)
+    dom.addEventListener("wheel", onWheel, { passive: true })
     window.addEventListener("keydown", onKeyDown, true)
 
     return () => {
-      activeTouchPointers.clear()
+      touchHandoff.reset()
+      if (zoomRaf !== null) {
+        cancelAnimationFrame(zoomRaf)
+        zoomRaf = null
+      }
+      hoveredHandleIdxRef.current = null
+      ghostInsertWorldRef.current = null
       releaseControls()
       dom.style.cursor = ""
       dom.removeEventListener("pointerdown", onPointerDown, true)
       window.removeEventListener("pointermove", onPointerMove)
       window.removeEventListener("pointerup", onPointerUp)
       window.removeEventListener("pointercancel", onPointerCancel)
-      window.removeEventListener("blur", releaseControls)
+      window.removeEventListener("blur", onBlur)
+      dom.removeEventListener("contextmenu", onContextMenu, true)
+      dom.removeEventListener("wheel", onWheel)
       window.removeEventListener("keydown", onKeyDown, true)
     }
   }, [active, cameraRef, getTargetMesh, rebuildVisuals, sceneRef, selectedId])
@@ -728,6 +1312,11 @@ export function useViewportLineCut({
       }
       restoreHiddenMesh()
       const st = sceneRef.current
+      if (connectorGroupRef.current) {
+        disposeGroupChildren(connectorGroupRef.current)
+        st?.scene?.remove(connectorGroupRef.current)
+        connectorGroupRef.current = null
+      }
       if (groupRef.current) {
         disposeGroupChildren(groupRef.current)
         st?.scene?.remove(groupRef.current)

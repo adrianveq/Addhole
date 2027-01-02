@@ -262,10 +262,13 @@ export function CutSection({
                     </>
                   ) : mode === "curve" ? (
                     <>
-                      <path d="M3 16C7 4 17 4 21 16" strokeWidth="2.5" />
-                      <circle cx="3" cy="16" r="2.6" fill="currentColor" stroke="none" />
-                      <circle cx="12" cy="7" r="2.6" fill="currentColor" stroke="none" />
-                      <circle cx="21" cy="16" r="2.6" fill="currentColor" stroke="none" />
+                      <path
+                        d="M4.5 12.5C4.5 7.5 8.5 5 13 6C17.5 7 20 9 19.5 13.2C19 17.2 15.2 19 11 18.2C7 17.4 4.5 16.2 4.5 12.5Z"
+                        strokeWidth="2.3"
+                      />
+                      <circle cx="4.8" cy="12.2" r="2.2" fill="currentColor" stroke="none" />
+                      <circle cx="13" cy="6" r="2.2" fill="currentColor" stroke="none" />
+                      <circle cx="18.7" cy="14.8" r="2.2" fill="currentColor" stroke="none" />
                     </>
                   ) : (
                     <>
@@ -465,6 +468,7 @@ export function CutSection({
       >
         <button
           type="button"
+          title={t("inspector.cut.cutBothHint")}
           onClick={onApplyCut}
           style={{
             height: inp.height,
@@ -483,6 +487,7 @@ export function CutSection({
         </button>
         <button
           type="button"
+          title={t("inspector.cut.curveDeleteHint")}
           onClick={onDeleteCut}
           onMouseEnter={() => onDeleteCutHoverChange(true)}
           onMouseLeave={() => onDeleteCutHoverChange(false)}

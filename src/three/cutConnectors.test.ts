@@ -1,0 +1,384 @@
+import { describe, expect, it } from "vitest"
+import * as THREE from "three"
+import path from "node:path"
+import Module from "manifold-3d"
+import {
+  buildCutConnectorGeometries,
+  buildCutConnectorPreview,
+  buildLineCutConnectorGeometries,
+  buildLineCutConnectorPreview,
+  computeAutoConnectorSizeMm,
+  disposeCutConnectorGeometries,
+} from "./cutConnectors"
+import {
+  buildOrganicCutterGeometry,
+  signedMeshVolume,
+} from "./organicCutOps"
+import type { OrganicCutPoint } from "../types/editor"
+
+function makeCircleLoop(radius: number, z: number, count = 12): OrganicCutPoint[] {
+  const pts: OrganicCutPoint[] = []
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2
+    pts.push({
+      pos: { x: Math.cos(a) * radius, y: Math.sin(a) * radius, z },
+      normal: { x: Math.cos(a), y: Math.sin(a), z: 0 },
+    })
+  }
+  return pts
+}
+
+function countUnpairedDirectedEdges(geom: THREE.BufferGeometry): number {
+  const idx = geom.index!
+  const counts = new Map<string, number>()
+  for (let t = 0; t < idx.count; t += 3) {
+    const tri = [idx.getX(t), idx.getX(t + 1), idx.getX(t + 2)]
+    for (let e = 0; e < 3; e++) {
+      const k = `${tri[e]}_${tri[(e + 1) % 3]}`
+      counts.set(k, (counts.get(k) ?? 0) + 1)
+    }
+  }
+  let unpaired = 0
+  for (const [k, c] of counts) {
+    const [a, b] = k.split("_")
+    if ((counts.get(`${b}_${a}`) ?? 0) !== c) unpaired++
+  }
+  return unpaired
+}
+
+describe("cutConnectors", () => {
+  it("auto-sizes square key width safely within loop inscribed diameter", () => {
+    const loop = makeCircleLoop(10, 20, 16)
+    const size = computeAutoConnectorSizeMm(loop)
+    expect(size).toBeGreaterThanOrEqual(3)
+    expect(size).toBeLessThan(14.1) // square diagonal stays strictly inside r=10
+    expect(size).toBeCloseTo(8, 5)
+  })
+
+  it("builds watertight positive-volume peg, socket, and preview meshes for both sides", () => {
+    const loop = makeCircleLoop(12, 15, 16)
+    for (const flipSide of [false, true]) {
+      const built = buildCutConnectorGeometries(loop, {
+        type: "key",
+        sizeMm: 0,
+        heightMm: 4,
+        taperDeg: 15,
+        toleranceMm: 0.2,
+        flipSide,
+      })
+      expect(built).not.toBeNull()
+      for (const geom of [
+        built!.addToPegSide!,
+        built!.cutFromSocketSide!,
+        built!.previewGeometry,
+      ]) {
+        expect(countUnpairedDirectedEdges(geom)).toBe(0)
+        expect(signedMeshVolume(geom)).toBeGreaterThan(0)
+      }
+      disposeCutConnectorGeometries(built!)
+    }
+  })
+
+  it("builds watertight magnet pockets and dowel + separate printable pin for both Curve and Line cut", () => {
+    const loop = makeCircleLoop(12, 15, 16)
+    for (const type of ["magnet", "dowel"] as const) {
+      const conn = buildCutConnectorGeometries(loop, {
+        type,
+        sizeMm: 6,
+        heightMm: 4,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      })
+      expect(conn).not.toBeNull()
+      expect(conn!.cutFromPegSide).not.toBeNull()
+      expect(conn!.cutFromSocketSide).not.toBeNull()
+      expect(countUnpairedDirectedEdges(conn!.cutFromPegSide!)).toBe(0)
+      expect(signedMeshVolume(conn!.cutFromPegSide!)).toBeGreaterThan(0)
+      expect(countUnpairedDirectedEdges(conn!.cutFromSocketSide!)).toBe(0)
+      expect(signedMeshVolume(conn!.cutFromSocketSide!)).toBeGreaterThan(0)
+      if (type === "dowel") {
+        expect(conn!.separatePart).not.toBeNull()
+        expect(countUnpairedDirectedEdges(conn!.separatePart!)).toBe(0)
+        expect(signedMeshVolume(conn!.separatePart!)).toBeGreaterThan(0)
+      } else {
+        expect(conn!.separatePart).toBeNull()
+      }
+      disposeCutConnectorGeometries(conn!)
+    }
+
+    const lineConn = buildLineCutConnectorGeometries(
+      {
+        frontA: { x: -20, y: 0, z: 20 },
+        frontB: { x: 20, y: 0, z: 20 },
+        backA: { x: -20, y: 0, z: -20 },
+        backB: { x: 20, y: 0, z: -20 },
+        marginMm: 2,
+        kerfMm: 0.04,
+      },
+      {
+        type: "dowel",
+        sizeMm: 0,
+        heightMm: 0,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      }
+    )
+    expect(lineConn).not.toBeNull()
+    expect(lineConn!.frame.origin.x).toBeCloseTo(0, 4)
+    expect(lineConn!.frame.origin.y).toBeCloseTo(0, 4)
+    expect(lineConn!.frame.origin.z).toBeCloseTo(0, 4)
+    expect(lineConn!.separatePart).not.toBeNull()
+    expect(countUnpairedDirectedEdges(lineConn!.separatePart!)).toBe(0)
+    disposeCutConnectorGeometries(lineConn!)
+  })
+
+  it("never changes auto height when user overrides sizeMm, and builds lightweight previews", () => {
+    const loop = makeCircleLoop(12, 15, 16)
+    const lineState = {
+      frontA: { x: -20, y: 0, z: 20 },
+      frontB: { x: 20, y: 0, z: 20 },
+      backA: { x: -20, y: 0, z: -20 },
+      backB: { x: 20, y: 0, z: -20 },
+      marginMm: 2,
+      kerfMm: 0.04,
+    }
+    for (const type of ["key", "magnet", "dowel"] as const) {
+      const cSmall = buildCutConnectorGeometries(loop, {
+        type,
+        sizeMm: 4,
+        heightMm: 0,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      })!
+      const cLarge = buildCutConnectorGeometries(loop, {
+        type,
+        sizeMm: 14,
+        heightMm: 0,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      })!
+      expect(cSmall.effectiveHeightMm).toBe(cLarge.effectiveHeightMm)
+      disposeCutConnectorGeometries(cSmall)
+      disposeCutConnectorGeometries(cLarge)
+
+      const lSmall = buildLineCutConnectorGeometries(lineState, {
+        type,
+        sizeMm: 4,
+        heightMm: 0,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      })!
+      const lLarge = buildLineCutConnectorGeometries(lineState, {
+        type,
+        sizeMm: 14,
+        heightMm: 0,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      })!
+      expect(lSmall.effectiveHeightMm).toBe(lLarge.effectiveHeightMm)
+      disposeCutConnectorGeometries(lSmall)
+      disposeCutConnectorGeometries(lLarge)
+
+      const cp = buildCutConnectorPreview(
+        loop,
+        {
+          type,
+          sizeMm: 6,
+          heightMm: 3,
+          taperDeg: 22,
+          toleranceMm: 0.2,
+          flipSide: false,
+        },
+        true
+      )!
+      expect(cp.previewGeometries.length).toBeGreaterThanOrEqual(1)
+      expect(cp.toleranceGeometries.length).toBeGreaterThanOrEqual(1)
+      for (const g of [...cp.previewGeometries, ...cp.toleranceGeometries]) g.dispose()
+
+      const lp = buildLineCutConnectorPreview(lineState, {
+        type,
+        sizeMm: 6,
+        heightMm: 3,
+        taperDeg: 22,
+        toleranceMm: 0,
+        flipSide: false,
+      })!
+      expect(lp.previewGeometries.length).toBeGreaterThanOrEqual(1)
+      expect(lp.toleranceGeometries.length).toBe(0)
+      for (const g of lp.previewGeometries) g.dispose()
+    }
+  })
+
+  it("applies key connector cleanly via applyCutConnectorToPieces", async () => {
+    const { applyCutConnectorToPieces } = await import("./cutConnectors")
+    const wasmPath = path.resolve(process.cwd(), "node_modules/manifold-3d/manifold.wasm")
+    const api = await Module({ locateFile: () => wasmPath })
+    api.setup()
+    const { Manifold, Mesh } = api
+
+    const toM = (g: THREE.BufferGeometry) => {
+      const idx = g.index
+        ? Uint32Array.from(g.index.array as ArrayLike<number>)
+        : Uint32Array.from({ length: g.getAttribute("position").count }, (_, i) => i)
+      const m = new Mesh({
+        numProp: 3,
+        vertProperties: Float32Array.from(g.getAttribute("position").array as ArrayLike<number>),
+        triVerts: idx,
+      })
+      m.merge()
+      return new Manifold(m)
+    }
+    const fromM = (m: any) => {
+      const raw = m.getMesh()
+      const g = new THREE.BufferGeometry()
+      g.setAttribute("position", new THREE.BufferAttribute(Float32Array.from(raw.vertProperties), 3))
+      g.setIndex(new THREE.BufferAttribute(Uint32Array.from(raw.triVerts), 1))
+      g.computeBoundingBox()
+      return g
+    }
+
+    const boxA = new THREE.BoxGeometry(20, 20, 20)
+    boxA.translate(0, 0, 10)
+    boxA.computeBoundingBox()
+    const boxB = new THREE.BoxGeometry(20, 20, 20)
+    boxB.translate(0, 0, 10)
+    boxB.computeBoundingBox()
+
+    const pieces = [
+      { geometry: boxA, localOffsetMm: new THREE.Vector3(0, 0, 0), suffix: "" },
+      { geometry: boxB, localOffsetMm: new THREE.Vector3(0, 0, 20), suffix: "2" },
+    ]
+    const loop = makeCircleLoop(12, 20, 16)
+    const conn = buildCutConnectorGeometries(loop, {
+      type: "key",
+      sizeMm: 6,
+      heightMm: 4,
+      taperDeg: 22,
+      toleranceMm: 0.2,
+      flipSide: false,
+    })!
+
+    let unions = 0
+    let subs = 0
+    await applyCutConnectorToPieces(
+      pieces,
+      conn,
+      async (s, h) => {
+        subs++
+        const sm = toM(s), hm = toM(h)
+        const r = sm.subtract(hm)
+        const out = fromM(r)
+        sm.delete(); hm.delete(); r.delete()
+        return out
+      },
+      async (a, b) => {
+        unions++
+        const am = toM(a), bm = toM(b)
+        const r = am.add(bm)
+        const out = fromM(r)
+        am.delete(); bm.delete(); r.delete()
+        return out
+      }
+    )
+    expect(unions).toBe(1)
+    expect(subs).toBe(1)
+    expect(pieces[0].geometry.boundingBox!.getSize(new THREE.Vector3()).z).toBeCloseTo(24, 1)
+    disposeCutConnectorGeometries(conn)
+    for (const p of pieces) p.geometry.dispose()
+  })
+
+  it("unions peg onto peg half and subtracts socket from socket half in Manifold WASM", async () => {
+    const wasmPath = path.resolve(process.cwd(), "node_modules/manifold-3d/manifold.wasm")
+    const api = await Module({ locateFile: () => wasmPath })
+    api.setup()
+    const { Manifold, Mesh } = api
+
+    const toManifold = (geom: THREE.BufferGeometry) => {
+      const m = new Mesh({
+        numProp: 3,
+        vertProperties: Float32Array.from(geom.getAttribute("position").array as ArrayLike<number>),
+        triVerts: Uint32Array.from(geom.index!.array as ArrayLike<number>),
+      })
+      m.merge()
+      return new Manifold(m)
+    }
+
+    const cylGeom = new THREE.CylinderGeometry(12, 12, 40, 24)
+    cylGeom.rotateX(Math.PI / 2)
+    cylGeom.translate(0, 0, 20)
+    const cylM = toManifold(cylGeom)
+    cylGeom.dispose()
+
+    const loop = makeCircleLoop(12, 20, 16)
+    const cutter = buildOrganicCutterGeometry(loop, {
+      marginMm: 4,
+      flatnessPct: 100,
+      kerfMm: 0.04,
+      edgeBendMm: 0,
+    })!
+    const cutterM = toManifold(cutter.geometry)
+    cutter.geometry.dispose()
+
+    const splitM = cylM.subtract(cutterM)
+    const parts = splitM.decompose()
+    expect(parts.length).toBe(2)
+
+    const conn = buildCutConnectorGeometries(loop, {
+      type: "key",
+      sizeMm: 10,
+      heightMm: 4,
+      taperDeg: 15,
+      toleranceMm: 0.2,
+      flipSide: false,
+    })!
+    const pegM = toManifold(conn.addToPegSide!)
+    const sockM = toManifold(conn.cutFromSocketSide!)
+    expect(pegM.status()).toBe("NoError")
+    expect(sockM.status()).toBe("NoError")
+
+    // Classify parts by bbox center along conn.frame.normal
+    const zCenter = (m: any) => {
+      const b = m.boundingBox()
+      return (b.min[2] + b.max[2]) * 0.5
+    }
+    const zHeight = (m: any) => {
+      const b = m.boundingBox()
+      return b.max[2] - b.min[2]
+    }
+    const sorted = [...parts].sort((a, b) => zCenter(a) - zCenter(b))
+    const lowHalf = sorted[0]
+    const highHalf = sorted[1]
+    const lowCenterVec = new THREE.Vector3(0, 0, zCenter(lowHalf))
+    const lowIsPeg =
+      lowCenterVec.sub(conn.frame.origin).dot(conn.frame.normal) * conn.pegDir < 0
+
+    const pegHalf = lowIsPeg ? lowHalf : highHalf
+    const sockHalf = lowIsPeg ? highHalf : lowHalf
+    const beforePegH = zHeight(pegHalf)
+
+    const pegResult = Manifold.union(pegHalf, pegM)
+    const sockResult = Manifold.difference(sockHalf, sockM)
+
+    expect(pegResult.status()).toBe("NoError")
+    expect(sockResult.status()).toBe("NoError")
+    expect(pegResult.decompose().length).toBe(1)
+    expect(sockResult.decompose().length).toBe(1)
+    expect(zHeight(pegResult)).toBeGreaterThan(beforePegH + 3)
+
+    disposeCutConnectorGeometries(conn)
+    pegResult.delete()
+    sockResult.delete()
+    pegM.delete()
+    sockM.delete()
+    for (const p of parts) p.delete()
+    splitM.delete()
+    cutterM.delete()
+    cylM.delete()
+  })
+})

@@ -10,11 +10,16 @@ import { splitObjectByLineAsync, hasLineBlade } from "../three/lineCutOps"
 import { resampleAndSnapClosedLoop } from "../three/curveSurfaceSnap"
 import { getTriangleCount } from "../three/geometryOps"
 import { createGroupCsgTask, packGeometry } from "../three/groupCsgWorker"
-import { parentWorldMatrix, worldMatrixOf } from "../utils/objectGroups"
+import {
+  createAssemblySceneObject,
+  parentWorldMatrix,
+  worldMatrixOf,
+} from "../utils/objectGroups"
 import { trackToolUsed } from "../utils/analytics"
 import { uid } from "../utils/format"
 import type { TranslationKey } from "../i18n/translations"
 import {
+  type CutConnectorConfig,
   CutPlaneState,
   CutToolMode,
   DEFAULT_CUT_PLANE_STATE,
@@ -26,6 +31,42 @@ import {
   SceneObject,
   ToolMode,
 } from "../types/editor"
+
+function wrapDowelCutResultsInGroup(
+  nextObjects: SceneObject[],
+  resultIds: string[],
+  source: SceneObject
+): { objects: SceneObject[]; selectedIds: string[] } {
+  // If already in a group, applyCutPiecesToInstances inherited source.parentId
+  if (source.parentId || resultIds.length < 2) {
+    return { objects: nextObjects, selectedIds: resultIds }
+  }
+  const resultSet = new Set(resultIds)
+  const groupId = uid("grp")
+  const baseName = source.name.replace(/\.[^/.]+$/, "")
+  const groupObj = createAssemblySceneObject({
+    id: groupId,
+    name: baseName,
+    parentId: null,
+    color: source.color,
+    pos: { x: source.pos.x, y: source.pos.y, z: source.pos.z },
+  })
+  const updated = nextObjects.map((o) =>
+    resultSet.has(o.id)
+      ? {
+          ...o,
+          parentId: groupId,
+          pos: {
+            x: o.pos.x - groupObj.pos.x,
+            y: o.pos.y - groupObj.pos.y,
+            z: o.pos.z - groupObj.pos.z,
+          },
+        }
+      : o
+  )
+  updated.push(groupObj)
+  return { objects: updated, selectedIds: [groupId] }
+}
 
 export interface UseCutActionsOptions {
   objects: SceneObject[]
@@ -76,6 +117,32 @@ export function useCutActions({
   const [lineCutState, setLineCutState] = React.useState<LineCutState>(
     DEFAULT_LINE_CUT_STATE
   )
+
+  const sameConnector = (a?: CutConnectorConfig, b?: CutConnectorConfig) =>
+    a === b ||
+    (Boolean(a && b) &&
+      a!.type === b!.type &&
+      a!.sizeMm === b!.sizeMm &&
+      a!.heightMm === b!.heightMm &&
+      a!.taperDeg === b!.taperDeg &&
+      a!.toleranceMm === b!.toleranceMm &&
+      a!.flipSide === b!.flipSide)
+
+  React.useEffect(() => {
+    const conn = organicCutState.connector
+    if (!conn) return
+    setLineCutState((prev) =>
+      sameConnector(prev.connector, conn) ? prev : { ...prev, connector: conn }
+    )
+  }, [organicCutState.connector])
+
+  React.useEffect(() => {
+    const conn = lineCutState.connector
+    if (!conn) return
+    setOrganicCutState((prev) =>
+      sameConnector(prev.connector, conn) ? prev : { ...prev, connector: conn }
+    )
+  }, [lineCutState.connector])
   const [organicCutSelfIntersection, setOrganicCutSelfIntersection] =
     React.useState(false)
   const [cutError, setCutError] = React.useState<string | null>(null)
@@ -341,6 +408,18 @@ export function useCutActions({
         return res.geometry
       }
 
+      const unionFn = async (
+        solidA: THREE.BufferGeometry,
+        solidB: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "union",
+          solidA: packGeometry(solidA),
+          solidB: packGeometry(solidB),
+        })
+        return res.geometry
+      }
+
       try {
         const effectiveMode =
           mode === "deleteSmallest" && effectiveState.invertDeleteSide
@@ -350,7 +429,9 @@ export function useCutActions({
           selectedObj,
           effectiveState,
           subtractFn,
-          effectiveMode
+          effectiveMode,
+          undefined,
+          unionFn
         )
         if ("status" in result) {
           setCutError(
@@ -373,6 +454,15 @@ export function useCutActions({
             result.pieces,
             uid
           )
+          if (effectiveState.connector?.type === "dowel") {
+            const grouped = wrapDowelCutResultsInGroup(
+              nextObjects,
+              selectedResultIds,
+              selectedObj
+            )
+            nextSelectedIds = grouped.selectedIds
+            return grouped.objects
+          }
           nextSelectedIds = selectedResultIds
           return nextObjects
         })
@@ -456,6 +546,18 @@ export function useCutActions({
         return res.geometry
       }
 
+      const unionFn = async (
+        solidA: THREE.BufferGeometry,
+        solidB: THREE.BufferGeometry
+      ) => {
+        const res = await runCsgTask({
+          type: "union",
+          solidA: packGeometry(solidA),
+          solidB: packGeometry(solidB),
+        })
+        return res.geometry
+      }
+
       try {
         const s = new THREE.Vector3()
         worldMatrixOf(objects, selectedObj).decompose(
@@ -473,7 +575,8 @@ export function useCutActions({
           subtractFn,
           effectiveMode,
           undefined,
-          worldScale
+          worldScale,
+          unionFn
         )
         if ("status" in result) {
           setCutError(
@@ -491,6 +594,15 @@ export function useCutActions({
             result.pieces,
             uid
           )
+          if (lineCutState.connector?.type === "dowel") {
+            const grouped = wrapDowelCutResultsInGroup(
+              nextObjects,
+              selectedResultIds,
+              selectedObj
+            )
+            nextSelectedIds = grouped.selectedIds
+            return grouped.objects
+          }
           nextSelectedIds = selectedResultIds
           return nextObjects
         })
@@ -501,6 +613,7 @@ export function useCutActions({
           frontB: null,
           backA: null,
           backB: null,
+          points: undefined,
         }))
       } catch (err) {
         if (err instanceof Error && /cancel/i.test(err.message)) return

@@ -7,7 +7,7 @@ import { SnapOptionsPopover } from "./SnapOptionsPopover"
 import { OverhangOptionsPopover } from "./OverhangOptionsPopover"
 import { useLongPressHandlers } from "../hooks/useLongPress"
 import { useT } from "../i18n/LanguageContext"
-import { ACCENT_GRADIENT, Z } from "../styles/uiStyles"
+import { ACCENT_GRADIENT, UI_COLORS, Z } from "../styles/uiStyles"
 
 export const BottomBar = React.memo(function BottomBar({
   glass,
@@ -376,7 +376,7 @@ export const BottomBar = React.memo(function BottomBar({
               padding: "0 10px",
               border: "none",
               background: "transparent",
-              color: "#F8FAFC",
+              color: UI_COLORS.text,
               fontSize: 12.5,
               fontWeight: 600,
               display: "inline-flex",

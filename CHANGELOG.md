@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Added
+- **Cut Connectors for Line Cut & Curve Cut (`cutConnectors.ts`, `cutConnectors.test.ts`, `CutConnectorControls.tsx`, `LineCutSection.tsx`, `CurveCutSection.tsx`, `useCutActions.ts`, `groupCsg.worker.ts`, `groupCsgWorker.ts`, `editor.ts`)**: Added optional **Key** (peg + socket), **Magnet** (pockets on both sides), and **Dowel** (separate peg + sockets) connectors placed at the cut center, with automatic sizing from the cross-section, live 3D preview (including clearance preview), **Size**, **Height**/**Depth**, **Tolerance** controls, side-flip toggle, and unit tests.
+- **Bendable Line Cut (`lineCutOps.ts`, `lineCutOps.test.ts`, `useViewportLineCut.ts`, `editor.ts`)**: Added polyline control points (`points?: LineCutPoint[]`) allowing Line Cut blades to be bent between endpoints with updated cutting and preview helpers.
+- **Touch Two-Finger Pan & Zoom Handoff in Cut Tools (`touchTwoFingerHandoff.ts`, `useViewportLineCut.ts`, `useViewportOrganicCut.ts`, `ViewportCanvas.tsx`)**: Added direct two-finger pan and pinch-zoom handling when a cut tool intercepts the first touch pointer, latching until all fingers lift to prevent accidental taps or cuts.
+
+### Changed
+- **Mobile UI & Panel Layout Polish (`ObjectsTreePanel.tsx`, `InspectorPanel.tsx`, `InspectorHeader.tsx`, `AboutModal.tsx`, `ChangelogModal.tsx`, `PrivacyTabContent.tsx`, `AppearancePopover.tsx`, `TransformBar.tsx`, `usePanelLayout.ts`, `useInspectorAppearancePopover.ts`, `styles.css`)**: Improved mobile and portrait responsiveness across panels, modals, and appearance popovers, and accounted for wider `Objects` panels when calculating `TransformBar` bounds.
+- **Per-Parameter Primitive Shape Flags (`PrimitiveDimensionsSection.tsx`, `editor.ts`)**: Added `primitiveAppliedParams` so individual primitive shape sliders can be accepted or dismissed independently.
+- **Centralized UI Color Tokens (`uiStyles.ts`, `useUiTheme.ts`, `styles.css`, `index.html`, `public/manifest.webmanifest`, `AppearancePopover.tsx`, `BottomBar.tsx`, `BottomBarPopover.tsx`, `ErrorBoundary.tsx`, `ImageImportModal.tsx`, `MeasureOverlay.tsx`, `TopToolbar.tsx`)**: Introduced shared `UI_COLORS` CSS variable tokens across UI components and refined the default dark palette (`#181E26` background, `#10161F` surface, `#E2E8F0` text), updating `theme-color` and `background_color` to match.
+- **Unified Cut Side Classification & Preview Helpers (`cutClassification.ts`, `cutPreviewHelpers.ts`, `organicCutOps.ts`, `lineCutOps.ts`, `geometryOps.ts`)**: Extracted canonical cut-normal alignment and area-weighted geometry centroid calculation so Line Cut, Curve Cut, and Cut Connectors consistently agree on kept vs. discarded sides even on concave or bent cuts.
+- **Cut Tool Hints & Localization (`CutSection.tsx`, `LineCutSection.tsx`, `CurveCutSection.tsx`, `InspectorSliderRow.tsx`, `translations.ts`)**: Updated the curve cut icon, added `labelTitle` tooltip support to `InspectorSliderRow`, and added EN/PL strings and tooltip hints for cut connectors and cut controls.
+
 ## [0.2.92-alpha] - 2027-01-02
 ### Added
 - **Bottom Bar Popovers for Snapping & Overhangs (`BottomBar.tsx`, `BottomBarPopover.tsx`, `SnapOptionsPopover.tsx`, `OverhangOptionsPopover.tsx`, `useLongPress.ts`, `App.tsx`)**: Added quick-access **Snap** and **Overhang** option popovers directly on the bottom bar (right-click on desktop or long-press on touch) with toggles for **Grid snap** (with step input), **Object snap**, **Show overhangs**, and overhang gradient start angle.

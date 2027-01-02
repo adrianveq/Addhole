@@ -1,5 +1,15 @@
 import * as React from "react"
-import type { OrganicCutState } from "../../types/editor"
+import {
+  DEFAULT_CUT_CONNECTOR,
+  type CutConnectorConfig,
+  type OrganicCutState,
+} from "../../types/editor"
+import {
+  DEFAULT_MAGNET_DEPTH_MM,
+  computeAutoConnectorHeightMm,
+  computeAutoConnectorSizeMm,
+} from "../../three/cutConnectors"
+import { CutConnectorControls } from "./CutConnectorControls"
 import {
   ACCENT_GRADIENT,
   inp,
@@ -67,6 +77,24 @@ export function CurveCutSection({
   const effectiveSelectionMode = altHeld ? "loop" : selectionMode
   const edgeBendMm = organicCutState.edgeBendMm ?? 0
   const displayedPtCount = ptCount >= 3 ? ptCount : organicCutState.autoLoopPoints
+  const autoConnectorSizeMm = React.useMemo(
+    () => (ptCount >= 3 ? computeAutoConnectorSizeMm(organicCutState.points) : 6),
+    [organicCutState.points, ptCount]
+  )
+  const autoConnectorHeightMm = React.useMemo(
+    () =>
+      organicCutState.connector?.type === "magnet"
+        ? DEFAULT_MAGNET_DEPTH_MM
+        : ptCount >= 3
+          ? computeAutoConnectorHeightMm(organicCutState.points)
+          : 4,
+    [organicCutState.connector?.type, organicCutState.points, ptCount]
+  )
+  const patchConnector = (patch: Partial<CutConnectorConfig>) =>
+    setOrganicCutState((prev) => ({
+      ...prev,
+      connector: { ...(prev.connector ?? DEFAULT_CUT_CONNECTOR), ...patch },
+    }))
 
   const applyPointCount = (target: number) => {
     const clamped = Math.max(4, Math.min(32, Math.round(target)))
@@ -135,7 +163,11 @@ export function CurveCutSection({
                 key={mode}
                 type="button"
                 aria-pressed={active}
-                title={mode === "loop" ? `${label} (Alt)` : undefined}
+                title={
+                  mode === "loop"
+                    ? t("inspector.cut.curveSelLoopHint")
+                    : t("inspector.cut.curveSelPointHint")
+                }
                 onClick={() =>
                   setOrganicCutState((prev) => ({
                     ...prev,
@@ -159,6 +191,7 @@ export function CurveCutSection({
 
       <InspectorSliderRow
         label={t("inspector.cut.curvePoints")}
+        labelTitle={t("inspector.cut.curvePointsHint")}
         valueLabel={String(displayedPtCount)}
         value={displayedPtCount}
         min={4}
@@ -174,6 +207,7 @@ export function CurveCutSection({
 
       <InspectorSliderRow
         label={t("inspector.cut.curveMargin")}
+        labelTitle={t("inspector.cut.curveMarginHint")}
         valueLabel={`${fmt(organicCutState.marginMm)} mm`}
         value={organicCutState.marginMm}
         min={0}
@@ -193,6 +227,7 @@ export function CurveCutSection({
 
       <InspectorSliderRow
         label={t("inspector.cut.curveEdgeBend")}
+        labelTitle={t("inspector.cut.curveEdgeBendHint")}
         valueLabel={`${edgeBendMm > 0 ? "+" : ""}${fmt(edgeBendMm)} mm`}
         value={edgeBendMm}
         min={-6}
@@ -208,6 +243,15 @@ export function CurveCutSection({
         onChange={(v) =>
           setOrganicCutState((prev) => ({ ...prev, edgeBendMm: v }))
         }
+      />
+
+      <CutConnectorControls
+        connector={organicCutState.connector}
+        onPatch={patchConnector}
+        autoSizeMm={autoConnectorSizeMm}
+        autoHeightMm={autoConnectorHeightMm}
+        rSm={rSm}
+        accent={accent}
       />
 
       {hasSelfIntersection && (
@@ -234,6 +278,7 @@ export function CurveCutSection({
         <button
           type="button"
           disabled={!canCut}
+          title={t("inspector.cut.cutBothHint")}
           onClick={() => onApplyCurveCut("both")}
           style={{
             height: inp.height,

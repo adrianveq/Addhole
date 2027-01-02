@@ -752,7 +752,7 @@ function repairGeometryForCsg(
 function booleanKeepingVoids(
   solid: THREE.BufferGeometry,
   holes: Array<{ geometry: THREE.BufferGeometry }>,
-  mode: "difference" | "intersection"
+  mode: "difference" | "intersection" | "union"
 ): THREE.BufferGeometry {
   const api = getManifoldApi()
   if (api) {
@@ -827,7 +827,9 @@ function booleanKeepingVoids(
           result =
             mode === "intersection"
               ? Manifold.intersection(result, operand)
-              : Manifold.difference(result, operand)
+              : mode === "union"
+                ? Manifold.union(result, operand)
+                : Manifold.difference(result, operand)
           created.push(result)
         }
         const mesh = result.getMesh()
@@ -860,7 +862,12 @@ function booleanKeepingVoids(
   const evaluator = new Evaluator()
   evaluator.useGroups = false
   let accBrush = buildValidCsgBrush(solid)
-  const op = mode === "intersection" ? INTERSECTION : SUBTRACTION
+  const op =
+    mode === "intersection"
+      ? INTERSECTION
+      : mode === "union"
+        ? ADDITION
+        : SUBTRACTION
   for (const hole of holes) {
     const holeBrush = buildValidCsgBrush(hole.geometry)
     accBrush = evaluator.evaluate(accBrush, holeBrush, op)
@@ -887,6 +894,13 @@ export function intersectKeepingVoids(
   mask: THREE.BufferGeometry
 ): THREE.BufferGeometry {
   return booleanKeepingVoids(solid, [{ geometry: mask }], "intersection")
+}
+
+export function unionKeepingVoids(
+  solidA: THREE.BufferGeometry,
+  solidB: THREE.BufferGeometry
+): THREE.BufferGeometry {
+  return booleanKeepingVoids(solidA, [{ geometry: solidB }], "union")
 }
 
 function collectAssemblySolidParts(

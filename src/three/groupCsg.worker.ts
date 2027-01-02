@@ -23,6 +23,7 @@ import {
   splitGeometryIntoParts,
   subtractKeepingVoids,
   symmetrizeBufferGeometry,
+  unionKeepingVoids,
 } from "./geometryOps"
 import { applyBevelToGeometry, type BevelClampingWarning } from "./bevelGeometry"
 import { tryFastWatertightRepair, preserveWatertight } from "./meshWatertight"
@@ -313,6 +314,24 @@ workerScope.onmessage = async (event) => {
       } finally {
         solid.dispose()
         hole.dispose()
+      }
+      return
+    }
+    if (request.type === "union") {
+      postProgress(id, 0.25)
+      const solidA = unpackGeometry(request.solidA)
+      const solidB = unpackGeometry(request.solidB)
+      try {
+        const raw = unionKeepingVoids(solidA, solidB)
+        const repaired = tryFastWatertightRepair(raw, { manifoldApi: getManifoldApi() })
+        const result = repaired.repaired && repaired.geometry !== raw ? repaired.geometry : raw
+        if (result !== raw) raw.dispose()
+        postProgress(id, 0.9)
+        postGeometry(id, result)
+        result.dispose()
+      } finally {
+        solidA.dispose()
+        solidB.dispose()
       }
       return
     }

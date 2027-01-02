@@ -1,11 +1,20 @@
 import * as THREE from "three"
-import type { LineCutState, SceneObject, Vec3 } from "../types/editor"
+import type { LineCutPoint, LineCutState, SceneObject, Vec3 } from "../types/editor"
 import type { LocalCutPiece } from "./cutPlaneOps"
 import {
   signedMeshVolume,
   toLocalCutPieces,
   toSingleLocalCutPiece,
 } from "./organicCutOps"
+import {
+  applyCutConnectorToPieces,
+  buildLineCutConnectorGeometries,
+  disposeCutConnectorGeometries,
+} from "./cutConnectors"
+import {
+  canonicalizeCutNormal,
+  classifyCutPiecesByNormal,
+} from "./cutClassification"
 
 function toVec3(v: Vec3): THREE.Vector3 {
   return new THREE.Vector3(v.x, v.y, v.z)
@@ -147,133 +156,374 @@ export function computeCameraBladeEndpoints(
   }
 }
 
+/**
+ * Re-fits the front/back depth span of every control pair along the blade's
+ * depth direction so bending a line onto a thicker part of a tapered/curved mesh
+ * (e.g. pulling the midpoint down on a cone) always cuts completely through the
+ * local cross-section.
+ */
+export function refitLineBladeDepth(
+  state: LineCutState,
+  mesh: THREE.Mesh
+): LineCutState {
+  const pairs = getLineControlPairs(state)
+  if (pairs.length < 2 || !mesh.geometry) return state
+
+  mesh.geometry.computeBoundingBox()
+  const bb = mesh.geometry.boundingBox
+  if (!bb || bb.isEmpty()) return state
+
+  const f0 = toVec3(pairs[0].front)
+  const b0 = toVec3(pairs[0].back)
+  const depthDir = b0.clone().sub(f0)
+  if (depthDir.lengthSq() < 1e-6) return state
+  depthDir.normalize()
+
+  const curMidPts = pairs.map((p) =>
+    toVec3(p.front).add(toVec3(p.back)).multiplyScalar(0.5)
+  )
+  let curMinD = Infinity
+  let curMaxD = -Infinity
+  for (const p of pairs) {
+    const df = toVec3(p.front).sub(f0).dot(depthDir)
+    const db = toVec3(p.back).sub(f0).dot(depthDir)
+    if (df < curMinD) curMinD = df
+    if (db < curMinD) curMinD = db
+    if (df > curMaxD) curMaxD = df
+    if (db > curMaxD) curMaxD = db
+  }
+
+  const samples =
+    curMidPts.length >= 3
+      ? new THREE.CatmullRomCurve3(curMidPts, false, "centripetal").getPoints(
+          Math.min(48, Math.max(16, (curMidPts.length - 1) * 12))
+        )
+      : (() => {
+          const out: THREE.Vector3[] = []
+          for (let i = 0; i <= 16; i++) {
+            out.push(curMidPts[0].clone().lerp(curMidPts[1], i / 16))
+          }
+          return out
+        })()
+
+  // Compute generous ray start/end distance in local space
+  const bbSize = new THREE.Vector3()
+  bb.getSize(bbSize)
+  const diag = Math.max(10, bbSize.length())
+
+  const wasVis = mesh.visible
+  const origMat = mesh.material as THREE.Material | THREE.Material[]
+  const mats = Array.isArray(origMat) ? origMat : [origMat]
+  const prevSides = mats.map((m) => m.side)
+  mesh.visible = true
+  for (const m of mats) m.side = THREE.DoubleSide
+  mesh.updateMatrixWorld(true)
+
+  const invWorld = mesh.matrixWorld.clone().invert()
+  const rc = new THREE.Raycaster()
+  const rayOriginWorld = new THREE.Vector3()
+  const rayDirWorld = depthDir.clone().transformDirection(mesh.matrixWorld).normalize()
+  const tmpLocal = new THREE.Vector3()
+  const hitIntervals: Array<{ lo: number; hi: number }> = []
+
+  for (let i = 0; i < samples.length; i++) {
+    const startLocal = samples[i].clone().addScaledVector(depthDir, -diag)
+    rayOriginWorld.copy(startLocal).applyMatrix4(mesh.matrixWorld)
+    rc.set(rayOriginWorld, rayDirWorld)
+    const hits = rc.intersectObject(mesh, false)
+    if (hits.length === 0) continue
+    const depths: number[] = []
+    for (let h = 0; h < hits.length; h++) {
+      tmpLocal.copy(hits[h].point).applyMatrix4(invWorld).sub(f0)
+      depths.push(tmpLocal.dot(depthDir))
+    }
+    depths.sort((a, b) => a - b)
+    // Group consecutive hits into solid intervals (even/odd pairs) and keep
+    // the full span of any interval overlapping or adjacent to [curMinD, curMaxD].
+    let lo = depths[0]
+    let hi = depths[depths.length - 1]
+    if (depths.length >= 2) {
+      hitIntervals.push({ lo, hi })
+    }
+  }
+
+  for (let i = 0; i < mats.length; i++) mats[i].side = prevSides[i]
+  mesh.visible = wasVis
+
+  if (hitIntervals.length === 0) return state
+
+  let newMinD = curMinD
+  let newMaxD = curMaxD
+  for (const iv of hitIntervals) {
+    if (iv.hi >= curMinD - 1 && iv.lo <= curMaxD + 1) {
+      if (iv.lo < newMinD) newMinD = iv.lo
+      if (iv.hi > newMaxD) newMaxD = iv.hi
+    }
+  }
+  if (newMaxD - newMinD < 0.5) return state
+
+  const nextPairs: LineCutPoint[] = pairs.map((p) => {
+    const pf = toVec3(p.front)
+    const pb = toVec3(p.back)
+    const mid = pf.clone().add(pb).multiplyScalar(0.5)
+    const midD = mid.clone().sub(f0).dot(depthDir)
+    const base = mid.clone().addScaledVector(depthDir, -midD)
+    return {
+      front: fromVec3(base.clone().addScaledVector(depthDir, newMinD)),
+      back: fromVec3(base.clone().addScaledVector(depthDir, newMaxD)),
+    }
+  })
+  const first = nextPairs[0]
+  const last = nextPairs[nextPairs.length - 1]
+  return {
+    ...state,
+    frontA: first.front,
+    backA: first.back,
+    frontB: last.front,
+    backB: last.back,
+    points: nextPairs,
+  }
+}
+
 export function hasLineBlade(state: LineCutState): boolean {
+  if (state.points && state.points.length >= 2) return true
   return Boolean(state.frontA && state.frontB && state.backA && state.backB)
 }
 
-function getExtendedCorners(
+/**
+ * Returns the ordered control pairs (front/back) along the cut line.
+ * Falls back to [A, B] when `state.points` is absent.
+ */
+export function getLineControlPairs(state: LineCutState): LineCutPoint[] {
+  if (state.points && state.points.length >= 2) return state.points
+  if (state.frontA && state.frontB && state.backA && state.backB) {
+    return [
+      { front: state.frontA, back: state.backA },
+      { front: state.frontB, back: state.backB },
+    ]
+  }
+  return []
+}
+
+export function sampleLineBladeStrip(
   state: LineCutState,
   worldScale = 1
 ): {
-  fA: THREE.Vector3
-  fB: THREE.Vector3
-  bA: THREE.Vector3
-  bB: THREE.Vector3
-  normal: THREE.Vector3
+  fronts: THREE.Vector3[]
+  backs: THREE.Vector3[]
+  normals: THREE.Vector3[]
+  planeNormal: THREE.Vector3
 } | null {
-  if (!state.frontA || !state.frontB || !state.backA || !state.backB) return null
-  const fA = toVec3(state.frontA)
-  const fB = toVec3(state.frontB)
-  const bA = toVec3(state.backA)
-  const bB = toVec3(state.backB)
+  const rawPairs = getLineControlPairs(state)
+  if (rawPairs.length < 2) return null
 
-  const dirF = fB.clone().sub(fA)
-  const dirB = bB.clone().sub(bA)
-  const depthVec = bA.clone().sub(fA)
-  if (dirF.lengthSq() < 1e-6 || depthVec.lengthSq() < 1e-6) return null
+  let fronts: THREE.Vector3[]
+  let backs: THREE.Vector3[]
+  if (rawPairs.length >= 3) {
+    const fCurve = new THREE.CatmullRomCurve3(
+      rawPairs.map((p) => toVec3(p.front)),
+      false,
+      "centripetal"
+    )
+    const bCurve = new THREE.CatmullRomCurve3(
+      rawPairs.map((p) => toVec3(p.back)),
+      false,
+      "centripetal"
+    )
+    const segs = Math.min(96, Math.max(12, (rawPairs.length - 1) * 12))
+    fronts = fCurve.getPoints(segs)
+    backs = bCurve.getPoints(segs)
+  } else {
+    fronts = [toVec3(rawPairs[0].front), toVec3(rawPairs[1].front)]
+    backs = [toVec3(rawPairs[0].back), toVec3(rawPairs[1].back)]
+  }
 
-  const normal = new THREE.Vector3().crossVectors(dirF, depthVec)
-  if (normal.lengthSq() < 1e-8) return null
-  normal.normalize()
+  const n = fronts.length
+  const firstDir = fronts[1].clone().sub(fronts[0])
+  const lastDir = fronts[n - 1].clone().sub(fronts[n - 2])
+  const depth0 = backs[0].clone().sub(fronts[0])
+  if (firstDir.lengthSq() < 1e-6 || depth0.lengthSq() < 1e-6) return null
+
+  const planeNormal = new THREE.Vector3().crossVectors(
+    fronts[n - 1].clone().sub(fronts[0]),
+    depth0
+  )
+  if (planeNormal.lengthSq() < 1e-8) {
+    planeNormal.crossVectors(firstDir, depth0)
+  }
+  if (planeNormal.lengthSq() < 1e-8) return null
+  planeNormal.normalize()
 
   const margin = Math.max(0, state.marginMm) / Math.max(1e-4, worldScale)
   if (margin > 1e-5) {
-    dirF.normalize()
-    dirB.normalize()
-    fA.addScaledVector(dirF, -margin)
-    fB.addScaledVector(dirF, margin)
-    bA.addScaledVector(dirB, -margin)
-    bB.addScaledVector(dirB, margin)
-    // Also expand front/back depth by margin so the blade cleanly clears the surface
-    const depthDirA = bA.clone().sub(fA).normalize()
-    const depthDirB = bB.clone().sub(fB).normalize()
-    fA.addScaledVector(depthDirA, -margin)
-    bA.addScaledVector(depthDirA, margin)
-    fB.addScaledVector(depthDirB, -margin)
-    bB.addScaledVector(depthDirB, margin)
+    if (firstDir.lengthSq() > 1e-8) {
+      firstDir.normalize()
+      fronts[0].addScaledVector(firstDir, -margin)
+    }
+    const firstBDir = backs[1].clone().sub(backs[0])
+    if (firstBDir.lengthSq() > 1e-8) {
+      firstBDir.normalize()
+      backs[0].addScaledVector(firstBDir, -margin)
+    }
+    if (lastDir.lengthSq() > 1e-8) {
+      lastDir.normalize()
+      fronts[n - 1].addScaledVector(lastDir, margin)
+    }
+    const lastBDir = backs[n - 1].clone().sub(backs[n - 2])
+    if (lastBDir.lengthSq() > 1e-8) {
+      lastBDir.normalize()
+      backs[n - 1].addScaledVector(lastBDir, margin)
+    }
+    for (let i = 0; i < n; i++) {
+      const dd = backs[i].clone().sub(fronts[i])
+      if (dd.lengthSq() > 1e-8) {
+        dd.normalize()
+        fronts[i].addScaledVector(dd, -margin)
+        backs[i].addScaledVector(dd, margin)
+      }
+    }
   }
 
-  return { fA, fB, bA, bB, normal }
+  const normals: THREE.Vector3[] = []
+  for (let i = 0; i < n; i++) {
+    const prev = fronts[Math.max(0, i - 1)]
+    const next = fronts[Math.min(n - 1, i + 1)]
+    const tangent = next.clone().sub(prev)
+    const depth = backs[i].clone().sub(fronts[i])
+    const nm = new THREE.Vector3().crossVectors(tangent, depth)
+    if (nm.lengthSq() < 1e-8) {
+      nm.copy(normals[i - 1] ?? planeNormal)
+    } else {
+      nm.normalize()
+    }
+    normals.push(nm)
+  }
+
+  return { fronts, backs, normals, planeNormal }
 }
 
 /**
- * Builds the 2-triangle preview blade quad (in local object space, mm).
+ * Builds the preview blade ribbon quad strip (in local object space, mm).
+ * For a straight 2-point line this is 2 triangles; for 3+ points it is a smooth curved ribbon.
  */
 export function buildLinePreviewQuadGeometry(
   state: LineCutState,
   worldScale = 1
 ): THREE.BufferGeometry | null {
-  const c = getExtendedCorners(state, worldScale)
-  if (!c) return null
-  const positions = new Float32Array([
-    c.fA.x, c.fA.y, c.fA.z,
-    c.fB.x, c.fB.y, c.fB.z,
-    c.bB.x, c.bB.y, c.bB.z,
-    c.bA.x, c.bA.y, c.bA.z,
-  ])
-  const indices = new Uint16Array([0, 1, 2, 0, 2, 3])
+  const strip = sampleLineBladeStrip(state, worldScale)
+  if (!strip) return null
+  const n = strip.fronts.length
+  const positions = new Float32Array(n * 2 * 3)
+  for (let i = 0; i < n; i++) {
+    const f = strip.fronts[i]
+    const b = strip.backs[i]
+    const fi = i * 2 * 3
+    positions[fi] = f.x
+    positions[fi + 1] = f.y
+    positions[fi + 2] = f.z
+    const bi = (i * 2 + 1) * 3
+    positions[bi] = b.x
+    positions[bi + 1] = b.y
+    positions[bi + 2] = b.z
+  }
+  const indices: number[] = []
+  for (let i = 0; i < n - 1; i++) {
+    const f0 = i * 2
+    const b0 = f0 + 1
+    const f1 = (i + 1) * 2
+    const b1 = f1 + 1
+    indices.push(f0, f1, b1, f0, b1, b0)
+  }
   const geom = new THREE.BufferGeometry()
   geom.setAttribute("position", new THREE.BufferAttribute(positions, 3))
-  geom.setIndex(new THREE.BufferAttribute(indices, 1))
+  geom.setIndex(indices)
+  geom.userData.stripCount = n
   geom.computeVertexNormals()
   return geom
 }
 
 /**
- * Builds a watertight 8-vertex, 12-triangle cutting blade wedge (in local space, mm)
+ * Builds a watertight extruded cutting blade ribbon (in local space, mm)
  * with guaranteed positive signed volume for Manifold CSG.
+ * For 2 points this is an exact 8-vertex, 12-triangle wedge.
  */
 export function buildLineCutterGeometry(
   state: LineCutState,
   worldScale = 1
 ): THREE.BufferGeometry | null {
-  const c = getExtendedCorners(state, worldScale)
-  if (!c) return null
+  const strip = sampleLineBladeStrip(state, worldScale)
+  if (!strip) return null
+  const n = strip.fronts.length
   const hk = Math.max(0.01, (state.kerfMm || 0.04) * 0.5)
 
-  const verts = [
-    c.fA.clone().addScaledVector(c.normal, hk),  // 0
-    c.fB.clone().addScaledVector(c.normal, hk),  // 1
-    c.bB.clone().addScaledVector(c.normal, hk),  // 2
-    c.bA.clone().addScaledVector(c.normal, hk),  // 3
-    c.fA.clone().addScaledVector(c.normal, -hk), // 4
-    c.fB.clone().addScaledVector(c.normal, -hk), // 5
-    c.bB.clone().addScaledVector(c.normal, -hk), // 6
-    c.bA.clone().addScaledVector(c.normal, -hk), // 7
-  ]
+  // Vertex layout:
+  // +normal front/back: fPlus = i, bPlus = n + i
+  // -normal front/back: fMinus = 2*n + i, bMinus = 3*n + i
+  const positions = new Float32Array(n * 4 * 3)
+  const tmp = new THREE.Vector3()
+  for (let i = 0; i < n; i++) {
+    const nm = strip.normals[i]
+    const f = strip.fronts[i]
+    const b = strip.backs[i]
 
-  const positions = new Float32Array(8 * 3)
-  for (let i = 0; i < 8; i++) {
-    positions[i * 3] = verts[i].x
-    positions[i * 3 + 1] = verts[i].y
-    positions[i * 3 + 2] = verts[i].z
+    tmp.copy(f).addScaledVector(nm, hk)
+    positions[i * 3] = tmp.x
+    positions[i * 3 + 1] = tmp.y
+    positions[i * 3 + 2] = tmp.z
+
+    tmp.copy(b).addScaledVector(nm, hk)
+    positions[(n + i) * 3] = tmp.x
+    positions[(n + i) * 3 + 1] = tmp.y
+    positions[(n + i) * 3 + 2] = tmp.z
+
+    tmp.copy(f).addScaledVector(nm, -hk)
+    positions[(2 * n + i) * 3] = tmp.x
+    positions[(2 * n + i) * 3 + 1] = tmp.y
+    positions[(2 * n + i) * 3 + 2] = tmp.z
+
+    tmp.copy(b).addScaledVector(nm, -hk)
+    positions[(3 * n + i) * 3] = tmp.x
+    positions[(3 * n + i) * 3 + 1] = tmp.y
+    positions[(3 * n + i) * 3 + 2] = tmp.z
   }
 
-  const indices = new Uint16Array([
+  const indices: number[] = []
+  for (let i = 0; i < n - 1; i++) {
+    const fp0 = i
+    const fp1 = i + 1
+    const bp0 = n + i
+    const bp1 = n + i + 1
+    const fm0 = 2 * n + i
+    const fm1 = 2 * n + i + 1
+    const bm0 = 3 * n + i
+    const bm1 = 3 * n + i + 1
+
     // +normal face
-    0, 1, 2, 0, 2, 3,
+    indices.push(fp0, fp1, bp1, fp0, bp1, bp0)
     // -normal face
-    4, 6, 5, 4, 7, 6,
-    // front edge (A-B)
-    0, 4, 5, 0, 5, 1,
-    // right edge (B)
-    1, 5, 6, 1, 6, 2,
-    // back edge (B-A)
-    2, 6, 7, 2, 7, 3,
-    // left edge (A)
-    3, 7, 4, 3, 4, 0,
-  ])
+    indices.push(fm0, bm1, fm1, fm0, bm0, bm1)
+    // front edge
+    indices.push(fp0, fm0, fm1, fp0, fm1, fp1)
+    // back edge
+    indices.push(bp1, bm1, bm0, bp1, bm0, bp0)
+  }
+
+  // start cap (i = 0)
+  indices.push(n, 3 * n, 2 * n, n, 2 * n, 0)
+  // end cap (i = n - 1)
+  const e = n - 1
+  indices.push(e, 2 * n + e, 3 * n + e, e, 3 * n + e, n + e)
 
   const geom = new THREE.BufferGeometry()
   geom.setAttribute("position", new THREE.BufferAttribute(positions, 3))
-  geom.setIndex(new THREE.BufferAttribute(indices, 1))
+  geom.setIndex(indices)
 
   if (signedMeshVolume(geom) < 0) {
-    const arr = geom.index!.array as Uint16Array
+    const arr = geom.index!.array as Uint16Array | Uint32Array
     for (let i = 0; i < arr.length; i += 3) {
-      const tmp = arr[i + 1]
+      const tmpIdx = arr[i + 1]
       arr[i + 1] = arr[i + 2]
-      arr[i + 2] = tmp
+      arr[i + 2] = tmpIdx
     }
   }
 
@@ -286,40 +536,24 @@ export function buildLineCutterGeometry(
 export function getLineBladePlane(
   state: LineCutState
 ): { origin: THREE.Vector3; normal: THREE.Vector3 } | null {
-  const c = getExtendedCorners(state)
-  if (!c) return null
-  const normal = c.normal.clone().normalize()
-  // Canonical orientation so drawing A→B or B→A always assigns the same +/- sides
-  // (matches Plane cut: +Z = top/discarded by default, -Z = bottom/kept blue).
-  if (Math.abs(normal.z) > 0.25) {
-    if (normal.z < 0) normal.negate()
-  } else if (Math.abs(normal.y) > 0.25) {
-    if (normal.y < 0) normal.negate()
-  } else if (normal.x < 0) {
-    normal.negate()
+  const strip = sampleLineBladeStrip(state)
+  if (!strip) return null
+  const normal = canonicalizeCutNormal(strip.planeNormal)
+  // Average all sampled points so bending the line moves the reference origin
+  // with the curve (prevents both halves falling on the same side of the chord).
+  const origin = new THREE.Vector3()
+  const n = strip.fronts.length
+  for (let i = 0; i < n; i++) {
+    origin.add(strip.fronts[i]).add(strip.backs[i])
   }
-  const origin = c.fA
-    .clone()
-    .add(c.fB)
-    .add(c.bA)
-    .add(c.bB)
-    .multiplyScalar(0.25)
+  origin.divideScalar(n * 2)
   return { origin, normal }
-}
-
-function geometryBboxVolume(geom: THREE.BufferGeometry): number {
-  geom.computeBoundingBox()
-  const bb = geom.boundingBox
-  if (!bb || bb.isEmpty()) return 0
-  const s = new THREE.Vector3()
-  bb.getSize(s)
-  return s.x * s.y * s.z
 }
 
 /**
  * Classifies every separated part against the line blade plane so that cutting
  * multiple limbs in a single swipe (e.g. both legs) treats ALL pieces on the
- * same side consistently (discarding both legs together instead of just one).
+ * same side consistently, and bent cuts never flip colors via bbox fallback.
  */
 export function classifyLineCutPieces(
   parts: THREE.BufferGeometry[],
@@ -330,42 +564,16 @@ export function classifyLineCutPieces(
   if (count === 0) return []
   const invert = Boolean(state.invertDeleteSide)
   const plane = getLineBladePlane(state)
-  if (!plane || count < 2) {
+  if (!plane) {
     return parts.map((_, i) => (invert ? i === 0 : i === count - 1))
   }
-
-  let volPos = 0
-  let volNeg = 0
-  const center = new THREE.Vector3()
-  const isPos: boolean[] = []
-  for (let i = 0; i < count; i++) {
-    const g = parts[i]
-    g.computeBoundingBox()
-    const bb = g.boundingBox
-    const vol = geometryBboxVolume(g)
-    if (bb && !bb.isEmpty()) {
-      bb.getCenter(center)
-    } else {
-      center.set(0, 0, 0)
-    }
-    if (offsets && offsets[i]) {
-      center.add(offsets[i])
-    }
-    const side = center.sub(plane.origin).dot(plane.normal) >= 0
-    isPos.push(side)
-    if (side) volPos += vol
-    else volNeg += vol
-  }
-
-  // If all pieces fell on the same side (unusual geometry), fallback to smallest piece
-  if (volPos <= 0 || volNeg <= 0) {
-    return parts.map((_, i) => (invert ? i === 0 : i === count - 1))
-  }
-
-  // Always discard the canonical positive side by default (never flips at 50% volume,
-  // consistent with Plane cut: +normal = gray/red discarded, -normal = blue kept).
-  const discardPos = !invert
-  return isPos.map((s) => (discardPos ? s : !s))
+  return classifyCutPiecesByNormal(
+    parts,
+    plane.origin,
+    plane.normal,
+    invert,
+    offsets
+  ).discardMask
 }
 
 /**
@@ -387,7 +595,11 @@ export async function splitObjectByLineAsync(
     solid: THREE.BufferGeometry,
     mask: THREE.BufferGeometry
   ) => Promise<THREE.BufferGeometry>,
-  worldScale = 1
+  worldScale = 1,
+  unionFn?: (
+    solidA: THREE.BufferGeometry,
+    solidB: THREE.BufferGeometry
+  ) => Promise<THREE.BufferGeometry>
 ): Promise<{ pieces: LocalCutPiece[] } | { status: "not_split" | "invalid" }> {
   if (obj.isAssembly || !obj.geometry || !hasLineBlade(state)) {
     return { status: "invalid" }
@@ -420,6 +632,31 @@ export async function splitObjectByLineAsync(
   }
   subtracted.dispose()
   if (mode === "both" || allRes.pieces.length < 2) {
+    if (state.connector && state.connector.type !== "none" && unionFn && allRes.pieces.length >= 2) {
+      const conn = buildLineCutConnectorGeometries(state, state.connector)
+      if (conn) {
+        try {
+          await applyCutConnectorToPieces(allRes.pieces, conn, subtractFn, unionFn)
+        } finally {
+          disposeCutConnectorGeometries(conn)
+        }
+      }
+    }
+    // Keep blue (non-discarded) pieces first so selection after cut matches Plane cut
+    if (allRes.pieces.length >= 2) {
+      const mask = classifyLineCutPieces(
+        allRes.pieces.map((p) => p.geometry),
+        state,
+        allRes.pieces.map((p) => p.localOffsetMm)
+      )
+      const blue: LocalCutPiece[] = []
+      const gray: LocalCutPiece[] = []
+      for (let i = 0; i < allRes.pieces.length; i++) {
+        if (allRes.pieces[i].suffix === " Dowel" || mask[i]) gray.push(allRes.pieces[i])
+        else blue.push(allRes.pieces[i])
+      }
+      if (blue.length > 0) return { pieces: [...blue, ...gray] }
+    }
     return allRes
   }
 
@@ -438,6 +675,16 @@ export async function splitObjectByLineAsync(
   }
   if (kept.length === 0) {
     return { status: "not_split" }
+  }
+  if (state.connector && state.connector.type !== "none" && unionFn) {
+    const conn = buildLineCutConnectorGeometries(state, state.connector)
+    if (conn) {
+      try {
+        await applyCutConnectorToPieces(kept, conn, subtractFn, unionFn)
+      } finally {
+        disposeCutConnectorGeometries(conn)
+      }
+    }
   }
   return { pieces: kept }
 }

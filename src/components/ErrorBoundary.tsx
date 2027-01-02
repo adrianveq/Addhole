@@ -8,6 +8,7 @@ import { trackAppError } from "../utils/analytics"
 import { getSavedLanguage, translate } from "../i18n/LanguageContext"
 import type { TranslationKey } from "../i18n/translations"
 import { clearAutosaveFromIdb } from "../utils/projectStorage"
+import { UI_COLORS } from "../styles/uiStyles"
 
 function tr(key: TranslationKey, fallback: string): string {
   try {
@@ -89,8 +90,8 @@ export class ErrorBoundary extends React.Component<
           alignItems: "center",
           justifyContent: "center",
           gap: 12,
-          background: "#1A2028",
-          color: "#F8FAFC",
+          background: UI_COLORS.bg,
+          color: UI_COLORS.text,
           padding: 24,
           textAlign: "center",
         }}
@@ -101,7 +102,7 @@ export class ErrorBoundary extends React.Component<
         <p style={{ margin: 0, fontSize: 13, color: "#94A3B8", maxWidth: 460 }}>
           {this.state.message}
         </p>
-        <p style={{ margin: 0, fontSize: 12, color: "#64748B", maxWidth: 460 }}>
+        <p style={{ margin: 0, fontSize: 12, color: UI_COLORS.textMuted, maxWidth: 460 }}>
           {tr(
             "errorBoundary.autosaveHint",
             "Your recent work is autosaved locally in your browser. Reloading should restore it."

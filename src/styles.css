@@ -48,6 +48,15 @@
 
 :root {
   --addhole-font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+  --addhole-bg: #181E26;
+  --addhole-bg-pill: rgba(24, 30, 38, 0.94);
+  --addhole-bg-pill-soft: rgba(24, 30, 38, 0.85);
+  --addhole-bg-overlay: rgba(24, 30, 38, 0.92);
+  --addhole-bg-track: rgba(24, 30, 38, 0.35);
+  --addhole-surface: #10161F;
+  --addhole-text: #E2E8F0;
+  --addhole-text-secondary: #CBD5E1;
+  --addhole-text-muted: #94A3B8;
 }
 
 *, *::before, *::after {
@@ -60,7 +69,7 @@ html, body, #root {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #1A2028;
+  background-color: var(--addhole-bg);
   color-scheme: dark;
   font-family: var(--addhole-font-sans);
   letter-spacing: 0.01em;
@@ -203,7 +212,7 @@ button:not(:disabled):active {
   width: 5px;
 }
 .addhole-objects-scroll::-webkit-scrollbar-track {
-  background: rgba(26, 32, 40, 0.35);
+  background: var(--addhole-bg-track);
   border-radius: 99px;
 }
 .addhole-objects-scroll::-webkit-scrollbar-thumb {
@@ -312,7 +321,7 @@ button:not(:disabled):active {
 .addhole-stepper-input--segmented > .addhole-stepper-btn:hover:not(:disabled),
 .addhole-stepper-input--segmented > .addhole-stepper-btn.addhole-stepper-btn--hot:not(:disabled) {
   background: rgba(255, 255, 255, 0.1);
-  color: #f8fafc;
+  color: var(--addhole-text);
   border-color: rgba(255, 255, 255, 0.16);
 }
 
@@ -1169,7 +1178,7 @@ button:not(:disabled):active {
 
 .addhole-text-font-picker-trigger,
 .addhole-text-font-picker-option {
-  color: #f8fafc;
+  color: var(--addhole-text);
 }
 
 .addhole-text-font-picker-option:hover {
@@ -1177,7 +1186,7 @@ button:not(:disabled):active {
 }
 
 .addhole-text-font-picker-menu {
-  background-color: #121923;
+  background-color: var(--addhole-surface);
 }
 
 @keyframes addhole-indeterminate-bar {

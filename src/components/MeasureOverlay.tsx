@@ -5,6 +5,7 @@ import { fmtTransform } from "../utils/format"
 import { formatMeasurePrefix, MEASURE_COLOR_CSS } from "../three/measureTool"
 import { dimensionArrow } from "./viewport/CalloutOverlays"
 import { useT } from "../i18n/LanguageContext"
+import { UI_COLORS } from "../styles/uiStyles"
 
 export interface SavedMeasurementScreenItem {
   id: string
@@ -210,7 +211,7 @@ export function MeasureOverlay({
             40% { stroke: #E9D5FF; stroke-width: 2.6; }
           }
           @keyframes measureFlashPill {
-            0%, 100% { transform: scale(1); background-color: rgba(26, 32, 40, 0.92); }
+            0%, 100% { transform: scale(1); background-color: var(--addhole-bg-overlay, rgba(24, 30, 38, 0.92)); }
             40% { transform: scale(1.06); background-color: rgba(168, 85, 247, 0.48); border-color: #E9D5FF; }
           }
         `}</style>
@@ -579,8 +580,8 @@ export function MeasureOverlay({
                   height: 24,
                   borderRadius: 6,
                   border: `1px solid ${MEASURE_COLOR_CSS}`,
-                  backgroundColor: "rgba(26, 32, 40, 0.96)",
-                  color: "#F8FAFC",
+                  backgroundColor: UI_COLORS.pillBg,
+                  color: UI_COLORS.text,
                   padding: "0 6px",
                   fontSize: 12,
                   fontWeight: 700,
@@ -639,8 +640,8 @@ export function MeasureOverlay({
                   height: 24,
                   borderRadius: 6,
                   border: `1px solid ${MEASURE_COLOR_CSS}`,
-                  backgroundColor: "rgba(26, 32, 40, 0.92)",
-                  color: "#F8FAFC",
+                  backgroundColor: UI_COLORS.overlayBg,
+                  color: UI_COLORS.text,
                   padding: "0 8px",
                   fontSize: 12,
                   fontWeight: 700,
@@ -680,7 +681,7 @@ export function MeasureOverlay({
                 alignItems: "center",
                 borderRadius: 5,
                 border: "1px solid rgba(168, 85, 247, 0.72)",
-                backgroundColor: "rgba(26, 32, 40, 0.85)",
+                backgroundColor: UI_COLORS.pillBgSoft,
                 color: "#E9D5FF",
                 padding: "0 6px",
                 fontSize: 11,
@@ -732,8 +733,8 @@ export function MeasureOverlay({
                 height: 24,
                 borderRadius: 6,
                 border: `1px solid ${MEASURE_COLOR_CSS}`,
-                backgroundColor: "rgba(26, 32, 40, 0.96)",
-                color: "#F8FAFC",
+                backgroundColor: UI_COLORS.pillBg,
+                color: UI_COLORS.text,
                 padding: "0 6px",
                 fontSize: 12,
                 fontWeight: 700,
@@ -760,8 +761,8 @@ export function MeasureOverlay({
                 height: 24,
                 borderRadius: 6,
                 border: `1px solid ${MEASURE_COLOR_CSS}`,
-                backgroundColor: "rgba(26, 32, 40, 0.92)",
-                color: "#F8FAFC",
+                backgroundColor: UI_COLORS.overlayBg,
+                color: UI_COLORS.text,
                 padding: "0 8px",
                 fontSize: 12,
                 fontWeight: 700,

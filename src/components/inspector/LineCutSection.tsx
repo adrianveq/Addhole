@@ -1,5 +1,15 @@
 import * as React from "react"
-import type { LineCutState } from "../../types/editor"
+import {
+  DEFAULT_CUT_CONNECTOR,
+  type CutConnectorConfig,
+  type LineCutState,
+} from "../../types/editor"
+import {
+  DEFAULT_MAGNET_DEPTH_MM,
+  computeAutoLineConnectorHeightMm,
+  computeAutoLineConnectorSizeMm,
+} from "../../three/cutConnectors"
+import { CutConnectorControls } from "./CutConnectorControls"
 import { ACCENT_GRADIENT, inp } from "../../styles/uiStyles"
 import { Icon } from "../Icon"
 import { fmt } from "../../utils/format"
@@ -33,6 +43,39 @@ export function LineCutSection({
 }: LineCutSectionProps) {
   const t = useT()
   const canCut = hasLineBlade(lineCutState)
+  const autoConnectorSizeMm = React.useMemo(
+    () => (canCut ? computeAutoLineConnectorSizeMm(lineCutState) : 6),
+    [
+      canCut,
+      lineCutState.frontA,
+      lineCutState.frontB,
+      lineCutState.backA,
+      lineCutState.backB,
+      lineCutState.points,
+    ]
+  )
+  const autoConnectorHeightMm = React.useMemo(
+    () =>
+      lineCutState.connector?.type === "magnet"
+        ? DEFAULT_MAGNET_DEPTH_MM
+        : canCut
+          ? computeAutoLineConnectorHeightMm(lineCutState)
+          : 4,
+    [
+      canCut,
+      lineCutState.connector?.type,
+      lineCutState.frontA,
+      lineCutState.frontB,
+      lineCutState.backA,
+      lineCutState.backB,
+      lineCutState.points,
+    ]
+  )
+  const patchConnector = (patch: Partial<CutConnectorConfig>) =>
+    setLineCutState((prev) => ({
+      ...prev,
+      connector: { ...(prev.connector ?? DEFAULT_CUT_CONNECTOR), ...patch },
+    }))
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -59,6 +102,7 @@ export function LineCutSection({
               frontB: null,
               backA: null,
               backB: null,
+              points: undefined,
             }))
           }
           style={{
@@ -75,6 +119,7 @@ export function LineCutSection({
 
       <InspectorSliderRow
         label={t("inspector.cut.curveMargin")}
+        labelTitle={t("inspector.cut.curveMarginHint")}
         valueLabel={`${fmt(lineCutState.marginMm)} mm`}
         value={lineCutState.marginMm}
         min={0}
@@ -90,6 +135,15 @@ export function LineCutSection({
         onChange={(v) =>
           setLineCutState((prev) => ({ ...prev, marginMm: v }))
         }
+      />
+
+      <CutConnectorControls
+        connector={lineCutState.connector}
+        onPatch={patchConnector}
+        autoSizeMm={autoConnectorSizeMm}
+        autoHeightMm={autoConnectorHeightMm}
+        rSm={rSm}
+        accent={accent}
       />
 
       {cutError && (
@@ -110,6 +164,7 @@ export function LineCutSection({
         <button
           type="button"
           disabled={!canCut}
+          title={t("inspector.cut.cutBothHint")}
           onClick={() => onApplyLineCut("both")}
           style={{
             height: inp.height,
