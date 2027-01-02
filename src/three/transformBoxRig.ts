@@ -650,44 +650,36 @@ export function createTransformBoxRig(): TransformBoxRig {
   const unitBox = new THREE.BoxGeometry(1, 1, 1)
   const boxEdgeGeo = new THREE.EdgesGeometry(unitBox)
   const boxSolidMat = new THREE.LineBasicMaterial({
-    color: 0xe2e8f0,
+    color: 0x94a3b8,
     transparent: false,
     opacity: 1,
-    depthTest: true,
+    depthTest: false,
     depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
   })
   const boxSolidBehindMat = new THREE.LineBasicMaterial({
-    color: 0xe2e8f0,
-    transparent: true,
-    opacity: 0.28,
-    depthTest: true,
+    color: 0x94a3b8,
+    transparent: false,
+    opacity: 1,
+    depthTest: false,
     depthWrite: false,
-    depthFunc: THREE.GreaterDepth,
   })
   const boxDashedMat = new THREE.LineDashedMaterial({
-    color: 0xe2e8f0,
+    color: 0x94a3b8,
     dashSize: 2.0,
     gapSize: 1.4,
     transparent: false,
     opacity: 1,
-    depthTest: true,
+    depthTest: false,
     depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
   })
   const boxDashedBehindMat = new THREE.LineDashedMaterial({
-    color: 0xe2e8f0,
+    color: 0x94a3b8,
     dashSize: 2.0,
     gapSize: 1.4,
-    transparent: true,
-    opacity: 0.28,
-    depthTest: true,
+    transparent: false,
+    opacity: 1,
+    depthTest: false,
     depthWrite: false,
-    depthFunc: THREE.GreaterDepth,
   })
   let dashedBoxEdgeGeo: THREE.EdgesGeometry<THREE.BoxGeometry> | null = null
   let isDashed = false

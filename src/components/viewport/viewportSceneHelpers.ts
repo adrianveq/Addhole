@@ -331,7 +331,7 @@ export function syncSelectionBracketsInScene({
             brackets = new THREE.LineSegments(
               geometry,
               new THREE.LineBasicMaterial({
-                color: 0xe2e8f0,
+                color: 0x94a3b8,
                 transparent: false,
                 opacity: 1,
                 depthTest: true,
@@ -437,7 +437,7 @@ export function syncSelectionBracketsInScene({
           brackets = new THREE.LineSegments(
             groupBracketGeom,
             new THREE.LineDashedMaterial({
-              color: 0xe2e8f0,
+              color: 0x94a3b8,
               dashSize: 2.0,
               gapSize: 1.2,
               transparent: true,

@@ -22,6 +22,7 @@ export interface ObjectsHeaderActionsProps {
   handleSplitSelected: () => void
   canUnifySelected: boolean
   handleUnifySelected: () => void
+  collapsed?: boolean
 }
 
 export function ObjectsHeaderActions({
@@ -42,8 +43,15 @@ export function ObjectsHeaderActions({
   handleSplitSelected,
   canUnifySelected,
   handleUnifySelected,
+  collapsed = false,
 }: ObjectsHeaderActionsProps) {
   const { t } = useLanguage()
+  const maxActions = collapsed ? 2 : 99
+  let shownActions = 0
+  const showGroup = canGroupSelected && shownActions < maxActions && ++shownActions > 0
+  const showUngroup = canUngroupSelected && shownActions < maxActions && ++shownActions > 0
+  const showUnify = canUnifySelected && shownActions < maxActions && ++shownActions > 0
+  const showSplit = canSplitSelected && Boolean(selectedObj) && shownActions < maxActions && ++shownActions > 0
 
   return (
     <div
@@ -55,6 +63,7 @@ export function ObjectsHeaderActions({
       }}
     >
       {editingGroupState ? (
+        collapsed ? null : (
         <button
           type="button"
           onClick={() => exitGroupIsolation()}
@@ -77,6 +86,7 @@ export function ObjectsHeaderActions({
           <Icon name="check" size={12} />
           <span>{t("objects.done")}</span>
         </button>
+        )
       ) : (
         <>
           {currentFolderId && (
@@ -106,7 +116,7 @@ export function ObjectsHeaderActions({
               <span style={{ lineHeight: 1 }}>{t("objects.done")}</span>
             </button>
           )}
-          {canGroupSelected && (
+          {showGroup && (
             <button
               type="button"
               title={t("objects.groupTitle")}
@@ -115,13 +125,14 @@ export function ObjectsHeaderActions({
               })}
               onClick={handleGroupSelected}
               style={{
+                width: collapsed ? 26 : undefined,
                 height: 24,
-                padding: "0 7px",
+                padding: collapsed ? 0 : "0 7px",
                 borderRadius: 4,
                 border: "none",
                 backgroundColor: accent,
                 backgroundImage: ACCENT_GRADIENT,
-                color: "#FFF",
+                color: "#F8FAFC",
                 display: "inline-flex",
                 justifyContent: "center",
                 alignItems: "center",
@@ -129,12 +140,13 @@ export function ObjectsHeaderActions({
                 cursor: "pointer",
               }}
             >
-              <span style={{ fontSize: 11.5 }}>
-                {t("objects.group")} ({selectedIdsCount})
-              </span>
+              <Icon name="group" size={16} />
+              {!collapsed && (
+                <span style={{ fontSize: 11.5 }}>{selectedIdsCount}</span>
+              )}
             </button>
           )}
-          {canUngroupSelected && (
+          {showUngroup && (
             <button
               type="button"
               title={t("objects.ungroupTitle", { count: ungroupCount })}
@@ -143,12 +155,13 @@ export function ObjectsHeaderActions({
               })}
               onClick={handleUngroupSelected}
               style={{
+                width: collapsed ? 26 : undefined,
                 height: 24,
-                padding: "0 7px",
+                padding: collapsed ? 0 : "0 7px",
                 borderRadius: 4,
-                border: "1px solid rgba(255,255,255,0.18)",
-                backgroundColor: "rgba(255,255,255,0.1)",
-                color: "#F8FAFC",
+                border: "1px solid rgba(148,163,184,0.22)",
+                backgroundColor: "rgba(148,163,184,0.12)",
+                color: "#CBD5E1",
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -156,12 +169,13 @@ export function ObjectsHeaderActions({
                 cursor: "pointer",
               }}
             >
-              <span style={{ fontSize: 11.5 }}>
-                {t("objects.ungroup")} ({ungroupCount})
-              </span>
+              <Icon name="ungroup" size={16} />
+              {!collapsed && (
+                <span style={{ fontSize: 11.5 }}>{ungroupCount}</span>
+              )}
             </button>
           )}
-          {canSplitSelected && selectedObj && (
+          {showSplit && selectedObj && (
             <button
               type="button"
               title={
@@ -172,25 +186,28 @@ export function ObjectsHeaderActions({
               aria-label={t("objects.splitAria", { count: splitCount })}
               onClick={handleSplitSelected}
               style={{
-                minWidth: 40,
+                width: collapsed ? 26 : undefined,
+                minWidth: collapsed ? undefined : 40,
                 height: 24,
-                padding: "0 5px",
+                padding: collapsed ? 0 : "0 5px",
                 borderRadius: 4,
-                border: "1px solid rgba(255,255,255,0.18)",
-                backgroundColor: "rgba(255,255,255,0.1)",
-                color: "#F8FAFC",
+                border: "1px solid rgba(148,163,184,0.22)",
+                backgroundColor: "rgba(148,163,184,0.12)",
+                color: "#CBD5E1",
                 display: "inline-flex",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 3,
+                gap: 4,
                 cursor: "pointer",
               }}
             >
               <Icon name="split" size={14} />
-              <span style={{ fontSize: 11.5 }}>({splitCount})</span>
+              {!collapsed && (
+                <span style={{ fontSize: 11.5 }}>{splitCount}</span>
+              )}
             </button>
           )}
-          {canUnifySelected && (
+          {showUnify && (
             <button
               type="button"
               onPointerDown={(e) => e.stopPropagation()}
@@ -202,8 +219,8 @@ export function ObjectsHeaderActions({
                 height: 24,
                 padding: 0,
                 borderRadius: 4,
-                border: "1px solid rgba(255,255,255,0.18)",
-                backgroundColor: "rgba(255,255,255,0.1)",
+                border: "1px solid rgba(148,163,184,0.22)",
+                backgroundColor: "rgba(148,163,184,0.12)",
                 color: "#34D399",
                 display: "inline-flex",
                 alignItems: "center",

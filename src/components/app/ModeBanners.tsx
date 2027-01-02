@@ -4,6 +4,7 @@ import { useT } from "../../i18n/LanguageContext"
 import type { EditingGroupState, SceneObject } from "../../types/editor"
 import type { WatertightReport } from "../../three/meshWatertight"
 import { WatertightWarningBanner } from "../WatertightWarningBanner"
+import { Icon } from "../Icon"
 
 export interface ModeBannersProps {
   glass: React.CSSProperties
@@ -362,9 +363,13 @@ export const ModeBanners = React.memo(function ModeBanners({
                 color: "#FFF",
                 fontSize: 12,
                 fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
                 cursor: "pointer",
               }}
             >
+              <Icon name="group" size={17} />
               Group
             </button>
           </div>

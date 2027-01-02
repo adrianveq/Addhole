@@ -3481,7 +3481,34 @@ export function AddHoleModelViewer() {
   }
 
   const handleUnifySelected = () => {
-    if (selectedObj) void handleUnifyGroup(selectedObj.id)
+    if (!selectedObj) return
+    const ackKey = "addhole_unify_confirmed"
+    let alreadyConfirmed = false
+    try {
+      alreadyConfirmed = localStorage.getItem(ackKey) === "1"
+    } catch {
+      alreadyConfirmed = false
+    }
+    if (alreadyConfirmed) {
+      void handleUnifyGroup(selectedObj.id)
+      return
+    }
+    const targetId = selectedObj.id
+    setConfirmDialog({
+      title: t("objects.unifyDialogTitle"),
+      message: t("objects.unifyFirstTimeMsg"),
+      confirmLabel: t("objects.unifyConfirm"),
+      confirmColor: accent,
+      onConfirm: () => {
+        try {
+          localStorage.setItem(ackKey, "1")
+        } catch {
+          // ignore storage errors
+        }
+        setConfirmDialog(null)
+        void handleUnifyGroup(targetId)
+      },
+    })
   }
 
   const { handleMirrorAxis, handleSymmetrizeAxis } = useMirrorAndSymmetrize({

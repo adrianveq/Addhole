@@ -339,16 +339,27 @@ export function Icon({
       </>
     ),
     group: (
-      <path
-        d="M11 3h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h4V5a2 2 0 0 1 2-2z"
-        fill="currentColor"
-        stroke="none"
-      />
+      <>
+        <circle cx="9" cy="15" r="5.5" fill="currentColor" stroke="none" />
+        <rect x="10" y="3" width="11" height="11" rx="2" fill="currentColor" stroke="none" />
+        <path d="M3 8V4a1 1 0 0 1 1-1h4v2H5v3z" fill="currentColor" stroke="none" />
+        <path d="M21 16v4a1 1 0 0 1-1 1h-4v-2h3v-3z" fill="currentColor" stroke="none" />
+      </>
     ),
     ungroup: (
       <>
-        <rect x="13" y="3" width="8" height="8" rx="2" />
-        <rect x="3" y="13" width="8" height="8" rx="2" />
+        <circle cx="7" cy="17" r="4.2" fill="currentColor" stroke="none" />
+        <rect x="12.5" y="3" width="8.5" height="8.5" rx="1.8" fill="currentColor" stroke="none" />
+        <line
+          x1="5"
+          y1="5"
+          x2="19"
+          y2="19"
+          stroke="currentColor"
+          strokeWidth={1.6}
+          strokeDasharray="3 2.5"
+          strokeLinecap="butt"
+        />
       </>
     ),
     split: (

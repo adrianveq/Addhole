@@ -681,7 +681,8 @@ button:not(:disabled):active {
   }
 
   .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel.addhole-objects-panel-collapsed > div:first-child > button > span,
-  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel.addhole-objects-panel-collapsed > div:first-child > button > svg:last-child {
+  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel.addhole-objects-panel-collapsed > div:first-child > button > svg:last-child,
+  .addhole-top-toolbar.addhole-mobile-inspector-open .addhole-objects-panel.addhole-objects-panel-collapsed > div:first-child > div {
     display: none !important;
   }
 
@@ -863,7 +864,7 @@ button:not(:disabled):active {
 
   /* Folder / group / pen banners — sit above stacked mobile bottom controls */
   .addhole-mode-banner {
-    bottom: calc(84px + env(safe-area-inset-bottom)) !important;
+    bottom: calc(108px + env(safe-area-inset-bottom)) !important;
     max-width: calc(100vw - 24px);
   }
 

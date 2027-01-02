@@ -114,9 +114,30 @@ export function computeCameraBladeEndpoints(
   for (let i = 0; i < mats.length; i++) mats[i].side = prevSides[i]
   mesh.visible = wasVis
 
-  // Do not create a cut plane when no ray along A→B hit the mesh
+  // When no ray along A→B hit the mesh (e.g. drawing a line to separate a loose part),
+  // fall back to the mesh bounding box depth range and keep the full drawn segment.
   if (hitCount === 0 || !Number.isFinite(minDepth) || !Number.isFinite(maxDepth)) {
-    return null
+    minT = 0
+    maxT = 1
+    minDepth = Infinity
+    maxDepth = -Infinity
+    const corners = [
+      new THREE.Vector3(bb.min.x, bb.min.y, bb.min.z),
+      new THREE.Vector3(bb.max.x, bb.min.y, bb.min.z),
+      new THREE.Vector3(bb.min.x, bb.max.y, bb.min.z),
+      new THREE.Vector3(bb.max.x, bb.max.y, bb.min.z),
+      new THREE.Vector3(bb.min.x, bb.min.y, bb.max.z),
+      new THREE.Vector3(bb.max.x, bb.min.y, bb.max.z),
+      new THREE.Vector3(bb.min.x, bb.max.y, bb.max.z),
+      new THREE.Vector3(bb.max.x, bb.max.y, bb.max.z),
+    ]
+    for (const c of corners) {
+      c.applyMatrix4(mesh.matrixWorld).sub(camPos)
+      const d = c.dot(viewDir)
+      if (d < minDepth) minDepth = d
+      if (d > maxDepth) maxDepth = d
+    }
+    if (!Number.isFinite(minDepth) || !Number.isFinite(maxDepth)) return null
   }
 
   // Trim endpoints tightly to the actual geometry crossed along A→B
@@ -609,7 +630,10 @@ export async function splitObjectByLineAsync(
     blade.dispose()
   }
 
-  const allRes = toLocalCutPieces(subtracted, beforeParts, "both")
+  let allRes = toLocalCutPieces(subtracted, beforeParts, "both")
+  if ("status" in allRes && beforeParts > 1 && mode === "both") {
+    allRes = toLocalCutPieces(subtracted, 1, "both")
+  }
   if ("status" in allRes) {
     if (mode !== "both") {
       subtracted.dispose()

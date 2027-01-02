@@ -323,15 +323,6 @@ export const ObjectsTreePanel = React.memo(function ObjectsTreePanel({
 
   if (visibleListObjects.length === 0) return null
 
-  const hasHeaderActions = Boolean(
-    editingGroupState ||
-      currentFolderId ||
-      canGroupSelected ||
-      canUngroupSelected ||
-      canSplitSelected ||
-      canUnifySelected
-  )
-
   const headerActions = (
     <ObjectsHeaderActions
       accent={accent}
@@ -351,6 +342,7 @@ export const ObjectsTreePanel = React.memo(function ObjectsTreePanel({
       handleSplitSelected={handleSplitSelected}
       canUnifySelected={canUnifySelected}
       handleUnifySelected={handleUnifySelected}
+      collapsed={objectsCollapsed}
     />
   )
 
@@ -400,7 +392,7 @@ export const ObjectsTreePanel = React.memo(function ObjectsTreePanel({
           minWidth: objectsCollapsed ? undefined : "fit-content",
           maxWidth: "calc(100vw - 28px)",
           borderRadius: radius,
-          padding: objectsCollapsed ? "6px 8px" : "6px 3px 4px 8px",
+          padding: objectsCollapsed ? "6px 5px 6px 8px" : "6px 3px 4px 8px",
           position: "relative",
           display: "flex",
           flexDirection: "column",
@@ -488,26 +480,13 @@ export const ObjectsTreePanel = React.memo(function ObjectsTreePanel({
           />
         </button>
 
-        {!objectsCollapsed && !isPortraitMobile && headerActions}
+        {headerActions}
       </div>
 
       {!objectsCollapsed &&
         (() => {
           const bodyContent = (
             <>
-              {isMobileExpanded && hasHeaderActions && (
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: 6,
-                    flexShrink: 0,
-                  }}
-                >
-                  {headerActions}
-                </div>
-              )}
               <div
                 ref={objectsScrollRef}
                 className="addhole-objects-scroll"
