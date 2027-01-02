@@ -18,6 +18,10 @@ import {
   canonicalizeCutNormal,
   classifyCutPiecesByNormal,
 } from "./cutClassification"
+import {
+  buildSnapConnectorGeometries,
+  buildSnapConnectorPreviewGeometries,
+} from "./snapConnector"
 
 export const FIXED_KEY_TAPER_DEG = 22
 export const DEFAULT_MAGNET_DEPTH_MM = 2
@@ -103,7 +107,7 @@ export function computeAutoConnectorSizeMm(points: OrganicCutPoint[]): number {
     minDist = Math.min(minDist, pointToSegmentDist2D(0, 0, a.x, a.y, b.x, b.y))
   }
   return Number.isFinite(minDist) && minDist > 0
-    ? roundHalfMm(minDist * 0.78, 3, 40)
+    ? roundHalfMm(minDist * 0.5, 3, 12)
     : 6
 }
 
@@ -154,7 +158,7 @@ export function computeAutoLineConnectorSizeMm(state: LineCutState): number {
   const b0 = new THREE.Vector3(pairs[0].back.x, pairs[0].back.y, pairs[0].back.z)
   const last = pairs[pairs.length - 1]
   const f1 = new THREE.Vector3(last.front.x, last.front.y, last.front.z)
-  return roundHalfMm(Math.min(f0.distanceTo(f1), f0.distanceTo(b0)) * 0.36, 3, 40)
+  return roundHalfMm(Math.min(f0.distanceTo(f1), f0.distanceTo(b0)) * 0.25, 3, 12)
 }
 
 export function computeAutoLineConnectorHeightMm(state: LineCutState): number {
@@ -441,6 +445,48 @@ export function buildConnector(
               ]
             : []
         return { previewGeometries, toleranceGeometries, frame, pegDir, twoSided: true }
+      },
+    }
+  }
+
+  if (config.type === "snap") {
+    return {
+      effectiveSizeMm,
+      effectiveHeightMm: height,
+      halfBase,
+      height,
+      tol,
+      pegDir,
+      makeCsg: (): CutConnectorGeometries => {
+        const snap = buildSnapConnectorGeometries(frame, effectiveSizeMm, height, tol, pegDir)
+        return {
+          addToPegSide: snap.addToPegSide,
+          cutFromPegSide: null,
+          cutFromSocketSide: snap.cutFromSocketSide,
+          separatePart: null,
+          previewGeometry: snap.previewGeometry,
+          pegDir,
+          frame,
+          effectiveSizeMm,
+          effectiveHeightMm: height,
+        }
+      },
+      makePreview: (showTol: boolean): CutConnectorPreview => {
+        const prev = buildSnapConnectorPreviewGeometries(
+          frame,
+          effectiveSizeMm,
+          height,
+          tol,
+          pegDir,
+          showTol
+        )
+        return {
+          previewGeometries: prev.previewGeometries,
+          toleranceGeometries: prev.toleranceGeometries,
+          frame,
+          pegDir,
+          twoSided: false,
+        }
       },
     }
   }

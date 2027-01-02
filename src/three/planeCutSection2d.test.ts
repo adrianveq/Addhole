@@ -37,7 +37,7 @@ describe("planeCutSection2d", () => {
     expect(Math.abs(section.seed.u)).toBeLessThan(0.5)
     expect(Math.abs(section.seed.v)).toBeLessThan(0.5)
     expect(section.distToEdge(0, 0)).toBeCloseTo(10, 1)
-    expect(section.autoSizeMm).toBeCloseTo(8, 1)
+    expect(section.autoSizeMm).toBeCloseTo(5, 1)
     geom.dispose()
   })
 
@@ -87,6 +87,7 @@ describe("planeCutSection2d", () => {
   it("computes auto connector height by type", () => {
     expect(computeAutoPlaneConnectorHeightMm(10, "magnet")).toBe(2)
     expect(computeAutoPlaneConnectorHeightMm(10, "key")).toBe(7)
+    expect(computeAutoPlaneConnectorHeightMm(10, "snap")).toBe(7)
     expect(computeAutoPlaneConnectorHeightMm(10, "dowel")).toBe(7)
   })
 

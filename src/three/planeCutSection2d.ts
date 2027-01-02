@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import type { CutConnectorPlacement } from "../types/editor"
+import type { CutConnectorPlacement, CutConnectorType } from "../types/editor"
 
 export interface Segment2D {
   ax: number
@@ -131,7 +131,7 @@ function makeSectionFromSegments(segments: Segment2D[]): PlaneSection2D {
 
   const autoSizeMm =
     Number.isFinite(bestEdgeDist) && bestEdgeDist > 0
-      ? roundHalfMm(bestEdgeDist * 0.78, 3, 40)
+      ? roundHalfMm(bestEdgeDist * 0.5, 3, 12)
       : 6
 
   return {
@@ -271,7 +271,7 @@ export function validatePlaneCutPlacement(
  */
 export function computeAutoPlaneConnectorHeightMm(
   autoSizeMm: number,
-  type: "none" | "key" | "magnet" | "dowel"
+  type: CutConnectorType
 ): number {
   if (type === "magnet") return 2
   return roundHalfMm(autoSizeMm * 0.7, 2, 20)

@@ -52,7 +52,7 @@ describe("cutConnectors", () => {
     const size = computeAutoConnectorSizeMm(loop)
     expect(size).toBeGreaterThanOrEqual(3)
     expect(size).toBeLessThan(14.1) // square diagonal stays strictly inside r=10
-    expect(size).toBeCloseTo(8, 5)
+    expect(size).toBeCloseTo(5, 5)
   })
 
   it("builds watertight positive-volume peg, socket, and preview meshes for both sides", () => {
@@ -144,7 +144,7 @@ describe("cutConnectors", () => {
       marginMm: 2,
       kerfMm: 0.04,
     }
-    for (const type of ["key", "magnet", "dowel"] as const) {
+    for (const type of ["key", "snap", "magnet", "dowel"] as const) {
       const cSmall = buildCutConnectorGeometries(loop, {
         type,
         sizeMm: 4,
@@ -516,5 +516,127 @@ describe("cutConnectors", () => {
     pieces[0].geometry.dispose()
     origBox.dispose()
     disposeCutConnectorGeometries(flatConn)
+  })
+
+  it("builds watertight positive-volume snap peg & socket for both sides and valid Manifold CSG", async () => {
+    const loop = makeCircleLoop(12, 15, 16)
+    for (const flipSide of [false, true]) {
+      for (const [sizeMm, heightMm] of [[2, 1], [6, 4], [16, 12]]) {
+        const built = buildCutConnectorGeometries(loop, {
+          type: "snap",
+          sizeMm,
+          heightMm,
+          taperDeg: 22,
+          toleranceMm: 0.2,
+          flipSide,
+        })
+        expect(built).not.toBeNull()
+        expect(built!.cutFromPegSide).toBeNull()
+        expect(built!.separatePart).toBeNull()
+        for (const geom of [
+          built!.addToPegSide!,
+          built!.cutFromSocketSide!,
+          built!.previewGeometry,
+        ]) {
+          expect(countUnpairedDirectedEdges(geom)).toBe(0)
+          expect(signedMeshVolume(geom)).toBeGreaterThan(0)
+        }
+        disposeCutConnectorGeometries(built!)
+      }
+    }
+
+    const prev = buildCutConnectorPreview(
+      loop,
+      {
+        type: "snap",
+        sizeMm: 8,
+        heightMm: 5,
+        taperDeg: 22,
+        toleranceMm: 0.2,
+        flipSide: false,
+      },
+      true
+    )!
+    expect(prev.twoSided).toBe(false)
+    expect(prev.previewGeometries.length).toBe(1)
+    expect(prev.toleranceGeometries.length).toBe(1)
+    expect(countUnpairedDirectedEdges(prev.previewGeometries[0])).toBe(0)
+    expect(countUnpairedDirectedEdges(prev.toleranceGeometries[0])).toBe(0)
+    for (const g of [...prev.previewGeometries, ...prev.toleranceGeometries]) g.dispose()
+
+    // Manifold WASM sanity check (peg union & socket subtract)
+    const wasmPath = path.resolve(process.cwd(), "node_modules/manifold-3d/manifold.wasm")
+    const api = await Module({ locateFile: () => wasmPath })
+    api.setup()
+    const { Manifold, Mesh } = api
+    const toM = (geom: THREE.BufferGeometry) => {
+      const m = new Mesh({
+        numProp: 3,
+        vertProperties: Float32Array.from(geom.getAttribute("position").array as ArrayLike<number>),
+        triVerts: Uint32Array.from(geom.index!.array as ArrayLike<number>),
+      })
+      m.merge()
+      return new Manifold(m)
+    }
+
+    const cylGeom = new THREE.CylinderGeometry(12, 12, 40, 24)
+    cylGeom.rotateX(Math.PI / 2)
+    cylGeom.translate(0, 0, 20)
+    const cylM = toM(cylGeom)
+    cylGeom.dispose()
+
+    const splitLoop = makeCircleLoop(12, 20, 16)
+    const cutter = buildOrganicCutterGeometry(splitLoop, {
+      marginMm: 4,
+      flatnessPct: 100,
+      kerfMm: 0.04,
+      edgeBendMm: 0,
+    })!
+    const cutterM = toM(cutter.geometry)
+    cutter.geometry.dispose()
+
+    const parts = cylM.subtract(cutterM).decompose()
+    expect(parts.length).toBe(2)
+
+    const conn = buildCutConnectorGeometries(splitLoop, {
+      type: "snap",
+      sizeMm: 8,
+      heightMm: 5,
+      taperDeg: 22,
+      toleranceMm: 0.2,
+      flipSide: false,
+    })!
+    const pegM = toM(conn.addToPegSide!)
+    const sockM = toM(conn.cutFromSocketSide!)
+    expect(pegM.status()).toBe("NoError")
+    expect(sockM.status()).toBe("NoError")
+
+    const zCenter = (m: any) => {
+      const b = m.boundingBox()
+      return (b.min[2] + b.max[2]) * 0.5
+    }
+    const sorted = [...parts].sort((a, b) => zCenter(a) - zCenter(b))
+    const lowIsPeg =
+      new THREE.Vector3(0, 0, zCenter(sorted[0]))
+        .sub(conn.frame.origin)
+        .dot(conn.frame.normal) * conn.pegDir < 0
+    const pegHalf = lowIsPeg ? sorted[0] : sorted[1]
+    const sockHalf = lowIsPeg ? sorted[1] : sorted[0]
+
+    const pegResult = Manifold.union(pegHalf, pegM)
+    const sockResult = Manifold.difference(sockHalf, sockM)
+    expect(pegResult.status()).toBe("NoError")
+    expect(sockResult.status()).toBe("NoError")
+    expect(pegResult.decompose().length).toBe(1)
+    expect(sockResult.decompose().length).toBe(1)
+
+    disposeCutConnectorGeometries(conn)
+    pegResult.delete()
+    sockResult.delete()
+    pegM.delete()
+    sockM.delete()
+    for (const p of parts) p.delete()
+    cutterM.delete()
+    cylM.delete()
   })
 })

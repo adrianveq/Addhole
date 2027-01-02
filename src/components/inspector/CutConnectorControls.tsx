@@ -21,7 +21,7 @@ export interface CutConnectorControlsProps {
   accent: string
 }
 
-const MODES: CutConnectorType[] = ["none", "key", "magnet", "dowel"]
+const MODES: CutConnectorType[] = ["none", "key", "snap", "magnet", "dowel"]
 
 function ConnectorModeIcon({ mode }: { mode: CutConnectorType }) {
   if (mode === "none") {
@@ -40,16 +40,29 @@ function ConnectorModeIcon({ mode }: { mode: CutConnectorType }) {
       </svg>
     )
   }
+  if (mode === "snap") {
+    return (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+        <line x1="3" y1="19" x2="21" y2="19" />
+        <path
+          d="M7 19V12.5L5.2 10.7L7.8 5.2H10.5V13.2C10.5 14.1 11.2 14.7 12 14.7C12.8 14.7 13.5 14.1 13.5 13.2V5.2H16.2L18.8 10.7L17 12.5V19Z"
+          fill="currentColor"
+          fillOpacity="0.26"
+        />
+      </svg>
+    )
+  }
   if (mode === "magnet") {
     return (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="12" cy="12" r="8.2" fill="currentColor" fillOpacity="0.16" />
         <path
-          d="M5 4.5H9.5V11.5C9.5 13 10.6 14 12 14C13.4 14 14.5 13 14.5 11.5V4.5H19V11.5C19 15.8 15.9 19 12 19C8.1 19 5 15.8 5 11.5V4.5Z"
+          d="M13 6.2L8.8 12.6H12L11 17.8L15.2 11.4H12L13 6.2Z"
           fill="currentColor"
-          fillOpacity="0.22"
+          stroke="currentColor"
+          strokeWidth="0.9"
+          strokeLinejoin="round"
         />
-        <line x1="5" y1="8.2" x2="9.5" y2="8.2" strokeWidth="2.2" />
-        <line x1="14.5" y1="8.2" x2="19" y2="8.2" strokeWidth="2.2" />
       </svg>
     )
   }
@@ -141,7 +154,7 @@ export function CutConnectorControls({
     }
   }, [flushRaf])
 
-  const maxSizeMm = Math.max(6, Math.floor(autoSizeMm * 2.1 * 10) / 10)
+  const maxSizeMm = Math.max(12, Math.floor(autoSizeMm * 2.5 * 10) / 10)
   const effectiveSizeMm = Math.min(
     maxSizeMm,
     draft.sizeMm > 0 ? draft.sizeMm : autoSizeMm
@@ -153,9 +166,11 @@ export function CutConnectorControls({
       ? t("inspector.cut.connectorNone")
       : mode === "key"
         ? t("inspector.cut.connectorKey")
-        : mode === "magnet"
-          ? t("inspector.cut.connectorMagnet")
-          : t("inspector.cut.connectorDowel")
+        : mode === "snap"
+          ? t("inspector.cut.connectorSnap")
+          : mode === "magnet"
+            ? t("inspector.cut.connectorMagnet")
+            : t("inspector.cut.connectorDowel")
 
   return (
     <div
@@ -169,7 +184,7 @@ export function CutConnectorControls({
     >
       <div style={sectionHead}>
         <span style={sectionTitle}>{t("inspector.cut.connector")}</span>
-        {draft.type === "key" && (
+        {(draft.type === "key" || draft.type === "snap") && (
           <button
             type="button"
             title={t("inspector.cut.connectorFlip")}
@@ -196,7 +211,7 @@ export function CutConnectorControls({
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(4, 1fr)",
+          gridTemplateColumns: "repeat(5, 1fr)",
           gap: 5,
         }}
       >

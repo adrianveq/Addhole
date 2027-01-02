@@ -18,7 +18,7 @@ export const DEFAULT_CUT_PLANE_STATE: CutPlaneState = {
 
 export type CutToolMode = "plane" | "section" | "curve" | "line"
 
-export type CutConnectorType = "none" | "key" | "magnet" | "dowel"
+export type CutConnectorType = "none" | "key" | "snap" | "magnet" | "dowel"
 
 export interface CutConnectorConfig {
   type: CutConnectorType
